@@ -132,7 +132,12 @@ public interface KeyWrapper {
    * id), anything derived from one (a hash or fingerprint of a secret), or a value that identifies
    * an account. A fingerprint of a public key is fine. Core cuts it to 256 code points, escapes
    * control and format characters, and quotes it in the log. It shows nothing for an empty or null
-   * result, and {@code description unavailable} if this throws; the build succeeds either way.
+   * result, and {@code description unavailable} if this throws, with one warning naming the key
+   * (never the exception's message); the build succeeds either way.
+   *
+   * <p>It may be called from any thread, concurrently with other calls, after the build. It must be
+   * cheap and must do no I/O: answer from the settings already validated, never by calling the
+   * backend. Core calls it once per key and keeps the result.
    *
    * @param key the configured key, already accepted by {@link #validate}
    * @return a short, single-line, non-secret description

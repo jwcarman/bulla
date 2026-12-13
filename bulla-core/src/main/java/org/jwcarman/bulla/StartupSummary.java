@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.ConfigurationSummary.Header;
 import org.jwcarman.bulla.ConfigurationSummary.Key;
@@ -40,9 +41,10 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  *
  * <p>The text is rendered from a {@link ConfigurationSummary}, the same redacted model {@link
  * Bulla#configurationSummary()} returns, so neither can show something the other leaves out. It
- * never shows a secret or anything derived from one. Free text is escaped so that no value can
- * start a line of its own, and every name, {@code sid}, deployment and wrapper description is
- * quoted, with its own quotes escaped, so that no value can forge a field.
+ * never shows a secret or anything derived from one. The model holds raw strings; only this
+ * rendering escapes them. Free text is escaped so that no value can start a line of its own, and
+ * every name, {@code sid}, deployment and wrapper description is quoted, with its own quotes
+ * escaped, so that no value can forge a field.
  */
 final class StartupSummary {
 
@@ -55,19 +57,32 @@ final class StartupSummary {
 
   private StartupSummary() {}
 
-  /** The configuration of one build, already validated. Never leaves this package. */
+  /**
+   * The configuration of one build, already validated, and the logger its warnings go to. Never
+   * leaves this package.
+   */
   record Built(
       Policy policy,
       Algorithms algorithms,
       List<KeyConfig> keys,
       List<TrustedSigner> signers,
       Set<String> allowCiphers,
-      Forbidden forbidden) {}
+      Forbidden forbidden,
+      System.Logger warnings) {}
+
+  /**
+   * The model of a build, computed on first use and then shared: by the startup summary and by
+   * every call to {@link Bulla#configurationSummary()}. The configuration never changes, so each
+   * wrapper is asked for its description once.
+   */
+  static Supplier<ConfigurationSummary> lazy(Built built) {
+    return new Lazy(built);
+  }
 
   /** Logs the summary of a successful build, unless the logger is above {@code INFO}. */
-  static void log(Built built) {
+  static void log(Supplier<ConfigurationSummary> summary) {
     if (SUMMARY.isLoggable(Level.INFO)) {
-      SUMMARY.log(Level.INFO, text(model(built)));
+      SUMMARY.log(Level.INFO, text(summary.get()));
     }
   }
 
@@ -76,13 +91,13 @@ final class StartupSummary {
     var policy = built.policy();
     var header =
         policy.openOnly()
-            ? new Header(Identifiers.escapeText(policy.deployment()), "open-only", null, null)
+            ? new Header(policy.deployment(), "open-only", null, null)
             : new Header(
-                Identifiers.escapeText(policy.deployment()),
-                "sealing",
-                policy.sealCipher().id(),
-                policy.frameSize());
-    var keys = built.keys().stream().map(key -> key(policy, built.algorithms(), key)).toList();
+                policy.deployment(), "sealing", policy.sealCipher().id(), policy.frameSize());
+    var keys =
+        built.keys().stream()
+            .map(key -> key(policy, built.algorithms(), key, built.warnings()))
+            .toList();
     var signers = built.signers().stream().map(signer -> signer(policy, signer)).toList();
     var forbidden = built.forbidden();
     var restrictions =
@@ -100,7 +115,7 @@ final class StartupSummary {
     var header = summary.header();
     var out =
         new StringBuilder("Bulla configuration: deployment ")
-            .append(header.deployment().isEmpty() ? "(none)" : quoteEscaped(header.deployment()))
+            .append(header.deployment().isEmpty() ? "(none)" : quoteText(header.deployment()))
             .append(", mode ")
             .append(header.mode());
     if (header.cipher() != null) {
@@ -136,13 +151,14 @@ final class StartupSummary {
     return out.toString();
   }
 
-  private static Key key(Policy policy, Algorithms algorithms, KeyConfig key) {
+  private static Key key(
+      Policy policy, Algorithms algorithms, KeyConfig key, System.Logger warnings) {
     return new Key(
         key.name(),
         role(policy, key),
         key.alg(),
         policy.signaturesFor(key).name().toLowerCase(Locale.ROOT),
-        describe(algorithms.wrapper(key.alg()).orElseThrow(), key));
+        describe(algorithms.wrapper(key.alg()).orElseThrow(), key, warnings));
   }
 
   private static String line(Key key) {
@@ -160,7 +176,7 @@ final class StartupSummary {
     }
     return key.description().isEmpty()
         ? line
-        : line + ", description " + quoteEscaped(key.description());
+        : line + ", description " + quoteText(key.description());
   }
 
   private static String role(Policy policy, KeyConfig key) {
@@ -174,19 +190,26 @@ final class StartupSummary {
   }
 
   /**
-   * The wrapper's description, cut to {@link ConfigurationSummary#MAX_DESCRIPTION_LENGTH} code
-   * points and escaped; {@code null} if asking failed. A failing add-on never fails the build.
+   * The wrapper's description, raw but cut to {@link ConfigurationSummary#MAX_DESCRIPTION_LENGTH}
+   * code points; {@code null} if asking failed, which is warned about naming the key but never the
+   * failure's message. A failing add-on never fails the build.
    */
-  private static String describe(KeyWrapper wrapper, KeyConfig key) {
+  private static String describe(KeyWrapper wrapper, KeyConfig key, System.Logger warnings) {
     String text;
     try {
       text = wrapper.describe(new KeyRef(key.name(), key.alg(), key.kid(), key.settings()));
     } catch (Exception _) {
       // Exception, not only RuntimeException: an add-on compiled elsewhere may throw an
       // undeclared checked one, and its message may hold anything.
+      warnings.log(
+          Level.WARNING,
+          "key '"
+              + key.name()
+              + "': its key wrapper failed to describe it; the configuration summary leaves its"
+              + " description out");
       return null;
     }
-    return text == null ? "" : Identifiers.escapeText(cut(text));
+    return text == null ? "" : cut(text);
   }
 
   private static String cut(String text) {
@@ -242,11 +265,35 @@ final class StartupSummary {
     return quoteEscaped(Identifiers.escape(raw));
   }
 
+  /** Raw free text, escaped with its spaces kept, in single quotes. */
+  private static String quoteText(String raw) {
+    return quoteEscaped(Identifiers.escapeText(raw));
+  }
+
   /**
    * Already escaped text in single quotes. Its backslashes are already doubled, so a quote escaped
    * as {@code \'} can't be confused with text.
    */
   private static String quoteEscaped(String escaped) {
     return "'" + escaped.replace("'", "\\'") + "'";
+  }
+
+  /** Computes the model once, on first use, for every thread. */
+  private static final class Lazy implements Supplier<ConfigurationSummary> {
+
+    private final Built built;
+    private ConfigurationSummary summary;
+
+    private Lazy(Built built) {
+      this.built = built;
+    }
+
+    @Override
+    public synchronized ConfigurationSummary get() {
+      if (summary == null) {
+        summary = model(built);
+      }
+      return summary;
+    }
   }
 }

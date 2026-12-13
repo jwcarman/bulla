@@ -429,6 +429,55 @@ class StartupSummaryTest {
     }
 
     @Test
+    void that_throws_is_warned_about_once_naming_the_key_without_its_message() {
+      var warnings = new CopyOnWriteArrayList<LogRecord>();
+      var bullaLogger = Logger.getLogger(Bulla.class.getName());
+      var warningHandler =
+          new Handler() {
+            @Override
+            public void publish(LogRecord logRecord) {
+              warnings.add(logRecord);
+            }
+
+            @Override
+            public void flush() {
+              // Nothing is buffered.
+            }
+
+            @Override
+            public void close() {
+              // Nothing to release.
+            }
+          };
+      bullaLogger.addHandler(warningHandler);
+      try {
+        var bulla =
+            Bulla.builder()
+                .keyWrapper(
+                    StubKeyWrapper.describing(
+                        STUB_ALG, _ -> Sneaky.raise(new Exception("secret-value"))))
+                .key(stubKey("x"))
+                .build();
+        bulla.configurationSummary();
+        bulla.configurationSummary();
+      } finally {
+        bullaLogger.removeHandler(warningHandler);
+      }
+
+      assertThat(warnings)
+          .singleElement()
+          .satisfies(warning -> {
+            assertThat(warning.getLevel()).isEqualTo(Level.WARNING);
+            assertThat(warning.getMessage())
+                .isEqualTo(
+                    "key 'x': its key wrapper failed to describe it; the configuration summary"
+                        + " leaves its description out")
+                .doesNotContain("secret-value");
+            assertThat(warning.getThrown()).isNull();
+          });
+    }
+
+    @Test
     void cannot_start_a_new_line_or_hide_text() {
       assertThat(describedAs(_ -> "kid x\nforged line\u202Ehidden"))
           .endsWith(KEY_LINE + ", description 'kid x\\u000Aforged line\\u202Ehidden'");
@@ -439,6 +488,13 @@ class StartupSummaryTest {
       assertThat(describedAs(_ -> "kid x', role forbidden, path C:\\keys"))
           .endsWith(KEY_LINE + ", description 'kid x\\', role forbidden, path C:\\\\keys'")
           .hasLineCount(2);
+    }
+
+    @Test
+    void is_held_raw_in_the_model_and_escaped_only_in_the_log() {
+      var raw = "kid x\nforged', C:\\keys\u202E";
+
+      assertThat(modelDescription(_ -> raw)).isEqualTo(raw);
     }
 
     @Test
@@ -498,7 +554,7 @@ class StartupSummaryTest {
               "Bulla configuration: deployment 'x\\', mode open-only, cipher \\\\', mode"
                   + " sealing");
       assertThat(bulla.configurationSummary().header().deployment())
-          .isEqualTo("x', mode open-only, cipher \\\\");
+          .isEqualTo("x', mode open-only, cipher \\");
     }
   }
 
@@ -623,19 +679,94 @@ class StartupSummaryTest {
       assertThat(model.restrictions().forbiddenKeys()).isZero();
     }
 
-    @Test
-    void asks_the_wrappers_again_on_every_call() {
-      var calls = new AtomicInteger();
-      var bulla =
-          Bulla.builder()
-              .keyWrapper(
-                  StubKeyWrapper.describing(STUB_ALG, _ -> "call " + calls.incrementAndGet()))
-              .key(stubKey("x"))
-              .build();
-      calls.set(0);
+    private Bulla counted(AtomicInteger calls) {
+      return Bulla.builder()
+          .keyWrapper(StubKeyWrapper.describing(STUB_ALG, _ -> "call " + calls.incrementAndGet()))
+          .key(stubKey("x"))
+          .build();
+    }
 
-      assertThat(bulla.configurationSummary().keys().getFirst().description()).isEqualTo("call 1");
-      assertThat(bulla.configurationSummary().keys().getFirst().description()).isEqualTo("call 2");
+    @Test
+    void is_computed_once_and_shared_by_the_log_and_every_call() {
+      var calls = new AtomicInteger();
+      var bulla = counted(calls);
+
+      var first = bulla.configurationSummary();
+
+      assertThat(bulla.configurationSummary()).isSameAs(first);
+      assertThat(calls).hasValue(1);
+      assertThat(first.keys().getFirst().description()).isEqualTo("call 1");
+      assertThat(summary()).endsWith("description 'call 1'");
+    }
+
+    @Test
+    void is_computed_on_first_use_when_the_log_is_silenced() {
+      julLogger.setLevel(Level.WARNING);
+      var calls = new AtomicInteger();
+      var bulla = counted(calls);
+
+      assertThat(calls).hasValue(0);
+      assertThat(bulla.configurationSummary()).isSameAs(bulla.configurationSummary());
+      assertThat(calls).hasValue(1);
+    }
+
+    @Test
+    void is_computed_once_under_concurrent_first_use() throws InterruptedException {
+      julLogger.setLevel(Level.WARNING);
+      var calls = new AtomicInteger();
+      var bulla = counted(calls);
+      var seen = new CopyOnWriteArrayList<ConfigurationSummary>();
+      var threads = new ArrayList<Thread>();
+      for (int i = 0; i < 16; i++) {
+        threads.add(Thread.ofPlatform().start(() -> seen.add(bulla.configurationSummary())));
+      }
+      for (Thread thread : threads) {
+        thread.join();
+      }
+
+      assertThat(calls).hasValue(1);
+      assertThat(seen).hasSize(16);
+      seen.forEach(summary -> assertThat(summary).isSameAs(seen.getFirst()));
+    }
+
+    @Test
+    void refuses_null_parts() {
+      var header = new Header("", "open-only", null, null);
+      var none = List.<String>of();
+      var restrictions = new Restrictions(none, 0, none, none, none);
+      List<Key> keys = List.of();
+      List<Signer> signers = List.of();
+
+      assertThatThrownBy(() -> new ConfigurationSummary(null, keys, signers, restrictions))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("header");
+      assertThatThrownBy(() -> new ConfigurationSummary(header, null, signers, restrictions))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("keys");
+      assertThatThrownBy(() -> new ConfigurationSummary(header, keys, null, restrictions))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("signers");
+      assertThatThrownBy(() -> new ConfigurationSummary(header, keys, signers, null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("restrictions");
+    }
+
+    @Test
+    void restrictions_refuse_null_lists() {
+      var none = List.<String>of();
+
+      assertThatThrownBy(() -> new Restrictions(null, 0, none, none, none))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("allowCiphers");
+      assertThatThrownBy(() -> new Restrictions(none, 0, null, none, none))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("forbidAlgs");
+      assertThatThrownBy(() -> new Restrictions(none, 0, none, null, none))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("forbidCiphers");
+      assertThatThrownBy(() -> new Restrictions(none, 0, none, none, null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("forbidSigners");
     }
 
     @Test

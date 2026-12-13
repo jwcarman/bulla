@@ -63,8 +63,9 @@ public final class Bulla {
   /**
    * Describes what this instance uses, already redacted: the same model the startup summary that
    * {@link BullaBuilder#build()} logs is rendered from. It never holds a secret or anything derived
-   * from one (see {@link ConfigurationSummary}). It is computed on every call, which asks each
-   * key's wrapper for its description again.
+   * from one (see {@link ConfigurationSummary}). It is computed once, on first use (or by the
+   * startup summary), and the same instance is returned on every call, since the configuration
+   * never changes.
    *
    * @return the summary
    */

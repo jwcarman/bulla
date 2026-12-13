@@ -16,6 +16,7 @@
 package org.jwcarman.bulla;
 
 import java.util.List;
+import java.util.Objects;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 
@@ -30,6 +31,11 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  * key's backend details come from {@link KeyWrapper#describe(KeyRef)}. Forbidden key ids are
  * counted, not listed, since an id can be a full AWS key ARN.
  *
+ * <p>Every string is held raw, as configured or as the wrapper reported it. A view escapes it for
+ * its own medium: the startup summary escapes control, format and separator characters and quotes
+ * free text, and JSON serialization does its own escaping. Build it once and share it: the
+ * configuration it describes never changes.
+ *
  * @param header the deployment, the mode and the seal settings
  * @param keys one entry per configured key, in configuration order
  * @param signers one entry per configured signer, in configuration order
@@ -42,24 +48,25 @@ public record ConfigurationSummary(
   public static final int MAX_DESCRIPTION_LENGTH = 256;
 
   /**
-   * Copies the lists.
+   * Checks every part and copies the lists.
    *
    * @param header the deployment, the mode and the seal settings
    * @param keys one entry per configured key, in configuration order
    * @param signers one entry per configured signer, in configuration order
    * @param restrictions the allow and forbid lists
+   * @throws NullPointerException naming the part that is {@code null}
    */
   public ConfigurationSummary {
-    keys = List.copyOf(keys);
-    signers = List.copyOf(signers);
+    Objects.requireNonNull(header, "header");
+    keys = List.copyOf(Objects.requireNonNull(keys, "keys"));
+    signers = List.copyOf(Objects.requireNonNull(signers, "signers"));
+    Objects.requireNonNull(restrictions, "restrictions");
   }
 
   /**
    * The deployment, the mode and the seal settings.
    *
-   * @param deployment the deployment name, escaped so that it is one visible line ({@code \}{@code
-   *     uXXXX} for a control, format or separator character other than a space, and every backslash
-   *     doubled); empty when none is set
+   * @param deployment the deployment name, raw; empty when none is set
    * @param mode {@code sealing} or {@code open-only}
    * @param cipher the data cipher id for new envelopes; {@code null} when open-only
    * @param frameSize the frame size for new envelopes; {@code null} when open-only
@@ -74,9 +81,9 @@ public record ConfigurationSummary(
    *     decrypt-only} or {@code forbidden}
    * @param alg the key algorithm id
    * @param signatures the signature policy in force: {@code required} or {@code optional}
-   * @param description what the key's wrapper reports, cut to {@value
-   *     ConfigurationSummary#MAX_DESCRIPTION_LENGTH} code points and then escaped as {@code
-   *     deployment} is; empty when it reports nothing, and {@code null} when asking it failed
+   * @param description what the key's wrapper reports, raw but cut to its first {@value
+   *     ConfigurationSummary#MAX_DESCRIPTION_LENGTH} code points; empty when it reports nothing,
+   *     and {@code null} when asking it failed
    */
   public record Key(String name, String role, String alg, String signatures, String description) {}
 
@@ -108,19 +115,20 @@ public record ConfigurationSummary(
       List<String> forbidSigners) {
 
     /**
-     * Copies the lists.
+     * Checks and copies the lists.
      *
      * @param allowCiphers the add-on data ciphers allowed
      * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
      * @param forbidAlgs the forbidden key and signature algorithm ids
      * @param forbidCiphers the forbidden data cipher ids
      * @param forbidSigners the forbidden signer ids
+     * @throws NullPointerException naming the list that is {@code null}
      */
     public Restrictions {
-      allowCiphers = List.copyOf(allowCiphers);
-      forbidAlgs = List.copyOf(forbidAlgs);
-      forbidCiphers = List.copyOf(forbidCiphers);
-      forbidSigners = List.copyOf(forbidSigners);
+      allowCiphers = List.copyOf(Objects.requireNonNull(allowCiphers, "allowCiphers"));
+      forbidAlgs = List.copyOf(Objects.requireNonNull(forbidAlgs, "forbidAlgs"));
+      forbidCiphers = List.copyOf(Objects.requireNonNull(forbidCiphers, "forbidCiphers"));
+      forbidSigners = List.copyOf(Objects.requireNonNull(forbidSigners, "forbidSigners"));
     }
   }
 }
