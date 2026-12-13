@@ -1,0 +1,110 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.example.cli;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.example.cli.Setup.Retirement;
+
+/**
+ * The session setup, kept in the data directory so the next session starts where this one ended.
+ */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class WorkspaceTest {
+
+  @TempDir Path dir;
+
+  @Test
+  void a_fresh_directory_starts_on_the_local_key_and_says_nothing()
+      throws IOException, GeneralSecurityException {
+    Workspace ws = Workspace.open(dir);
+
+    assertThat(ws.setup()).isEqualTo(Setup.START);
+    assertThat(ws.notice()).isEmpty();
+    assertThat(dir.resolve(Workspace.SETUP_FILE)).doesNotExist();
+  }
+
+  @Test
+  void every_change_is_kept_for_the_next_session() throws IOException, GeneralSecurityException {
+    Setup changed =
+        Setup.START
+            .withSignScheme(Optional.of("ML-DSA-65"))
+            .withSealAlg("ML-KEM-768")
+            .withCipher("ChaCha20-Poly1305")
+            .retire("LOCAL-HKDF-SHA256", Retirement.DECRYPT_ONLY)
+            .retire("ML-KEM-1024", Retirement.FORBIDDEN);
+    Workspace.open(dir).apply(changed);
+
+    Workspace next = Workspace.open(dir);
+
+    assertThat(next.setup()).isEqualTo(changed);
+    assertThat(next.notice())
+        .hasValueSatisfying(notice ->
+            assertThat(notice)
+                .contains("resuming from setup.properties")
+                .contains("ML-KEM-768 + ChaCha20-Poly1305 + ML-DSA-65"));
+    assertThat(Files.readString(dir.resolve(Workspace.SETUP_FILE), UTF_8))
+        .doesNotContain("secret")
+        .doesNotContain("private");
+  }
+
+  @Test
+  void the_starting_setup_needs_no_notice() throws IOException, GeneralSecurityException {
+    Workspace ws = Workspace.open(dir);
+    ws.apply(Setup.START.withCipher("ChaCha20-Poly1305"));
+    ws.apply(Setup.START);
+
+    assertThat(Workspace.open(dir).notice()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "seal=RSA-2048",
+        "cipher=DES",
+        "sign=Ed25519",
+        "retired.ML-KEM-1024=GONE",
+        "retired.RSA-2048=FORBIDDEN",
+        "seal=ML-KEM-768",
+        "seal=ML-KEM-1024\\nsign=ML-DSA-65\\nretired.ML-KEM-1024=FORBIDDEN"
+      })
+  void a_setup_that_cannot_be_used_is_set_aside_for_the_start(String entries)
+      throws IOException, GeneralSecurityException {
+    Workspace.open(dir);
+    Files.writeString(dir.resolve(Workspace.SETUP_FILE), entries.replace("\\n", "\n"), UTF_8);
+
+    Workspace ws = Workspace.open(dir);
+
+    assertThat(ws.setup()).isEqualTo(Setup.START);
+    assertThat(ws.notice())
+        .hasValueSatisfying(notice ->
+            assertThat(notice)
+                .contains("setup.properties could not be used")
+                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+  }
+}

@@ -37,6 +37,7 @@ final class InventoryCommands {
 
   private static final String RECORDS = "records";
   private static final String NONE = "none";
+  private static final String KIND = "kind";
 
   private final Workspace ws;
   private final PrintWriter out;
@@ -100,7 +101,7 @@ final class InventoryCommands {
     out.println();
 
     var keys = new ArrayList<List<String>>();
-    keys.add(List.of("key algorithm", "role", "signatures", RECORDS, "quantum"));
+    keys.add(List.of("key algorithm", "role", "signatures", RECORDS, KIND));
     for (Key key : summary.keys()) {
       keys.add(
           List.of(
@@ -114,7 +115,7 @@ final class InventoryCommands {
     out.println();
 
     var ciphers = new ArrayList<List<String>>();
-    ciphers.add(List.of("data cipher", "role", RECORDS, "quantum"));
+    ciphers.add(List.of("data cipher", "role", RECORDS, KIND));
     for (String cipher : ciphers(summary)) {
       ciphers.add(
           List.of(
@@ -127,7 +128,7 @@ final class InventoryCommands {
     out.println();
 
     var schemes = new ArrayList<List<String>>();
-    schemes.add(List.of("signature scheme", "role", RECORDS, "quantum"));
+    schemes.add(List.of("signature scheme", "role", RECORDS, KIND));
     for (Signer signer : summary.signers()) {
       schemes.add(
           List.of(
@@ -152,6 +153,7 @@ final class InventoryCommands {
             + ", "
             + AlgorithmFacts.HMAC_SHA256
             + " and the key layer's AES-256-GCM are part of the format, in every envelope");
+    inventory.uncounted().ifPresent(line -> out.println(paint.yellow("  " + line)));
   }
 
   /** The built-in ciphers, then the add-ons allowed and the seal cipher if it is neither. */

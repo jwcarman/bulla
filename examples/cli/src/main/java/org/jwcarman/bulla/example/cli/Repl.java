@@ -16,16 +16,18 @@
 package org.jwcarman.bulla.example.cli;
 
 import java.io.PrintWriter;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.jline.reader.Candidate;
 import org.jline.reader.Completer;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
+import org.jline.reader.ParsedLine;
 import org.jline.reader.UserInterruptException;
 import org.jline.reader.impl.DefaultParser;
-import org.jline.reader.impl.completer.AggregateCompleter;
-import org.jline.reader.impl.completer.ArgumentCompleter;
-import org.jline.reader.impl.completer.NullCompleter;
-import org.jline.reader.impl.completer.StringsCompleter;
 import org.jline.terminal.Terminal;
 
 /**
@@ -43,21 +45,30 @@ final class Repl {
   static void run(Shell shell, Terminal terminal, Paint paint) {
     PrintWriter out = terminal.writer();
     LineReader reader = reader(shell, terminal);
-    out.println(BANNER);
-    out.println();
-    while (true) {
-      String line;
-      try {
-        line = reader.readLine(prompt(shell, paint));
-      } catch (UserInterruptException _) {
-        continue;
-      } catch (EndOfFileException _) {
-        return;
-      }
-      if (!shell.execute(line)) {
-        return;
-      }
+    greet(out, shell, BANNER);
+    Optional<String> line = next(reader, prompt(shell, paint));
+    while (line.isPresent() && shell.execute(line.get())) {
       out.println();
+      line = next(reader, prompt(shell, paint));
+    }
+  }
+
+  /** The banner, the workspace's notice if it has one, and a blank line. */
+  static void greet(PrintWriter out, Shell shell, String banner) {
+    out.println(banner);
+    shell.notice().ifPresent(notice -> out.println("  " + notice));
+    out.println();
+    out.flush();
+  }
+
+  /** The next line typed; blank if Ctrl-C abandoned it, empty at the end of input. */
+  private static Optional<String> next(LineReader reader, String prompt) {
+    try {
+      return Optional.of(reader.readLine(prompt));
+    } catch (UserInterruptException _) {
+      return Optional.of("");
+    } catch (EndOfFileException _) {
+      return Optional.empty();
     }
   }
 
@@ -66,32 +77,50 @@ final class Repl {
     return "[" + paint.bold(shell.promptLabel()) + "] > ";
   }
 
-  static LineReader reader(Shell shell, Terminal terminal) {
-    return LineReaderBuilder.builder()
-        .terminal(terminal)
-        .completer(completer(shell))
-        // What follows write is taken as typed: quotes, backslashes and ! mean nothing special.
-        .parser(new DefaultParser().quoteChars(new char[0]).escapeChars(new char[0]))
-        .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
-        .build();
+  /**
+   * What follows a command is taken as typed: no quotes, escapes or history expansion, so text
+   * given to {@code write} is sealed exactly.
+   */
+  private static LineReader reader(Shell shell, Terminal terminal) {
+    var parser = new DefaultParser();
+    parser.setQuoteChars(new char[0]);
+    parser.setEscapeChars(new char[0]);
+    LineReader reader =
+        LineReaderBuilder.builder()
+            .appName("bulla")
+            .terminal(terminal)
+            .parser(parser)
+            .completer(new Completion(shell))
+            .build();
+    reader.setOpt(LineReader.Option.DISABLE_EVENT_EXPANSION);
+    return reader;
   }
 
-  private static Completer completer(Shell shell) {
-    return new AggregateCompleter(
-        new ArgumentCompleter(new StringsCompleter(Shell.COMMANDS), NullCompleter.INSTANCE),
-        argument("use", new StringsCompleter(shell::useChoices)),
-        argument("sign", new StringsCompleter(shell::signChoices)),
-        argument("show", new StringsCompleter(shell::recordIds)),
-        argument("attest", new StringsCompleter(shell::recordIds)),
-        new ArgumentCompleter(
-            new StringsCompleter("retire"),
-            new StringsCompleter(shell::keyAlgs),
-            new StringsCompleter(RetireCommand.FORCE),
-            NullCompleter.INSTANCE),
-        argument("enable", new StringsCompleter(shell::keyAlgs)));
-  }
+  /**
+   * Completes the command in the first word, and in the second what that command takes: an
+   * algorithm, a cipher, a scheme or a record id. {@code retire} also takes {@code --force} third.
+   */
+  private record Completion(Shell shell) implements Completer {
 
-  private static Completer argument(String command, Completer completer) {
-    return new ArgumentCompleter(new StringsCompleter(command), completer, NullCompleter.INSTANCE);
+    @Override
+    public void complete(LineReader reader, ParsedLine line, List<Candidate> candidates) {
+      Map<String, Supplier<List<String>>> second =
+          Map.of(
+              "use", shell::useChoices,
+              "sign", shell::signChoices,
+              "show", shell::recordIds,
+              "attest", shell::recordIds,
+              "retire", shell::keyAlgs,
+              "enable", shell::keyAlgs);
+      List<String> words = line.words();
+      List<String> offered =
+          switch (line.wordIndex()) {
+            case 0 -> Shell.COMMANDS;
+            case 1 -> second.getOrDefault(words.getFirst(), List::of).get();
+            case 2 -> words.getFirst().equals("retire") ? List.of(RetireCommand.FORCE) : List.of();
+            default -> List.of();
+          };
+      offered.forEach(word -> candidates.add(new Candidate(word)));
+    }
   }
 }

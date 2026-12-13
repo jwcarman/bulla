@@ -83,8 +83,26 @@ final class DemoKeys {
   /** The JDK's X.509 encoding of an ML-KEM or ML-DSA public key: this prefix, then the raw key. */
   private static final int SPKI_PREFIX = 22;
 
-  /** A local master key, and an ML-DSA seed (the last bytes of the JDK's PKCS#8 encoding). */
+  /** A local master key, and an ML-DSA seed. */
   private static final int SECRET_LENGTH = 32;
+
+  /**
+   * The DER that starts the seed-only PKCS#8 encoding of an ML-DSA private key (RFC 9881): a
+   * version, the algorithm identifier with the last byte of its OID left out (it names the
+   * parameter set), then the 32-byte seed as {@code [0] IMPLICIT OCTET STRING}. The parameter set's
+   * byte goes at {@link #OID_LAST}.
+   */
+  private static final byte[] SEED_FORM =
+      HexFormat.of().parseHex("3034020100300b060960864801650304030004228020");
+
+  private static final int OID_LAST = 17;
+
+  /** The last byte of each ML-DSA OID, 2.16.840.1.101.3.4.3.17 to .19. */
+  private static final Map<String, Byte> OID_LAST_BYTE =
+      Map.of(
+          SignatureSchemes.ML_DSA_44, (byte) 0x11,
+          SignatureSchemes.ML_DSA_65, (byte) 0x12,
+          SignatureSchemes.ML_DSA_87, (byte) 0x13);
 
   private static final int KID_SUFFIX_BYTES = 3;
 
@@ -111,6 +129,11 @@ final class DemoKeys {
   /** Reads the keys from {@code dir}, generating them first if they are not there yet. */
   static DemoKeys loadOrGenerate(Path dir) throws IOException, GeneralSecurityException {
     Files.createDirectories(dir);
+    Path ignore = dir.resolve(".gitignore");
+    if (Files.notExists(ignore)) {
+      // Wherever the data directory is, git never picks up the keys or the records.
+      Files.writeString(ignore, "*\n", UTF_8);
+    }
     Path file = dir.resolve(FILE);
     if (Files.notExists(file)) {
       write(file, generate());
@@ -171,13 +194,11 @@ final class DemoKeys {
     for (var signer : SIGNERS.entrySet()) {
       String name = signer.getKey();
       KeyPair pair = KeyPairGenerator.getInstance(signer.getValue()).generateKeyPair();
-      byte[] pkcs8 = pair.getPrivate().getEncoded();
       out.put(name + SID, "writer-" + name.substring("dsa".length()) + "-" + suffix());
       out.put(name + PUBLIC_KEY, base64.encodeToString(raw(pair)));
       out.put(
           name + PRIVATE_KEY,
-          base64.encodeToString(
-              Arrays.copyOfRange(pkcs8, pkcs8.length - SECRET_LENGTH, pkcs8.length)));
+          base64.encodeToString(seed(pair.getPrivate().getEncoded(), signer.getValue())));
     }
     return out;
   }
@@ -241,6 +262,24 @@ final class DemoKeys {
     return supportedViews.contains("posix")
         ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(OWNER_ONLY)}
         : new FileAttribute<?>[0];
+  }
+
+  /**
+   * The 32-byte seed in an ML-DSA private key's PKCS#8 encoding, which Bulla takes as the signer's
+   * private key. The encoding is checked byte for byte against the seed-only form, so a JDK that
+   * encodes the key another way fails here, plainly, rather than handing Bulla the wrong bytes.
+   */
+  static byte[] seed(byte[] pkcs8, String scheme) throws GeneralSecurityException {
+    byte[] expected = SEED_FORM.clone();
+    expected[OID_LAST] = OID_LAST_BYTE.get(scheme);
+    boolean seedForm =
+        pkcs8.length == expected.length + SECRET_LENGTH
+            && Arrays.equals(pkcs8, 0, expected.length, expected, 0, expected.length);
+    if (!seedForm) {
+      throw new GeneralSecurityException(
+          "this JDK's " + scheme + " private key is not the seed-only PKCS#8 form (RFC 9881)");
+    }
+    return Arrays.copyOfRange(pkcs8, expected.length, pkcs8.length);
   }
 
   /** The raw FIPS 203 / FIPS 204 public key. */

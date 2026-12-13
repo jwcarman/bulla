@@ -97,4 +97,9 @@ final class Text {
     }
     return out.toString().stripTrailing();
   }
+
+  /** {@code it} for one, {@code them} for any other number. */
+  static String them(long n) {
+    return n == 1 ? "it" : "them";
+  }
 }

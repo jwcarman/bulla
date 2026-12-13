@@ -84,9 +84,10 @@ other examples, it is built and tested with Bulla but never published.
 
 [`examples/cli`](https://github.com/jwcarman/bulla/tree/main/examples/cli) is an interactive
 command line, plain Java with no framework, that tells the crypto-agility story on real
-Bulla envelopes: start on one key, move new data to post-quantum by changing one setting,
-keep reading everything written before, bring old records forward, retire the old key
-without stranding anything, and take an inventory. From the repository root:
+Bulla envelopes: start on a local symmetric key, move new data to ML-KEM by changing one
+setting (so a writer needs only a public key, from an asymmetric algorithm that is also
+post-quantum), keep reading everything written before, bring old records forward, retire the
+old key without stranding anything, and take an inventory. From the repository root:
 
 ```bash
 ./mvnw -B install -DskipTests
@@ -100,23 +101,26 @@ Tab completes commands and their arguments. The commands:
   until there is a signer, and the CLI shows the refusal.
 - **`write`, `read`, `list` and `show`** seal records under `Context.of("record", id)`,
   open them, and read their headers without a key: `show` draws one field by field, with a
-  classical or post-quantum badge on each key slot, and `list` reports each record's
+  `symmetric`, `post-quantum` or `classical` badge on each key slot (the 256-bit local key
+  is symmetric, and quantum-safe), and `list` reports each record's
   staleness (see [Key rotation](concepts/key-rotation.md)).
 - **`refresh`** applies the fix each stale record's staleness names (rewrap, reencrypt or
   resign). An unsigned record needs [`attest`](operations.md#attest) first: a signature on
-  your word, with a reason that goes to the audit log.
+  your word, with a reason that goes to the audit log, shown on screen. A signed record
+  needs a signer, since Bulla re-signs what it moves.
 - **`retire <alg>`** opens every record under the configuration that forbids the algorithm
   before forbidding it, and makes it `decrypt-only` instead while records still need it,
   naming them; `--force` forbids it anyway. `enable` brings it back.
 - **`keys`, `algorithms` and `cbom`** report what is in use from
   `Bulla.configurationSummary()` and the stored headers; `cbom` writes a CycloneDX 1.6
   cryptographic bill of materials.
-- **`seal-file` and `open-file`** stream a file of any size in constant memory.
+- **`seal-file` and `open-file`** stream a file of any size in constant memory, through a
+  temporary file moved into place only when it is complete.
 
 `--script examples/cli/docs/walkthrough.demo` plays the talk's walkthrough back, a command
 per key press, typing each one out at the same prompt (`DEMO_TYPING=0` turns typing off).
-The keys are generated into a git-ignored `examples/cli/data/`, marked DEV ONLY, and never
-printed; a real deployment keeps them in a KMS or secrets manager
+The setup is kept between sessions in `data/setup.properties`. The keys are generated into
+a git-ignored `examples/cli/data/`, marked DEV ONLY, and never printed; a real deployment keeps them in a KMS or secrets manager
 ([Where secrets live](secrets.md)). Bulla has no RSA, classical ECDH or HQC wrapping, so the
 story starts at a local key, and X-Wing arrives in 0.2.0. Like the Spring Boot example, it
 is built and tested with Bulla but never published.

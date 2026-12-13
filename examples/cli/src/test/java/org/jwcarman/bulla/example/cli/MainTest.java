@@ -17,7 +17,6 @@ package org.jwcarman.bulla.example.cli;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,6 +24,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.jline.terminal.Terminal;
@@ -41,10 +41,24 @@ class MainTest {
   private static final Map<String, String> NO_TYPING = Map.of("DEMO_TYPING", "0");
 
   @TempDir Path dir;
+  private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+  private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+  private int status;
+
+  private int run(Path data, String... args) throws IOException, GeneralSecurityException {
+    stdout.reset();
+    stderr.reset();
+    return Main.run(
+        args,
+        data,
+        () -> null,
+        NO_TYPING,
+        new PrintStream(stdout, true, UTF_8),
+        new PrintStream(stderr, true, UTF_8));
+  }
 
   private String single(String... args) throws IOException, GeneralSecurityException {
-    var stdout = new ByteArrayOutputStream();
-    Main.run(args, dir, () -> null, Map.of(), new PrintStream(stdout, true, UTF_8));
+    status = run(dir, args);
     return stdout.toString(UTF_8);
   }
 
@@ -56,6 +70,15 @@ class MainTest {
       String out = single("write", "hello", "world");
 
       assertThat(out).contains("sealed record-0001").doesNotContain("\u001b[");
+      assertThat(status).isZero();
+    }
+
+    @Test
+    void exits_non_zero_when_the_command_fails() throws IOException, GeneralSecurityException {
+      String out = single("show", "record-0042");
+
+      assertThat(out).contains("no record record-0042");
+      assertThat(status).isEqualTo(Main.FAILED);
     }
 
     @Test
@@ -84,7 +107,7 @@ class MainTest {
       String[] args = {"--script", script.toString()};
 
       try (var terminal = TestTerminal.xterm(List.of(" ", " "))) {
-        Main.run(args, dir.resolve("data"), terminal::terminal, NO_TYPING, System.out);
+        Main.run(args, dir.resolve("data"), terminal::terminal, NO_TYPING, System.out, System.err);
 
         assertThat(terminal.text()).contains("> write one").contains("sealed record-0001");
         assertThat(terminal.screen()).contains("\u001b[1mLOCAL-HKDF-SHA256");
@@ -92,20 +115,25 @@ class MainTest {
     }
 
     @Test
-    void needs_the_script_file() {
-      String[] args = {"--script"};
+    void needs_exactly_one_script_file_and_stops_before_making_any_keys()
+        throws IOException, GeneralSecurityException {
+      Path data = dir.resolve("data");
 
-      assertThatThrownBy(() -> Main.run(args, dir, () -> null, NO_TYPING, System.out))
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessage("usage: --script <file>");
+      assertThat(run(data, "--script")).isEqualTo(Main.USAGE);
+      assertThat(stderr.toString(UTF_8)).contains("usage: --script <file>");
+      assertThat(run(data, "--script", "a", "b")).isEqualTo(Main.USAGE);
+      assertThat(data).doesNotExist();
     }
 
     @Test
-    void takes_only_the_script_file() {
-      String[] args = {"--script", "a", "b"};
+    void refuses_a_script_that_is_not_there_before_making_any_keys()
+        throws IOException, GeneralSecurityException {
+      Path data = dir.resolve("data");
 
-      assertThatThrownBy(() -> Main.run(args, dir, () -> null, NO_TYPING, System.out))
-          .isInstanceOf(IllegalArgumentException.class);
+      assertThat(run(data, "--script", dir.resolve("missing.demo").toString()))
+          .isEqualTo(Main.USAGE);
+      assertThat(stderr.toString(UTF_8)).contains("no script at ").contains("missing.demo");
+      assertThat(data).doesNotExist();
     }
   }
 
@@ -115,7 +143,7 @@ class MainTest {
     @Test
     void starts_the_prompt() throws IOException, GeneralSecurityException {
       try (var terminal = TestTerminal.xterm(List.of("write hi\n", "exit\n"))) {
-        Main.run(new String[0], dir, terminal::terminal, Map.of(), System.out);
+        Main.run(new String[0], dir, terminal::terminal, Map.of(), System.out, System.err);
 
         assertThat(terminal.text()).contains(Repl.BANNER).contains("sealed record-0001");
       }
@@ -143,6 +171,47 @@ class MainTest {
   }
 
   @Nested
+  class Sessions {
+
+    @Test
+    void pick_up_the_setup_the_last_one_left() throws IOException, GeneralSecurityException {
+      single("sign", "ML-DSA-65");
+      single("use", "ML-KEM-768");
+
+      try (var terminal = TestTerminal.xterm(List.of("write hi\n", "exit\n"))) {
+        Main.run(new String[0], dir, terminal::terminal, Map.of(), System.out, System.err);
+
+        assertThat(terminal.text())
+            .contains("resuming from setup.properties: new envelopes are sealed as")
+            .contains("[ML-KEM-768 + ML-DSA-65] > write hi")
+            .contains("sealed record-0001: ML-KEM-768 slot");
+      }
+    }
+
+    @Test
+    void say_nothing_about_a_fresh_start() throws IOException, GeneralSecurityException {
+      try (var terminal = TestTerminal.xterm(List.of("exit\n"))) {
+        Main.run(new String[0], dir, terminal::terminal, Map.of(), System.out, System.err);
+
+        assertThat(terminal.text()).doesNotContain("resuming");
+      }
+    }
+
+    @Test
+    void start_over_on_a_setup_file_they_cannot_use() throws IOException, GeneralSecurityException {
+      single("write", "x");
+      Files.writeString(dir.resolve(Workspace.SETUP_FILE), "seal=RSA-2048\n", UTF_8);
+
+      String out = single("use");
+
+      assertThat(out)
+          .contains("setup.properties could not be used")
+          .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned")
+          .contains("sealing with      LOCAL-HKDF-SHA256");
+    }
+  }
+
+  @Nested
   class TheDataDirectory {
 
     @Test
@@ -150,14 +219,18 @@ class MainTest {
       Path data = dir.resolve("from-property");
       String before = System.getProperty(Main.DATA_PROPERTY);
       System.setProperty(Main.DATA_PROPERTY, data.toString());
+      var exits = new ArrayList<Integer>();
       try {
         Main.main(new String[] {"write", "x"});
+        Main.main(new String[] {"show", "record-0042"}, exits::add);
+        Main.main(new String[] {"show", "record-0001"}, exits::add);
       } finally {
         restore(before);
       }
 
       assertThat(data.resolve("envelopes/record-0001.bulla")).isRegularFile();
       assertThat(data.resolve(DemoKeys.FILE)).isRegularFile();
+      assertThat(exits).containsExactly(Main.FAILED);
     }
 
     private void restore(String before) {

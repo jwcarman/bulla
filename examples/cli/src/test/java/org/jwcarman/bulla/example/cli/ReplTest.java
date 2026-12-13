@@ -63,7 +63,7 @@ class ReplTest {
     String screen = type("sign ML-DSA-65\n", "use ML-KEM-768\n", "exit\n");
 
     assertThat(screen)
-        .contains("new envelopes get a ML-KEM-768 slot")
+        .contains("new envelopes get a slot for ML-KEM-768")
         .contains("[ML-KEM-768 + ML-DSA-65] > ");
   }
 
@@ -92,6 +92,21 @@ class ReplTest {
         .contains("signed with ML-DSA-87")
         .contains("ML-KEM-1024 is forbidden")
         .contains("ML-KEM-1024 is back");
+  }
+
+  @Test
+  void offers_nothing_past_what_a_command_takes() throws IOException {
+    String screen =
+        type(
+            "write x" + TAB + "\n",
+            "enable ML-KEM-1024 x" + TAB + "\n",
+            "retire ML-KEM-1024 --force x" + TAB + "\n",
+            "exit\n");
+
+    assertThat(screen)
+        .contains("sealed record-0001")
+        .contains("no key algorithm ML-KEM-1024 x")
+        .contains("usage: retire <key algorithm> [--force]");
   }
 
   @Test

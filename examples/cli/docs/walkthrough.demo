@@ -34,7 +34,10 @@ write Patient MRN-4471, dob 1984-02-11, dx hypertension
 # to read it, and nothing is decrypted.
 show
 
-# 2. Move new data to post-quantum: change the one setting.
+# 2. Let writers seal with a public key: change the one setting to ML-KEM, an
+#    asymmetric KEM that is also post-quantum. The local key is 256-bit
+#    symmetric and already quantum-safe; the point is that a writer no longer
+#    holds the secret that opens everything.
 use ML-KEM-768
 
 # Bulla refuses: an ML-KEM key seals with a public key, so anyone holding it
@@ -44,7 +47,7 @@ use ML-KEM-768
 sign ML-DSA-65
 use ML-KEM-768
 
-# New data is post-quantum and signed. The old record still opens, under the
+# New data is sealed to the ML-KEM public key, and signed. The old record still opens, under the
 # same code: no migration window.
 write Patient MRN-4472, dob 1990-07-30, dx asthma
 read
@@ -67,8 +70,9 @@ attest record-0001 written before signing; checked against the source chart
 refresh
 list
 
-# 6. Nothing needs the local key any more, so retire it. Bulla checks every
-#    record first, and would refuse to strand one.
+# 6. Nothing needs the local key any more, so retire it. retire opens every
+#    record first: had one still needed the key, it would have made the key
+#    decrypt-only instead (it opens, never seals) and named the record.
 retire LOCAL-HKDF-SHA256
 read
 

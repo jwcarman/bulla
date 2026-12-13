@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -76,7 +77,7 @@ class CommandsTest {
     void an_ml_kem_key_is_taken_once_envelopes_are_signed() {
       String out = driver.run("sign ML-DSA-65", "use " + KEM_768);
 
-      assertThat(out).contains("new envelopes get a ML-KEM-768 slot");
+      assertThat(out).contains("new envelopes get a slot for ML-KEM-768");
       assertThat(driver.shell().promptLabel()).isEqualTo(KEM_768 + " + ML-DSA-65");
     }
 
@@ -239,7 +240,8 @@ class CommandsTest {
       assertThat(out)
           .contains("record-0001")
           .contains("record-0002")
-          .containsPattern("slot 1 +" + LOCAL + "  kid local-[0-9a-f]{6} +classical")
+          .containsPattern("slot 1 +" + LOCAL + "  kid local-[0-9a-f]{6} +symmetric")
+          .doesNotContain("classical")
           .contains("none (unsigned)");
     }
 
@@ -255,7 +257,25 @@ class CommandsTest {
       Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "not an envelope");
 
       assertThat(driver.run("show record-0001"))
-          .contains("EnvelopeOpenException: envelope could not be opened");
+          .contains("record-0001  does not open: not a well-formed envelope");
+    }
+
+    @Test
+    void show_without_an_id_draws_the_rest_when_one_record_does_not_parse() throws IOException {
+      driver.run("write one", "write two");
+      Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "not an envelope");
+
+      assertThat(driver.run("show"))
+          .contains("record-0001  does not open: not a well-formed envelope")
+          .contains("record-0002")
+          .contains("none (unsigned)");
+    }
+
+    @Test
+    void show_neutralises_an_id_it_does_not_know() {
+      assertThat(driver.run("show record-\u001b[31m"))
+          .contains("no record record-\\u001B[31m")
+          .doesNotContain("\u001b");
     }
   }
 
@@ -305,7 +325,52 @@ class CommandsTest {
 
       assertThat(out)
           .contains("record-0001  unsigned, and its new key requires signatures: attest it first")
-          .contains("1 record left as it is: Bulla never vouches");
+          .contains("1 record is left as it is: Bulla never vouches");
+    }
+
+    @Test
+    void says_which_records_are_left_in_the_plural() {
+      String out =
+          driver.run("write one", "write two", "sign ML-DSA-65", "use " + KEM_768, "refresh");
+
+      assertThat(out).contains("2 records are left as they are: Bulla never vouches");
+    }
+
+    @Test
+    void asks_for_a_signer_rather_than_an_attest_when_a_signed_record_cannot_be_resigned() {
+      String out =
+          driver.run(
+              "sign ML-DSA-65", "write one", "write two", "sign off", "use " + CHACHA, "refresh");
+
+      assertThat(out)
+          .containsPattern(
+              "record-0001  signed by writer-65-[0-9a-f]{6}, and nothing signs new envelopes:"
+                  + " Bulla will not drop its signature")
+          .contains(
+              "2 records are left as they are: Bulla re-signs what it moves, and nothing signs."
+                  + " Try: sign")
+          .doesNotContain("unsigned")
+          .doesNotContain("attest");
+      assertThat(driver.run("sign ML-DSA-65", "refresh")).contains("2 re-encrypted");
+    }
+
+    @Test
+    void reports_any_other_refusal_in_bullas_words() {
+      assertThat(RefreshCommand.blocked(true, true)).isEqualTo(RefreshCommand.Blocked.REFUSED);
+      assertThat(RefreshCommand.blocked(true, false))
+          .isEqualTo(RefreshCommand.Blocked.NEEDS_SIGNER);
+      assertThat(RefreshCommand.blocked(false, true))
+          .isEqualTo(RefreshCommand.Blocked.NEEDS_ATTEST);
+      assertThat(RefreshCommand.blocked(false, false))
+          .isEqualTo(RefreshCommand.Blocked.NEEDS_ATTEST);
+      assertThat(
+              RefreshCommand.explain(
+                  RefreshCommand.Blocked.REFUSED,
+                  Optional.empty(),
+                  new IllegalStateException("too many slots\u001b")))
+          .isEqualTo("refused by Bulla: too many slots\\u001B");
+      assertThat(RefreshCommand.advice(RefreshCommand.Blocked.REFUSED))
+          .isEqualTo("see Bulla's reasons above");
     }
 
     @Test
@@ -342,6 +407,22 @@ class CommandsTest {
     }
 
     @Test
+    void refuses_a_record_that_is_already_signed() {
+      String out = driver.run("sign ML-DSA-65", "write one", "attest record-0001 because");
+
+      assertThat(out)
+          .containsPattern("record-0001 is already signed by writer-65-[0-9a-f]{6}")
+          .contains("nothing to vouch for");
+    }
+
+    @Test
+    void says_in_help_that_it_is_for_unsigned_records_and_is_audited() {
+      assertThat(driver.run("help"))
+          .contains(
+              "attest <record> <why>   vouch for an unsigned record, on your word and audited");
+    }
+
+    @Test
     void is_refused_without_a_signer() {
       assertThat(driver.run("write one", "attest record-0001 because"))
           .contains("refused by Bulla:");
@@ -375,7 +456,13 @@ class CommandsTest {
       assertThat(out)
           .contains("2 records (record-0001, record-0002) still need " + LOCAL)
           .contains("would strand them.")
-          .contains("decrypt-only instead");
+          .contains("decrypt-only instead")
+          .contains(
+              "Run refresh to move them, then retire "
+                  + LOCAL
+                  + " again (or retire "
+                  + LOCAL
+                  + " --force to strand them).");
       assertThat(driver.run("read")).contains("2 records opened");
       assertThat(driver.run("list")).contains("decrypt only key");
     }
@@ -394,7 +481,11 @@ class CommandsTest {
     void names_a_single_stranded_record_as_it() {
       String out = driver.run("write one", "sign ML-DSA-65", "use " + KEM_768, "retire " + LOCAL);
 
-      assertThat(out).contains("1 record (record-0001)").contains("would strand it.");
+      assertThat(out)
+          .contains("1 record (record-0001)")
+          .contains("would strand it.")
+          .contains("Run refresh to move it, then retire")
+          .contains("--force to strand it).");
     }
 
     @Test
@@ -403,8 +494,23 @@ class CommandsTest {
           driver.run(
               "write one", "sign ML-DSA-65", "use " + KEM_768, "retire " + LOCAL + " --force");
 
-      assertThat(out).contains(LOCAL + " is forbidden, and that strands 1 record (record-0001)");
+      assertThat(out)
+          .contains(LOCAL + " is forbidden, and that strands 1 record (record-0001)")
+          .contains("It no longer opens. enable " + LOCAL + " brings it back.");
       assertThat(driver.run("read")).contains("record-0001  does not open");
+    }
+
+    @Test
+    void force_names_several_stranded_records_in_the_plural() {
+      String out =
+          driver.run(
+              "write one",
+              "write two",
+              "sign ML-DSA-65",
+              "use " + KEM_768,
+              "retire " + LOCAL + " --force");
+
+      assertThat(out).contains("They no longer open. enable " + LOCAL + " brings them back.");
     }
 
     @Test
@@ -455,12 +561,28 @@ class CommandsTest {
 
       assertThat(out)
           .contains("deployment bulla-cli-demo, mode sealing, cipher " + CHACHA)
-          .containsPattern(LOCAL + " +seal +optional +1 +symmetric, 256-bit key: quantum-safe")
-          .containsPattern(KEM_768 + " +open +required +0 +post-quantum, NIST category 3")
-          .containsPattern("AES-256-GCM +open +1")
+          .containsPattern("key algorithm +role +signatures +records +kind")
+          .containsPattern(LOCAL + " +seal +optional +1 +symmetric: 256-bit key, quantum-safe")
+          .containsPattern(KEM_768 + " +open +required +0 +post-quantum: NIST category 3")
+          .containsPattern("AES-256-GCM +open +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(CHACHA + " +seal +0")
-          .containsPattern("ML-DSA-87 +verify +0 +post-quantum, NIST category 5")
-          .contains("forbidden: algorithms none; ciphers none; signers none");
+          .containsPattern("ML-DSA-87 +verify +0 +post-quantum: NIST category 5")
+          .contains("forbidden: algorithms none; ciphers none; signers none")
+          .doesNotContain("classical")
+          .doesNotContain("no readable header");
+    }
+
+    @Test
+    void algorithms_says_how_many_records_it_could_not_count() throws IOException {
+      driver.run("write one", "write two", "write three");
+      Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "not an envelope");
+
+      assertThat(driver.run("algorithms"))
+          .containsPattern(LOCAL + " +seal +optional +2 ")
+          .contains("1 record has no readable header and is not counted");
+      Files.writeString(dir.resolve("envelopes/record-0002.bulla"), "not an envelope");
+      assertThat(driver.run("algorithms"))
+          .contains("2 records have no readable header and are not counted");
     }
 
     @Test
@@ -480,9 +602,19 @@ class CommandsTest {
           .contains("wrote " + dir.getFileName().resolve(CbomCommand.FILE) + " (CycloneDX 1.6)")
           .contains("cryptographic assets")
           .contains("protecting 1 stored record:")
-          .containsPattern(KEM_768 + " +1 record +post-quantum, NIST category 3")
+          .containsPattern(KEM_768 + " +1 record +post-quantum: NIST category 3")
           .containsPattern("ML-DSA-65 +1 record +post-quantum");
       assertThat(dir.resolve(CbomCommand.FILE)).isRegularFile();
+    }
+
+    @Test
+    void counts_only_the_records_it_can_read() throws IOException {
+      driver.run("write one", "write two");
+      Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "not an envelope");
+
+      assertThat(driver.run("cbom"))
+          .contains("protecting 1 stored record:")
+          .contains("1 record has no readable header and is not counted");
     }
 
     @Test
@@ -516,6 +648,23 @@ class CommandsTest {
     void a_blank_line_does_nothing() {
       assertThat(driver.shell().execute("   ")).isTrue();
       assertThat(driver.transcript()).isEmpty();
+    }
+
+    @Test
+    void a_failure_that_is_not_bullas_is_not_called_a_refusal_by_bulla() {
+      String out = driver.run("seal-file in\u0000valid out");
+
+      assertThat(out).contains("InvalidPathException").doesNotContain("refused by Bulla");
+      assertThat(driver.shell().failed()).isTrue();
+      driver.run("help");
+      assertThat(driver.shell().failed()).isFalse();
+    }
+
+    @Test
+    void a_usage_error_counts_as_a_failure() {
+      driver.run("write");
+
+      assertThat(driver.shell().failed()).isTrue();
     }
 
     @Test

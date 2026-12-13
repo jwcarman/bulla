@@ -45,12 +45,15 @@ class WalkthroughTest {
   static void playTheWalkthrough() throws IOException, GeneralSecurityException {
     List<String> commands = ScriptedRepl.commands(SCRIPT);
     try (var terminal = TestTerminal.xterm(Collections.nCopies(commands.size(), " "))) {
-      Main.run(
-          new String[] {"--script", SCRIPT.toString()},
-          dir,
-          terminal::terminal,
-          Map.of("DEMO_TYPING", "0"),
-          System.out);
+      int status =
+          Main.run(
+              new String[] {"--script", SCRIPT.toString()},
+              dir,
+              terminal::terminal,
+              Map.of("DEMO_TYPING", "0"),
+              System.out,
+              System.err);
+      assertThat(status).isZero();
       screen = terminal.text();
     }
   }
@@ -68,7 +71,7 @@ class WalkthroughTest {
         .contains("[LOCAL-HKDF-SHA256] > use ML-KEM-768")
         .contains("refused by Bulla: seal.signer must be set")
         .contains("[LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768")
-        .contains("new envelopes get a ML-KEM-768 slot");
+        .contains("new envelopes get a slot for ML-KEM-768");
   }
 
   @Test
@@ -115,9 +118,7 @@ class WalkthroughTest {
 
   @Test
   void never_shows_a_byte_of_any_key() throws IOException {
-    for (String secret : KeyFile.secrets(dir)) {
-      assertThat(screen).doesNotContain(secret);
-    }
+    assertThat(KeyFile.leaks(dir, screen)).isEmpty();
   }
 
   @Test

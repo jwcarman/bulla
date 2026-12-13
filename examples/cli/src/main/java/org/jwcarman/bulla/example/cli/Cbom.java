@@ -16,12 +16,12 @@
 package org.jwcarman.bulla.example.cli;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -35,7 +35,6 @@ import org.jwcarman.bulla.example.cli.CycloneDx.Bom;
 import org.jwcarman.bulla.example.cli.CycloneDx.Component;
 import org.jwcarman.bulla.example.cli.CycloneDx.CryptoProperties;
 import org.jwcarman.bulla.example.cli.CycloneDx.Dependency;
-import org.jwcarman.bulla.example.cli.CycloneDx.Metadata;
 import org.jwcarman.bulla.example.cli.CycloneDx.Property;
 import org.jwcarman.bulla.example.cli.CycloneDx.RelatedCryptoMaterialProperties;
 import org.jwcarman.bulla.example.cli.CycloneDx.Tools;
@@ -43,22 +42,36 @@ import org.jwcarman.bulla.example.cli.CycloneDx.Tools;
 /**
  * Builds the CBOM: every algorithm the configuration uses or a stored header names, every key and
  * signer (from {@code Bulla.configurationSummary()}, so no secret and public keys only as
- * fingerprints), and the store of envelopes, with dependencies between them. Properties in the
- * {@code bulla:} namespace carry what the schema has no field for: how each is used, its role, and
- * how many stored records use it.
+ * fingerprints), the store of envelopes, and {@code bulla-core}, the library that implements the
+ * algorithms. Properties in the {@code bulla:} namespace carry what the schema has no field for:
+ * how each algorithm is used, what kind it is, each key's role, and how many readable stored
+ * records use each.
+ *
+ * <p>The dependency graph reads: the application depends on the envelopes and on {@code
+ * bulla-core}; {@code bulla-core} provides the algorithms; the envelopes depend on the keys,
+ * signers and algorithms their headers name; each key and signer depends on its algorithm.
  */
 final class Cbom {
 
   static final String APPLICATION = "application";
   static final String ENVELOPES = "envelopes";
+  static final String BULLA_CORE = "bulla-core";
 
+  /** Bulla's version, which this example is built and released with. */
+  static final String VERSION =
+      ResourceBundle.getBundle("org.jwcarman.bulla.example.cli.version").getString("version");
+
+  private static final String GROUP = "org.jwcarman.bulla";
   private static final String ALGORITHM = "algorithm:";
   private static final String KEY = "key:";
   private static final String SIGNER = "signer:";
   private static final String USE = "bulla:use";
+  private static final String KIND = "bulla:kind";
   private static final String ROLE = "bulla:role";
   private static final String RECORDS = "bulla:records";
+  private static final String FORMAT = "format";
   private static final String DATA = "data";
+  private static final String RELATED = "related-crypto-material";
 
   private Cbom() {}
 
@@ -71,6 +84,8 @@ final class Cbom {
       UUID serialNumber) {
     Map<String, Set<String>> uses = uses(summary, inventory);
     var components = new ArrayList<Component>();
+    components.add(
+        Component.software("library", BULLA_CORE, GROUP, BULLA_CORE, VERSION, purl(BULLA_CORE)));
     uses.forEach((alg, use) -> components.add(algorithm(alg, use, inventory)));
     summary.keys().forEach(key -> components.add(key(key, kid(keys, key), inventory)));
     summary.signers().forEach(signer -> components.add(signer(signer, inventory)));
@@ -80,35 +95,23 @@ final class Cbom {
             ENVELOPES,
             null,
             "stored envelopes",
+            null,
             Text.count(inventory.records(), "record") + " sealed with Bulla",
             null,
-            List.of(new Property(RECORDS, String.valueOf(inventory.records())))));
-    return new Bom(
-        CycloneDx.SCHEMA,
-        "CycloneDX",
-        CycloneDx.SPEC_VERSION,
-        "urn:uuid:" + serialNumber,
-        1,
-        new Metadata(
-            now.truncatedTo(ChronoUnit.SECONDS).toString(),
-            new Tools(
-                List.of(
-                    new Component(
-                        "library",
-                        null,
-                        "org.jwcarman.bulla",
-                        "bulla-core",
-                        null,
-                        null,
-                        List.of()))),
-            new Component(
-                "application",
-                APPLICATION,
-                null,
-                Workspace.DEPLOYMENT,
-                "the Bulla CLI example",
-                null,
-                List.of())),
+            null,
+            List.of(
+                new Property(RECORDS, String.valueOf(inventory.readable())),
+                new Property("bulla:unreadable", String.valueOf(inventory.unreadable())))));
+    var tool =
+        Component.software(
+            APPLICATION, null, GROUP, "bulla-example-cli", VERSION, purl("bulla-example-cli"));
+    var subject =
+        Component.software(APPLICATION, APPLICATION, null, Workspace.DEPLOYMENT, null, null);
+    return Bom.of(
+        serialNumber,
+        now,
+        new Tools(List.of(tool)),
+        subject,
         components,
         dependencies(summary, inventory, keys, uses.keySet()));
   }
@@ -126,7 +129,7 @@ final class Cbom {
     summary.signers().forEach(signer -> use(uses, signer.alg(), "signature"));
     inventory.schemes().keySet().forEach(scheme -> use(uses, scheme, "signature"));
     Stream.of(Ciphers.AES_256_GCM, AlgorithmFacts.HKDF_SHA256, AlgorithmFacts.HMAC_SHA256)
-        .forEach(alg -> use(uses, alg, "format"));
+        .forEach(alg -> use(uses, alg, FORMAT));
     return uses;
   }
 
@@ -138,11 +141,12 @@ final class Cbom {
     AlgorithmFacts facts = AlgorithmFacts.of(alg);
     var properties = new ArrayList<Property>();
     uses.forEach(use -> properties.add(new Property(USE, use)));
-    properties.add(new Property(RECORDS, String.valueOf(inventory.using(alg))));
-    return new Component(
-        CycloneDx.CRYPTOGRAPHIC_ASSET,
+    properties.add(new Property(KIND, facts.badge()));
+    // What the format itself uses is in every readable envelope, whatever its header names.
+    int records = uses.contains(FORMAT) ? inventory.readable() : inventory.using(alg);
+    properties.add(new Property(RECORDS, String.valueOf(records)));
+    return Component.asset(
         ALGORITHM + alg,
-        null,
         alg,
         null,
         new CryptoProperties(
@@ -161,14 +165,12 @@ final class Cbom {
 
   private static Component key(Key key, String kid, Inventory inventory) {
     String type = AlgorithmFacts.of(key.alg()).postQuantum() ? "private-key" : "secret-key";
-    return new Component(
-        CycloneDx.CRYPTOGRAPHIC_ASSET,
+    return Component.asset(
         KEY + key.name(),
-        null,
         key.name(),
         key.description(),
         new CryptoProperties(
-            "related-crypto-material",
+            RELATED,
             null,
             new RelatedCryptoMaterialProperties(
                 type, kid, state(key.role()), ALGORITHM + key.alg()),
@@ -179,14 +181,12 @@ final class Cbom {
   }
 
   private static Component signer(Signer signer, Inventory inventory) {
-    return new Component(
-        CycloneDx.CRYPTOGRAPHIC_ASSET,
+    return Component.asset(
         SIGNER + signer.name(),
-        null,
         signer.name(),
         "signer id " + signer.sid() + ", public-key " + signer.publicKey(),
         new CryptoProperties(
-            "related-crypto-material",
+            RELATED,
             null,
             new RelatedCryptoMaterialProperties(
                 "private-key", signer.sid(), state(signer.role()), ALGORITHM + signer.alg()),
@@ -211,11 +211,12 @@ final class Cbom {
 
   private static List<Dependency> dependencies(
       ConfigurationSummary summary, Inventory inventory, DemoKeys keys, Set<String> algs) {
-    var dependencies = new ArrayList<Dependency>();
-    var everything = new ArrayList<String>();
-    everything.add(ENVELOPES);
-    algs.forEach(alg -> everything.add(ALGORITHM + alg));
-    dependencies.add(new Dependency(APPLICATION, everything));
+    var graph = new ArrayList<Dependency>();
+    graph.add(Dependency.on(APPLICATION, List.of(ENVELOPES, BULLA_CORE)));
+
+    List<String> implemented =
+        algs.stream().filter(AlgorithmFacts::known).map(alg -> ALGORITHM + alg).toList();
+    graph.add(new Dependency(BULLA_CORE, List.of(), implemented));
 
     var stored = new ArrayList<String>();
     Stream.of(inventory.keyAlgs(), inventory.ciphers(), inventory.schemes())
@@ -227,23 +228,21 @@ final class Cbom {
     summary.signers().stream()
         .filter(signer -> inventory.signedBy(signer.sid()) > 0)
         .forEach(signer -> stored.add(SIGNER + signer.name()));
-    dependencies.add(new Dependency(ENVELOPES, stored));
+    graph.add(Dependency.on(ENVELOPES, stored));
 
-    for (String alg : algs) {
-      var material = new ArrayList<String>();
-      summary.keys().stream()
-          .filter(key -> key.alg().equals(alg))
-          .forEach(key -> material.add(KEY + key.name()));
-      summary.signers().stream()
-          .filter(signer -> signer.alg().equals(alg))
-          .forEach(signer -> material.add(SIGNER + signer.name()));
-      dependencies.add(new Dependency(ALGORITHM + alg, material));
-    }
-    summary.keys().forEach(key -> dependencies.add(new Dependency(KEY + key.name(), List.of())));
+    summary
+        .keys()
+        .forEach(key -> graph.add(Dependency.on(KEY + key.name(), List.of(ALGORITHM + key.alg()))));
     summary
         .signers()
-        .forEach(signer -> dependencies.add(new Dependency(SIGNER + signer.name(), List.of())));
-    return dependencies;
+        .forEach(signer ->
+            graph.add(Dependency.on(SIGNER + signer.name(), List.of(ALGORITHM + signer.alg()))));
+    algs.forEach(alg -> graph.add(Dependency.on(ALGORITHM + alg, List.of())));
+    return graph;
+  }
+
+  private static String purl(String artifact) {
+    return "pkg:maven/" + GROUP + "/" + artifact + "@" + VERSION;
   }
 
   private static String kid(DemoKeys keys, Key key) {

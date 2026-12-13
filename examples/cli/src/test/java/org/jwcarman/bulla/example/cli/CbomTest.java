@@ -74,6 +74,24 @@ class CbomTest {
     throw new AssertionError("no component " + ref);
   }
 
+  private static JsonNode dependency(JsonNode bom, String ref) {
+    for (JsonNode dependency : bom.get("dependencies")) {
+      if (dependency.get("ref").asString().equals(ref)) {
+        return dependency;
+      }
+    }
+    throw new AssertionError("no dependency " + ref);
+  }
+
+  private static String property(JsonNode component, String name) {
+    for (JsonNode property : component.get("properties")) {
+      if (property.get("name").asString().equals(name)) {
+        return property.get("value").asString();
+      }
+    }
+    throw new AssertionError("no " + name);
+  }
+
   @Nested
   class Schema {
 
@@ -91,6 +109,14 @@ class CbomTest {
           "use ChaCha20-Poly1305",
           "write two",
           "retire ML-KEM-1024");
+
+      assertThat(schemaErrors(cbom())).isEmpty();
+    }
+
+    @Test
+    void a_store_with_an_unreadable_record_gives_a_valid_cbom() throws IOException {
+      driver.run("write one", "write two");
+      Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "not an envelope", UTF_8);
 
       assertThat(schemaErrors(cbom())).isEmpty();
     }
@@ -114,7 +140,57 @@ class CbomTest {
       assertThat(bom.get("specVersion").asString()).isEqualTo("1.6");
       assertThat(bom.get("serialNumber").asString()).startsWith("urn:uuid:");
       assertThat(bom.at("/metadata/component/name").asString()).isEqualTo(Workspace.DEPLOYMENT);
-      assertThat(bom.at("/metadata/tools/components/0/name").asString()).isEqualTo("bulla-core");
+      assertThat(bom.at("/metadata/tools/components/0/name").asString())
+          .isEqualTo("bulla-example-cli");
+      JsonNode core = component(bom, Cbom.BULLA_CORE);
+      assertThat(core.get("type").asString()).isEqualTo("library");
+      assertThat(core.get("version").asString()).isEqualTo(Cbom.VERSION).isNotBlank();
+      assertThat(core.get("purl").asString())
+          .isEqualTo("pkg:maven/org.jwcarman.bulla/bulla-core@" + Cbom.VERSION);
+    }
+
+    @Test
+    void says_bulla_core_provides_every_algorithm_it_implements() throws IOException {
+      JsonNode bom = JSON.readTree(cbom());
+
+      JsonNode core = dependency(bom, Cbom.BULLA_CORE);
+      List<String> provided = new ArrayList<>();
+      core.get("provides").forEach(ref -> provided.add(ref.asString()));
+      assertThat(provided)
+          .contains(
+              "algorithm:" + KEM_768,
+              "algorithm:LOCAL-HKDF-SHA256",
+              "algorithm:AES-256-GCM",
+              "algorithm:HMAC-SHA256",
+              "algorithm:ML-DSA-65");
+      List<String> app = new ArrayList<>();
+      dependency(bom, Cbom.APPLICATION).get("dependsOn").forEach(ref -> app.add(ref.asString()));
+      assertThat(app).containsExactly(Cbom.ENVELOPES, Cbom.BULLA_CORE);
+    }
+
+    @Test
+    void points_keys_at_their_algorithms_not_the_other_way_round() throws IOException {
+      driver.run("sign ML-DSA-65", "use " + KEM_768, "write one");
+      JsonNode bom = JSON.readTree(cbom());
+
+      assertThat(dependency(bom, "key:kem768").get("dependsOn").get(0).asString())
+          .isEqualTo("algorithm:" + KEM_768);
+      assertThat(dependency(bom, "signer:dsa65").get("dependsOn").get(0).asString())
+          .isEqualTo("algorithm:ML-DSA-65");
+      assertThat(dependency(bom, "algorithm:" + KEM_768).has("dependsOn")).isFalse();
+      List<String> stored = new ArrayList<>();
+      dependency(bom, Cbom.ENVELOPES).get("dependsOn").forEach(ref -> stored.add(ref.asString()));
+      assertThat(stored).contains("key:kem768", "signer:dsa65", "algorithm:" + KEM_768);
+    }
+
+    @Test
+    void labels_each_algorithm_symmetric_post_quantum_or_classical() throws IOException {
+      JsonNode bom = JSON.readTree(cbom());
+
+      assertThat(property(component(bom, "algorithm:LOCAL-HKDF-SHA256"), "bulla:kind"))
+          .isEqualTo("symmetric");
+      assertThat(property(component(bom, "algorithm:" + KEM_768), "bulla:kind"))
+          .isEqualTo("post-quantum");
     }
 
     @Test
@@ -166,6 +242,28 @@ class CbomTest {
     }
 
     @Test
+    void counts_every_record_for_the_algorithms_in_the_format_itself() throws IOException {
+      driver.run("use ChaCha20-Poly1305", "write one", "write two");
+      JsonNode bom = JSON.readTree(cbom());
+
+      assertThat(records(component(bom, "algorithm:HKDF-SHA256"))).isEqualTo("2");
+      assertThat(records(component(bom, "algorithm:HMAC-SHA256"))).isEqualTo("2");
+      assertThat(records(component(bom, "algorithm:AES-256-GCM"))).isEqualTo("2");
+    }
+
+    @Test
+    void leaves_unreadable_records_out_of_the_counts_and_says_how_many() throws IOException {
+      driver.run("write one", "write two");
+      Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "not an envelope", UTF_8);
+      JsonNode bom = JSON.readTree(cbom());
+
+      JsonNode envelopes = component(bom, Cbom.ENVELOPES);
+      assertThat(records(envelopes)).isEqualTo("1");
+      assertThat(property(envelopes, "bulla:unreadable")).isEqualTo("1");
+      assertThat(records(component(bom, "algorithm:HMAC-SHA256"))).isEqualTo("1");
+    }
+
+    @Test
     void every_dependency_names_components_that_exist() throws IOException {
       driver.run("write one", "sign ML-DSA-65", "use " + KEM_768, "write two");
       JsonNode bom = JSON.readTree(cbom());
@@ -176,8 +274,10 @@ class CbomTest {
       List<String> named = new ArrayList<>();
       for (JsonNode dependency : bom.get("dependencies")) {
         named.add(dependency.get("ref").asString());
-        if (dependency.has("dependsOn")) {
-          dependency.get("dependsOn").forEach(ref -> named.add(ref.asString()));
+        for (String field : List.of("dependsOn", "provides")) {
+          if (dependency.has(field)) {
+            dependency.get(field).forEach(ref -> named.add(ref.asString()));
+          }
         }
       }
 
@@ -191,9 +291,7 @@ class CbomTest {
 
       String json = cbom();
 
-      for (String secret : KeyFile.secrets(dir)) {
-        assertThat(json).doesNotContain(secret);
-      }
+      assertThat(KeyFile.leaks(dir, json)).isEmpty();
     }
 
     private String state(JsonNode bom, String ref) {
@@ -203,12 +301,7 @@ class CbomTest {
     }
 
     private String records(JsonNode component) {
-      for (JsonNode property : component.get("properties")) {
-        if (property.get("name").asString().equals("bulla:records")) {
-          return property.get("value").asString();
-        }
-      }
-      throw new AssertionError("no bulla:records");
+      return property(component, "bulla:records");
     }
   }
 }

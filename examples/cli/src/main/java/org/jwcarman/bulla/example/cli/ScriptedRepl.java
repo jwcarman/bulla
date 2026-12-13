@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -52,8 +53,20 @@ final class ScriptedRepl {
 
   private static final int CTRL_C = 3;
   private static final int CTRL_D = 4;
-  private static final long DRAIN_MILLIS = 1;
-  private static final long REST_OF_KEY_MILLIS = 5;
+
+  /**
+   * How long to listen before the first prompt. A terminal answers the queries JLine sends when it
+   * opens some time later, and the answer must not be taken for the key that starts the demo.
+   */
+  private static final Duration SETTLE = Duration.ofMillis(150);
+
+  /** How long to listen between commands, for keys pressed while the last one ran. */
+  private static final Duration BETWEEN = Duration.ofMillis(1);
+
+  /**
+   * How long the rest of one key (an arrow key is ESC [ A) takes to arrive after its first byte.
+   */
+  private static final Duration REST_OF_KEY = Duration.ofMillis(5);
 
   private ScriptedRepl() {}
 
@@ -96,12 +109,12 @@ final class ScriptedRepl {
     PrintWriter out = terminal.writer();
     boolean dumb = terminal.getType().startsWith(Terminal.TYPE_DUMB);
     LineReader reader = LineReaderBuilder.builder().terminal(terminal).build();
-    out.println(BANNER);
-    out.println();
-    out.flush();
+    Repl.greet(out, shell, BANNER);
+    Duration listen = SETTLE;
     for (String command : commands) {
       String prompt = Repl.prompt(shell, paint);
-      boolean go = dumb ? awaitEnter(reader, prompt) : awaitKey(terminal, prompt);
+      boolean go = dumb ? awaitEnter(reader, prompt) : awaitKey(terminal, prompt, listen);
+      listen = BETWEEN;
       if (!go) {
         out.println();
         out.flush();
@@ -126,33 +139,41 @@ final class ScriptedRepl {
   }
 
   /**
-   * Shows the prompt and waits for one key, not echoed, so the prompt keeps its line. Keys pressed
-   * while the last command ran are thrown away first, so a stray press never skips a step; and a
-   * key that arrives as several bytes (an arrow key is ESC [ A) advances one command, not three.
+   * Shows the prompt and waits for one key, not echoed, so the prompt keeps its line. Whatever
+   * arrives in the {@code listen} period first is thrown away: keys pressed while the last command
+   * ran, or a terminal's late answer to a query, so neither ever skips a step. A key that arrives
+   * as several bytes advances one command, not several.
    */
-  private static boolean awaitKey(Terminal terminal, String prompt) throws IOException {
+  private static boolean awaitKey(Terminal terminal, String prompt, Duration listen)
+      throws IOException {
     Attributes saved = terminal.enterRawMode();
     try {
       NonBlockingReader keys = terminal.reader();
-      drain(keys, DRAIN_MILLIS);
+      discardFor(keys, listen);
       terminal.writer().print(prompt);
       terminal.writer().flush();
       int key = keys.read();
-      if (key < 0 || key == CTRL_C || key == CTRL_D) {
-        return false;
-      }
-      drain(keys, REST_OF_KEY_MILLIS);
-      return true;
+      boolean stop = key == NonBlockingReader.EOF || key == CTRL_C || key == CTRL_D;
+      discardFor(keys, REST_OF_KEY);
+      return !stop;
     } finally {
       terminal.setAttributes(saved);
     }
   }
 
-  private static void drain(NonBlockingReader keys, long millis) throws IOException {
-    int read = keys.read(millis);
-    while (read >= 0) {
-      read = keys.read(millis);
+  /**
+   * Reads and drops what arrives until the period is over and the input has gone quiet for a
+   * millisecond, or has ended.
+   */
+  private static void discardFor(NonBlockingReader keys, Duration period) throws IOException {
+    long deadline = System.nanoTime() + period.toNanos();
+    while (keys.read(millisUntil(deadline)) >= 0) {
+      // dropped
     }
+  }
+
+  private static long millisUntil(long deadline) {
+    return Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
   }
 
   private static void type(PrintWriter out, String command, Pacing pacing) {

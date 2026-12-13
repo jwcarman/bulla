@@ -18,15 +18,16 @@ package org.jwcarman.bulla.example.cli;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
@@ -40,7 +41,9 @@ final class RecordStore {
 
   private static final String SUFFIX = ".bulla";
   private static final String PREFIX = "record-";
-  private static final Pattern ID = Pattern.compile(PREFIX + "\\d{4,}");
+
+  /** Four to nine digits: a longer number is not one of these records, and is passed over. */
+  private static final Pattern ID = Pattern.compile(PREFIX + "\\d{4,9}");
 
   private final Path dir;
 
@@ -69,22 +72,26 @@ final class RecordStore {
     }
   }
 
-  /** Every stored envelope, in id order. */
+  /** Every stored envelope, in id order. Files that are not records are passed over. */
   List<Stored> all() throws IOException {
     if (!Files.isDirectory(dir)) {
       return List.of();
     }
-    try (Stream<Path> files = Files.list(dir)) {
-      var ids =
-          files
-              .map(file -> file.getFileName().toString())
-              .filter(name -> name.endsWith(SUFFIX))
-              .map(name -> name.substring(0, name.length() - SUFFIX.length()))
-              .filter(id -> ID.matcher(id).matches())
-              .sorted(Comparator.comparingLong(RecordStore::number))
-              .toList();
-      return read(ids);
+    SortedMap<Long, String> byNumber = new TreeMap<>();
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, PREFIX + "*" + SUFFIX)) {
+      for (Path file : files) {
+        String name = file.getFileName().toString();
+        String id = name.substring(0, name.length() - SUFFIX.length());
+        if (ID.matcher(id).matches()) {
+          byNumber.put(number(id), id);
+        }
+      }
     }
+    var stored = new ArrayList<Stored>(byNumber.size());
+    for (String id : byNumber.values()) {
+      stored.add(new Stored(id, Files.readString(file(id), UTF_8).strip()));
+    }
+    return stored;
   }
 
   /** The ids alone, for tab completion: empty if the directory can't be read. */
@@ -114,14 +121,6 @@ final class RecordStore {
   void put(String id, byte[] envelope) throws IOException {
     Files.createDirectories(dir);
     Files.writeString(file(id), Envelope.toText(envelope) + "\n", UTF_8);
-  }
-
-  private List<Stored> read(List<String> ids) throws IOException {
-    var stored = new ArrayList<Stored>(ids.size());
-    for (String id : ids) {
-      stored.add(new Stored(id, Files.readString(file(id), UTF_8).strip()));
-    }
-    return stored;
   }
 
   private Path file(String id) {

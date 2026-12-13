@@ -85,11 +85,39 @@ class TextTest {
   }
 
   @Test
-  void an_algorithm_nobody_here_knows_is_unknown_and_classical() {
+  void an_algorithm_nobody_here_knows_is_unknown() {
     var facts = AlgorithmFacts.of("SOMETHING-NEW");
 
     assertThat(facts.primitive()).isEqualTo("unknown");
-    assertThat(facts.badge()).isEqualTo("classical");
+    assertThat(facts.badge()).isEqualTo("unknown");
     assertThat(facts.quantumLevel()).isNull();
+  }
+
+  @Test
+  void a_256_bit_symmetric_algorithm_is_symmetric_not_classical() {
+    for (String id :
+        List.of("LOCAL-HKDF-SHA256", "AES-256-GCM", "ChaCha20-Poly1305", "HKDF-SHA256")) {
+      assertThat(AlgorithmFacts.of(id).kind()).as(id).isEqualTo(AlgorithmFacts.Kind.SYMMETRIC);
+      assertThat(AlgorithmFacts.of(id).note()).as(id).startsWith("symmetric: ");
+    }
+    assertThat(AlgorithmFacts.of("ML-KEM-768").badge()).isEqualTo("post-quantum");
+    assertThat(AlgorithmFacts.of("ML-DSA-44").note()).isEqualTo("post-quantum: NIST category 2");
+  }
+
+  @Test
+  void the_drawing_paints_quantum_safe_badges_green_and_classical_ones_yellow() {
+    assertThat(EnvelopeDrawing.badgePaint(Paint.COLOR, "post-quantum").apply("x"))
+        .isEqualTo(Paint.COLOR.green("x"));
+    assertThat(EnvelopeDrawing.badgePaint(Paint.COLOR, "symmetric").apply("x"))
+        .isEqualTo(Paint.COLOR.green("x"));
+    assertThat(EnvelopeDrawing.badgePaint(Paint.COLOR, "classical").apply("x"))
+        .isEqualTo(Paint.COLOR.yellow("x"));
+    assertThat(EnvelopeDrawing.badgePaint(Paint.COLOR, "unknown").apply("x")).isEqualTo("x");
+  }
+
+  @Test
+  void pronouns_agree_with_the_count() {
+    assertThat(Text.them(1)).isEqualTo("it");
+    assertThat(Text.them(3)).isEqualTo("them");
   }
 }

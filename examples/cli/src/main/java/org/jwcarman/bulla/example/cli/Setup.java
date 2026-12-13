@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.KeyAlgs;
 
@@ -40,6 +41,11 @@ record Setup(
   /** Where every session starts: a local key, AES-256-GCM, no signatures, nothing retired. */
   static final Setup START =
       new Setup(KeyAlgs.LOCAL_HKDF_SHA256, Ciphers.AES_256_GCM, Optional.empty(), Map.of());
+
+  private static final String SEAL = "seal";
+  private static final String CIPHER = "cipher";
+  private static final String SIGN = "sign";
+  private static final String RETIRED = "retired.";
 
   /** How far a key algorithm is retired. */
   enum Retirement {
@@ -89,5 +95,37 @@ record Setup(
         .filter(entry -> entry.getValue() == Retirement.FORBIDDEN)
         .map(Map.Entry::getKey)
         .toList();
+  }
+
+  /** The setup as properties: names and choices only, nothing secret. */
+  Properties toProperties() {
+    var properties = new Properties();
+    properties.setProperty(SEAL, sealAlg);
+    properties.setProperty(CIPHER, cipher);
+    signScheme.ifPresent(scheme -> properties.setProperty(SIGN, scheme));
+    retired.forEach((alg, how) -> properties.setProperty(RETIRED + alg, how.name()));
+    return properties;
+  }
+
+  /**
+   * A setup read back from {@link #toProperties()}. What is missing takes the starting value.
+   *
+   * @throws IllegalArgumentException if a retirement is neither {@code DECRYPT_ONLY} nor {@code
+   *     FORBIDDEN}
+   */
+  static Setup fromProperties(Properties properties) {
+    var retired = new LinkedHashMap<String, Retirement>();
+    properties.stringPropertyNames().stream()
+        .filter(name -> name.startsWith(RETIRED))
+        .sorted()
+        .forEach(name ->
+            retired.put(
+                name.substring(RETIRED.length()),
+                Retirement.valueOf(properties.getProperty(name))));
+    return new Setup(
+        properties.getProperty(SEAL, START.sealAlg()),
+        properties.getProperty(CIPHER, START.cipher()),
+        Optional.ofNullable(properties.getProperty(SIGN)),
+        retired);
   }
 }

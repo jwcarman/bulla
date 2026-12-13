@@ -21,10 +21,12 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.function.IntConsumer;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 
@@ -40,6 +42,15 @@ public final class Main {
 
   static final String DATA_PROPERTY = "bulla.cli.data";
 
+  /** Every command ran. */
+  static final int OK = 0;
+
+  /** The single command given failed. */
+  static final int FAILED = 1;
+
+  /** The arguments were wrong. */
+  static final int USAGE = 2;
+
   private static final String SCRIPT = "--script";
 
   private Main() {}
@@ -51,49 +62,90 @@ public final class Main {
   }
 
   /**
-   * Runs the demo.
+   * Runs the demo, and exits with {@link #FAILED} if a single command fails, or {@link #USAGE} if
+   * the arguments are wrong.
    *
    * @param args nothing, {@code --script <file>}, or one command and its arguments
    * @throws IOException if the data directory or a script can't be read
    * @throws GeneralSecurityException if this JDK can't generate ML-KEM or ML-DSA keys
    */
   public static void main(String[] args) throws IOException, GeneralSecurityException {
-    run(
-        args,
-        Path.of(System.getProperty(DATA_PROPERTY, "data")),
-        Main::systemTerminal,
-        System.getenv(),
-        System.out);
+    main(args, System::exit);
   }
 
-  static void run(
-      String[] args, Path data, Terminals terminals, Map<String, String> env, PrintStream stdout)
+  /** As {@link #main(String[])}, handing a non-zero status to {@code exit}. */
+  static void main(String[] args, IntConsumer exit) throws IOException, GeneralSecurityException {
+    int status =
+        run(
+            args,
+            Path.of(System.getProperty(DATA_PROPERTY, "data")),
+            Main::systemTerminal,
+            System.getenv(),
+            System.out,
+            System.err);
+    if (status != OK) {
+      exit.accept(status);
+    }
+  }
+
+  /**
+   * Runs the demo in the mode the arguments ask for.
+   *
+   * @return {@link #OK}, {@link #FAILED} when a single command fails, or {@link #USAGE} when the
+   *     arguments are wrong; a script is checked before the data directory is touched
+   */
+  static int run(
+      String[] args,
+      Path data,
+      Terminals terminals,
+      Map<String, String> env,
+      PrintStream stdout,
+      PrintStream stderr)
       throws IOException, GeneralSecurityException {
-    Workspace ws = Workspace.open(data);
     if (args.length == 0) {
+      Workspace ws = Workspace.open(data);
       try (Terminal terminal = terminals.open()) {
         Paint paint = paint(terminal);
         Repl.run(new Shell(ws, terminal.writer(), paint), terminal, paint);
       }
-    } else if (args[0].equals(SCRIPT)) {
-      if (args.length != 2) {
-        throw new IllegalArgumentException("usage: " + SCRIPT + " <file>");
-      }
-      var commands = ScriptedRepl.commands(Path.of(args[1]));
-      try (Terminal terminal = terminals.open()) {
-        Paint paint = paint(terminal);
-        ScriptedRepl.run(
-            new Shell(ws, terminal.writer(), paint),
-            commands,
-            terminal,
-            paint,
-            ScriptedRepl.Pacing.from(env));
-      }
-    } else {
-      var out = new PrintWriter(new OutputStreamWriter(stdout, UTF_8), true);
-      new Shell(ws, out, Paint.PLAIN).execute(String.join(" ", Arrays.asList(args)));
-      out.flush();
+      return OK;
     }
+    if (args[0].equals(SCRIPT)) {
+      return script(args, data, terminals, env, stderr);
+    }
+    Workspace ws = Workspace.open(data);
+    var out = new PrintWriter(new OutputStreamWriter(stdout, UTF_8), true);
+    var shell = new Shell(ws, out, Paint.PLAIN);
+    shell.notice().ifPresent(notice -> out.println("  " + notice));
+    shell.execute(String.join(" ", Arrays.asList(args)));
+    out.flush();
+    return shell.failed() ? FAILED : OK;
+  }
+
+  private static int script(
+      String[] args, Path data, Terminals terminals, Map<String, String> env, PrintStream stderr)
+      throws IOException, GeneralSecurityException {
+    if (args.length != 2) {
+      stderr.println("usage: " + SCRIPT + " <file>");
+      return USAGE;
+    }
+    Path script = Path.of(args[1]);
+    if (!Files.isRegularFile(script)) {
+      stderr.println("no script at " + script.toAbsolutePath());
+      return USAGE;
+    }
+    var commands = ScriptedRepl.commands(script);
+    Workspace ws = Workspace.open(data);
+    try (Terminal terminal = terminals.open()) {
+      Paint paint = paint(terminal);
+      ScriptedRepl.run(
+          new Shell(ws, terminal.writer(), paint),
+          commands,
+          terminal,
+          paint,
+          ScriptedRepl.Pacing.from(env));
+    }
+    return OK;
   }
 
   /** Colour on any terminal but a dumb one. */

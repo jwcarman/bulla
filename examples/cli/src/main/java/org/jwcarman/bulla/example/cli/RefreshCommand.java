@@ -20,9 +20,12 @@ import java.io.PrintWriter;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
@@ -52,6 +55,28 @@ final class RefreshCommand {
   /** What refreshing one record did. */
   private record Refreshed(Staleness staleness, boolean stillStale) {}
 
+  /**
+   * Why Bulla refused to move a record. Re-encrypting or rewrapping changes what a signature
+   * covers, so Bulla re-signs with the current signer: it refuses a signed record when nothing
+   * signs, and refuses to move an unsigned record onto a key that requires signatures.
+   */
+  enum Blocked {
+    /** A signed record, and no signer: Bulla will not drop the signature. */
+    NEEDS_SIGNER,
+    /** An unsigned record, and its new key requires signatures: someone must vouch for it. */
+    NEEDS_ATTEST,
+    /** Anything else; Bulla's own message says what. */
+    REFUSED
+  }
+
+  /** Which refusal it was, from whether the record is signed and whether anything signs now. */
+  static Blocked blocked(boolean signedRecord, boolean signing) {
+    if (!signedRecord) {
+      return Blocked.NEEDS_ATTEST;
+    }
+    return signing ? Blocked.REFUSED : Blocked.NEEDS_SIGNER;
+  }
+
   void run() throws IOException {
     List<Stored> all = ws.records().all();
     if (all.isEmpty()) {
@@ -59,9 +84,9 @@ final class RefreshCommand {
       return;
     }
     Map<Fix, Integer> applied = new EnumMap<>(Fix.class);
+    Map<Blocked, Integer> blocked = new EnumMap<>(Blocked.class);
     int stillStale = 0;
     int unreadable = 0;
-    int needAttest = 0;
     for (Stored stored : all) {
       try {
         Refreshed refreshed = refresh(stored);
@@ -72,13 +97,10 @@ final class RefreshCommand {
         unreadable++;
         out.println(paint.red("  " + stored.id() + "  does not open; left as it is"));
       } catch (IllegalStateException e) {
-        // Bulla refuses to move an unsigned envelope onto a key that requires signatures.
-        needAttest++;
-        out.println(
-            paint.yellow(
-                "  "
-                    + stored.id()
-                    + "  unsigned, and its new key requires signatures: attest it first"));
+        Optional<SignerView> signer = stored.header().flatMap(HeaderView::signer);
+        Blocked why = blocked(signer.isPresent(), ws.setup().signScheme().isPresent());
+        blocked.merge(why, 1, Integer::sum);
+        out.println(paint.yellow("  " + stored.id() + "  " + explain(why, signer, e)));
       }
     }
     out.println(
@@ -100,17 +122,41 @@ final class RefreshCommand {
                   + Text.count(stillStale, RECORD)
                   + " still stale: run refresh again (a rewrap keeps the old signature)"));
     }
-    if (needAttest > 0) {
-      out.println(
-          paint.yellow(
-              "  "
-                  + Text.count(needAttest, RECORD)
-                  + " left as it is: Bulla never vouches for who wrote a record on its own."
-                  + " Try: attest <record> <reason>"));
-    }
+    blocked.forEach((why, count) -> out.println(paint.yellow("  " + left(count) + advice(why))));
     if (unreadable > 0) {
       out.println(paint.red("  " + Text.count(unreadable, RECORD) + " did not open"));
     }
+  }
+
+  /** {@code 1 record is left as it is: } or {@code 2 records are left as they are: }. */
+  private static String left(int count) {
+    return Text.count(count, RECORD)
+        + (count == 1 ? " is left as it is: " : " are left as they are: ");
+  }
+
+  /** What one blocked record's line says. */
+  static String explain(Blocked why, Optional<SignerView> signer, RuntimeException e) {
+    return switch (why) {
+      case NEEDS_SIGNER ->
+          "signed by "
+              + Text.safe(signer.orElseThrow().sid())
+              + ", and nothing signs new envelopes: Bulla will not drop its signature."
+              + " sign "
+              + Text.safe(signer.orElseThrow().sigAlg())
+              + " first";
+      case NEEDS_ATTEST -> "unsigned, and its new key requires signatures: attest it first";
+      case REFUSED -> "refused by Bulla: " + Text.safe(e.getMessage());
+    };
+  }
+
+  /** What the summary says to do about the records blocked one way. */
+  static String advice(Blocked why) {
+    return switch (why) {
+      case NEEDS_SIGNER -> "Bulla re-signs what it moves, and nothing signs. Try: sign <scheme>";
+      case NEEDS_ATTEST ->
+          "Bulla never vouches for who wrote a record on its own. Try: attest <record> <reason>";
+      case REFUSED -> "see Bulla's reasons above";
+    };
   }
 
   /** Applies the fix one record's staleness names, and opens the result to see what is left. */

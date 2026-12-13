@@ -18,6 +18,7 @@ package org.jwcarman.bulla.example.cli;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -61,7 +62,7 @@ record Inventory(
 
   /** Reads every stored header. */
   static Inventory of(List<Stored> stored) {
-    var headers = stored.stream().flatMap(record -> record.header().stream()).toList();
+    var headers = stored.stream().flatMap(entry -> entry.header().stream()).toList();
     return new Inventory(
         stored.size(),
         stored.size() - headers.size(),
@@ -70,6 +71,25 @@ record Inventory(
         count(headers, header -> header.signer().map(SignerView::sigAlg).stream()),
         count(headers, header -> header.slots().stream().map(SlotView::kid)),
         count(headers, header -> header.signer().map(SignerView::sid).stream()));
+  }
+
+  /** The records whose headers could be read, and so are counted. */
+  int readable() {
+    return records - unreadable;
+  }
+
+  /**
+   * A line saying how many records could not be counted, or nothing when every one could. The
+   * {@code algorithms} and {@code cbom} commands print it under their counts.
+   */
+  Optional<String> uncounted() {
+    if (unreadable == 0) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        unreadable == 1
+            ? "1 record has no readable header and is not counted"
+            : unreadable + " records have no readable header and are not counted");
   }
 
   /** Records that use an algorithm of any kind. */

@@ -21,8 +21,8 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
 
 /**
@@ -48,10 +48,15 @@ final class FileCommands {
   void seal(String argument) throws IOException {
     Paths paths = paths(argument, "seal-file <file> <sealed file>");
     Bulla bulla = ws.bulla();
-    try (InputStream source = Files.newInputStream(paths.source());
-        OutputStream file = Files.newOutputStream(paths.target());
-        OutputStream sealing = bulla.sealing(file, context(paths.target()))) {
-      source.transferTo(sealing);
+    Context ctx = context(paths.target());
+    try (InputStream source = Files.newInputStream(paths.source())) {
+      replace(
+          paths.target(),
+          file -> {
+            try (OutputStream sealing = bulla.sealing(file, ctx)) {
+              source.transferTo(sealing);
+            }
+          });
     }
     out.println(
         paint.green("  sealed " + paths.source() + " into " + paths.target())
@@ -68,7 +73,7 @@ final class FileCommands {
     Paths paths = paths(argument, "open-file <sealed file> <file>");
     try (InputStream file = Files.newInputStream(paths.source());
         InputStream opening = ws.bulla().opening(file, context(paths.source()))) {
-      write(opening, paths.target());
+      replace(paths.target(), opening::transferTo);
     }
     out.println(
         paint.green("  opened " + paths.source() + " into " + paths.target())
@@ -77,32 +82,47 @@ final class FileCommands {
             + ", every frame verified)");
   }
 
+  /** Writes a whole file's content to a stream. */
+  @FunctionalInterface
+  interface Content {
+    void writeTo(OutputStream file) throws IOException;
+  }
+
   /**
-   * Frames are verified as they stream, but a cut or altered file is only caught at the frame that
-   * shows it: never leave behind the part written before that.
+   * Writes the content to a temporary file beside the target, then moves it into place in one step.
+   * Until then the target is untouched: a file already there survives a failure, and a failure part
+   * way (an input that cannot be read to the end, a cut or altered sealed file caught at its last
+   * frame) leaves nothing behind, never a shorter file that looks complete. A sealed file cut short
+   * would even open, as an envelope of the part that was read.
    */
-  private static void write(InputStream opening, Path target) throws IOException {
-    OutputStream sink = Files.newOutputStream(target);
-    try (sink) {
-      opening.transferTo(sink);
-    } catch (BullaException | IOException e) {
-      Files.deleteIfExists(target);
-      throw e;
+  static void replace(Path target, Content content) throws IOException {
+    Path absolute = target.toAbsolutePath();
+    Path temp = Files.createTempFile(absolute.getParent(), "." + absolute.getFileName(), ".part");
+    try {
+      try (OutputStream file = Files.newOutputStream(temp)) {
+        content.writeTo(file);
+      }
+      Files.move(
+          temp, absolute, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } finally {
+      Files.deleteIfExists(temp);
     }
   }
 
-  private static Context context(Path sealed) {
-    return Context.of("file", String.valueOf(sealed.getFileName()));
+  private static Context context(Path file) {
+    return Context.of("file", String.valueOf(file.getFileName()));
   }
 
-  private static Paths paths(String argument, String usage) {
+  private static Paths paths(String argument, String usage) throws IOException {
     String[] words = argument.isBlank() ? new String[0] : argument.strip().split("\\s+");
     if (words.length != 2) {
       throw new UsageException("usage: " + usage);
     }
     Path source = Path.of(words[0]);
     Path target = Path.of(words[1]);
-    if (source.toAbsolutePath().normalize().equals(target.toAbsolutePath().normalize())) {
+    // Through a link, a case-insensitive name or another spelling, the target may be the source:
+    // writing it would destroy the input. Only a file that exists can be the same file.
+    if (Files.exists(target) && Files.isSameFile(source, target)) {
       throw new UsageException("the output must be a different file from the input");
     }
     return new Paths(source, target);

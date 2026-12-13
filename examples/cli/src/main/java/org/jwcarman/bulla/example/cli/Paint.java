@@ -41,12 +41,12 @@ final class Paint {
     return paint("31", text);
   }
 
-  /** Something worked, or is post-quantum. */
+  /** Something worked, or is quantum-safe (post-quantum or 256-bit symmetric). */
   String green(String text) {
     return paint("32", text);
   }
 
-  /** Something to act on: stale data, a classical algorithm. */
+  /** Something to act on: stale data, a classical asymmetric algorithm. */
   String yellow(String text) {
     return paint("33", text);
   }

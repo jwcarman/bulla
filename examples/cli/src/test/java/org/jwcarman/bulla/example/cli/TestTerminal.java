@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.ExternalTerminal;
@@ -84,6 +85,20 @@ final class TestTerminal implements AutoCloseable {
   @Override
   public void close() throws IOException {
     terminal.close();
+  }
+
+  /**
+   * Sends bytes the program did not prompt for, after a delay, as a terminal's reply to a query
+   * arrives some time after the query.
+   */
+  void replyLater(String reply, long millis) {
+    Thread.ofVirtual()
+        .start(() -> {
+          LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(millis));
+          for (byte b : reply.getBytes(UTF_8)) {
+            input.add(b & 0xFF);
+          }
+        });
   }
 
   private void answer() {

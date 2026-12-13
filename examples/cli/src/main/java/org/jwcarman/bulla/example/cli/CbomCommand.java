@@ -54,7 +54,7 @@ final class CbomCommand {
     Inventory inventory = Inventory.of(ws.records().all());
     Bom bom = Cbom.build(summary, inventory, ws.keys(), Instant.now(), UUID.randomUUID());
     Path file = ws.dir().resolve(FILE);
-    Files.writeString(file, CycloneDx.toJson(bom), UTF_8);
+    Files.writeString(file, bom.toJson(), UTF_8);
 
     long assets =
         bom.components().stream()
@@ -66,7 +66,8 @@ final class CbomCommand {
             + CycloneDx.SPEC_VERSION
             + "): "
             + Text.count(assets, "cryptographic asset"));
-    out.println("  protecting " + Text.count(inventory.records(), "stored record") + ":");
+    out.println("  protecting " + Text.count(inventory.readable(), "stored record") + ":");
+    inventory.uncounted().ifPresent(line -> out.println(paint.yellow("  " + line)));
     var rows = new ArrayList<List<String>>();
     Stream.of(inventory.keyAlgs(), inventory.ciphers(), inventory.schemes())
         .flatMap(counts -> counts.entrySet().stream())

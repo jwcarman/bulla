@@ -66,6 +66,16 @@ class ScriptedReplTest {
   class OnARealTerminal {
 
     @Test
+    void a_late_reply_from_the_terminal_is_not_taken_for_a_key() throws IOException {
+      var terminal = TestTerminal.xterm(List.of(" "));
+      terminal.replyLater("\u001b[?2026;2$y", 60);
+
+      String screen = play(terminal, List.of("write one", "list"), INSTANT);
+
+      assertThat(screen).contains("> write one").doesNotContain("> list");
+    }
+
+    @Test
     void a_key_runs_the_next_command_on_the_prompt_line_until_exit() throws IOException {
       String screen = play(TestTerminal.xterm(List.of(" ", "\u001b[A", " ")), COMMANDS, INSTANT);
 

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.example.cli;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,15 +65,10 @@ final class SetupCommands {
 
   /** {@code ML-KEM-768}, then {@code + ChaCha20-Poly1305} and {@code + ML-DSA-65} if chosen. */
   String promptLabel() {
-    Setup setup = ws.setup();
-    String label = setup.sealAlg();
-    if (!setup.cipher().equals(Ciphers.AES_256_GCM)) {
-      label += " + " + setup.cipher();
-    }
-    return label + setup.signScheme().map(scheme -> " + " + scheme).orElse("");
+    return Workspace.label(ws.setup());
   }
 
-  void use(String name) {
+  void use(String name) throws IOException {
     Setup setup = ws.setup();
     if (name.isEmpty()) {
       describe(setup);
@@ -90,7 +86,7 @@ final class SetupCommands {
     }
   }
 
-  void sign(String name) {
+  void sign(String name) throws IOException {
     Setup setup = ws.setup();
     if (name.isEmpty()) {
       out.println(
@@ -111,7 +107,7 @@ final class SetupCommands {
     }
   }
 
-  private void useKey(Setup setup, String alg) {
+  private void useKey(Setup setup, String alg) throws IOException {
     try {
       ws.apply(setup.withSealAlg(alg));
     } catch (BullaConfigurationException e) {
@@ -128,9 +124,9 @@ final class SetupCommands {
       return;
     }
     out.println(
-        "  new envelopes get a "
+        "  new envelopes get a slot for "
             + paint.bold(alg)
-            + " slot (kid "
+            + " (kid "
             + kid(alg)
             + "); old ones keep opening, and refresh moves them");
   }

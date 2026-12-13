@@ -52,16 +52,16 @@ class StreamingMemoryTest {
   void a_file_three_times_the_heap_seals_and_opens_with_the_heap_capped()
       throws IOException, InterruptedException, NoSuchAlgorithmException {
     Path plain = dir.resolve("big.bin");
-    Path sealed = dir.resolve("big.bin.bulla");
+    Path sealedFile = dir.resolve("big.bin.bulla");
     Path opened = dir.resolve("big.out");
     byte[] written = generate(plain);
 
-    String sealing = cli("seal-file", plain.toString(), sealed.toString());
-    String opening = cli("open-file", sealed.toString(), opened.toString());
+    String sealing = cli("seal-file", plain.toString(), sealedFile.toString());
+    String opening = cli("open-file", sealedFile.toString(), opened.toString());
 
     assertThat(sealing).contains("sealed " + plain).contains(Text.number(SIZE) + " bytes in");
-    assertThat(opening).contains("opened " + sealed).contains("every frame verified");
-    assertThat(Files.size(sealed)).isGreaterThan(SIZE);
+    assertThat(opening).contains("opened " + sealedFile).contains("every frame verified");
+    assertThat(Files.size(sealedFile)).isGreaterThan(SIZE);
     assertThat(digest(opened)).isEqualTo(written);
   }
 

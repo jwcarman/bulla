@@ -15,14 +15,22 @@
  */
 package org.jwcarman.bulla.example.cli;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.util.Optional;
+import java.util.Properties;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
@@ -54,23 +62,104 @@ final class Workspace {
    */
   static final Logger AUDIT_LOG = audit(Logger.getLogger("org.jwcarman.bulla.audit"));
 
+  /**
+   * Where the setup is kept between sessions: names of algorithms and how far each is retired,
+   * nothing secret. Without it, every session would start over on the local key, unsigned, and a
+   * {@code refresh} would quietly move every record back.
+   */
+  static final String SETUP_FILE = "setup.properties";
+
+  private static final String SETUP_HEADER =
+      "The Bulla CLI example's setup, kept for the next session. Delete it to start over.";
+
   private final Path dir;
   private final DemoKeys keys;
   private final RecordStore records;
+  private final Optional<String> notice;
   private Setup setup;
   private Bulla bulla;
 
-  private Workspace(Path dir, DemoKeys keys, RecordStore records) {
+  private Workspace(Path dir, DemoKeys keys) throws IOException {
     this.dir = dir;
     this.keys = keys;
-    this.records = records;
-    apply(Setup.START);
+    this.records = new RecordStore(dir.resolve("envelopes"));
+    this.notice = resume();
   }
 
-  /** Opens the data directory, generating the keys on the first run. */
+  /**
+   * Opens the data directory, generating the keys on the first run, and picks up the setup the last
+   * session left.
+   */
   static Workspace open(Path dir) throws IOException, GeneralSecurityException {
-    return new Workspace(
-        dir, DemoKeys.loadOrGenerate(dir), new RecordStore(dir.resolve("envelopes")));
+    return new Workspace(dir, DemoKeys.loadOrGenerate(dir));
+  }
+
+  /** Something to say when a session starts: the setup it resumes, or why it could not. */
+  Optional<String> notice() {
+    return notice;
+  }
+
+  /**
+   * Switches to the setup in {@link #SETUP_FILE}, or the starting one; says which, if it matters.
+   */
+  private Optional<String> resume() throws IOException {
+    Path file = dir.resolve(SETUP_FILE);
+    if (Files.notExists(file)) {
+      switchTo(Setup.START);
+      return Optional.empty();
+    }
+    var properties = new Properties();
+    try (Reader reader = Files.newBufferedReader(file, UTF_8)) {
+      properties.load(reader);
+    }
+    try {
+      switchTo(checked(Setup.fromProperties(properties)));
+    } catch (IllegalArgumentException | BullaConfigurationException e) {
+      switchTo(Setup.START);
+      return Optional.of(
+          SETUP_FILE
+              + " could not be used ("
+              + Text.safe(e.getMessage())
+              + "); starting on "
+              + Setup.START.sealAlg()
+              + " with "
+              + Setup.START.cipher()
+              + ", unsigned");
+    }
+    if (setup.equals(Setup.START)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        "resuming from " + SETUP_FILE + ": new envelopes are sealed as [" + label(setup) + "]");
+  }
+
+  /** Refuses a setup naming anything this example has no key, signer or cipher for. */
+  private Setup checked(Setup candidate) {
+    require(keys.keyAlgs().contains(candidate.sealAlg()), "no key for " + candidate.sealAlg());
+    require(SetupCommands.CIPHERS.contains(candidate.cipher()), "no cipher " + candidate.cipher());
+    candidate
+        .signScheme()
+        .ifPresent(scheme -> require(keys.schemes().contains(scheme), "no signer for " + scheme));
+    candidate
+        .retired()
+        .keySet()
+        .forEach(alg -> require(keys.keyAlgs().contains(alg), "no key for " + alg));
+    return candidate;
+  }
+
+  private static void require(boolean condition, String problem) {
+    if (!condition) {
+      throw new IllegalArgumentException(problem);
+    }
+  }
+
+  /** {@code ML-KEM-768 + ChaCha20-Poly1305 + ML-DSA-65}: the seal algorithm, then any choices. */
+  static String label(Setup setup) {
+    String label = setup.sealAlg();
+    if (!setup.cipher().equals(Ciphers.AES_256_GCM)) {
+      label += " + " + setup.cipher();
+    }
+    return label + setup.signScheme().map(scheme -> " + " + scheme).orElse("");
   }
 
   private static Logger level(Logger logger) {
@@ -114,7 +203,14 @@ final class Workspace {
    *
    * @throws BullaConfigurationException if Bulla refuses it; the current setup stays
    */
-  void apply(Setup next) {
+  void apply(Setup next) throws IOException {
+    switchTo(next);
+    try (Writer writer = Files.newBufferedWriter(dir.resolve(SETUP_FILE), UTF_8)) {
+      setup.toProperties().store(writer, SETUP_HEADER);
+    }
+  }
+
+  private void switchTo(Setup next) {
     bulla = build(next);
     setup = next;
   }

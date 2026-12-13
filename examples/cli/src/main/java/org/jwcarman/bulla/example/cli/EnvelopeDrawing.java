@@ -55,7 +55,7 @@ final class EnvelopeDrawing {
     for (Row row : rows) {
       String left = pad(row.label(), LABEL_WIDTH) + pad(row.value(), valueWidth) + "  ";
       String right = pad(row.badge(), inner - left.length());
-      lines.add("  │ " + left + badgePaint(row.badge()).apply(right) + " │");
+      lines.add("  │ " + left + badgePaint(paint, row.badge()).apply(right) + " │");
     }
     lines.add("  ╰" + "─".repeat(inner + 2) + "╯");
     return lines;
@@ -97,9 +97,10 @@ final class EnvelopeDrawing {
     return rows;
   }
 
-  private UnaryOperator<String> badgePaint(String badge) {
+  /** Quantum-safe badges in green, a classical one in yellow, anything else as it is. */
+  static UnaryOperator<String> badgePaint(Paint paint, String badge) {
     return switch (badge) {
-      case "post-quantum" -> paint::green;
+      case "post-quantum", "symmetric" -> paint::green;
       case "classical" -> paint::yellow;
       default -> UnaryOperator.identity();
     };

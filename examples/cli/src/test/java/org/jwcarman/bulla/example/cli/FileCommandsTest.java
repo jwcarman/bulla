@@ -24,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -40,14 +42,14 @@ class FileCommandsTest {
   @TempDir Path dir;
   private Driver driver;
   private Path plain;
-  private Path sealed;
+  private Path sealedFile;
   private Path opened;
 
   @BeforeEach
   void start() throws IOException, GeneralSecurityException {
     driver = Driver.in(dir.resolve("data"));
     plain = dir.resolve("plain.txt");
-    sealed = dir.resolve("plain.txt.bulla");
+    sealedFile = dir.resolve("plain.txt.bulla");
     opened = dir.resolve("opened.txt");
     Files.writeString(
         plain,
@@ -68,25 +70,25 @@ class FileCommandsTest {
 
     @Test
     void a_sealed_file_opens_to_the_same_bytes() throws IOException {
-      String sealing = driver.run(line("seal-file", plain, sealed));
-      String opening = driver.run(line("open-file", sealed, opened));
+      String sealing = driver.run(line("seal-file", plain, sealedFile));
+      String opening = driver.run(line("open-file", sealedFile, opened));
 
       assertThat(sealing)
-          .contains("sealed " + plain + " into " + sealed)
+          .contains("sealed " + plain + " into " + sealedFile)
           .contains("180,000 bytes in")
           .contains("65,536-byte frames");
       assertThat(opening)
-          .contains("opened " + sealed + " into " + opened)
+          .contains("opened " + sealedFile + " into " + opened)
           .contains("180,000 bytes");
       assertThat(Files.mismatch(plain, opened)).isEqualTo(-1L);
-      assertThat(new String(Files.readAllBytes(sealed), ISO_8859_1)).doesNotContain("line one");
+      assertThat(new String(Files.readAllBytes(sealedFile), ISO_8859_1)).doesNotContain("line one");
     }
 
     @Test
     void a_renamed_sealed_file_does_not_open_and_leaves_no_output() throws IOException {
-      driver.run(line("seal-file", plain, sealed));
+      driver.run(line("seal-file", plain, sealedFile));
       Path renamed = dir.resolve("renamed.bulla");
-      Files.move(sealed, renamed);
+      Files.move(sealedFile, renamed);
 
       String out = driver.run(line("open-file", renamed, opened));
 
@@ -96,19 +98,58 @@ class FileCommandsTest {
 
     @Test
     void a_cut_sealed_file_fails_at_the_end_and_its_partial_output_is_deleted() throws IOException {
-      driver.run(line("seal-file", plain, sealed));
-      byte[] bytes = Files.readAllBytes(sealed);
-      Files.write(sealed, Arrays.copyOf(bytes, bytes.length - 100));
+      driver.run(line("seal-file", plain, sealedFile));
+      byte[] bytes = Files.readAllBytes(sealedFile);
+      Files.write(sealedFile, Arrays.copyOf(bytes, bytes.length - 100));
 
-      String out = driver.run(line("open-file", sealed, opened));
+      String out = driver.run(line("open-file", sealedFile, opened));
 
       assertThat(out).contains("EnvelopeOpenException");
       assertThat(opened).doesNotExist();
     }
 
     @Test
+    void a_failed_open_keeps_a_file_that_was_already_at_the_target() throws IOException {
+      driver.run(line("seal-file", plain, sealedFile));
+      byte[] bytes = Files.readAllBytes(sealedFile);
+      Files.write(sealedFile, Arrays.copyOf(bytes, bytes.length - 100));
+      Files.writeString(opened, "keep me", UTF_8);
+
+      String out = driver.run(line("open-file", sealedFile, opened));
+
+      assertThat(out).contains("EnvelopeOpenException");
+      assertThat(opened).hasContent("keep me");
+      assertThat(leftovers()).isEmpty();
+    }
+
+    @Test
+    void an_input_that_fails_part_way_leaves_no_sealed_file_and_keeps_the_old_one()
+        throws IOException {
+      Path folder = Files.createDirectory(dir.resolve("a-folder"));
+      Files.writeString(sealedFile, "keep me", UTF_8);
+
+      String out = driver.run(line("seal-file", folder, sealedFile));
+
+      assertThat(out).contains("IOException");
+      assertThat(sealedFile).hasContent("keep me");
+      assertThat(leftovers()).isEmpty();
+    }
+
+    @Test
+    void an_existing_target_is_replaced_only_once_the_whole_file_is_done() throws IOException {
+      Files.writeString(sealedFile, "old", UTF_8);
+      Files.writeString(opened, "old", UTF_8);
+
+      driver.run(line("seal-file", plain, sealedFile));
+      driver.run(line("open-file", sealedFile, opened));
+
+      assertThat(Files.mismatch(plain, opened)).isEqualTo(-1L);
+      assertThat(leftovers()).isEmpty();
+    }
+
+    @Test
     void a_missing_input_is_reported() {
-      assertThat(driver.run(line("seal-file", dir.resolve("missing"), sealed)))
+      assertThat(driver.run(line("seal-file", dir.resolve("missing"), sealedFile)))
           .contains("NoSuchFileException");
       assertThat(driver.run(line("open-file", dir.resolve("missing"), opened)))
           .contains("NoSuchFileException");
@@ -137,6 +178,24 @@ class FileCommandsTest {
     void the_output_must_differ_from_the_input() {
       assertThat(driver.run(line("seal-file", plain, plain)))
           .contains("the output must be a different file from the input");
+    }
+
+    @Test
+    void a_link_to_the_input_is_the_same_file() throws IOException {
+      Path link = Files.createSymbolicLink(dir.resolve("link.txt"), plain);
+
+      assertThat(driver.run(line("seal-file", plain, link)))
+          .contains("the output must be a different file from the input");
+      assertThat(driver.run(line("open-file", plain, dir.resolve("./plain.txt"))))
+          .contains("the output must be a different file from the input");
+      assertThat(Files.size(plain)).isEqualTo(180_000L);
+    }
+  }
+
+  /** Temporary files left beside the targets. */
+  private List<Path> leftovers() throws IOException {
+    try (Stream<Path> files = Files.list(dir)) {
+      return files.filter(file -> file.getFileName().toString().endsWith(".part")).toList();
     }
   }
 }

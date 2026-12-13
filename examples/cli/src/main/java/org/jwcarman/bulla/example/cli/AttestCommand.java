@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.SimpleFormatter;
+import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
@@ -53,8 +54,8 @@ final class AttestCommand {
     private final SimpleFormatter formatter = new SimpleFormatter();
 
     @Override
-    public void publish(LogRecord record) {
-      lines.add(formatter.formatMessage(record));
+    public void publish(LogRecord entry) {
+      lines.add(formatter.formatMessage(entry));
     }
 
     @Override
@@ -79,6 +80,14 @@ final class AttestCommand {
         ws.records()
             .find(words[0])
             .orElseThrow(() -> new UsageException("no record " + Text.safe(words[0])));
+    var signer = stored.header().flatMap(HeaderView::signer);
+    if (signer.isPresent()) {
+      throw new UsageException(
+          stored.id()
+              + " is already signed by "
+              + Text.safe(signer.get().sid())
+              + "; there is nothing to vouch for (refresh re-signs it if its signer changed)");
+    }
     var collector = new Collector();
     Workspace.AUDIT_LOG.addHandler(collector);
     byte[] attested;

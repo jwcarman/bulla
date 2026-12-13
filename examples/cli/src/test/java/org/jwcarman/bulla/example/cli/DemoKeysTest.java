@@ -24,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
+import java.util.Arrays;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -47,6 +49,47 @@ class DemoKeysTest {
     assertThat(file).startsWith("# DEV ONLY").contains("docs/secrets.md");
     assertThat(keys.keyAlgs()).containsExactly("LOCAL-HKDF-SHA256", "ML-KEM-768", "ML-KEM-1024");
     assertThat(keys.schemes()).containsExactly("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
+  }
+
+  @Test
+  void live_in_a_directory_that_git_ignores_whole() throws IOException, GeneralSecurityException {
+    DemoKeys.loadOrGenerate(dir.resolve("data"));
+
+    assertThat(dir.resolve("data/.gitignore")).hasContent("*");
+  }
+
+  @Test
+  void keep_a_gitignore_someone_changed() throws IOException, GeneralSecurityException {
+    Files.writeString(dir.resolve(".gitignore"), "keys.properties\n", UTF_8);
+
+    DemoKeys.loadOrGenerate(dir);
+
+    assertThat(dir.resolve(".gitignore")).hasContent("keys.properties");
+  }
+
+  @Test
+  void take_the_ml_dsa_seed_only_from_the_seed_form_of_pkcs8() throws GeneralSecurityException {
+    byte[] pkcs8 =
+        KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair().getPrivate().getEncoded();
+
+    assertThat(DemoKeys.seed(pkcs8, "ML-DSA-65"))
+        .hasSize(32)
+        .containsExactly(Arrays.copyOfRange(pkcs8, pkcs8.length - 32, pkcs8.length));
+  }
+
+  @Test
+  void refuse_any_other_private_key_layout() throws GeneralSecurityException {
+    byte[] pkcs8 =
+        KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair().getPrivate().getEncoded();
+    byte[] longer = Arrays.copyOf(pkcs8, pkcs8.length + 1);
+    byte[] otherScheme = pkcs8.clone();
+    otherScheme[17] = 0x11;
+
+    assertThatThrownBy(() -> DemoKeys.seed(longer, "ML-DSA-65"))
+        .isInstanceOf(GeneralSecurityException.class)
+        .hasMessageContaining("not the seed-only PKCS#8 form");
+    assertThatThrownBy(() -> DemoKeys.seed(otherScheme, "ML-DSA-65"))
+        .isInstanceOf(GeneralSecurityException.class);
   }
 
   @Test

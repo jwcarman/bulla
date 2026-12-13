@@ -134,7 +134,8 @@ final class StoreCommands {
           List.of(
               ws.records()
                   .find(id)
-                  .orElseThrow(() -> new UsageException("no record " + id + "; try: list")));
+                  .orElseThrow(
+                      () -> new UsageException("no record " + Text.safe(id) + "; try: list")));
     }
     if (chosen.isEmpty()) {
       out.println(NOTHING_STORED);
@@ -142,7 +143,12 @@ final class StoreCommands {
     }
     var drawing = new EnvelopeDrawing(paint);
     for (Stored stored : chosen) {
-      drawing.draw(stored.id(), stored.text()).forEach(out::println);
+      if (stored.header().isPresent()) {
+        drawing.draw(stored.id(), stored.text()).forEach(out::println);
+      } else {
+        out.println(
+            paint.red("  " + stored.id() + "  " + DOES_NOT_OPEN + ": not a well-formed envelope"));
+      }
     }
   }
 

@@ -57,7 +57,8 @@ record AlgorithmFacts(
   /** The header MAC's algorithm, used by every envelope whatever is configured. */
   static final String HMAC_SHA256 = "HMAC-SHA256";
 
-  private static final String SYMMETRIC = "symmetric, 256-bit key: quantum-safe";
+  private static final String SYMMETRIC = "symmetric: 256-bit key, quantum-safe";
+  private static final String FORMAT = "symmetric: part of the format";
   private static final String KEYGEN = "keygen";
   private static final String ENCRYPT = "encrypt";
   private static final String DECRYPT = "decrypt";
@@ -118,7 +119,7 @@ record AlgorithmFacts(
                   null,
                   "1.2.840.113549.1.9.16.3.28",
                   false,
-                  "part of the format")),
+                  FORMAT)),
           entry(
               new AlgorithmFacts(
                   HMAC_SHA256,
@@ -137,6 +138,11 @@ record AlgorithmFacts(
     functions = List.copyOf(functions);
   }
 
+  /** Whether this example knows the algorithm, which {@code bulla-core} then implements. */
+  static boolean known(String id) {
+    return KNOWN.containsKey(id);
+  }
+
   /** The facts for an id; an id nobody here knows (from someone else's header) is "unknown". */
   static AlgorithmFacts of(String id) {
     return Optional.ofNullable(KNOWN.get(id))
@@ -145,9 +151,50 @@ record AlgorithmFacts(
                 id, "unknown", null, null, List.of(), null, null, null, false, "unknown"));
   }
 
+  /**
+   * Which of three kinds an algorithm is, for the badge {@code show} draws and the CBOM's {@code
+   * bulla:kind}. Only classical asymmetric algorithms (RSA, elliptic curves) are what a quantum
+   * computer breaks; a 256-bit symmetric algorithm is not.
+   */
+  enum Kind {
+    /** A 256-bit symmetric algorithm: not broken by Shor's algorithm, so quantum-safe. */
+    SYMMETRIC("symmetric"),
+    /** One of the new post-quantum asymmetric algorithms: ML-KEM, ML-DSA. */
+    POST_QUANTUM("post-quantum"),
+    /**
+     * A classical asymmetric algorithm, which a large quantum computer would break. Bulla 0.1.0 has
+     * none; the badge is kept for them.
+     */
+    CLASSICAL("classical"),
+    /** An algorithm this example knows nothing about, from someone else's header. */
+    UNKNOWN("unknown");
+
+    private final String badge;
+
+    Kind(String badge) {
+      this.badge = badge;
+    }
+
+    /** The word on the badge. */
+    String badge() {
+      return badge;
+    }
+  }
+
+  /** What kind of algorithm this is. */
+  Kind kind() {
+    if (postQuantum) {
+      return Kind.POST_QUANTUM;
+    }
+    return switch (primitive) {
+      case "ae", "kdf", "mac" -> Kind.SYMMETRIC;
+      default -> Kind.UNKNOWN;
+    };
+  }
+
   /** The badge {@code show} puts next to a slot or signature. */
   String badge() {
-    return postQuantum ? "post-quantum" : "classical";
+    return kind().badge();
   }
 
   private static AlgorithmFacts kem(
@@ -162,7 +209,7 @@ record AlgorithmFacts(
         quantum,
         oid,
         true,
-        "post-quantum, NIST category " + quantum);
+        "post-quantum: NIST category " + quantum);
   }
 
   private static AlgorithmFacts dsa(
@@ -177,7 +224,7 @@ record AlgorithmFacts(
         quantum,
         oid,
         true,
-        "post-quantum, NIST category " + quantum);
+        "post-quantum: NIST category " + quantum);
   }
 
   private static Map.Entry<String, AlgorithmFacts> entry(AlgorithmFacts facts) {

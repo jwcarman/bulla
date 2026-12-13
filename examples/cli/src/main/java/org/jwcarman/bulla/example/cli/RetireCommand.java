@@ -73,31 +73,42 @@ final class RetireCommand {
     } else if (force) {
       ws.apply(forbidden);
       out.println(paint.red("  " + alg + " is forbidden, and that strands " + names(stranded)));
-      out.println("  They no longer open. enable " + alg + " brings them back.");
+      out.println(
+          (stranded.size() == 1 ? "  It no longer opens. " : "  They no longer open. ")
+              + "enable "
+              + alg
+              + " brings "
+              + Text.them(stranded.size())
+              + " back.");
     } else {
       ws.apply(setup.retire(alg, Retirement.DECRYPT_ONLY));
       out.println(
           paint.yellow(
               "  "
                   + names(stranded)
-                  + " still need "
+                  + (stranded.size() == 1 ? " still needs " : " still need ")
                   + alg
-                  + ", so forbidding it would strand"
-                  + (stranded.size() == 1 ? " it." : " them.")));
+                  + ", so forbidding it would strand "
+                  + Text.them(stranded.size())
+                  + "."));
       out.println(
           "  Its keys are decrypt-only instead: they open what they protect, and seal nothing.");
       out.println(
-          "  Run refresh to move them, then retire "
+          "  Run refresh to move "
+              + Text.them(stranded.size())
+              + ", then retire "
               + alg
               + " again (or retire "
               + alg
               + " "
               + FORCE
-              + " to strand them).");
+              + " to strand "
+              + Text.them(stranded.size())
+              + ").");
     }
   }
 
-  void enable(String argument) {
+  void enable(String argument) throws IOException {
     if (argument.isBlank()) {
       throw new UsageException("usage: enable <key algorithm>");
     }

@@ -62,6 +62,17 @@ class RecordStoreTest {
   }
 
   @Test
+  void ignores_an_id_too_long_to_be_a_record_number() throws IOException {
+    store.put("record-0001", ENVELOPE);
+    Files.writeString(dir.resolve("envelopes/record-99999999999999999999.bulla"), "x", UTF_8);
+    Files.writeString(dir.resolve("envelopes/record-12x4.bulla"), "x", UTF_8);
+
+    assertThat(store.ids()).containsExactly("record-0001");
+    assertThat(store.nextId()).isEqualTo("record-0002");
+    assertThat(store.find("record-99999999999999999999")).isEmpty();
+  }
+
+  @Test
   void ignores_files_that_are_not_records() throws IOException {
     store.put("record-0001", ENVELOPE);
     Files.writeString(dir.resolve("envelopes/notes.txt"), "x", UTF_8);

@@ -17,7 +17,10 @@ package org.jwcarman.bulla.example.cli;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
 
@@ -58,17 +61,25 @@ final class Shell {
         list                    one line per record: what its header says, and whether it is stale
         show [record]           draw a record's header field by field; nothing is decrypted
         refresh                 rewrap, re-encrypt or re-sign each stale record, as its staleness says
-        attest <record> <why>   vouch for an unsigned record so it can move to a signed-only key
+        attest <record> <why>   vouch for an unsigned record, on your word and audited, so it can move to a signed-only key
         retire <alg> [--force]  stop using a key algorithm, without stranding any record
         enable <alg>            bring a retired key algorithm back
         keys                    the keys and signers, their roles, and the records using each
-        algorithms              every algorithm in use, and whether it is quantum-safe
+        algorithms              every algorithm in use, and its kind: symmetric, post-quantum or classical
         cbom                    write a CycloneDX 1.6 CBOM of what protects the stored data
         seal-file <in> <out>    seal a file of any size, streaming in constant memory
         open-file <in> <out>    open a sealed file, streaming, every frame verified
         help                    this list
         exit                    leave
       """;
+
+  private static final String REFUSED = "  refused by Bulla: ";
+
+  /** The JDK's own classes, which a refusal may pass through on its way out of Bulla. */
+  private static final Pattern PLATFORM = Pattern.compile("(java|javax|jdk|sun|com\\.sun)\\..*");
+
+  /** Bulla's classes, this example's excepted. */
+  private static final Pattern BULLA = Pattern.compile("org\\.jwcarman\\.bulla\\.(?!example\\.).*");
 
   private final PrintWriter out;
   private final Paint paint;
@@ -82,6 +93,8 @@ final class Shell {
   private final FileCommands files;
   private final RecordStore records;
   private final List<String> keyAlgs;
+  private final Optional<String> notice;
+  private boolean failed;
 
   Shell(Workspace ws, PrintWriter out, Paint paint) {
     this.out = out;
@@ -96,6 +109,7 @@ final class Shell {
     this.files = new FileCommands(ws, out, paint);
     this.records = ws.records();
     this.keyAlgs = ws.keys().keyAlgs();
+    this.notice = ws.notice();
   }
 
   /** What the prompt shows: the seal algorithm, and the cipher and signer when chosen. */
@@ -135,19 +149,48 @@ final class Shell {
     if (command.equals("exit") || command.equals("quit")) {
       return false;
     }
+    failed = true;
     try {
       dispatch(command, argument);
+      failed = false;
     } catch (UsageException e) {
       out.println(paint.red("  " + e.getMessage()));
     } catch (BullaConfigurationException e) {
-      out.println(paint.red("  refused by Bulla: " + e.getMessage()));
+      out.println(paint.red(REFUSED + e.getMessage()));
     } catch (IllegalStateException | IllegalArgumentException e) {
-      out.println(paint.red("  refused by Bulla: " + e.getMessage()));
+      out.println(paint.red(fromBulla(e) ? REFUSED + e.getMessage() : failure(e)));
     } catch (BullaException | IOException e) {
-      out.println(paint.red("  " + e.getClass().getSimpleName() + ": " + e.getMessage()));
+      out.println(paint.red(failure(e)));
     }
     out.flush();
     return true;
+  }
+
+  /** Whether the last command failed, for a single command's exit status. */
+  boolean failed() {
+    return failed;
+  }
+
+  /** The notice the workspace has for the start of a session, if any. */
+  Optional<String> notice() {
+    return notice;
+  }
+
+  /**
+   * Whether Bulla itself threw it: a refusal of something asked of it. Anything else, such as a
+   * file name the platform rejects, is reported as the failure it is.
+   */
+  private static boolean fromBulla(RuntimeException e) {
+    return Arrays.stream(e.getStackTrace())
+        .map(StackTraceElement::getClassName)
+        .filter(name -> !PLATFORM.matcher(name).matches())
+        .findFirst()
+        .filter(name -> BULLA.matcher(name).matches())
+        .isPresent();
+  }
+
+  private static String failure(Exception e) {
+    return "  " + e.getClass().getSimpleName() + ": " + Text.safe(String.valueOf(e.getMessage()));
   }
 
   private void dispatch(String command, String argument) throws IOException {

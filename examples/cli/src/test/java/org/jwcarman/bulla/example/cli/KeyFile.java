@@ -21,36 +21,68 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.HexFormat;
-import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
 
 /** Reads a data directory's key file, for tests that check no key material leaks. */
 final class KeyFile {
 
+  /**
+   * How many characters of an encoded key count as a leak: 16 base64 characters are 12 bytes of
+   * key, 16 hex digits 8 bytes. Shorter runs could match ordinary text by chance.
+   */
+  static final int WINDOW = 16;
+
   private KeyFile() {}
 
   /**
-   * Every key value in the file (secrets, private keys and whole public keys), as stored in base64
-   * and as hex, each cut to its first 24 characters so that any fragment long enough to matter is
-   * caught.
+   * The names of the key entries (secrets, private keys and whole public keys) of which any run of
+   * {@link #WINDOW} characters appears in the text, encoded as base64, base64url or hex in either
+   * case. Every window of every encoding is checked, not only the start of each key.
    */
-  static List<String> secrets(Path dir) throws IOException {
+  static Set<String> leaks(Path dir, String text) throws IOException {
     var properties = new Properties();
     try (Reader reader = Files.newBufferedReader(dir.resolve(DemoKeys.FILE), UTF_8)) {
       properties.load(reader);
     }
-    var values = new ArrayList<String>();
+    Set<String> windows = windows(text);
+    Set<String> lowered = windows(text.toLowerCase(Locale.ROOT));
+    var leaked = new TreeSet<String>();
     for (String name : properties.stringPropertyNames()) {
       if (name.endsWith(".kid") || name.endsWith(".sid")) {
         continue;
       }
-      String base64 = properties.getProperty(name);
-      values.add(base64.substring(0, 24));
-      values.add(HexFormat.of().formatHex(Base64.getDecoder().decode(base64)).substring(0, 24));
+      byte[] value = Base64.getDecoder().decode(properties.getProperty(name));
+      boolean found =
+          anyWindowIn(Base64.getEncoder().encodeToString(value), windows)
+              || anyWindowIn(Base64.getUrlEncoder().encodeToString(value), windows)
+              || anyWindowIn(HexFormat.of().formatHex(value), lowered);
+      if (found) {
+        leaked.add(name);
+      }
     }
-    return values;
+    return leaked;
+  }
+
+  private static Set<String> windows(String text) {
+    var windows = new HashSet<String>();
+    for (int i = 0; i + WINDOW <= text.length(); i++) {
+      windows.add(text.substring(i, i + WINDOW));
+    }
+    return windows;
+  }
+
+  private static boolean anyWindowIn(String encoded, Set<String> windows) {
+    for (int i = 0; i + WINDOW <= encoded.length(); i++) {
+      if (windows.contains(encoded.substring(i, i + WINDOW))) {
+        return true;
+      }
+    }
+    return false;
   }
 }
