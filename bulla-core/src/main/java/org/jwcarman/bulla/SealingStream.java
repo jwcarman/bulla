@@ -36,7 +36,8 @@ import java.io.OutputStream;
  * }</pre>
  *
  * <p>Code that closes the stream it writes to, as some serializers do, abandons the envelope; call
- * {@code finish()} instead of letting it close the stream.
+ * {@code finish()} instead of letting it close the stream. With a wrapper such as a {@code Writer},
+ * flush the wrapper, then call {@code finish()}; closing the wrapper afterwards is harmless.
  */
 public abstract class SealingStream extends OutputStream {
 
@@ -46,7 +47,8 @@ public abstract class SealingStream extends OutputStream {
   /**
    * Completes the envelope: seals the final frame (the empty frame 0 if nothing was written) and
    * any writer signature after it, then closes the target and wipes the keys. The stream is closed
-   * afterwards, also when this fails, and what reached the target then never opens.
+   * afterwards, also when this fails, and what reached the target may then be incomplete; treat it
+   * as not written.
    *
    * @throws IOException if the stream is already closed or failed, or the target cannot be written
    *     or closed

@@ -27,6 +27,7 @@ import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -175,6 +176,19 @@ class StreamingTest {
       bulla.sealing(target, CTX).close();
 
       assertThat(target.closed()).isTrue();
+    }
+
+    @Test
+    void a_flushing_wrapper_closed_after_finish_does_not_fail() throws IOException {
+      var sink = new ByteArrayOutputStream();
+      byte[] plaintext = plaintext(FRAME_SIZE + 3);
+      try (SealingStream out = bulla.sealing(sink, CTX);
+          var wrapper = new BufferedOutputStream(out)) {
+        wrapper.write(plaintext);
+        wrapper.flush();
+        out.finish();
+      }
+      assertThat(bulla.open(sink.toByteArray(), CTX).bytes()).isEqualTo(plaintext);
     }
 
     @Test

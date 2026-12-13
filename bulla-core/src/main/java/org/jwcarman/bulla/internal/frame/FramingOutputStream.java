@@ -131,9 +131,15 @@ public final class FramingOutputStream extends SealingStream {
     }
   }
 
-  /** Flushes the target; a failure poisons the stream. */
+  /**
+   * Flushes the target; a failure poisons the stream. Does nothing once the stream is closed, so a
+   * wrapper that flushes when it closes does not fail after {@link #finish()}.
+   */
   @Override
   public synchronized void flush() throws IOException {
+    if (closed) {
+      return;
+    }
     requireOpen();
     try {
       out.flush();

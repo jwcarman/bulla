@@ -131,11 +131,11 @@ class FramingOutputStreamTest {
     }
 
     @Test
-    void flush_after_close_fails() throws IOException {
+    void flush_after_close_does_nothing() throws IOException {
       FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params());
       out.close();
 
-      assertThatThrownBy(out::flush).isInstanceOf(IOException.class).hasMessage("stream closed");
+      assertThatCode(out::flush).doesNotThrowAnyException();
     }
   }
 

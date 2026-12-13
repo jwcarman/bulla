@@ -51,8 +51,9 @@ by the published test vectors.
   public-key fingerprints, signers, forbid lists and non-secret backend details, through the
   new `KeyWrapper.describe` hook, whose default is empty, so a backend that doesn't override
   it never shows its key ids (the built-in backends show the `kid`). It never shows a
-  secret, a hash of one, a full ARN or an account id. Names, `sid`s, the deployment and each description are quoted, and a
-  description keeps at most 256 code points. Raise the logger's level to silence it.
+  secret, a hash of one, a full ARN or an account id. Names, `sid`s, the deployment and each
+  description are quoted, and a description keeps at most 256 code points. Raise the logger's
+  level to silence it.
   `KeyWrapper.canOpen(KeyRef)` lets a wrapper mark a writer-only key.
 - **Configuration summary model:** `Bulla.configurationSummary()` returns the same redacted
   summary as a `ConfigurationSummary` record (header, keys, signers, restrictions), computed

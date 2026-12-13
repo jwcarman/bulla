@@ -63,7 +63,8 @@ signature are written, so if the value's source fails part-way (a dropped upload
 error), the exception leaves the try block before `finish()` and what reached the target never
 opens. It is never a valid envelope of the part that was read. A failed write, flush or
 `finish()` abandons it the same way. Don't hand the stream to code that closes it when done,
-as some serializers do: that abandons the envelope too.
+as some serializers do: that abandons the envelope too. With a wrapper such as a `Writer`,
+flush the wrapper, then call `finish()`; closing the wrapper afterwards is harmless.
 
 The streaming methods take over the stream you give them: it is closed when the returned
 stream is closed, or at once if the call itself throws (a refused header, an unavailable key
