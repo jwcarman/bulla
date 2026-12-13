@@ -33,8 +33,9 @@ public final class SlotCrypto {
 
   private static final int DEK_LENGTH = 32;
   private static final int WRAP_KEY_LENGTH = 32;
+  private static final int WRAP_NONCE_LENGTH = 12;
+  private static final int WRAP_MATERIAL_LENGTH = WRAP_KEY_LENGTH + WRAP_NONCE_LENGTH;
   private static final int EK_LENGTH = 48;
-  private static final byte[] ZERO_NONCE = new byte[12];
 
   private SlotCrypto() {}
 
@@ -59,20 +60,41 @@ public final class SlotCrypto {
     return new ByteWriter().raw(slotId).str8(keyVersion.orElse("")).raw(fieldBytes).toByteArray();
   }
 
-  /** Returns {@code HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotId), L = 32)}. */
+  /** Returns the first 32 bytes of {@code HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotId))}. */
   public static byte[] wrapKey(Kwk kwk, byte[] slotId) {
+    byte[] material = wrapMaterial(kwk, slotId);
+    try {
+      return Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
+    } finally {
+      Arrays.fill(material, (byte) 0);
+    }
+  }
+
+  /** Returns the last 12 bytes (32..44) of the same HKDF output that {@link #wrapKey} splits. */
+  static byte[] wrapNonce(Kwk kwk, byte[] slotId) {
+    byte[] material = wrapMaterial(kwk, slotId);
+    try {
+      return Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
+    } finally {
+      Arrays.fill(material, (byte) 0);
+    }
+  }
+
+  /** Returns {@code HKDF(KWK, no salt, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)}. */
+  private static byte[] wrapMaterial(Kwk kwk, byte[] slotId) {
     byte[] kwkBytes = kwk.bytes();
     try {
       byte[] info =
           new ByteWriter().raw(Labels.label("key1/wrap")).raw(Sha256.digest(slotId)).toByteArray();
-      return Hkdf.derive(kwkBytes, null, info, WRAP_KEY_LENGTH);
+      return Hkdf.derive(kwkBytes, null, info, WRAP_MATERIAL_LENGTH);
     } finally {
       Arrays.fill(kwkBytes, (byte) 0);
     }
   }
 
   /**
-   * Wraps {@code dek} with AES-256-GCM under the wrap key, a zero nonce and {@code slotAad}.
+   * Wraps {@code dek} with AES-256-GCM under the derived wrap key, the nonce derived beside it and
+   * {@code slotAad}.
    *
    * @return 48 bytes: the encrypted data key and its tag
    * @throws IllegalArgumentException if {@code dek} is not 32 bytes
@@ -81,11 +103,15 @@ public final class SlotCrypto {
     if (dek.length != DEK_LENGTH) {
       throw new IllegalArgumentException("dek must be 32 bytes");
     }
-    byte[] wrapKey = wrapKey(kwk, slotId);
+    byte[] material = wrapMaterial(kwk, slotId);
+    byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
+    byte[] wrapNonce = Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     try {
-      return Aead.seal(Cipher.AES_256_GCM, wrapKey, ZERO_NONCE, dek, slotAad);
+      return Aead.seal(Cipher.AES_256_GCM, wrapKey, wrapNonce, dek, slotAad);
     } finally {
+      Arrays.fill(material, (byte) 0);
       Arrays.fill(wrapKey, (byte) 0);
+      Arrays.fill(wrapNonce, (byte) 0);
     }
   }
 
@@ -98,11 +124,15 @@ public final class SlotCrypto {
     if (ek.length != EK_LENGTH) {
       throw new EnvelopeOpenException();
     }
-    byte[] wrapKey = wrapKey(kwk, slotId);
+    byte[] material = wrapMaterial(kwk, slotId);
+    byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
+    byte[] wrapNonce = Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     try {
-      return Aead.open(Cipher.AES_256_GCM, wrapKey, ZERO_NONCE, ek, slotAad);
+      return Aead.open(Cipher.AES_256_GCM, wrapKey, wrapNonce, ek, slotAad);
     } finally {
+      Arrays.fill(material, (byte) 0);
       Arrays.fill(wrapKey, (byte) 0);
+      Arrays.fill(wrapNonce, (byte) 0);
     }
   }
 }

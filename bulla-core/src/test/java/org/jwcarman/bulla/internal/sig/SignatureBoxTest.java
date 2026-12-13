@@ -31,7 +31,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
+import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -73,6 +76,21 @@ class SignatureBoxTest {
     }
 
     @Test
+    void sig_nonce_matches_the_independently_computed_value() {
+      assertThat(Hex.encode(SignatureBox.sigNonce(dek, salt)))
+          .isEqualTo("5d4f51904a733845bad481e8");
+    }
+
+    @Test
+    void sig_key_and_nonce_are_bytes_0_to_32_and_32_to_44_of_one_44_byte_hkdf_output() {
+      byte[] info = new ByteWriter().raw(Labels.label("sig1/enc")).raw(salt).toByteArray();
+      byte[] okm = Hkdf.derive(dek, null, info, 44);
+
+      assertThat(SignatureBox.sigKey(dek, salt)).isEqualTo(Arrays.copyOfRange(okm, 0, 32));
+      assertThat(SignatureBox.sigNonce(dek, salt)).isEqualTo(Arrays.copyOfRange(okm, 32, 44));
+    }
+
+    @Test
     void seal_matches_the_independently_computed_value() {
       var box = SignatureBox.seal(dek, SIG_ALG, SID, sig, fixed(salt));
 
@@ -81,8 +99,8 @@ class SignatureBoxTest {
       assertThat(box.sigSalt()).isEqualTo(salt);
       assertThat(Hex.encode(box.encSig()))
           .isEqualTo(
-              "584aedf13168d12cd16326e40a46ef38ebccba21ebe7a9f040a13d08668b3a45"
-                  + "5a18d945385d18a0ef7b6149b5fb408905f1421d1d8bf9cfa463b77719f3a932");
+              "ef4d655dcc0eb6e059e2ef8fbb9f4cef8464ff657011f2232c6eb7ba603e95d0"
+                  + "2676aeed5378ba699669e41fd37a02fd059f401940509342953351f15bd7495b");
     }
 
     @Test
@@ -93,8 +111,8 @@ class SignatureBoxTest {
               SID,
               salt,
               Hex.decode(
-                  "584aedf13168d12cd16326e40a46ef38ebccba21ebe7a9f040a13d08668b3a45"
-                      + "5a18d945385d18a0ef7b6149b5fb408905f1421d1d8bf9cfa463b77719f3a932"));
+                  "ef4d655dcc0eb6e059e2ef8fbb9f4cef8464ff657011f2232c6eb7ba603e95d0"
+                      + "2676aeed5378ba699669e41fd37a02fd059f401940509342953351f15bd7495b"));
 
       assertThat(SignatureBox.open(dek, box)).isEqualTo(sig);
     }

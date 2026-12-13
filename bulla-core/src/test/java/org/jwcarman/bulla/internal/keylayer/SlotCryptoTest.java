@@ -36,7 +36,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
+import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.Sha256;
+import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
+import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Field;
 import org.jwcarman.bulla.internal.header.Slot;
@@ -111,11 +115,27 @@ class SlotCryptoTest {
     }
 
     @Test
+    void wrap_nonce_matches_the_independently_computed_value() {
+      assertThat(Hex.encode(SlotCrypto.wrapNonce(kwk, slotId)))
+          .isEqualTo("be12d4121202494364b0cd8e");
+    }
+
+    @Test
+    void wrap_key_and_nonce_are_bytes_0_to_32_and_32_to_44_of_one_44_byte_hkdf_output() {
+      byte[] info =
+          new ByteWriter().raw(Labels.label("key1/wrap")).raw(Sha256.digest(slotId)).toByteArray();
+      byte[] okm = Hkdf.derive(kwk.bytes(), null, info, 44);
+
+      assertThat(SlotCrypto.wrapKey(kwk, slotId)).isEqualTo(Arrays.copyOfRange(okm, 0, 32));
+      assertThat(SlotCrypto.wrapNonce(kwk, slotId)).isEqualTo(Arrays.copyOfRange(okm, 32, 44));
+    }
+
+    @Test
     void wrap_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, aad, dek)))
           .isEqualTo(
-              "75a4b1473a00905c4066c53ee10a72ec2e7b8b67b16358cd6f61b78ae379aa4d"
-                  + "ecc582d90eb97af122cd7e0c98e90925");
+              "6ba469403f33cbd82d4b1d8e038c0853842c90f72c8585390370d1d4f7c09968"
+                  + "284d0e8abf2dab08c672beacdab77c43");
     }
 
     @Test
@@ -123,8 +143,8 @@ class SlotCryptoTest {
       byte[] absentAad = SlotCrypto.slotAad(slotId, Optional.empty(), fieldBytes);
       assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, absentAad, dek)))
           .isEqualTo(
-              "75a4b1473a00905c4066c53ee10a72ec2e7b8b67b16358cd6f61b78ae379aa4d"
-                  + "89595a6e4e57af5336210c842c8f7cc4");
+              "6ba469403f33cbd82d4b1d8e038c0853842c90f72c8585390370d1d4f7c09968"
+                  + "4dd1d63dffc37eaad29ecc246ed109a2");
     }
 
     @Test

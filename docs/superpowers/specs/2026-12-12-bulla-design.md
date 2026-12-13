@@ -130,15 +130,15 @@ nothing about it.
 ```
 backend (KeyWrapper)                          core
 --------------------                          ----
-protects/derives KWK  ──KWK──▶  wrapKey = HKDF(KWK, label(key1/wrap) ‖ SHA-256(slotId))
-  (one per slot)                ek      = AES-256-GCM(wrapKey, nonce = 0, DEK, slotAAD)
+protects/derives KWK  ──KWK──▶  wrapKey ‖ wrapNonce = HKDF(KWK, label(key1/wrap) ‖ SHA-256(slotId))
+  (one per slot)                ek      = AES-256-GCM(wrapKey, wrapNonce, DEK, slotAAD)
                                 hdrMac  = HMAC(HKDF(DEK, label(key1/header)),
                                                whole header ‖ context)
                                 encKey  = HKDF(DEK, label(data1/enc)    ‖ enc)
                                 commit  = HKDF(DEK, label(data1/commit) ‖ enc)
                                 frames  = STREAM(encKey, noncePrefix, dataAAD)
                                 sig     = Sign(signer, sigInput)          (optional, §9)
-                                encSig  = AES-256-GCM(sigKey, sig)        (sign-then-encrypt)
+                                encSig  = AES-256-GCM(sigKey, sigNonce, sig)  (sign-then-encrypt)
 ```
 
 Invariants (enforced by the API, tested):
@@ -148,7 +148,8 @@ Invariants (enforced by the API, tested):
    again. As defence in depth against a backend that repeats a KWK (a bug, a cache, a test
    hook in production), the wrap key is derived from the KWK *and* `slotId`, which contains
    `commit` (a function of the DEK) and `noncePrefix`: a repeated KWK with a different DEK
-   still gives a different wrap key, so the fixed zero nonce never repeats under one key.
+   still gives a different wrap key and wrap nonce, so each one-time key encrypts exactly once
+   under its own derived nonce, and the (key, nonce) pair is unique per slot.
 3. **Context is bound once, by core**, in the header MAC (and in the signature, if signed, which is stored encrypted, §9).
    It is in no slot and is never sent to a backend, not even as a hash, so nobody can test
    guesses of the context without the DEK. Changing the context therefore touches no slot.
@@ -299,8 +300,9 @@ dataSection = u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖
 slotId    = label(key1/slot) ‖ u8 headerVersion ‖ dataSection ‖ str8(alg) ‖ str16(kid)
 fieldBytes = u8 fieldCount ‖ (str8(name) ‖ bytes16(value))*        (as stored)
 slotAAD   = slotId ‖ str8(keyVersion) ‖ fieldBytes
-wrapKey   = HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotId), L = 32)
-ek        = AES-256-GCM(wrapKey, nonce = 0^96, plaintext = DEK, aad = slotAAD)
+wrapKey ‖ wrapNonce = HKDF(KWK, no salt, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)
+                      (wrapKey = first 32 bytes, wrapNonce = last 12 bytes)
+ek        = AES-256-GCM(wrapKey, nonce = wrapNonce, plaintext = DEK, aad = slotAAD)
 bindHash  = SHA-256(label(key1/bind) ‖ slotId)          (sent to backends, §7.2)
 hdrKey    = HKDF(DEK, info = label(key1/header), L = 32)
 hdrMac    = HMAC-SHA256(hdrKey, label(key1/header) ‖ u8 headerVersion
@@ -556,13 +558,15 @@ a stored envelope and the signer's public key (which is not secret) could test g
 the context offline, one verification per guess.
 
 ```
-sigKey  = HKDF(DEK, info = label(sig1/enc) ‖ sigSalt, L = 32)
-encSig  = AES-256-GCM(sigKey, nonce = 0^96, plaintext = sig,
+sigKey ‖ sigNonce = HKDF(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)
+                    (sigKey = first 32 bytes, sigNonce = last 12 bytes)
+encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
                       aad = label(sig1/enc) ‖ str8(sigAlg) ‖ str8(sid))
 ```
 
 - `sigSalt` is fresh for every signature, so `resign`, re-context and `attest` (which
-  re-sign under the same DEK) never reuse a (key, nonce) pair.
+  re-sign under the same DEK) never reuse a (key, nonce) pair: the key and the nonce are
+  both derived from `sigSalt`, so both are unique per signature.
 - `sigAlg` and `sid` stay in clear for key-less inventory; they are authenticated by the
   GCM tag and the header MAC.
 - Only DEK holders can see or check the signature; that is everyone who can open the
@@ -775,7 +779,7 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   33-byte LOCAL salt; detached body with a different `dataVersion`;
   non-canonical text form; unsorted, duplicate or unknown fields.
 - **KWK-repeat test:** a deliberately broken test backend that returns the same KWK every
-  time still never produces the same (wrapKey, nonce) pair for different DEKs.
+  time still never produces the same (wrapKey, wrapNonce) pair for different DEKs.
 - **Multi-slot tests:** an envelope sealed to two keys opens with either; a reader with only
   the second key falls through to it when the first is unavailable; rewrap keeps foreign
   slots and their bytes; re-context keeps every slot; `reencrypt` refuses with foreign slots
