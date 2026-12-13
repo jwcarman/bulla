@@ -1,0 +1,78 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.crypto;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.internal.format.ByteWriter;
+import org.jwcarman.bulla.internal.format.Labels;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class DataKeysTest {
+
+  private final byte[] dek = new byte[32];
+
+  private static byte[] cat(byte[] a, byte[] b) {
+    return new ByteWriter().raw(a).raw(b).toByteArray();
+  }
+
+  @Nested
+  class Derivations {
+
+    @Test
+    void match_the_spec_formulas() {
+      byte[] enc = new ByteWriter().str8("AES-256-GCM").toByteArray();
+      byte[] salt = {1, 2, 3};
+      try (DataKeys keys = DataKeys.derive(dek, Cipher.AES_256_GCM)) {
+        assertThat(keys.encKey())
+            .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/enc"), enc), 32));
+        assertThat(keys.commit())
+            .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/commit"), enc), 32));
+        assertThat(keys.hdrKey())
+            .isEqualTo(Hkdf.derive(dek, null, Labels.label("key1/header"), 32));
+        assertThat(keys.sigKey(salt))
+            .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("sig1/enc"), salt), 32));
+      }
+    }
+
+    @Test
+    void commit_differs_per_cipher_for_same_dek() {
+      try (DataKeys aes = DataKeys.derive(dek, Cipher.AES_256_GCM);
+          DataKeys chacha = DataKeys.derive(dek, Cipher.CHACHA20_POLY1305)) {
+        assertThat(aes.commit()).isNotEqualTo(chacha.commit());
+        assertThat(aes.encKey()).isNotEqualTo(chacha.encKey());
+        assertThat(aes.hdrKey()).isEqualTo(chacha.hdrKey());
+      }
+    }
+  }
+
+  @Nested
+  class Close {
+
+    @Test
+    void zeroes_keys() {
+      DataKeys keys = DataKeys.derive(dek, Cipher.AES_256_GCM);
+      assertThat(keys.zeroed()).isFalse();
+      keys.close();
+      assertThat(keys.zeroed()).isTrue();
+    }
+  }
+}
