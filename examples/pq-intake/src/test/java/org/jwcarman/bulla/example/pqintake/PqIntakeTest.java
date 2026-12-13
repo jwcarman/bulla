@@ -333,9 +333,9 @@ class PqIntakeTest {
       assertThat(intakeKeys)
           .containsOnlyKeys(Keys.KEM_PUBLIC, Keys.SIGNER_PUBLIC, Keys.SIGNER_PRIVATE);
       assertThat(readerKeys)
-          .containsOnlyKeys(Keys.KEM_PUBLIC, Keys.KEM_PRIVATE, Keys.SIGNER_PUBLIC);
-      assertThat(readerKeys.get(Keys.KEM_PUBLIC)).isEqualTo(intakeKeys.get(Keys.KEM_PUBLIC));
-      assertThat(readerKeys.get(Keys.SIGNER_PUBLIC)).isEqualTo(intakeKeys.get(Keys.SIGNER_PUBLIC));
+          .containsOnlyKeys(Keys.KEM_PUBLIC, Keys.KEM_PRIVATE, Keys.SIGNER_PUBLIC)
+          .containsEntry(Keys.KEM_PUBLIC, intakeKeys.get(Keys.KEM_PUBLIC))
+          .containsEntry(Keys.SIGNER_PUBLIC, intakeKeys.get(Keys.SIGNER_PUBLIC));
     }
 
     @Test
@@ -477,8 +477,10 @@ class PqIntakeTest {
         Apps.http(loggingReader).get().uri(SUBMISSION, id).exchange().expectStatus().isOk();
       }
 
-      assertThat(output).contains("Bulla configuration: deployment 'pq-intake', mode open-only");
-      assertThat(output).contains("Bulla configuration: deployment 'pq-intake', mode sealing");
+      assertThat(output)
+          .contains(
+              "Bulla configuration: deployment 'pq-intake', mode open-only",
+              "Bulla configuration: deployment 'pq-intake', mode sealing");
       assertThat(output.getAll()).doesNotContain(secret);
       assertThat(forms(intakeKeys))
           .allSatisfy(form -> assertThat(output.getAll()).doesNotContain(form));
