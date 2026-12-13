@@ -21,9 +21,15 @@ import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
-/** Everything needed to seal or open the frames of one envelope. */
+/**
+ * Everything needed to seal or open the frames of one envelope. Holds its own copy of {@code
+ * encKey}, hands it to the cipher guard without further copies (the guard copies and wipes its
+ * own), and wipes it on {@link #close()}. Whoever creates one closes it; a framing stream it is
+ * given to owns it from then on.
+ */
 public record FrameParams(
-    CheckedCipher cipher, byte[] encKey, byte[] noncePrefix, int frameSize, byte[] dataAAD) {
+    CheckedCipher cipher, byte[] encKey, byte[] noncePrefix, int frameSize, byte[] dataAAD)
+    implements AutoCloseable {
 
   private static final int PREFIX_LENGTH = 7;
   private static final int BASE_NONCE_LENGTH = 12;
@@ -44,9 +50,16 @@ public record FrameParams(
     dataAAD = dataAAD.clone();
   }
 
+  /** Returns a copy of the key; the caller wipes it. Framing never calls this. */
   @Override
   public byte[] encKey() {
     return encKey.clone();
+  }
+
+  /** Wipes the key; idempotent. Sealing or opening afterwards uses an all-zero key. */
+  @Override
+  public void close() {
+    Arrays.fill(encKey, (byte) 0);
   }
 
   @Override

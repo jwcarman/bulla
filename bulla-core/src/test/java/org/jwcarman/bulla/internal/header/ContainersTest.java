@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
@@ -167,9 +168,19 @@ class ContainersTest {
       assertRefused(input);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 255})
+    void a_detached_body_reports_its_own_data_version_for_the_engine_to_check(int dataVersion) {
+      Parsed parsed = Containers.parse(concat(Containers.detachedBodyPrefix(dataVersion), BODY));
+
+      assertThat(parsed.form()).isEqualTo(Form.DETACHED_BODY);
+      assertThat(parsed.dataVersion()).isEqualTo(dataVersion);
+    }
+
     @Test
-    void unknown_version_on_detached_body_refused() {
-      assertRefused(concat(Containers.detachedBodyPrefix(2), BODY));
+    void a_detached_body_is_its_prefix_then_the_frames() {
+      assertThat(Containers.detachedBody(1, BODY))
+          .isEqualTo(concat(Containers.detachedBodyPrefix(1), BODY));
     }
 
     @Test
@@ -250,6 +261,13 @@ class ContainersTest {
       Parsed parsed = Containers.parseHeaderPrefix(new Trickle(input));
       assertThat(parsed.form()).isEqualTo(Form.DETACHED_HEADER);
       assertThat(parsed.header()).isEqualTo(header);
+    }
+
+    @Test
+    void a_detached_body_stream_reports_its_own_data_version() {
+      byte[] input = concat(Containers.detachedBodyPrefix(7), BODY);
+
+      assertThat(Containers.parseHeaderPrefix(new Trickle(input)).dataVersion()).isEqualTo(7);
     }
 
     @Test

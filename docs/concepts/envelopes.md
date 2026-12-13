@@ -40,6 +40,10 @@ which defeats "invisible salamander" attacks on non-committing AEADs.
 | Detached | Header and body stored separately: a small header in a database row, a large body in an object store. Changing keys rewrites only the header. |
 | Text | `bulla1.` followed by unpadded base64url of either of the above, for text-only channels. |
 
+[Operations](../operations.md#detached-envelopes) shows the detached and text-form calls. A
+detached body must belong to its header: a body from another envelope, or with another
+`dataVersion`, is refused.
+
 Every binary form starts with the magic bytes `89 42 55 4C` (`0x89 'B' 'U' 'L'`). The
 non-ASCII first byte, as in PNG, keeps an envelope from being mistaken for text and detects
 channels that strip the eighth bit.

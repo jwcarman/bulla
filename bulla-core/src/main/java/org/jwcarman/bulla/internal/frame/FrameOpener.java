@@ -15,7 +15,6 @@
  */
 package org.jwcarman.bulla.internal.frame;
 
-import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
 import org.jwcarman.bulla.EnvelopeOpenException;
 
@@ -25,7 +24,8 @@ public final class FrameOpener {
   private FrameOpener() {}
 
   /**
-   * Opens every frame of {@code body}.
+   * Opens every frame of {@code body}. Each frame's plaintext is copied into the result and wiped;
+   * the result is allocated once, at its exact size.
    *
    * @throws EnvelopeOpenException on any framing or authentication failure
    * @throws IllegalStateException if the plaintext would exceed {@code maxPlaintext}
@@ -45,14 +45,32 @@ public final class FrameOpener {
     if (plaintextLength > maxPlaintext) {
       throw new IllegalStateException("envelope exceeds maxBytes");
     }
-    ByteArrayOutputStream out = new ByteArrayOutputStream((int) plaintextLength);
-    for (long i = 0; i < frames; i++) {
-      boolean last = i == frames - 1;
-      int offset = (int) (i * full);
-      int length = last ? (int) lastLength : full;
-      byte[] frame = Arrays.copyOfRange(body, offset, offset + length);
-      out.writeBytes(p.open(i, last, frame));
+    byte[] out = new byte[(int) plaintextLength];
+    try {
+      for (long i = 0; i < frames; i++) {
+        boolean last = i == frames - 1;
+        int offset = (int) (i * full);
+        int length = last ? (int) lastLength : full;
+        byte[] frame = Arrays.copyOfRange(body, offset, offset + length);
+        byte[] plain = p.open(i, last, frame);
+        System.arraycopy(plain, 0, out, (int) (i * p.frameSize()), plain.length);
+        Arrays.fill(plain, (byte) 0);
+      }
+    } catch (EnvelopeOpenException e) {
+      Arrays.fill(out, (byte) 0);
+      throw e;
     }
-    return out.toByteArray();
+    return out;
+  }
+
+  /**
+   * Returns the longest body whose plaintext can fit in {@code maxPlaintext} bytes: that many bytes
+   * plus one tag per frame they need (at least one), never more than the largest array. A longer
+   * body certainly exceeds the limit, so a reader can stop reading there.
+   */
+  public static long maxBodyLength(FrameParams p, long maxPlaintext) {
+    long limit = Math.min(maxPlaintext, FrameSealer.MAX_ARRAY);
+    long body = limit + FrameSealer.frameCount(limit, p.frameSize()) * p.tagLength();
+    return Math.min(body, FrameSealer.MAX_ARRAY);
   }
 }

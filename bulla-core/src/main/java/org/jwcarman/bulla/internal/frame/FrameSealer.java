@@ -22,7 +22,8 @@ import org.jwcarman.bulla.internal.format.Labels;
 /** Seals a whole plaintext into STREAM frames (spec section 6.5). */
 public final class FrameSealer {
 
-  private static final long MAX_ARRAY = Integer.MAX_VALUE - 8L;
+  /** The largest array length the JDK reliably allocates. */
+  static final long MAX_ARRAY = Integer.MAX_VALUE - 8L;
 
   private FrameSealer() {}
 
@@ -42,11 +43,15 @@ public final class FrameSealer {
         .toByteArray();
   }
 
-  /** Seals one frame; used by the streaming writer as well. */
+  /** Seals one frame; used by the streaming writer as well. Wipes its plaintext copy. */
   static byte[] sealFrame(
       FrameParams p, long index, boolean last, byte[] chunk, int offset, int length) {
     byte[] plain = Arrays.copyOfRange(chunk, offset, offset + length);
-    return p.seal(index, last, plain);
+    try {
+      return p.seal(index, last, plain);
+    } finally {
+      Arrays.fill(plain, (byte) 0);
+    }
   }
 
   public static byte[] sealAll(FrameParams p, byte[] plaintext) {

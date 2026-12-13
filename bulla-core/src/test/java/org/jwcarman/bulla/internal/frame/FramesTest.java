@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -116,6 +117,21 @@ class FramesTest {
       long max = Integer.MAX_VALUE - 8L;
       assertThatThrownBy(() -> FrameSealer.outputSize(max, FRAME, 16))
           .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Nested
+  class Body_length_bound {
+
+    @ParameterizedTest(name = "{0} plaintext bytes allow a {1}-byte body")
+    @CsvSource({
+      "0, 16", // an empty value is one empty frame
+      "8192, 8224", // whole frames: one tag each
+      "8193, 8241", // a partial frame: one more tag
+      "9223372036854775807, 2147483639" // never beyond the largest array
+    })
+    void the_bound_is_the_plaintext_plus_one_tag_per_frame(long maxPlaintext, long expected) {
+      assertThat(FrameOpener.maxBodyLength(P, maxPlaintext)).isEqualTo(expected);
     }
   }
 

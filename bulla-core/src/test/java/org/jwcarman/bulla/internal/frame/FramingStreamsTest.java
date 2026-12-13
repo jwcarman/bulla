@@ -31,13 +31,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingStreamsTest {
 
   static final int[] SIZES = {0, 1, 4095, 4096, 4097, 8192, 12288, 12289};
-  static final FrameParams P = FramesTest.params(TestCiphers.AES);
+
+  /** A fresh copy each time: a framing stream owns its parameters and wipes them on close. */
+  static FrameParams params() {
+    return FramesTest.params(TestCiphers.AES);
+  }
 
   static byte[] stream(FrameParams p, byte[] plain, int chunk) throws IOException {
     ByteArrayOutputStream sink = new ByteArrayOutputStream();
@@ -72,37 +77,37 @@ class FramingStreamsTest {
     @ParameterizedTest
     @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
     void streams_match_in_memory_bytes_for_all_sizes(String id) throws IOException {
-      FrameParams p = FramesTest.params(TestCiphers.of(id));
+      CheckedCipher cipher = TestCiphers.of(id);
       for (int n : SIZES) {
         byte[] plain = FramesTest.bytes(n);
-        byte[] expected = FrameSealer.sealAll(p, plain);
-        assertThat(stream(p, plain, 4096)).isEqualTo(expected);
-        assertThat(stream(p, plain, 1000)).isEqualTo(expected);
-        assertThat(stream(p, plain, 1)).isEqualTo(expected);
+        byte[] expected = FrameSealer.sealAll(FramesTest.params(cipher), plain);
+        assertThat(stream(FramesTest.params(cipher), plain, 4096)).isEqualTo(expected);
+        assertThat(stream(FramesTest.params(cipher), plain, 1000)).isEqualTo(expected);
+        assertThat(stream(FramesTest.params(cipher), plain, 1)).isEqualTo(expected);
       }
     }
 
     @Test
     void nothing_written_emits_the_empty_final_frame() throws IOException {
-      assertThat(stream(P, new byte[0], 1)).hasSize(16);
+      assertThat(stream(params(), new byte[0], 1)).hasSize(16);
     }
 
     @Test
     void single_byte_writes_match() throws IOException {
       byte[] plain = FramesTest.bytes(5000);
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      try (FramingOutputStream out = new FramingOutputStream(sink, P)) {
+      try (FramingOutputStream out = new FramingOutputStream(sink, params())) {
         for (byte b : plain) {
           out.write(b);
         }
       }
-      assertThat(sink.toByteArray()).isEqualTo(FrameSealer.sealAll(P, plain));
+      assertThat(sink.toByteArray()).isEqualTo(FrameSealer.sealAll(params(), plain));
     }
 
     @Test
     void output_stream_close_twice_is_harmless() throws IOException {
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      FramingOutputStream out = new FramingOutputStream(sink, P);
+      FramingOutputStream out = new FramingOutputStream(sink, params());
       out.write(new byte[10]);
       out.close();
       int size = sink.size();
@@ -120,13 +125,13 @@ class FramingStreamsTest {
               closed[0] = true;
             }
           };
-      new FramingOutputStream(target, P).close();
+      new FramingOutputStream(target, params()).close();
       assertThat(closed[0]).isTrue();
     }
 
     @Test
     void writing_after_close_fails() throws IOException {
-      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), P);
+      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params());
       out.close();
       assertThatThrownBy(() -> out.write(1)).isInstanceOf(IOException.class);
     }
@@ -137,11 +142,12 @@ class FramingStreamsTest {
     @ParameterizedTest
     @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
     void reads_back_every_size(String id) throws IOException {
-      FrameParams p = FramesTest.params(TestCiphers.of(id));
+      CheckedCipher cipher = TestCiphers.of(id);
       for (int n : SIZES) {
         byte[] plain = FramesTest.bytes(n);
-        byte[] body = FrameSealer.sealAll(p, plain);
-        try (FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), p)) {
+        byte[] body = FrameSealer.sealAll(FramesTest.params(cipher), plain);
+        var source = new ByteArrayInputStream(body);
+        try (FramingInputStream in = new FramingInputStream(source, FramesTest.params(cipher))) {
           assertThat(in.readAllBytes()).isEqualTo(plain);
         }
       }
@@ -151,8 +157,9 @@ class FramingStreamsTest {
     void input_stream_with_one_byte_reads_opens_correctly() throws IOException {
       for (int n : SIZES) {
         byte[] plain = FramesTest.bytes(n);
-        byte[] body = FrameSealer.sealAll(P, plain);
-        try (FramingInputStream in = new FramingInputStream(new OneByteInputStream(body), P)) {
+        byte[] body = FrameSealer.sealAll(params(), plain);
+        try (FramingInputStream in =
+            new FramingInputStream(new OneByteInputStream(body), params())) {
           assertThat(in.readAllBytes()).isEqualTo(plain);
         }
       }
@@ -161,8 +168,8 @@ class FramingStreamsTest {
     @Test
     void single_byte_read_method_works() throws IOException {
       byte[] plain = FramesTest.bytes(4100);
-      byte[] body = FrameSealer.sealAll(P, plain);
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), P);
+      byte[] body = FrameSealer.sealAll(params(), plain);
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), params());
       for (byte b : plain) {
         assertThat(in.read()).isEqualTo(b & 0xFF);
       }
@@ -173,18 +180,18 @@ class FramingStreamsTest {
     void close_closes_the_source() throws IOException {
       boolean[] closed = {false};
       InputStream source =
-          new ByteArrayInputStream(FrameSealer.sealAll(P, new byte[0])) {
+          new ByteArrayInputStream(FrameSealer.sealAll(params(), new byte[0])) {
             @Override
             public void close() {
               closed[0] = true;
             }
           };
-      new FramingInputStream(source, P).close();
+      new FramingInputStream(source, params()).close();
       assertThat(closed[0]).isTrue();
     }
 
     private void assertRefusedOnRead(byte[] body) {
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), P);
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), params());
       assertThatThrownBy(in::readAllBytes).isExactlyInstanceOf(EnvelopeOpenException.class);
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
     }
@@ -196,34 +203,34 @@ class FramingStreamsTest {
 
     @Test
     void dropped_final_frame_is_refused() {
-      byte[] body = FrameSealer.sealAll(P, bytes(2 * 4096 + 5));
+      byte[] body = FrameSealer.sealAll(params(), bytes(2 * 4096 + 5));
       assertRefusedOnRead(Arrays.copyOf(body, 2 * FramesTest.FULL));
     }
 
     @Test
     void tail_shorter_than_16_is_refused() {
-      byte[] body = FrameSealer.sealAll(P, bytes(4096 + 100));
+      byte[] body = FrameSealer.sealAll(params(), bytes(4096 + 100));
       assertRefusedOnRead(Arrays.copyOf(body, FramesTest.FULL + 10));
     }
 
     @Test
     void trailing_bytes_are_refused() {
-      byte[] body = FrameSealer.sealAll(P, bytes(100));
+      byte[] body = FrameSealer.sealAll(params(), bytes(100));
       assertRefusedOnRead(Arrays.copyOf(body, body.length + 1));
     }
 
     @Test
     void bit_flip_is_refused() {
-      byte[] body = FrameSealer.sealAll(P, bytes(5000));
+      byte[] body = FrameSealer.sealAll(params(), bytes(5000));
       body[100] ^= 1;
       assertRefusedOnRead(body);
     }
 
     @Test
     void a_tampered_frame_releases_no_plaintext() {
-      byte[] body = FrameSealer.sealAll(P, bytes(4096 + 100));
+      byte[] body = FrameSealer.sealAll(params(), bytes(4096 + 100));
       body[10] ^= 1;
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), P);
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), params());
       byte[] buf = new byte[10];
       assertThatThrownBy(() -> in.read(buf)).isExactlyInstanceOf(EnvelopeOpenException.class);
       assertThat(buf).containsOnly(0);

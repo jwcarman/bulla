@@ -107,6 +107,15 @@ final class EngineFixtures {
     return Bulla.builder().deployment(DEPLOYMENT).frameSize(FRAME_SIZE);
   }
 
+  /** Returns {@code size} bytes of a fixed, non-trivial pattern. */
+  static byte[] plaintext(int size) {
+    byte[] bytes = new byte[size];
+    for (int i = 0; i < size; i++) {
+      bytes[i] = (byte) (i * 31 + 7);
+    }
+    return bytes;
+  }
+
   /** Asserts that opening fails with the bare generic exception. */
   static void assertOpenFails(Bulla bulla, byte[] envelope, Context ctx) {
     assertThatThrownBy(() -> bulla.open(envelope, ctx))

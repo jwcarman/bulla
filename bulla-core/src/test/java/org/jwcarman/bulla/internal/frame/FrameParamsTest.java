@@ -104,6 +104,29 @@ class FrameParamsTest {
   }
 
   @Nested
+  class Closing {
+
+    @Test
+    void close_wipes_the_key() {
+      FrameParams params = with((byte) 0x5A);
+
+      params.close();
+
+      assertThat(params.encKey()).containsOnly(0);
+    }
+
+    @Test
+    void closing_twice_is_harmless() {
+      FrameParams params = with((byte) 0x5A);
+      params.close();
+
+      params.close();
+
+      assertThat(params.encKey()).containsOnly(0);
+    }
+  }
+
+  @Nested
   class Equality {
 
     private final byte[] key = new byte[32];

@@ -56,8 +56,15 @@ public final class Containers {
     return prefix(dataVersion, FORM_DETACHED_BODY);
   }
 
+  /** Returns a detached body: its six-byte prefix, then {@code frames}. */
+  public static byte[] detachedBody(int dataVersion, byte[] frames) {
+    return new ByteWriter().raw(detachedBodyPrefix(dataVersion)).raw(frames).toByteArray();
+  }
+
   /**
-   * Parses a whole in-memory container.
+   * Parses a whole in-memory container. A detached body's version byte is its {@code dataVersion},
+   * which is not checked here: the header is authoritative, so the caller compares it with the
+   * header's (spec section 6.1).
    *
    * @throws EnvelopeOpenException on any malformed input
    */
@@ -66,7 +73,7 @@ public final class Containers {
         new ByteReader(Arrays.copyOf(input, Math.min(input.length, PREFIX_LENGTH + LENGTH_FIELD)));
     int form = readPrefix(reader);
     if (form == FORM_DETACHED_BODY) {
-      return detachedBody(input[4] & 0xFF);
+      return detachedBodyParsed(input[4] & 0xFF);
     }
     long length = reader.u32();
     if (length > HeaderCodec.MAX_HEADER_BYTES || length > input.length - reader.position()) {
@@ -93,7 +100,7 @@ public final class Containers {
     ByteReader reader = new ByteReader(prefix);
     int form = readPrefix(reader);
     if (form == FORM_DETACHED_BODY) {
-      return detachedBody(prefix[4] & 0xFF);
+      return detachedBodyParsed(prefix[4] & 0xFF);
     }
     long length = new ByteReader(readExactly(in, LENGTH_FIELD)).u32();
     if (length > HeaderCodec.MAX_HEADER_BYTES) {
@@ -110,20 +117,24 @@ public final class Containers {
     return new ByteWriter().raw(MAGIC).u8(version).u8(form).toByteArray();
   }
 
-  /** Checks magic, version and form; returns the form. Consumes six bytes. */
+  /**
+   * Checks magic, form and, for the header forms, {@code headerVersion}; returns the form. A
+   * detached body's version byte is its {@code dataVersion}, left to the caller. Consumes six
+   * bytes.
+   */
   private static int readPrefix(ByteReader reader) {
     if (!Arrays.equals(reader.raw(MAGIC.length), MAGIC)) {
       throw new EnvelopeOpenException();
     }
     int version = reader.u8();
     int form = reader.u8();
-    if (version != VERSION || form > FORM_DETACHED_BODY) {
+    if (form > FORM_DETACHED_BODY || (form != FORM_DETACHED_BODY && version != VERSION)) {
       throw new EnvelopeOpenException();
     }
     return form;
   }
 
-  private static Parsed detachedBody(int dataVersion) {
+  private static Parsed detachedBodyParsed(int dataVersion) {
     return new Parsed(Form.DETACHED_BODY, null, dataVersion, new byte[0], PREFIX_LENGTH);
   }
 

@@ -26,6 +26,11 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  * input ends right after it, so one byte of look-ahead is kept. A frame's plaintext is released
  * only after that frame authenticates. Truncation at a frame boundary is only detected when the
  * input ends, as the final frame then fails to authenticate.
+ *
+ * <p>This stream owns its frame parameters and wipes them as soon as they are no longer needed:
+ * when the final frame has been opened, when a frame fails, and on {@link #close()}. Each frame's
+ * plaintext is wiped when the next frame replaces it and on close. Callers must close it, also when
+ * they stop reading early.
  */
 public final class FramingInputStream extends InputStream {
 
@@ -42,6 +47,12 @@ public final class FramingInputStream extends InputStream {
   private boolean failed;
   private boolean closed;
 
+  /**
+   * Opens frames read from {@code source}.
+   *
+   * @param source the frames; closed by {@link #close()}
+   * @param params the frame parameters; owned by this stream from now on
+   */
   public FramingInputStream(InputStream source, FrameParams params) {
     this(source, params, 0);
   }
@@ -93,7 +104,10 @@ public final class FramingInputStream extends InputStream {
   @Override
   public void close() throws IOException {
     closed = true;
-    source.close();
+    Arrays.fill(plain, (byte) 0);
+    try (params) {
+      source.close();
+    }
   }
 
   private void loadFrame() throws IOException {
@@ -115,19 +129,26 @@ public final class FramingInputStream extends InputStream {
       throw fail();
     }
     byte[] frame = Arrays.copyOf(raw, have);
+    byte[] opened;
     try {
-      plain = params.open(index, last, frame);
-    } catch (EnvelopeOpenException e) {
-      failed = true;
-      throw e;
+      opened = params.open(index, last, frame);
+    } catch (EnvelopeOpenException _) {
+      throw fail();
     }
+    Arrays.fill(plain, (byte) 0);
+    plain = opened;
     pos = 0;
     nextIndex++;
     sawFinal = last;
+    if (last) {
+      params.close();
+    }
   }
 
+  /** Marks the stream failed and wipes the key: no later read can release anything. */
   private EnvelopeOpenException fail() {
     failed = true;
+    params.close();
     return new EnvelopeOpenException();
   }
 }

@@ -15,10 +15,17 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiFunction;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Detached;
+import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
@@ -34,6 +41,8 @@ import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.frame.FrameOpener;
 import org.jwcarman.bulla.internal.frame.FrameParams;
 import org.jwcarman.bulla.internal.frame.FrameSealer;
+import org.jwcarman.bulla.internal.frame.FramingInputStream;
+import org.jwcarman.bulla.internal.frame.FramingOutputStream;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Field;
@@ -53,7 +62,8 @@ import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 
 /**
- * Seals and opens whole envelopes in memory, owning the order of operations of spec section 6.4.
+ * Seals and opens envelopes, attached or detached, in memory or streamed, owning the order of
+ * operations of spec section 6.4.
  *
  * <p>Seal: generate the DEK and nonce prefix; derive {@code encKey} and {@code commit}; sign if a
  * signer is configured; for each sealing key build {@code slotId}, call {@code newKwk(bindHash)},
@@ -68,6 +78,10 @@ import org.jwcarman.bulla.spi.NewKwk;
  * surface {@link KeyServiceUnavailableException} or {@link KeyUnusableException} when no slot
  * failed generically.
  *
+ * <p>Every open path, streamed or not, authenticates the whole header before any frame is read: a
+ * stream is returned only after the header MAC, commitment and signature policy pass, and holds no
+ * secret but the frame key, which it owns and wipes on close.
+ *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
  */
@@ -80,6 +94,7 @@ public final class Engine {
   private static final int MAC_LENGTH = 32;
   private static final int EK_LENGTH = 48;
   private static final int BOX_TAG_LENGTH = 16;
+  private static final byte[] NO_BYTES = new byte[0];
 
   private final Policy policy;
   private final Algorithms algorithms;
@@ -115,24 +130,72 @@ public final class Engine {
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public byte[] seal(byte[] plaintext, Context ctx) {
-    byte[] dek = random(DEK_LENGTH);
-    byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
-    CheckedCipher cipher = policy.sealCipher();
-    try (DataKeys keys = DataKeys.derive(dek, cipher.id(), cipher.keyLength())) {
-      var data =
-          new DataSection(
-              DATA_VERSION, cipher.id(), policy.frameSize(), noncePrefix, keys.commit());
-      byte[] ctxBytes = ctx.encoded();
-      SignatureSection signature = sign(dek, data, ctxBytes);
-      List<Slot> slots = new ArrayList<>();
-      for (KeyConfig key : policy.sealKeys()) {
-        slots.add(wrapSlot(key, dek, data));
-      }
-      byte[] headerBytes = sealHeader(keys, data, slots, signature, ctxBytes);
-      return Containers.attached(headerBytes, sealFrames(cipher, keys, data, plaintext));
-    } finally {
-      Arrays.fill(dek, (byte) 0);
-    }
+    return sealWith(
+        ctx,
+        (headerBytes, params) -> {
+          try (params) {
+            return Containers.attached(headerBytes, FrameSealer.sealAll(params, plaintext));
+          }
+        });
+  }
+
+  /**
+   * Seals a value into a detached header and body.
+   *
+   * @param plaintext the value
+   * @param ctx the context to bind
+   * @return the detached header and body
+   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
+   * @throws KeyUnusableException if a sealing key is unusable
+   */
+  public Detached sealDetached(byte[] plaintext, Context ctx) {
+    return sealWith(
+        ctx,
+        (headerBytes, params) -> {
+          try (params) {
+            return new Detached(
+                Containers.detachedHeader(headerBytes),
+                Containers.detachedBody(DATA_VERSION, FrameSealer.sealAll(params, plaintext)));
+          }
+        });
+  }
+
+  /**
+   * Starts sealing an attached envelope to {@code target}. The header is built now (every backend
+   * call happens here) and written just before the first frame; the returned stream owns the frame
+   * key and wipes it on close.
+   *
+   * @param target where the envelope goes; closed when the returned stream is closed
+   * @param ctx the context to bind
+   * @return the stream to write the value to
+   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
+   * @throws KeyUnusableException if a sealing key is unusable
+   */
+  public OutputStream sealing(OutputStream target, Context ctx) {
+    return sealWith(
+        ctx,
+        (headerBytes, params) ->
+            new FramingOutputStream(target, params, Containers.attached(headerBytes, NO_BYTES)));
+  }
+
+  /**
+   * Starts sealing a detached envelope: the header is returned at once, the body is streamed to
+   * {@code bodyTarget}.
+   *
+   * @param bodyTarget where the detached body goes; closed when the body stream is closed
+   * @param ctx the context to bind
+   * @return the header and the stream to write the value to
+   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
+   * @throws KeyUnusableException if a sealing key is unusable
+   */
+  public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx) {
+    return sealWith(
+        ctx,
+        (headerBytes, params) ->
+            new DetachedSealing(
+                Containers.detachedHeader(headerBytes),
+                new FramingOutputStream(
+                    bodyTarget, params, Containers.detachedBodyPrefix(DATA_VERSION))));
   }
 
   /**
@@ -148,22 +211,84 @@ public final class Engine {
    */
   public Opened open(byte[] envelope, Context ctx) {
     Parsed parsed = Containers.parse(envelope);
-    if (parsed.form() != Form.ATTACHED) {
-      throw new EnvelopeOpenException();
-    }
-    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-      byte[] plaintext = openFrames(unwrapped, body);
-      try {
-        return new Opened(
-            plaintext,
-            unwrapped.writer(),
-            unwrapped.openedWith().name(),
-            unwrapped.keyVersion(),
-            StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()));
-      } finally {
-        Arrays.fill(plaintext, (byte) 0);
-      }
+    require(parsed, Form.ATTACHED);
+    return opened(parsed, Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length), ctx);
+  }
+
+  /**
+   * Opens and fully verifies a detached envelope. Both parts are checked structurally, including
+   * that the body's {@code dataVersion} is the header's, before any backend call.
+   *
+   * @param header the detached header
+   * @param body the detached body
+   * @param ctx the context it was sealed with
+   * @return the verified result
+   * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope
+   * @throws KeyServiceUnavailableException as for {@link #open}
+   * @throws KeyUnusableException as for {@link #open}
+   */
+  public Opened openDetached(byte[] header, byte[] body, Context ctx) {
+    Parsed parsedHeader = Containers.parse(header);
+    require(parsedHeader, Form.DETACHED_HEADER);
+    Parsed parsedBody = Containers.parse(body);
+    requireBodyOf(parsedHeader, parsedBody);
+    return opened(
+        parsedHeader, Arrays.copyOfRange(body, parsedBody.bodyOffset(), body.length), ctx);
+  }
+
+  /**
+   * Reads and authenticates an attached envelope's header from {@code source}, then returns a
+   * stream of its plaintext, released frame by frame. Nothing is returned unless the header
+   * authenticates; truncation and trailing bytes surface from the last read.
+   *
+   * @param source the envelope; closed when the returned stream is closed
+   * @param ctx the context it was sealed with
+   * @return the plaintext stream, which owns the frame key and wipes it on close
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused header
+   * @throws UncheckedIOException if reading the header fails
+   */
+  public InputStream opening(InputStream source, Context ctx) {
+    Parsed parsed = Containers.parseHeaderPrefix(source);
+    require(parsed, Form.ATTACHED);
+    return new FramingInputStream(source, frameParams(parsed, ctx));
+  }
+
+  /**
+   * As {@link #opening}, for a detached header and a streamed detached body.
+   *
+   * @param header the detached header
+   * @param body the detached body; closed when the returned stream is closed
+   * @param ctx the context it was sealed with
+   * @return the plaintext stream, which owns the frame key and wipes it on close
+   * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope
+   * @throws UncheckedIOException if reading the body's prefix fails
+   */
+  public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
+    Parsed parsedHeader = Containers.parse(header);
+    require(parsedHeader, Form.DETACHED_HEADER);
+    requireBodyOf(parsedHeader, Containers.parseHeaderPrefix(body));
+    return new FramingInputStream(body, frameParams(parsedHeader, ctx));
+  }
+
+  /**
+   * Reads a whole attached envelope from {@code source}, verifies all of it and only then returns
+   * the plaintext. Reading stops as soon as the body is certainly too long. {@code source} is read
+   * to its end but not closed.
+   *
+   * @param source the envelope
+   * @param ctx the context it was sealed with
+   * @param maxBytes the largest plaintext accepted, never more than the largest array
+   * @return the plaintext
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws IllegalStateException if the plaintext would exceed {@code maxBytes}
+   * @throws UncheckedIOException if reading fails
+   */
+  public byte[] openVerified(InputStream source, Context ctx, long maxBytes) {
+    Parsed parsed = Containers.parseHeaderPrefix(source);
+    require(parsed, Form.ATTACHED);
+    try (FrameParams params = frameParams(parsed, ctx)) {
+      byte[] body = readBody(source, FrameOpener.maxBodyLength(params, maxBytes));
+      return FrameOpener.openAll(params, body, maxBytes);
     }
   }
 
@@ -184,6 +309,107 @@ public final class Engine {
       Writer writer = verifySignature(selection, header, ctxBytes);
       return new Unwrapped(header, cipher, selection.copy(), writer);
     }
+  }
+
+  /**
+   * Builds everything but the frames: a fresh DEK and nonce prefix, the data section, the
+   * signature, one slot per sealing key and the MACed header. Hands the header bytes and the frame
+   * parameters to {@code finish}, which owns the parameters from then on.
+   */
+  private <T> T sealWith(Context ctx, BiFunction<byte[], FrameParams, T> finish) {
+    byte[] dek = random(DEK_LENGTH);
+    byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
+    CheckedCipher cipher = policy.sealCipher();
+    try (DataKeys keys = DataKeys.derive(dek, cipher.id(), cipher.keyLength())) {
+      var data =
+          new DataSection(
+              DATA_VERSION, cipher.id(), policy.frameSize(), noncePrefix, keys.commit());
+      byte[] ctxBytes = ctx.encoded();
+      SignatureSection signature = sign(dek, data, ctxBytes);
+      List<Slot> slots = new ArrayList<>();
+      for (KeyConfig key : policy.sealKeys()) {
+        slots.add(wrapSlot(key, dek, data));
+      }
+      byte[] headerBytes = sealHeader(keys, data, slots, signature, ctxBytes);
+      return finish.apply(headerBytes, frameParams(cipher, keys, data));
+    } finally {
+      Arrays.fill(dek, (byte) 0);
+    }
+  }
+
+  /** Authenticates the header, then keeps only the frame key: the DEK is wiped before returning. */
+  private FrameParams frameParams(Parsed parsed, Context ctx) {
+    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
+      return frameParams(unwrapped);
+    }
+  }
+
+  private static FrameParams frameParams(Unwrapped unwrapped) {
+    CheckedCipher cipher = unwrapped.cipher();
+    try (DataKeys keys = unwrapped.selection().keys(cipher.id(), cipher.keyLength())) {
+      return frameParams(cipher, keys, unwrapped.header().data());
+    }
+  }
+
+  /** Builds frame parameters with their own copy of {@code encKey}; the caller closes them. */
+  private static FrameParams frameParams(CheckedCipher cipher, DataKeys keys, DataSection data) {
+    byte[] dataAad =
+        FrameSealer.dataAAD(
+            data.dataVersion(), data.enc(), data.frameSize(), data.noncePrefix(), data.commit());
+    byte[] encKey = keys.encKey();
+    try {
+      return new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad);
+    } finally {
+      Arrays.fill(encKey, (byte) 0);
+    }
+  }
+
+  private Opened opened(Parsed parsed, byte[] frames, Context ctx) {
+    try (Unwrapped unwrapped = authenticate(parsed, ctx);
+        FrameParams params = frameParams(unwrapped)) {
+      byte[] plaintext = FrameOpener.openAll(params, frames, Long.MAX_VALUE);
+      try {
+        return new Opened(
+            plaintext,
+            unwrapped.writer(),
+            unwrapped.openedWith().name(),
+            unwrapped.keyVersion(),
+            StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()));
+      } finally {
+        Arrays.fill(plaintext, (byte) 0);
+      }
+    }
+  }
+
+  private static void require(Parsed parsed, Form form) {
+    if (parsed.form() != form) {
+      throw new EnvelopeOpenException();
+    }
+  }
+
+  /** A detached body must be one, and its {@code dataVersion} must be its header's (§6.1). */
+  private static void requireBodyOf(Parsed header, Parsed body) {
+    require(body, Form.DETACHED_BODY);
+    if (body.dataVersion() != header.dataVersion()) {
+      throw new EnvelopeOpenException();
+    }
+  }
+
+  /**
+   * Reads the rest of {@code source}, refusing as soon as it is longer than {@code maxLength},
+   * which is at most the largest array.
+   */
+  private static byte[] readBody(InputStream source, long maxLength) {
+    byte[] body;
+    try {
+      body = source.readNBytes((int) maxLength + 1);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    if (body.length > maxLength) {
+      throw new IllegalStateException("envelope exceeds maxBytes");
+    }
+    return body;
   }
 
   private byte[] random(int length) {
@@ -251,36 +477,6 @@ public final class Engine {
     } finally {
       Arrays.fill(hdrKey, (byte) 0);
     }
-  }
-
-  private static byte[] sealFrames(
-      CheckedCipher cipher, DataKeys keys, DataSection data, byte[] plaintext) {
-    byte[] encKey = keys.encKey();
-    try {
-      return FrameSealer.sealAll(frameParams(cipher, encKey, data), plaintext);
-    } finally {
-      Arrays.fill(encKey, (byte) 0);
-    }
-  }
-
-  private static byte[] openFrames(Unwrapped unwrapped, byte[] body) {
-    DataSection data = unwrapped.header().data();
-    CheckedCipher cipher = unwrapped.cipher();
-    try (DataKeys keys = unwrapped.selection().keys(cipher.id(), cipher.keyLength())) {
-      byte[] encKey = keys.encKey();
-      try {
-        return FrameOpener.openAll(frameParams(cipher, encKey, data), body, Long.MAX_VALUE);
-      } finally {
-        Arrays.fill(encKey, (byte) 0);
-      }
-    }
-  }
-
-  private static FrameParams frameParams(CheckedCipher cipher, byte[] encKey, DataSection data) {
-    byte[] dataAad =
-        FrameSealer.dataAAD(
-            data.dataVersion(), data.enc(), data.frameSize(), data.noncePrefix(), data.commit());
-    return new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad);
   }
 
   /** Verifies the MAC over the header bytes exactly as stored, in constant time. */

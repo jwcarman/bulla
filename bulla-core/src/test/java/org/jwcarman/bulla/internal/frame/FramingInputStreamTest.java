@@ -31,10 +31,13 @@ import org.jwcarman.bulla.internal.crypto.TestCiphers;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingInputStreamTest {
 
-  private static final FrameParams P = FramesTest.params(TestCiphers.AES);
+  /** A fresh copy each time: a framing stream owns its parameters and wipes them on close. */
+  private static FrameParams params() {
+    return FramesTest.params(TestCiphers.AES);
+  }
 
   private static FramingInputStream over(byte[] sealed) {
-    return new FramingInputStream(new ByteArrayInputStream(sealed), P);
+    return new FramingInputStream(new ByteArrayInputStream(sealed), params());
   }
 
   @Nested
@@ -42,7 +45,7 @@ class FramingInputStreamTest {
 
     @Test
     void reading_fails() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(P, new byte[] {1}));
+      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {1}));
       in.close();
 
       byte[] buffer = new byte[1];
@@ -53,11 +56,58 @@ class FramingInputStreamTest {
   }
 
   @Nested
+  class Owning_the_key {
+
+    @Test
+    void closing_early_wipes_the_key() throws IOException {
+      FrameParams params = params();
+      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(3 * FramesTest.FRAME));
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
+      in.read();
+
+      in.close();
+
+      assertThat(params.encKey()).containsOnly(0);
+    }
+
+    @Test
+    void reading_the_final_frame_wipes_the_key() throws IOException {
+      FrameParams params = params();
+      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2});
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
+
+      assertThat(in.readAllBytes()).containsExactly(1, 2);
+      assertThat(params.encKey()).containsOnly(0);
+      assertThat(in.read()).isEqualTo(-1);
+    }
+
+    @Test
+    void a_failed_frame_wipes_the_key() {
+      FrameParams params = params();
+      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2});
+      sealed[0] ^= 1;
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
+
+      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThat(params.encKey()).containsOnly(0);
+    }
+
+    @Test
+    void a_malformed_frame_wipes_the_key() {
+      FrameParams params = params();
+      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(new byte[3]), params);
+
+      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThat(params.encKey()).containsOnly(0);
+    }
+  }
+
+  @Nested
   class Reading {
 
     @Test
     void a_zero_length_read_returns_zero_without_consuming_input() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(P, new byte[] {7}));
+      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {7}));
 
       assertThat(in.read(new byte[1], 0, 0)).isZero();
       assertThat(in.read()).isEqualTo(7);
@@ -65,7 +115,7 @@ class FramingInputStreamTest {
 
     @Test
     void available_counts_the_authenticated_bytes_not_yet_read() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(P, new byte[] {1, 2, 3}));
+      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {1, 2, 3}));
 
       assertThat(in.available()).isZero();
       assertThat(in.read()).isEqualTo(1);
@@ -87,7 +137,7 @@ class FramingInputStreamTest {
     void a_tag_only_frame_after_a_full_frame_is_refused() {
       byte[] full =
           FrameSealer.sealFrame(
-              P, 0, false, FramesTest.bytes(FramesTest.FRAME), 0, FramesTest.FRAME);
+              params(), 0, false, FramesTest.bytes(FramesTest.FRAME), 0, FramesTest.FRAME);
       byte[] input = new byte[full.length + 16];
       System.arraycopy(full, 0, input, 0, full.length);
       FramingInputStream in = over(input);
@@ -99,16 +149,17 @@ class FramingInputStreamTest {
 
     @Test
     void a_frame_index_beyond_2_pow_32_is_refused() {
-      byte[] sealed = FrameSealer.sealAll(P, new byte[] {1, 2, 3, 4, 5});
-      InputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), P, 1L << 32);
+      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2, 3, 4, 5});
+      InputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params(), 1L << 32);
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void the_last_32_bit_frame_index_is_still_usable() throws IOException {
-      byte[] sealed = FrameSealer.sealFrame(P, 0xFFFFFFFFL, true, new byte[] {9}, 0, 1);
-      InputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), P, 0xFFFFFFFFL);
+      byte[] sealed = FrameSealer.sealFrame(params(), 0xFFFFFFFFL, true, new byte[] {9}, 0, 1);
+      InputStream in =
+          new FramingInputStream(new ByteArrayInputStream(sealed), params(), 0xFFFFFFFFL);
 
       assertThat(in.read()).isEqualTo(9);
       assertThat(in.read()).isEqualTo(-1);

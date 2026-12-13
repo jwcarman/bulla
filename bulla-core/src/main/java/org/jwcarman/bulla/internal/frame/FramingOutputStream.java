@@ -18,23 +18,48 @@ package org.jwcarman.bulla.internal.frame;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
  * Seals written bytes into STREAM frames. One full frame is held back until more input or {@link
- * #close()} shows whether it is the final one. {@link #close()} emits the final frame (the empty
- * frame 0 if nothing was written), is idempotent, and closes the target stream.
+ * #close()} shows whether it is the final one. An optional preamble (a container prefix and header)
+ * is written just before the first frame, so nothing reaches the target until a frame is sealed.
+ * {@link #close()} emits the final frame (the empty frame 0 if nothing was written), is idempotent,
+ * closes the target stream and wipes the frame parameters, which this stream owns. Plaintext held
+ * back is wiped once sealed.
  */
 public final class FramingOutputStream extends FilterOutputStream {
 
+  private static final byte[] NONE = new byte[0];
+
   private final FrameParams params;
   private final byte[] buffer;
+  private byte[] preamble;
   private int filled;
   private long nextIndex;
   private boolean closed;
 
+  /**
+   * Seals frames to {@code target} with nothing before them.
+   *
+   * @param target where the frames go; closed by {@link #close()}
+   * @param params the frame parameters; owned by this stream from now on
+   */
   public FramingOutputStream(OutputStream target, FrameParams params) {
+    this(target, params, NONE);
+  }
+
+  /**
+   * Seals frames to {@code target}, writing {@code preamble} just before the first frame.
+   *
+   * @param target where the preamble and frames go; closed by {@link #close()}
+   * @param params the frame parameters; owned by this stream from now on
+   * @param preamble the bytes that precede the frames; copied
+   */
+  public FramingOutputStream(OutputStream target, FrameParams params, byte[] preamble) {
     this(target, params, 0);
+    this.preamble = preamble.clone();
   }
 
   /** Test seam: starts at {@code firstIndex} so the frame-index limit is reachable. */
@@ -42,6 +67,7 @@ public final class FramingOutputStream extends FilterOutputStream {
     super(target);
     this.params = params;
     this.buffer = new byte[params.frameSize()];
+    this.preamble = NONE;
     this.nextIndex = firstIndex;
   }
 
@@ -58,7 +84,7 @@ public final class FramingOutputStream extends FilterOutputStream {
     int remaining = len;
     while (remaining > 0) {
       if (filled == buffer.length) {
-        emit(false);
+        emit(out, false);
       }
       int n = Math.min(remaining, buffer.length - filled);
       System.arraycopy(b, pos, buffer, filled, n);
@@ -80,18 +106,23 @@ public final class FramingOutputStream extends FilterOutputStream {
       return;
     }
     closed = true;
-    try {
-      emit(true);
-    } finally {
-      out.close();
+    try (params;
+        OutputStream target = out) {
+      emit(target, true);
     }
   }
 
-  private void emit(boolean last) throws IOException {
+  private void emit(OutputStream target, boolean last) throws IOException {
     if (!FrameParams.indexInRange(nextIndex) || (!last && nextIndex == 0xFFFFFFFFL)) {
       throw new IOException("too many frames");
     }
-    out.write(FrameSealer.sealFrame(params, nextIndex, last, buffer, 0, filled));
+    byte[] frame = FrameSealer.sealFrame(params, nextIndex, last, buffer, 0, filled);
+    Arrays.fill(buffer, 0, filled, (byte) 0);
+    if (preamble.length > 0) {
+      target.write(preamble);
+      preamble = NONE;
+    }
+    target.write(frame);
     nextIndex++;
     filled = 0;
   }
