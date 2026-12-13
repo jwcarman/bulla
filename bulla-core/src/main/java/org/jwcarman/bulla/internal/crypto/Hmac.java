@@ -19,7 +19,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 
-/** HMAC over a {@link SuiteHash}. */
+/** HMAC over a {@link JcaHash}. */
 public final class Hmac {
 
   private Hmac() {}
@@ -29,7 +29,7 @@ public final class Hmac {
    *
    * @throws BullaConfigurationException if no provider offers it
    */
-  public static void checkAvailable(SuiteHash hash) {
+  public static void checkAvailable(JcaHash hash) {
     mac(hash);
   }
 
@@ -38,7 +38,7 @@ public final class Hmac {
    *
    * @throws BullaConfigurationException if no provider offers it
    */
-  public static byte[] mac(SuiteHash hash, byte[] key, byte[]... parts) {
+  public static byte[] mac(JcaHash hash, byte[] key, byte[]... parts) {
     Mac mac = mac(hash);
     return Jce.call(
         hash.macAlgorithm() + " failed",
@@ -51,7 +51,7 @@ public final class Hmac {
         });
   }
 
-  private static Mac mac(SuiteHash hash) {
+  private static Mac mac(JcaHash hash) {
     String algorithm = hash.macAlgorithm();
     return Jce.lookup("Mac", algorithm, () -> Mac.getInstance(algorithm));
   }

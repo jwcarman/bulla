@@ -20,7 +20,7 @@ import java.security.MessageDigest;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Labels;
 
 /**
@@ -41,7 +41,7 @@ public final class BodyHash {
    * @param hash the data cipher suite's hash
    * @throws BullaConfigurationException if no provider offers it
    */
-  public BodyHash(SuiteHash hash) {
+  public BodyHash(JcaHash hash) {
     MessageDigest digest = hash.newDigest();
     digest.update(Labels.label("sig1/body"));
     this.feed = digest::update;

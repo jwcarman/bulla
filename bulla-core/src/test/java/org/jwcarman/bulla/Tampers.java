@@ -28,7 +28,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.frame.FrameSealer;
 import org.jwcarman.bulla.internal.header.Containers;
@@ -260,7 +260,7 @@ final class Tampers {
     try (DataKeys keys =
         DataKeys.derive(
             Envelopes.dek(envelope, Vectors.keys(base).getFirst()),
-            SuiteHash.SHA_256,
+            JcaHash.SHA_256,
             data.enc(),
             32)) {
       byte[] key = keys.encKey();
@@ -760,7 +760,7 @@ final class Tampers {
       List<Slot> slots = drafts.stream().map(draft -> wrap(draft, data, salt, dek)).toList();
       var signature = new SignatureSection.Absent();
       Header draftHeader = new Header(HEADER_VERSION, data, slots, signature, new byte[MAC_LENGTH]);
-      try (DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, data.enc(), 32)) {
+      try (DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, data.enc(), 32)) {
         byte[] mac =
             HeaderMac.compute(
                 keys.hash(),
@@ -779,9 +779,10 @@ final class Tampers {
       byte[] aad = SlotCrypto.slotAad(slotId, Optional.empty(), draft.fieldBytes());
       try (Kwk kwk =
           new LocalHkdfKeyWrapper()
-              .recoverKwk(ref, Fields.of(Map.of(SALT, salt)), SlotCrypto.bindHash(slotId))
+              .recoverKwk(
+                  ref, Fields.of(Map.of(SALT, salt)), SlotCrypto.bindHash(JcaHash.SHA_256, slotId))
               .kwk()) {
-        return Envelopes.withEk(draft, SlotCrypto.wrap(kwk, slotId, aad, dek));
+        return Envelopes.withEk(draft, SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek));
       }
     }
   }

@@ -97,7 +97,7 @@ class MissingServiceTest {
         Arguments.of(CIPHER, AES_GCM, (ThrowingCallable) KeyLayerAead::checkAvailable),
         Arguments.of("KDF", "HKDF-SHA256", (ThrowingCallable) Hkdf::checkAvailable),
         Arguments.of(
-            "Mac", "HmacSHA256", (ThrowingCallable) () -> Hmac.checkAvailable(SuiteHash.SHA_256)),
+            "Mac", "HmacSHA256", (ThrowingCallable) () -> Hmac.checkAvailable(JcaHash.SHA_256)),
         Arguments.of("MessageDigest", "SHA-256", (ThrowingCallable) Sha256::checkAvailable),
         Arguments.of("KEM", ML_KEM_768, (ThrowingCallable) () -> MlKem.checkAvailable(ML_KEM_768)),
         Arguments.of(
@@ -119,7 +119,7 @@ class MissingServiceTest {
         Arguments.of(
             "KDF", "HKDF-SHA256", (ThrowingCallable) () -> Hkdf.derive(KEY, null, AAD, 32)),
         Arguments.of(
-            "Mac", "HmacSHA256", (ThrowingCallable) () -> Hmac.mac(SuiteHash.SHA_256, KEY, AAD)),
+            "Mac", "HmacSHA256", (ThrowingCallable) () -> Hmac.mac(JcaHash.SHA_256, KEY, AAD)),
         Arguments.of("MessageDigest", "SHA-256", (ThrowingCallable) () -> Sha256.digest(AAD)),
         Arguments.of(
             "KeyFactory",

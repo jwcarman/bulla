@@ -22,7 +22,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.DataHash;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * A JDK AEAD with a 32-byte key, a 12-byte nonce, a 16-byte tag at the end and SHA-256 as the
@@ -54,8 +54,8 @@ abstract sealed class JdkAeadCipher implements DataCipher
   }
 
   @Override
-  public final DataHash hash() {
-    return DataHash.SHA_256;
+  public final SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   @Override

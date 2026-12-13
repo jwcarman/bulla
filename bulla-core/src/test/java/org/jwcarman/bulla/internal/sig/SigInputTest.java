@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.header.DataSection;
 
@@ -52,7 +52,7 @@ class SigInputTest {
 
   private static SigInput input(
       String deployment, String sigAlg, String sid, DataSection data, byte[] ctxBytes) {
-    return new SigInput(deployment, sigAlg, sid, data, ctxBytes, SuiteHash.SHA_256);
+    return new SigInput(deployment, sigAlg, sid, data, ctxBytes, JcaHash.SHA_256);
   }
 
   private static byte[] base() {

@@ -19,8 +19,8 @@ import java.util.Arrays;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -53,7 +53,7 @@ public final class SignatureBox implements AutoCloseable {
    * @param sigAlg the signature scheme id, bound as associated data
    * @param sid the signer id, bound as associated data
    */
-  public SignatureBox(SuiteHash hash, byte[] dek, byte[] sigSalt, String sigAlg, String sid) {
+  public SignatureBox(JcaHash hash, byte[] dek, byte[] sigSalt, String sigAlg, String sid) {
     byte[] material = sigMaterial(hash, dek, sigSalt);
     try {
       this.key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
@@ -95,7 +95,7 @@ public final class SignatureBox implements AutoCloseable {
   }
 
   /** Returns the first 32 bytes of {@code HKDF(DEK, info = label(sig1/enc) ‖ sigSalt)}. */
-  static byte[] sigKey(SuiteHash hash, byte[] dek, byte[] sigSalt) {
+  static byte[] sigKey(JcaHash hash, byte[] dek, byte[] sigSalt) {
     byte[] material = sigMaterial(hash, dek, sigSalt);
     try {
       return Arrays.copyOfRange(material, 0, KEY_LENGTH);
@@ -105,7 +105,7 @@ public final class SignatureBox implements AutoCloseable {
   }
 
   /** Returns the last 12 bytes (32..44) of the same HKDF output that {@link #sigKey} splits. */
-  static byte[] sigNonce(SuiteHash hash, byte[] dek, byte[] sigSalt) {
+  static byte[] sigNonce(JcaHash hash, byte[] dek, byte[] sigSalt) {
     byte[] material = sigMaterial(hash, dek, sigSalt);
     try {
       return Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
@@ -115,7 +115,7 @@ public final class SignatureBox implements AutoCloseable {
   }
 
   /** Returns {@code HKDF-H(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)}. */
-  private static byte[] sigMaterial(SuiteHash hash, byte[] dek, byte[] sigSalt) {
+  private static byte[] sigMaterial(JcaHash hash, byte[] dek, byte[] sigSalt) {
     byte[] info = new ByteWriter().raw(Labels.label("sig1/enc")).raw(sigSalt).toByteArray();
     return Hkdf.derive(hash, dek, null, info, MATERIAL_LENGTH);
   }

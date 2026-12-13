@@ -24,6 +24,7 @@ import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * Stands in for an add-on key wrapper: it accepts any settings and records what it was asked to
@@ -33,6 +34,11 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
  * @param validated the settings of every key it validated
  */
 record RecordingWrapper(String alg, List<KeySettings> validated) implements KeyWrapper {
+
+  @Override
+  public SuiteHash hash() {
+    return SuiteHash.SHA_256;
+  }
 
   RecordingWrapper(String alg) {
     this(alg, new CopyOnWriteArrayList<>());

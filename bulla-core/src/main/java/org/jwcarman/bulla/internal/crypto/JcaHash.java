@@ -17,14 +17,13 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.security.MessageDigest;
 import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.spi.DataHash;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The JCA side of a data cipher suite's hash (spec section 6.4), which the cipher declares as a
- * {@link DataHash}. It drives every derivation from the data key, the header MAC and the body hash,
- * and is the length of {@code commit} and {@code hdrMac}.
+ * The JCA side of a suite's hash (spec section 6.4), which a data cipher or key wrapper declares as
+ * a {@link SuiteHash}: its digest, HMAC and HKDF, and its output length.
  */
-public enum SuiteHash {
+public enum JcaHash {
   SHA_256("SHA-256", "HmacSHA256", "HKDF-SHA256", 32),
   SHA_384("SHA-384", "HmacSHA384", "HKDF-SHA384", 48);
 
@@ -33,19 +32,19 @@ public enum SuiteHash {
   private final String kdfAlgorithm;
   private final int length;
 
-  SuiteHash(String digestAlgorithm, String macAlgorithm, String kdfAlgorithm, int length) {
+  JcaHash(String digestAlgorithm, String macAlgorithm, String kdfAlgorithm, int length) {
     this.digestAlgorithm = digestAlgorithm;
     this.macAlgorithm = macAlgorithm;
     this.kdfAlgorithm = kdfAlgorithm;
     this.length = length;
   }
 
-  /** Returns the suite hash a data cipher declares. */
-  public static SuiteHash of(DataHash hash) {
+  /** Returns the JCA side of a declared suite hash. */
+  public static JcaHash of(SuiteHash hash) {
     return valueOf(hash.name());
   }
 
-  /** The output length in bytes, which is also that of {@code commit} and {@code hdrMac}. */
+  /** The output length in bytes; for a data suite, that of {@code commit} and {@code hdrMac}. */
   public int length() {
     return length;
   }
@@ -77,5 +76,18 @@ public enum SuiteHash {
   public MessageDigest newDigest() {
     return Jce.lookup(
         "MessageDigest", digestAlgorithm, () -> MessageDigest.getInstance(digestAlgorithm));
+  }
+
+  /**
+   * Returns the digest of the concatenation of {@code parts}.
+   *
+   * @throws BullaConfigurationException if no provider offers it
+   */
+  public byte[] digest(byte[]... parts) {
+    MessageDigest digest = newDigest();
+    for (byte[] part : parts) {
+      digest.update(part);
+    }
+    return digest.digest();
   }
 }

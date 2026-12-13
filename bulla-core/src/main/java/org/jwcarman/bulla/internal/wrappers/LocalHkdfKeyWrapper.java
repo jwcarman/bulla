@@ -31,6 +31,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * The {@code LOCAL-HKDF-SHA256} key wrapper: a locally held 32-byte master secret from which every
@@ -66,6 +67,11 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
   @Override
   public String alg() {
     return ALG;
+  }
+
+  @Override
+  public SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   /** The {@code kid}: a local key's id is a name chosen in the configuration, never a secret. */

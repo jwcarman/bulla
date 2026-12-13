@@ -53,6 +53,7 @@ import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * An open-only instance: it opens envelopes and never seals one. The headline case is a reader that
@@ -247,6 +248,11 @@ class OpenOnlyTest {
       @Override
       public String alg() {
         return THROWING_ALG;
+      }
+
+      @Override
+      public SuiteHash hash() {
+        return SuiteHash.SHA_256;
       }
 
       @Override

@@ -78,7 +78,7 @@ class OpenBaoTransitKeyWrapperTest {
   private final OpenBaoTransitKeyWrapper wrapper = new OpenBaoTransitKeyWrapper(bao, clock);
 
   private static BindHash bind(int fill) {
-    var bytes = new byte[BindHash.LENGTH];
+    var bytes = new byte[32];
     Arrays.fill(bytes, (byte) fill);
     return BindHash.of(bytes);
   }

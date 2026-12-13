@@ -16,15 +16,18 @@
 package org.jwcarman.bulla.spi;
 
 /**
- * The hash H of a data cipher suite (spec section 6.4), which a {@link DataCipher} declares. Core
- * uses it for every derivation from the data key, the header MAC, the signature's body hash and the
- * signature box, and it fixes the length of the header's {@code commit} and {@code hdrMac}.
+ * The hash of one layer's suite (spec section 6.4), which that layer's algorithm declares.
+ *
+ * <p>A {@link DataCipher}'s hash H drives every derivation from the data key, the header MAC, the
+ * signature's body hash and the signature box, and fixes the length of the header's {@code commit}
+ * and {@code hdrMac}. A {@link KeyWrapper}'s hash drives its slot's wrap: the HKDF from the KWK,
+ * the digest of the slot id in its info, and the {@link BindHash} sent to the backend.
  */
-public enum DataHash {
+public enum SuiteHash {
 
-  /** SHA-256: 32-byte {@code commit} and {@code hdrMac}. Both built-in ciphers use it. */
+  /** SHA-256, 32 bytes. Every built-in cipher and key algorithm uses it. */
   SHA_256,
 
-  /** SHA-384: 48-byte {@code commit} and {@code hdrMac}. */
+  /** SHA-384, 48 bytes. */
   SHA_384
 }

@@ -26,7 +26,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.DataHash;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * A test-only add-on AEAD with configurable lengths: an HMAC-SHA256 keystream and an
@@ -84,9 +84,9 @@ public final class ToyCipher implements DataCipher {
   }
 
   @Override
-  public DataHash hash() {
+  public SuiteHash hash() {
 
-    return DataHash.SHA_256;
+    return SuiteHash.SHA_256;
   }
 
   @Override

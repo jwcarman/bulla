@@ -25,6 +25,7 @@ import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /** A wrapper that does no cryptography: it stands in for a backend and records validation. */
 public final class StubKeyWrapper implements KeyWrapper {
@@ -35,6 +36,7 @@ public final class StubKeyWrapper implements KeyWrapper {
   private boolean publicKey;
   private boolean equivalents;
   private Function<KeyRef, String> describer;
+  private SuiteHash hash = SuiteHash.SHA_256;
 
   public StubKeyWrapper(String alg) {
     this(alg, _ -> {});
@@ -56,6 +58,13 @@ public final class StubKeyWrapper implements KeyWrapper {
   public static StubKeyWrapper withEquivalents(String alg) {
     var stub = new StubKeyWrapper(alg);
     stub.equivalents = true;
+    return stub;
+  }
+
+  /** A wrapper that declares {@code hash}, which may be null. */
+  public static StubKeyWrapper hashing(String alg, SuiteHash hash) {
+    var stub = new StubKeyWrapper(alg);
+    stub.hash = hash;
     return stub;
   }
 
@@ -88,6 +97,11 @@ public final class StubKeyWrapper implements KeyWrapper {
   @Override
   public String alg() {
     return alg;
+  }
+
+  @Override
+  public SuiteHash hash() {
+    return hash;
   }
 
   @Override

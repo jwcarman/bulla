@@ -42,10 +42,11 @@ import org.jwcarman.bulla.StubKeyWrapper;
 import org.jwcarman.bulla.ToyCipher;
 import org.jwcarman.bulla.ToyScheme;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.DataHash;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.SignatureScheme;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AlgorithmsTest {
@@ -151,6 +152,30 @@ class AlgorithmsTest {
           .isSameAs(cipher);
       assertThat(algorithms.scheme("TOY-SIG")).containsSame(scheme);
       assertThat(algorithms.builtinCipher("TOY-CIPHER")).isFalse();
+    }
+
+    @Test
+    void a_wrapper_hash_is_read_once_at_registration() {
+      var wrapper = StubKeyWrapper.hashing("AWS-KMS", SuiteHash.SHA_384);
+      var algorithms = explicit(new Algorithms.Catalog(List.of(wrapper), List.of(), List.of()));
+
+      assertThat(algorithms.wrapperHash("AWS-KMS")).isEqualTo(JcaHash.SHA_384);
+      assertThat(algorithms.wrapperHash("LOCAL-HKDF-SHA256")).isEqualTo(JcaHash.SHA_256);
+      assertThat(algorithms.wrapperHash("NONE")).isNull();
+    }
+
+    @Test
+    void a_wrapper_that_declares_no_hash_is_refused() {
+      var catalog =
+          new Algorithms.Catalog(
+              List.of(StubKeyWrapper.hashing("AWS-KMS", null)), List.of(), List.of());
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "key wrapper AWS-KMS (" + StubKeyWrapper.class.getName() + "): hash must not be null")
+          .hasNoCause();
     }
 
     @Test
@@ -584,9 +609,9 @@ class AlgorithmsTest {
     }
 
     @Override
-    public DataHash hash() {
+    public SuiteHash hash() {
 
-      return failing.equals("null-hash") ? null : report("hash", DataHash.SHA_256);
+      return failing.equals("null-hash") ? null : report("hash", SuiteHash.SHA_256);
     }
 
     @Override

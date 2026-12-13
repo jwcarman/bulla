@@ -38,14 +38,10 @@ public final class Sha256 {
    * @throws BullaConfigurationException if no provider offers SHA-256
    */
   public static byte[] digest(byte[]... parts) {
-    MessageDigest digest = messageDigest();
-    for (byte[] part : parts) {
-      digest.update(part);
-    }
-    return digest.digest();
+    return JcaHash.SHA_256.digest(parts);
   }
 
   private static MessageDigest messageDigest() {
-    return SuiteHash.SHA_256.newDigest();
+    return JcaHash.SHA_256.newDigest();
   }
 }

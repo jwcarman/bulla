@@ -32,6 +32,7 @@ import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * The {@code OPENBAO-TRANSIT} key wrapper: each slot's key-wrapping key is a 256-bit data key from
@@ -130,6 +131,11 @@ public final class OpenBaoTransitKeyWrapper implements KeyWrapper {
   @Override
   public String alg() {
     return ALG;
+  }
+
+  @Override
+  public SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   @Override

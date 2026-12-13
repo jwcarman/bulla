@@ -31,7 +31,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Hex;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -57,14 +57,14 @@ class HeaderMacTest {
     @Test
     void the_header_key_is_derived_from_the_dek_as_the_independent_value() {
       try (DataKeys keys =
-          DataKeys.derive(seq(0x40, 32), SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
+          DataKeys.derive(seq(0x40, 32), JcaHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
         assertThat(keys.hdrKey()).isEqualTo(hdrKey);
       }
     }
 
     @Test
     void mac_matches_the_independently_computed_value() {
-      assertThat(Hex.encode(HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, before, ctx)))
+      assertThat(Hex.encode(HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx)))
           .isEqualTo("3d3dbc253a88b7d61cfb303956617bda5a737741a4e40d282670ae95f4d6e147");
     }
   }
@@ -74,11 +74,11 @@ class HeaderMacTest {
 
     @Test
     void any_changed_header_byte_changes_the_mac() {
-      byte[] original = HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, before, ctx);
+      byte[] original = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
       for (int i = 0; i < before.length; i++) {
         byte[] changed = before.clone();
         changed[i] ^= 1;
-        assertThat(HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, changed, ctx))
+        assertThat(HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, changed, ctx))
             .isNotEqualTo(original);
       }
     }
@@ -94,8 +94,8 @@ class HeaderMacTest {
     @MethodSource("other_inputs")
     void a_different_context_version_or_key_changes_the_mac(
         int headerVersion, byte[] key, byte[] otherCtx) {
-      byte[] expected = HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, before, ctx);
-      assertThat(HeaderMac.compute(SuiteHash.SHA_256, key, headerVersion, before, otherCtx))
+      byte[] expected = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
+      assertThat(HeaderMac.compute(JcaHash.SHA_256, key, headerVersion, before, otherCtx))
           .isNotEqualTo(expected);
     }
   }
@@ -105,16 +105,16 @@ class HeaderMacTest {
 
     @Test
     void accepts_the_correct_mac() {
-      byte[] mac = HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, before, ctx);
-      assertThatCode(() -> HeaderMac.verify(SuiteHash.SHA_256, hdrKey, 1, before, ctx, mac))
+      byte[] mac = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
+      assertThatCode(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, ctx, mac))
           .doesNotThrowAnyException();
     }
 
     @Test
     void rejects_a_wrong_mac_with_a_bare_envelope_open_exception() {
-      byte[] mac = HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, before, ctx);
+      byte[] mac = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
       mac[0] ^= 1;
-      assertThatThrownBy(() -> HeaderMac.verify(SuiteHash.SHA_256, hdrKey, 1, before, ctx, mac))
+      assertThatThrownBy(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, ctx, mac))
           .isExactlyInstanceOf(EnvelopeOpenException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
@@ -122,10 +122,9 @@ class HeaderMacTest {
 
     @Test
     void rejects_a_mac_over_different_context() {
-      byte[] mac = HeaderMac.compute(SuiteHash.SHA_256, hdrKey, 1, before, ctx);
+      byte[] mac = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
       byte[] otherCtx = {1, 0, 1};
-      assertThatThrownBy(
-              () -> HeaderMac.verify(SuiteHash.SHA_256, hdrKey, 1, before, otherCtx, mac))
+      assertThatThrownBy(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, otherCtx, mac))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }
 
@@ -133,7 +132,7 @@ class HeaderMacTest {
     @ValueSource(ints = {0, 31, 33})
     void rejects_a_mac_of_the_wrong_length(int length) {
       byte[] mac = new byte[length];
-      assertThatThrownBy(() -> HeaderMac.verify(SuiteHash.SHA_256, hdrKey, 1, before, ctx, mac))
+      assertThatThrownBy(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, ctx, mac))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }
   }

@@ -24,7 +24,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.frame.FrameSealer;
 import org.jwcarman.bulla.internal.header.DataSection;
@@ -93,7 +93,7 @@ final class BodyForgery {
     byte[] body = Envelopes.body(envelope);
     try (DataKeys keys =
         DataKeys.derive(
-            Envelopes.dek(envelope, localKey), SuiteHash.SHA_256, data.enc(), KEY_LENGTH)) {
+            Envelopes.dek(envelope, localKey), JcaHash.SHA_256, data.enc(), KEY_LENGTH)) {
       byte[] key = keys.encKey();
       if (data.enc().equals(AES_GCM)) {
         keepGcmTag(body, hashKey(key));
@@ -119,7 +119,7 @@ final class BodyForgery {
     int size = data.frameSize();
     int count = Math.max(1, (plaintext.length + size - 1) / size);
     var out = new ByteWriter();
-    try (DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, data.enc(), KEY_LENGTH)) {
+    try (DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, data.enc(), KEY_LENGTH)) {
       byte[] key = keys.encKey();
       for (int i = 0; i < count; i++) {
         byte[] chunk =

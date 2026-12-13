@@ -75,6 +75,16 @@ public interface KeyWrapper {
   String alg();
 
   /**
+   * The hash of this algorithm's slot suite: core derives the slot's wrap key and nonce from the
+   * KWK with HKDF over it, digests the slot id with it, and computes the {@link BindHash} with it.
+   * The id names it by convention ({@code -SHA256}, {@code -SHA384}). A constant of the instance,
+   * never null. The wrap itself is AES-256-GCM whatever the hash.
+   *
+   * @return the hash
+   */
+  SuiteHash hash();
+
+  /**
    * Creates a fresh KWK for a new slot.
    *
    * @param key the configured key; its {@link KeyRef#alg()} equals {@link #alg()}

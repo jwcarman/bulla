@@ -36,8 +36,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.Sha256;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -91,7 +91,7 @@ class SlotCryptoTest {
   private final byte[] aad = SlotCrypto.slotAad(slotId, Optional.of("v1"), fieldBytes);
 
   private static void assertOpenFails(Kwk key, byte[] id, byte[] slotAad, byte[] ek) {
-    assertThatThrownBy(() -> SlotCrypto.unwrap(key, id, slotAad, ek))
+    assertThatThrownBy(() -> SlotCrypto.unwrap(JcaHash.SHA_256, key, id, slotAad, ek))
         .isExactlyInstanceOf(EnvelopeOpenException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
@@ -111,13 +111,13 @@ class SlotCryptoTest {
 
     @Test
     void wrap_key_matches_the_independently_computed_value() {
-      assertThat(Hex.encode(SlotCrypto.wrapKey(kwk, slotId)))
+      assertThat(Hex.encode(SlotCrypto.wrapKey(JcaHash.SHA_256, kwk, slotId)))
           .isEqualTo("38c9f0be98bc004fb3fd816146ebc76107cbb51eba1597354af4c9b05693c5bd");
     }
 
     @Test
     void wrap_nonce_matches_the_independently_computed_value() {
-      assertThat(Hex.encode(SlotCrypto.wrapNonce(kwk, slotId)))
+      assertThat(Hex.encode(SlotCrypto.wrapNonce(JcaHash.SHA_256, kwk, slotId)))
           .isEqualTo("b5527bf453820ad9308e6f01");
     }
 
@@ -127,13 +127,15 @@ class SlotCryptoTest {
           new ByteWriter().raw(Labels.label("key1/wrap")).raw(Sha256.digest(slotId)).toByteArray();
       byte[] okm = Hkdf.derive(kwk.bytes(), null, info, 44);
 
-      assertThat(SlotCrypto.wrapKey(kwk, slotId)).isEqualTo(Arrays.copyOfRange(okm, 0, 32));
-      assertThat(SlotCrypto.wrapNonce(kwk, slotId)).isEqualTo(Arrays.copyOfRange(okm, 32, 44));
+      assertThat(SlotCrypto.wrapKey(JcaHash.SHA_256, kwk, slotId))
+          .isEqualTo(Arrays.copyOfRange(okm, 0, 32));
+      assertThat(SlotCrypto.wrapNonce(JcaHash.SHA_256, kwk, slotId))
+          .isEqualTo(Arrays.copyOfRange(okm, 32, 44));
     }
 
     @Test
     void wrap_matches_the_independently_computed_value() {
-      assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, aad, dek)))
+      assertThat(Hex.encode(SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek)))
           .isEqualTo(
               "22a4d002d5b399f1e065c76286f77650329cd3c1b54aadee42c2408356a993d8"
                   + "90dfc0187d9c6357718fa3c95a1b9c6c");
@@ -142,7 +144,7 @@ class SlotCryptoTest {
     @Test
     void an_absent_key_version_is_an_empty_str8_in_the_aad() {
       byte[] absentAad = SlotCrypto.slotAad(slotId, Optional.empty(), fieldBytes);
-      assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, absentAad, dek)))
+      assertThat(Hex.encode(SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, absentAad, dek)))
           .isEqualTo(
               "22a4d002d5b399f1e065c76286f77650329cd3c1b54aadee42c2408356a993d8"
                   + "8424bcc3fb504e9d64c15917fdcd2494");
@@ -150,7 +152,7 @@ class SlotCryptoTest {
 
     @Test
     void bind_hash_matches_the_independently_computed_value() {
-      assertThat(SlotCrypto.bindHash(slotId))
+      assertThat(SlotCrypto.bindHash(JcaHash.SHA_256, slotId))
           .hasToString(
               "BindHash[2d2de8a895fa902bc1a1e99213d4b934007cc60e9f632cc2f35ebdb51222c830]");
     }
@@ -161,9 +163,9 @@ class SlotCryptoTest {
 
     @Test
     void round_trips_the_data_key() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
+      byte[] ek = SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek);
       assertThat(ek).hasSize(48);
-      assertThat(SlotCrypto.unwrap(kwk, slotId, aad, ek)).isEqualTo(dek);
+      assertThat(SlotCrypto.unwrap(JcaHash.SHA_256, kwk, slotId, aad, ek)).isEqualTo(dek);
     }
 
     @ParameterizedTest
@@ -171,19 +173,19 @@ class SlotCryptoTest {
     void wrap_refuses_a_data_key_that_is_not_32_bytes(int length) {
       byte[] badDek = new byte[length];
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> SlotCrypto.wrap(kwk, slotId, aad, badDek));
+          .isThrownBy(() -> SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, badDek));
     }
 
     @Test
     void unwrap_fails_for_another_kwk() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
+      byte[] ek = SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek);
       Kwk other = Kwk.of(filled(32, 9));
       assertOpenFails(other, slotId, aad, ek);
     }
 
     @Test
     void unwrap_fails_when_the_ek_is_tampered_with() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
+      byte[] ek = SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek);
       ek[5] ^= 1;
       assertOpenFails(kwk, slotId, aad, ek);
     }
@@ -196,8 +198,8 @@ class SlotCryptoTest {
 
     @Test
     void leaves_the_callers_key_and_data_key_intact() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      SlotCrypto.unwrap(kwk, slotId, aad, ek);
+      byte[] ek = SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek);
+      SlotCrypto.unwrap(JcaHash.SHA_256, kwk, slotId, aad, ek);
       assertThat(kwk.bytes()).isEqualTo(seq(0, 32));
       assertThat(dek).isEqualTo(seq(0x40, 32));
     }
@@ -220,7 +222,7 @@ class SlotCryptoTest {
     @MethodSource("slot_identity_changes")
     void unwrap_fails_when_any_part_of_the_slot_id_changes(
         int headerVersion, DataSection data, String alg, String kid) {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
+      byte[] ek = SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek);
       byte[] otherId = SlotCrypto.slotId(headerVersion, data, alg, kid);
       byte[] otherAad = SlotCrypto.slotAad(otherId, Optional.of("v1"), fieldBytes);
       assertOpenFails(kwk, otherId, otherAad, ek);
@@ -247,7 +249,7 @@ class SlotCryptoTest {
     @MethodSource("slot_aad_changes")
     void unwrap_fails_when_the_key_version_or_fields_change(
         Optional<String> keyVersion, byte[] otherFields) {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
+      byte[] ek = SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek);
       byte[] otherAad = SlotCrypto.slotAad(slotId, keyVersion, otherFields);
       assertOpenFails(kwk, slotId, otherAad, ek);
     }
@@ -256,9 +258,11 @@ class SlotCryptoTest {
     void bind_hash_differs_per_envelope_and_is_stable_for_one_slot_id() {
       byte[] otherId =
           SlotCrypto.slotId(1, data(filled(7, 0x12), filled(32, 0x22)), "LOCAL", "key-0");
-      BindHash first = SlotCrypto.bindHash(slotId);
-      BindHash second = SlotCrypto.bindHash(otherId);
-      assertThat(first).isNotEqualTo(second).isEqualTo(SlotCrypto.bindHash(slotId));
+      BindHash first = SlotCrypto.bindHash(JcaHash.SHA_256, slotId);
+      BindHash second = SlotCrypto.bindHash(JcaHash.SHA_256, otherId);
+      assertThat(first)
+          .isNotEqualTo(second)
+          .isEqualTo(SlotCrypto.bindHash(JcaHash.SHA_256, slotId));
     }
   }
 
@@ -274,17 +278,17 @@ class SlotCryptoTest {
       byte[] secondId = slotIdFor(otherDek);
       byte[] firstWrapKey;
       byte[] secondWrapKey;
-      try (Kwk first = wrapper.newKwk(key, SlotCrypto.bindHash(firstId)).kwk();
-          Kwk second = wrapper.newKwk(key, SlotCrypto.bindHash(secondId)).kwk()) {
+      try (Kwk first = wrapper.newKwk(key, SlotCrypto.bindHash(JcaHash.SHA_256, firstId)).kwk();
+          Kwk second = wrapper.newKwk(key, SlotCrypto.bindHash(JcaHash.SHA_256, secondId)).kwk()) {
         assertThat(first.bytes()).isEqualTo(second.bytes());
-        firstWrapKey = SlotCrypto.wrapKey(first, firstId);
-        secondWrapKey = SlotCrypto.wrapKey(second, secondId);
+        firstWrapKey = SlotCrypto.wrapKey(JcaHash.SHA_256, first, firstId);
+        secondWrapKey = SlotCrypto.wrapKey(JcaHash.SHA_256, second, secondId);
       }
       assertThat(firstWrapKey).hasSize(32).isNotEqualTo(secondWrapKey);
     }
 
     private byte[] slotIdFor(byte[] dataKey) {
-      try (DataKeys keys = DataKeys.derive(dataKey, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
+      try (DataKeys keys = DataKeys.derive(dataKey, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
         return SlotCrypto.slotId(1, data(filled(7, 0x11), keys.commit()), "FIXED", "kid");
       }
     }
@@ -297,7 +301,7 @@ class SlotCryptoTest {
     void a_closed_kwk_cannot_wrap() {
       Kwk closed = Kwk.of(seq(0, 32));
       closed.close();
-      assertThatThrownBy(() -> SlotCrypto.wrap(closed, slotId, aad, dek))
+      assertThatThrownBy(() -> SlotCrypto.wrap(JcaHash.SHA_256, closed, slotId, aad, dek))
           .isExactlyInstanceOf(IllegalStateException.class);
     }
   }

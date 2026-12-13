@@ -37,12 +37,14 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.internal.crypto.AesGcm256Cipher;
 import org.jwcarman.bulla.internal.crypto.ChaCha20Poly1305Cipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
 import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.internal.wrappers.MlKemKeyWrapper;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.SignatureScheme;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * The key wrappers, data ciphers and signature schemes available to one {@code Bulla}, found by id.
@@ -122,6 +124,7 @@ public final class Algorithms {
   private record Entry<T>(String id, T value) {}
 
   private final Map<String, KeyWrapper> wrappers;
+  private final Map<String, JcaHash> wrapperHashes;
   private final Map<String, CheckedCipher> ciphers;
   private final Map<String, SignatureScheme> schemes;
   private final Map<String, Integer> maxSignatureLengths;
@@ -129,11 +132,13 @@ public final class Algorithms {
 
   private Algorithms(
       Map<String, KeyWrapper> wrappers,
+      Map<String, JcaHash> wrapperHashes,
       Map<String, CheckedCipher> ciphers,
       Map<String, SignatureScheme> schemes,
       Map<String, Integer> maxSignatureLengths,
       Set<String> builtinCiphers) {
     this.wrappers = Map.copyOf(wrappers);
+    this.wrapperHashes = Map.copyOf(wrapperHashes);
     this.ciphers = Map.copyOf(ciphers);
     this.schemes = Map.copyOf(schemes);
     this.maxSignatureLengths = Map.copyOf(maxSignatureLengths);
@@ -195,6 +200,8 @@ public final class Algorithms {
             named.schemes(),
             reserved);
     requireUnique(List.of(wrapperMap.keySet(), cipherMap.keySet(), schemeMap.keySet()));
+    var wrapperHashes = new HashMap<String, JcaHash>();
+    wrapperMap.forEach((alg, wrapper) -> wrapperHashes.put(alg, wrapperHash(alg, wrapper)));
     var builtinCipherIds =
         builtins.ciphers().stream().map(DataCipher::id).collect(Collectors.toSet());
     var checked = new LinkedHashMap<String, CheckedCipher>();
@@ -204,7 +211,8 @@ public final class Algorithms {
     var maxLengths = new HashMap<String, Integer>();
     schemeMap.forEach(
         (id, scheme) -> maxLengths.put(id, maxSignatureLength(id, scheme, builtinSchemeIds)));
-    return new Algorithms(wrapperMap, checked, schemeMap, maxLengths, builtinCipherIds);
+    return new Algorithms(
+        wrapperMap, wrapperHashes, checked, schemeMap, maxLengths, builtinCipherIds);
   }
 
   private record Sources<T>(List<T> builtins, List<T> explicit, Supplier<Iterable<T>> discovered) {}
@@ -331,6 +339,16 @@ public final class Algorithms {
     }
   }
 
+  // Read once, so a wrapper cannot vary it per call; a null hash is refused for any wrapper.
+  private static JcaHash wrapperHash(String alg, KeyWrapper wrapper) {
+    SuiteHash hash = report(WRAPPER_KIND.noun(), wrapper, "hash", wrapper::hash);
+    if (hash == null) {
+      throw new BullaConfigurationException(
+          describe(WRAPPER_KIND, alg, wrapper) + ": hash must not be null");
+    }
+    return JcaHash.of(hash);
+  }
+
   private static CheckedCipher checked(String id, DataCipher cipher, Set<String> builtins) {
     var checked = new CheckedCipher(cipher);
     if (!builtins.contains(id)) {
@@ -378,6 +396,16 @@ public final class Algorithms {
    */
   public Optional<KeyWrapper> wrapper(String alg) {
     return Optional.ofNullable(wrappers.get(alg));
+  }
+
+  /**
+   * Returns the hash of a key algorithm's slot suite, as its wrapper declared it at registration.
+   *
+   * @param alg the id of a registered wrapper
+   * @return the hash, or null if no wrapper is registered for {@code alg}
+   */
+  public JcaHash wrapperHash(String alg) {
+    return wrapperHashes.get(alg);
   }
 
   /**

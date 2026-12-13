@@ -22,7 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
@@ -95,9 +95,14 @@ final class Envelopes {
     return writer.toByteArray();
   }
 
+  /** The hash each test slot suite declares: SHA-384 for {@link Sha384KeyWrapper}, else SHA-256. */
+  static JcaHash slotHash(String alg) {
+    return alg.equals(Sha384KeyWrapper.ALG) ? JcaHash.SHA_384 : JcaHash.SHA_256;
+  }
+
   /** The hash each test suite declares: SHA-384 for {@link Sha384Cipher}, else SHA-256. */
-  static SuiteHash hashOf(String enc) {
-    return enc.equals(Sha384Cipher.ID) ? SuiteHash.SHA_384 : SuiteHash.SHA_256;
+  static JcaHash hashOf(String enc) {
+    return enc.equals(Sha384Cipher.ID) ? JcaHash.SHA_384 : JcaHash.SHA_256;
   }
 
   /**
@@ -217,10 +222,10 @@ final class Envelopes {
     var recovered =
         ConfigFixtures.wrapper(key.alg())
             .orElseThrow()
-            .recoverKwk(ref(key), fields(slot), SlotCrypto.bindHash(slotId));
+            .recoverKwk(ref(key), fields(slot), SlotCrypto.bindHash(slotHash(slot.alg()), slotId));
     try (Kwk kwk = recovered.kwk()) {
       byte[] aad = SlotCrypto.slotAad(slotId, slot.keyVersion(), slot.fieldBytes());
-      return SlotCrypto.unwrap(kwk, slotId, aad, slot.ek());
+      return SlotCrypto.unwrap(slotHash(slot.alg()), kwk, slotId, aad, slot.ek());
     }
   }
 
@@ -237,7 +242,9 @@ final class Envelopes {
       SignatureSection signature) {
     byte[] dek = dek(envelope, localKey);
     byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, localKey.alg(), localKey.kid());
-    var fresh = new LocalHkdfKeyWrapper().newKwk(ref(localKey), SlotCrypto.bindHash(slotId));
+    var fresh =
+        new LocalHkdfKeyWrapper()
+            .newKwk(ref(localKey), SlotCrypto.bindHash(JcaHash.SHA_256, slotId));
     List<Field> fieldList =
         fresh.fields().names().stream()
             .map(name -> new Field(name, fresh.fields().require(name)))
@@ -247,7 +254,7 @@ final class Envelopes {
     byte[] aad = SlotCrypto.slotAad(slotId, fresh.keyVersion(), draft.fieldBytes());
     Slot slot;
     try (Kwk kwk = fresh.kwk()) {
-      slot = withEk(draft, SlotCrypto.wrap(kwk, slotId, aad, dek));
+      slot = withEk(draft, SlotCrypto.wrap(JcaHash.SHA_256, kwk, slotId, aad, dek));
     }
     Header unsigned =
         new Header(

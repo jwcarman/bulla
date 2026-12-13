@@ -36,13 +36,13 @@ import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.DataHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SignatureScheme;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /** Add-ons that misbehave after startup: core must contain every failure. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -75,9 +75,9 @@ class HostileSpiTest {
     }
 
     @Override
-    public DataHash hash() {
+    public SuiteHash hash() {
 
-      return DataHash.SHA_256;
+      return SuiteHash.SHA_256;
     }
 
     @Override
@@ -188,6 +188,11 @@ class HostileSpiTest {
     @Override
     public String alg() {
       return WRAPPER;
+    }
+
+    @Override
+    public SuiteHash hash() {
+      return SuiteHash.SHA_256;
     }
 
     @Override

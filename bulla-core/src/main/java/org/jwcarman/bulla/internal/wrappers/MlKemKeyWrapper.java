@@ -44,6 +44,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * The post-quantum {@code ML-KEM-768-SHA256} and {@code ML-KEM-1024-SHA256} key wrappers, built on
@@ -156,6 +157,11 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   @Override
   public final String alg() {
     return alg;
+  }
+
+  @Override
+  public final SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   /**

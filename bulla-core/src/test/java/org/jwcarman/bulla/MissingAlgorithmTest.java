@@ -43,13 +43,13 @@ import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.DataHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SignatureScheme;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * An algorithm the provider lacks is a configuration error naming it, at startup and on open, and
@@ -126,9 +126,9 @@ class MissingAlgorithmTest {
     }
 
     @Override
-    public DataHash hash() {
+    public SuiteHash hash() {
 
-      return DataHash.SHA_256;
+      return SuiteHash.SHA_256;
     }
 
     @Override
@@ -210,6 +210,11 @@ class MissingAlgorithmTest {
     }
 
     @Override
+    public SuiteHash hash() {
+      return SuiteHash.SHA_256;
+    }
+
+    @Override
     public void checkAvailable() {
       check();
     }
@@ -241,15 +246,21 @@ class MissingAlgorithmTest {
   class Startup {
 
     @ParameterizedTest(name = "{0} {1}")
-    @CsvSource({
-      "KDF, HKDF-SHA256",
-      "Mac, HmacSHA256",
-      "MessageDigest, SHA-256",
-      "Cipher, AES/GCM/NoPadding"
-    })
-    void refuses_when_an_algorithm_of_the_format_itself_is_missing(String type, String algorithm) {
+    @CsvSource({"Mac, HmacSHA256", "MessageDigest, SHA-256", "Cipher, AES/GCM/NoPadding"})
+    void refuses_when_a_suite_hash_or_the_wrap_aead_is_missing(String type, String algorithm) {
       try (var _ = HiddenAlgorithm.hide(type, algorithm)) {
         assertRefused(builder().key(LOCAL), type + " " + algorithm + MISSING);
+      }
+    }
+
+    @Test
+    void refuses_when_the_local_wrappers_hkdf_is_missing() {
+      try (var _ = HiddenAlgorithm.hide("KDF", "HKDF-SHA256")) {
+        assertRefused(
+            builder().key(LOCAL),
+            "key wrapper LOCAL-HKDF-SHA256 is unavailable: KDF HKDF-SHA256"
+                + MISSING
+                + REMOVE_KEYS);
       }
     }
 

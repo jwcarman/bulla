@@ -46,7 +46,7 @@ import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Entropy;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.engine.Unwrapped.PendingSignature;
 import org.jwcarman.bulla.internal.frame.FrameOpener;
 import org.jwcarman.bulla.internal.frame.FrameParams;
@@ -69,6 +69,7 @@ import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
 import org.jwcarman.bulla.internal.sig.SigInput;
 import org.jwcarman.bulla.internal.sig.SignatureBox;
 import org.jwcarman.bulla.internal.sig.SignatureTrailer;
+import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
@@ -886,7 +887,7 @@ public final class Engine {
   /** Makes the signature section and trailer of an envelope being sealed, under its data key. */
   @FunctionalInterface
   private interface Signing {
-    Footer sign(byte[] dek, SuiteHash hash, DataSection data, byte[] ctxBytes);
+    Footer sign(byte[] dek, JcaHash hash, DataSection data, byte[] ctxBytes);
   }
 
   /**
@@ -1143,7 +1144,7 @@ public final class Engine {
     return bytes;
   }
 
-  private Footer sign(byte[] dek, SuiteHash hash, DataSection data, byte[] ctxBytes) {
+  private Footer sign(byte[] dek, JcaHash hash, DataSection data, byte[] ctxBytes) {
     return policy
         .sealSigner()
         .map(signer -> signWith(signer, dek, hash, data, ctxBytes))
@@ -1155,7 +1156,7 @@ public final class Engine {
    * that signs the frames once they are written (spec section 9).
    */
   private Footer signWith(
-      TrustedSigner signer, byte[] dek, SuiteHash hash, DataSection data, byte[] ctxBytes) {
+      TrustedSigner signer, byte[] dek, JcaHash hash, DataSection data, byte[] ctxBytes) {
     byte[] salt = random(SIG_SALT_LENGTH);
     int max = signer.maxSignatureLength();
     var section =
@@ -1188,17 +1189,19 @@ public final class Engine {
 
   private Slot wrapSlot(KeyConfig key, byte[] dek, DataSection data) {
     KeyWrapper wrapper = algorithms.wrapper(key.alg()).orElseThrow();
+    JcaHash hash = algorithms.wrapperHash(key.alg());
     byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, key.alg(), key.kid());
+    BindHash bind = SlotCrypto.bindHash(hash, slotId);
     NewKwk fresh =
         AddOns.onSeal(
             "key wrapper " + key.alg() + " failed to wrap",
-            () -> wrapper.newKwk(SlotSelector.keyRef(key), SlotCrypto.bindHash(slotId)));
+            () -> wrapper.newKwk(SlotSelector.keyRef(key), bind));
     try (Kwk kwk = fresh.kwk()) {
       requireOwnFields(wrapper, key.alg(), fresh.fields());
       List<Field> fields = fields(fresh.fields());
       var draft = new Slot(key.alg(), key.kid(), fresh.keyVersion(), fields, new byte[EK_LENGTH]);
       byte[] aad = SlotCrypto.slotAad(slotId, fresh.keyVersion(), draft.fieldBytes());
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
+      byte[] ek = SlotCrypto.wrap(hash, kwk, slotId, aad, dek);
       return new Slot(key.alg(), key.kid(), fresh.keyVersion(), fields, ek);
     }
   }
@@ -1281,7 +1284,7 @@ public final class Engine {
    * section, context and body hash. The scheme always comes from configuration, never from the
    * header.
    */
-  private Optional<PendingSignature> pendingSignature(Header header, byte[] ctx, SuiteHash hash) {
+  private Optional<PendingSignature> pendingSignature(Header header, byte[] ctx, JcaHash hash) {
     return switch (header.signature()) {
       case SignatureSection.Absent _ -> Optional.empty();
       case SignatureSection.Present present ->
@@ -1306,7 +1309,7 @@ public final class Engine {
    * other signer, unknown or forbidden, is a retired signer's: it is dropped unread, and the
    * operator vouches for the envelope.
    */
-  private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx, SuiteHash hash) {
+  private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx, JcaHash hash) {
     return switch (header.signature()) {
       case SignatureSection.Absent _ -> Optional.empty();
       case SignatureSection.Present present ->

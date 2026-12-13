@@ -15,7 +15,7 @@
  */
 package org.jwcarman.bulla.internal.sig;
 
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.DataSection;
@@ -29,7 +29,7 @@ import org.jwcarman.bulla.internal.header.DataSection;
 public final class SigInput {
 
   private final byte[] prefix;
-  private final SuiteHash hash;
+  private final JcaHash hash;
 
   /**
    * Builds the part of the input that is known before the first frame.
@@ -43,7 +43,7 @@ public final class SigInput {
       String sid,
       DataSection data,
       byte[] ctxBytes,
-      SuiteHash hash) {
+      JcaHash hash) {
     this.prefix =
         new ByteWriter()
             .raw(Labels.label("sig1"))
@@ -57,7 +57,7 @@ public final class SigInput {
   }
 
   /** The data cipher suite's hash, which makes the body hash and keys the signature box. */
-  public SuiteHash hash() {
+  public JcaHash hash() {
     return hash;
   }
 

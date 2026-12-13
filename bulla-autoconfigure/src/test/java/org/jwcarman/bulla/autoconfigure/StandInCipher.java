@@ -22,7 +22,7 @@ import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.DataHash;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * Stands in for an add-on data cipher module under any id. It is the JDK's ChaCha20-Poly1305 (a
@@ -36,9 +36,9 @@ record StandInCipher(String id) implements DataCipher {
   private static final String TRANSFORMATION = "ChaCha20-Poly1305";
 
   @Override
-  public DataHash hash() {
+  public SuiteHash hash() {
 
-    return DataHash.SHA_256;
+    return SuiteHash.SHA_256;
   }
 
   @Override

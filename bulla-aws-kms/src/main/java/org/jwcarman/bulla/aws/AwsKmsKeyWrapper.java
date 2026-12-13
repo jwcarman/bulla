@@ -35,6 +35,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
@@ -156,6 +157,11 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
   @Override
   public String alg() {
     return ALG;
+  }
+
+  @Override
+  public SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   /**

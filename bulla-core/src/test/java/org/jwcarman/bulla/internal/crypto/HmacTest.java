@@ -35,7 +35,7 @@ class HmacTest {
       byte[] key = Hex.decode("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b");
       byte[] data = Utf8.encode("Hi There");
 
-      assertThat(Hex.encode(Hmac.mac(SuiteHash.SHA_256, key, data)))
+      assertThat(Hex.encode(Hmac.mac(JcaHash.SHA_256, key, data)))
           .isEqualTo("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
     }
 
@@ -44,7 +44,7 @@ class HmacTest {
       byte[] key = Utf8.encode("Jefe");
       byte[] data = Utf8.encode("what do ya want for nothing?");
 
-      assertThat(Hex.encode(Hmac.mac(SuiteHash.SHA_256, key, data)))
+      assertThat(Hex.encode(Hmac.mac(JcaHash.SHA_256, key, data)))
           .isEqualTo("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
     }
 
@@ -53,7 +53,7 @@ class HmacTest {
       byte[] key = Utf8.encode("Jefe");
       byte[] data = Utf8.encode("what do ya want for nothing?");
 
-      assertThat(Hex.encode(Hmac.mac(SuiteHash.SHA_384, key, data)))
+      assertThat(Hex.encode(Hmac.mac(JcaHash.SHA_384, key, data)))
           .isEqualTo(
               "af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47"
                   + "e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649");
@@ -69,19 +69,19 @@ class HmacTest {
 
       assertThat(
               Hmac.mac(
-                  SuiteHash.SHA_256,
+                  JcaHash.SHA_256,
                   key,
                   Utf8.encode("what do ya "),
                   Utf8.encode("want for nothing?")))
-          .isEqualTo(Hmac.mac(SuiteHash.SHA_256, key, Utf8.encode("what do ya want for nothing?")));
+          .isEqualTo(Hmac.mac(JcaHash.SHA_256, key, Utf8.encode("what do ya want for nothing?")));
     }
 
     @Test
     void no_parts_is_the_mac_of_empty_input() {
       byte[] key = Utf8.encode("Jefe");
 
-      assertThat(Hmac.mac(SuiteHash.SHA_256, key))
-          .isEqualTo(Hmac.mac(SuiteHash.SHA_256, key, new byte[0]))
+      assertThat(Hmac.mac(JcaHash.SHA_256, key))
+          .isEqualTo(Hmac.mac(JcaHash.SHA_256, key, new byte[0]))
           .hasSize(32);
     }
   }

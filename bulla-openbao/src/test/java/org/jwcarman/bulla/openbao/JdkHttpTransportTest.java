@@ -236,7 +236,7 @@ class JdkHttpTransportTest {
         var settings =
             Map.of("address", base.toString(), "key", "bulla", "auth", "token", "token", "t");
         var ref = new KeyRef("bao", "OPENBAO-TRANSIT", "kid", KeySettings.of(settings));
-        var bind = BindHash.of(new byte[BindHash.LENGTH]);
+        var bind = BindHash.of(new byte[32]);
         var started = System.nanoTime();
 
         assertThatThrownBy(() -> wrapper.newKwk(ref, bind))

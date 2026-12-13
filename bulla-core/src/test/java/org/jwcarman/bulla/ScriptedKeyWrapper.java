@@ -33,6 +33,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * A test backend (alg {@code TEST-SCRIPTED}) whose recoveries follow a script and are counted. The
@@ -111,6 +112,11 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   @Override
   public String alg() {
     return ALG;
+  }
+
+  @Override
+  public SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   @Override

@@ -27,14 +27,14 @@ import org.jwcarman.bulla.internal.format.Labels;
  */
 public final class DataKeys implements AutoCloseable {
 
-  private final SuiteHash hash;
+  private final JcaHash hash;
   private final byte[] dek;
   private final byte[] encKey;
   private final byte[] commit;
   private final byte[] hdrKey;
   private volatile boolean closed;
 
-  private DataKeys(SuiteHash hash, byte[] dek, byte[] encKey, byte[] commit, byte[] hdrKey) {
+  private DataKeys(JcaHash hash, byte[] dek, byte[] encKey, byte[] commit, byte[] hdrKey) {
     this.hash = hash;
     this.dek = dek;
     this.encKey = encKey;
@@ -50,7 +50,7 @@ public final class DataKeys implements AutoCloseable {
    * @param enc the data cipher id
    * @param encKeyLength the data cipher's key length, which is {@code encKey}'s
    */
-  public static DataKeys derive(byte[] dek, SuiteHash hash, String enc, int encKeyLength) {
+  public static DataKeys derive(byte[] dek, JcaHash hash, String enc, int encKeyLength) {
     int length = hash.length();
     byte[] copy = dek.clone();
     byte[] encBytes = new ByteWriter().str8(enc).toByteArray();
@@ -63,7 +63,7 @@ public final class DataKeys implements AutoCloseable {
   }
 
   /** The suite's hash, which keys the header MAC. */
-  public SuiteHash hash() {
+  public JcaHash hash() {
     return hash;
   }
 

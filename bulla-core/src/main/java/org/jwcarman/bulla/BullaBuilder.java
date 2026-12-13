@@ -32,8 +32,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.CipherSelfTest;
 import org.jwcarman.bulla.internal.engine.Forbidden;
@@ -491,6 +491,7 @@ public final class BullaBuilder {
           wrapper.alg(),
           "remove the keys that use it",
           wrapper::checkAvailable);
+      algorithms.wrapperHash(wrapper.alg()).checkAvailable();
       if (!names.add(key.name())) {
         throw new BullaConfigurationException("key '" + key.name() + "': name is used twice");
       }
@@ -700,12 +701,13 @@ public final class BullaBuilder {
   }
 
   /**
-   * The algorithms of the format itself, used by every envelope whatever is configured:
-   * HKDF-SHA256, HMAC-SHA256, SHA-256 and the key layer's AES-256-GCM. Each is looked up, nothing
-   * more. A data cipher suite's own hash is checked with the cipher.
+   * The algorithms used whatever is configured: AES-256-GCM, the AEAD of the slot wrap and the
+   * signature box (fixed in format v1), and SHA-256, which only names things outside the format
+   * (key fingerprints, audit-record digests). Each is looked up, nothing more. Each suite's hash is
+   * checked with its cipher or wrapper.
    */
   private static void checkFormatAlgorithms() {
-    SuiteHash.SHA_256.checkAvailable();
+    JcaHash.SHA_256.newDigest();
     KeyLayerAead.checkAvailable();
   }
 

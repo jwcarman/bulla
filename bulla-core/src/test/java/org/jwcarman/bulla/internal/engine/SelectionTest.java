@@ -32,7 +32,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignerConfig;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 
@@ -80,7 +80,7 @@ class SelectionTest {
                   s ->
                       s.signatureBox(
                           new SignatureSection.Present("ML-DSA-44", "sid", new byte[32], 17),
-                          SuiteHash.SHA_256)));
+                          JcaHash.SHA_256)));
     }
 
     @ParameterizedTest(name = "{0}")

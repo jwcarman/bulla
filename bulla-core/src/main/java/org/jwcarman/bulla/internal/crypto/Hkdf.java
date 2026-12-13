@@ -19,7 +19,7 @@ import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 
-/** HKDF (RFC 5869) via the JDK: HKDF-SHA256 unless a {@link SuiteHash} is given. */
+/** HKDF (RFC 5869) via the JDK: HKDF-SHA256 unless a {@link JcaHash} is given. */
 public final class Hkdf {
 
   private Hkdf() {}
@@ -30,7 +30,7 @@ public final class Hkdf {
    * @throws BullaConfigurationException if no provider offers it
    */
   public static void checkAvailable() {
-    checkAvailable(SuiteHash.SHA_256);
+    checkAvailable(JcaHash.SHA_256);
   }
 
   /**
@@ -38,7 +38,7 @@ public final class Hkdf {
    *
    * @throws BullaConfigurationException if no provider offers it
    */
-  public static void checkAvailable(SuiteHash hash) {
+  public static void checkAvailable(JcaHash hash) {
     kdf(hash);
   }
 
@@ -49,7 +49,7 @@ public final class Hkdf {
    * @throws BullaConfigurationException if no provider offers HKDF-SHA256
    */
   public static byte[] derive(byte[] ikm, byte[] salt, byte[] info, int length) {
-    return derive(SuiteHash.SHA_256, ikm, salt, info, length);
+    return derive(JcaHash.SHA_256, ikm, salt, info, length);
   }
 
   /**
@@ -57,7 +57,7 @@ public final class Hkdf {
    *
    * @throws BullaConfigurationException if no provider offers it
    */
-  public static byte[] derive(SuiteHash hash, byte[] ikm, byte[] salt, byte[] info, int length) {
+  public static byte[] derive(JcaHash hash, byte[] ikm, byte[] salt, byte[] info, int length) {
     KDF kdf = kdf(hash);
     return Jce.call(
         hash.kdfAlgorithm() + " derivation failed",
@@ -70,7 +70,7 @@ public final class Hkdf {
         });
   }
 
-  private static KDF kdf(SuiteHash hash) {
+  private static KDF kdf(JcaHash hash) {
     String algorithm = hash.kdfAlgorithm();
     return Jce.lookup("KDF", algorithm, () -> KDF.getInstance(algorithm));
   }

@@ -19,15 +19,18 @@ import java.util.Arrays;
 import java.util.Optional;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
-import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Kwk;
 
-/** Slot identity, binding hash, and wrapping of the data key under a KWK (§6.4). */
+/**
+ * Slot identity, binding hash, and wrapping of the data key under a KWK (§6.4). The binding hash
+ * and the wrap derivation use the slot algorithm's hash H; the wrap is AES-256-GCM.
+ */
 public final class SlotCrypto {
 
   private static final int DEK_LENGTH = 32;
@@ -49,9 +52,9 @@ public final class SlotCrypto {
         .toByteArray();
   }
 
-  /** Returns {@code SHA-256(label(key1/bind) ‖ slotId)}, the value sent to backends. */
-  public static BindHash bindHash(byte[] slotId) {
-    return BindHash.of(Sha256.digest(Labels.label("key1/bind"), slotId));
+  /** Returns {@code H(label(key1/bind) ‖ slotId)}, the value sent to backends. */
+  public static BindHash bindHash(JcaHash hash, byte[] slotId) {
+    return BindHash.of(hash.digest(Labels.label("key1/bind"), slotId));
   }
 
   /** Returns {@code slotId ‖ str8(keyVersion) ‖ fieldBytes}; an absent key version is empty. */
@@ -59,9 +62,9 @@ public final class SlotCrypto {
     return new ByteWriter().raw(slotId).str8(keyVersion.orElse("")).raw(fieldBytes).toByteArray();
   }
 
-  /** Returns the first 32 bytes of {@code HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotId))}. */
-  static byte[] wrapKey(Kwk kwk, byte[] slotId) {
-    byte[] material = wrapMaterial(kwk, slotId);
+  /** Returns the first 32 bytes of {@code HKDF-H(KWK, info = label(key1/wrap) ‖ H(slotId))}. */
+  static byte[] wrapKey(JcaHash hash, Kwk kwk, byte[] slotId) {
+    byte[] material = wrapMaterial(hash, kwk, slotId);
     try {
       return Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
     } finally {
@@ -70,8 +73,8 @@ public final class SlotCrypto {
   }
 
   /** Returns the last 12 bytes (32..44) of the same HKDF output that {@link #wrapKey} splits. */
-  static byte[] wrapNonce(Kwk kwk, byte[] slotId) {
-    byte[] material = wrapMaterial(kwk, slotId);
+  static byte[] wrapNonce(JcaHash hash, Kwk kwk, byte[] slotId) {
+    byte[] material = wrapMaterial(hash, kwk, slotId);
     try {
       return Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     } finally {
@@ -79,13 +82,13 @@ public final class SlotCrypto {
     }
   }
 
-  /** Returns {@code HKDF(KWK, no salt, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)}. */
-  private static byte[] wrapMaterial(Kwk kwk, byte[] slotId) {
+  /** Returns {@code HKDF-H(KWK, no salt, info = label(key1/wrap) ‖ H(slotId), L = 44)}. */
+  private static byte[] wrapMaterial(JcaHash hash, Kwk kwk, byte[] slotId) {
     byte[] kwkBytes = kwk.bytes();
     try {
       byte[] info =
-          new ByteWriter().raw(Labels.label("key1/wrap")).raw(Sha256.digest(slotId)).toByteArray();
-      return Hkdf.derive(kwkBytes, null, info, WRAP_MATERIAL_LENGTH);
+          new ByteWriter().raw(Labels.label("key1/wrap")).raw(hash.digest(slotId)).toByteArray();
+      return Hkdf.derive(hash, kwkBytes, null, info, WRAP_MATERIAL_LENGTH);
     } finally {
       Arrays.fill(kwkBytes, (byte) 0);
     }
@@ -98,11 +101,11 @@ public final class SlotCrypto {
    * @return 48 bytes: the encrypted data key and its tag
    * @throws IllegalArgumentException if {@code dek} is not 32 bytes
    */
-  public static byte[] wrap(Kwk kwk, byte[] slotId, byte[] slotAad, byte[] dek) {
+  public static byte[] wrap(JcaHash hash, Kwk kwk, byte[] slotId, byte[] slotAad, byte[] dek) {
     if (dek.length != DEK_LENGTH) {
       throw new IllegalArgumentException("dek must be 32 bytes");
     }
-    byte[] material = wrapMaterial(kwk, slotId);
+    byte[] material = wrapMaterial(hash, kwk, slotId);
     byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
     byte[] wrapNonce = Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     try {
@@ -119,11 +122,11 @@ public final class SlotCrypto {
    *
    * @throws EnvelopeOpenException if {@code ek} is not 48 bytes or fails authentication
    */
-  public static byte[] unwrap(Kwk kwk, byte[] slotId, byte[] slotAad, byte[] ek) {
+  public static byte[] unwrap(JcaHash hash, Kwk kwk, byte[] slotId, byte[] slotAad, byte[] ek) {
     if (ek.length != EK_LENGTH) {
       throw new EnvelopeOpenException();
     }
-    byte[] material = wrapMaterial(kwk, slotId);
+    byte[] material = wrapMaterial(hash, kwk, slotId);
     byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
     byte[] wrapNonce = Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     try {

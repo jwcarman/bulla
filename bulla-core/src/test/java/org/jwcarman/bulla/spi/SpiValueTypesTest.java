@@ -407,6 +407,11 @@ class SpiValueTypesTest {
           }
 
           @Override
+          public SuiteHash hash() {
+            return SuiteHash.SHA_256;
+          }
+
+          @Override
           public NewKwk newKwk(KeyRef key, BindHash bind) {
             return new NewKwk(Kwk.of(filled(32, 1)), Fields.of(Map.of()), Optional.empty());
           }

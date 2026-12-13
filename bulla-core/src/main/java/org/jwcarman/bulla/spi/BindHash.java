@@ -20,14 +20,12 @@ import java.util.Objects;
 import org.jwcarman.bulla.internal.format.Hex;
 
 /**
- * The binding hash of one envelope, {@code SHA-256(label(key1/bind) || slotId)}. It is unique per
- * envelope because it covers the commitment and the nonce prefix. Backends that can bind request
- * data (an AWS encryption context) use {@link #hex()}; the rest ignore it. It is not secret.
+ * The binding hash of one envelope slot, {@code H(label(key1/bind) || slotId)} under the slot
+ * algorithm's {@link SuiteHash}: 32 bytes for SHA-256, 48 for SHA-384. It is unique per envelope
+ * because it covers the commitment and the nonce prefix. Backends that can bind request data (an
+ * AWS encryption context) use {@link #hex()}; the rest ignore it. It is not secret.
  */
 public final class BindHash {
-
-  /** The required length in bytes. */
-  public static final int LENGTH = 32;
 
   private final byte[] bytes;
 
@@ -38,14 +36,14 @@ public final class BindHash {
   /**
    * Wraps a copy of the given hash.
    *
-   * @param bytes exactly 32 bytes; the array is copied
+   * @param bytes 32 or 48 bytes, a SHA-256 or SHA-384 output; the array is copied
    * @return the binding hash
-   * @throws IllegalArgumentException if the length is not 32
+   * @throws IllegalArgumentException if the length is neither 32 nor 48
    */
   public static BindHash of(byte[] bytes) {
     Objects.requireNonNull(bytes, "bytes");
-    if (bytes.length != LENGTH) {
-      throw new IllegalArgumentException("a bind hash must be exactly 32 bytes");
+    if (bytes.length != 32 && bytes.length != 48) {
+      throw new IllegalArgumentException("a bind hash must be 32 or 48 bytes");
     }
     return new BindHash(bytes.clone());
   }

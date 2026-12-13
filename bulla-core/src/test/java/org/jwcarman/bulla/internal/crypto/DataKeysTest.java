@@ -46,7 +46,7 @@ class DataKeysTest {
     @Test
     void match_the_spec_formulas() {
       byte[] enc = new ByteWriter().str8("AES-256-GCM-SHA256").toByteArray();
-      try (DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
+      try (DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
         assertThat(keys.encKey())
             .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/enc"), enc), 32));
         assertThat(keys.commit())
@@ -58,9 +58,8 @@ class DataKeysTest {
 
     @Test
     void commit_differs_per_cipher_for_same_dek() {
-      try (DataKeys aes = DataKeys.derive(dek, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32);
-          DataKeys chacha =
-              DataKeys.derive(dek, SuiteHash.SHA_256, "ChaCha20-Poly1305-SHA256", 32)) {
+      try (DataKeys aes = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32);
+          DataKeys chacha = DataKeys.derive(dek, JcaHash.SHA_256, "ChaCha20-Poly1305-SHA256", 32)) {
         assertThat(aes.commit()).isNotEqualTo(chacha.commit());
         assertThat(aes.encKey()).isNotEqualTo(chacha.encKey());
         assertThat(aes.hdrKey()).isEqualTo(chacha.hdrKey());
@@ -73,7 +72,7 @@ class DataKeysTest {
 
     @Test
     void with_enc_key_lends_the_enc_key_and_returns_the_result() {
-      try (DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
+      try (DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
         byte[] expected = keys.encKey();
 
         assertThat(keys.withEncKey(byte[]::clone)).isEqualTo(expected);
@@ -86,8 +85,8 @@ class DataKeysTest {
 
     @Test
     void enc_key_has_the_cipher_key_length_and_extends_the_32_byte_key() {
-      try (DataKeys short32 = DataKeys.derive(dek, SuiteHash.SHA_256, "X", 32);
-          DataKeys long64 = DataKeys.derive(dek, SuiteHash.SHA_256, "X", 64)) {
+      try (DataKeys short32 = DataKeys.derive(dek, JcaHash.SHA_256, "X", 32);
+          DataKeys long64 = DataKeys.derive(dek, JcaHash.SHA_256, "X", 64)) {
         assertThat(long64.encKey()).hasSize(64).startsWith(short32.encKey());
         assertThat(long64.commit()).isEqualTo(short32.commit());
       }
@@ -99,7 +98,7 @@ class DataKeysTest {
 
     @Test
     void zeroes_keys() {
-      DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32);
+      DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32);
       assertThat(keys.zeroed()).isFalse();
       keys.close();
       assertThat(keys.zeroed()).isTrue();
@@ -118,7 +117,7 @@ class DataKeysTest {
     @MethodSource("uses")
     void every_use_after_close_throws_rather_than_hand_out_zeros(
         String name, Consumer<DataKeys> use) {
-      DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32);
+      DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32);
       keys.close();
 
       assertThatThrownBy(() -> use.accept(keys))
@@ -128,7 +127,7 @@ class DataKeysTest {
 
     @Test
     void closing_twice_is_harmless() {
-      DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32);
+      DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32);
       keys.close();
       keys.close();
 

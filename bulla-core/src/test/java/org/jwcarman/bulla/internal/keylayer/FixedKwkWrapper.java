@@ -24,6 +24,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /** A deliberately broken backend that returns the same KWK every time. */
 final class FixedKwkWrapper implements KeyWrapper {
@@ -37,6 +38,11 @@ final class FixedKwkWrapper implements KeyWrapper {
   @Override
   public String alg() {
     return "FIXED";
+  }
+
+  @Override
+  public SuiteHash hash() {
+    return SuiteHash.SHA_256;
   }
 
   @Override

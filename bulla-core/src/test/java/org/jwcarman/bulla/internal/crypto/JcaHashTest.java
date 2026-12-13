@@ -21,26 +21,26 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.spi.DataHash;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class SuiteHashTest {
+class JcaHashTest {
 
   @Test
   void each_declared_hash_maps_to_its_suite_hash() {
-    assertThat(SuiteHash.of(DataHash.SHA_256)).isEqualTo(SuiteHash.SHA_256);
-    assertThat(SuiteHash.of(DataHash.SHA_384)).isEqualTo(SuiteHash.SHA_384);
+    assertThat(JcaHash.of(SuiteHash.SHA_256)).isEqualTo(JcaHash.SHA_256);
+    assertThat(JcaHash.of(SuiteHash.SHA_384)).isEqualTo(JcaHash.SHA_384);
   }
 
   @Test
   void the_lengths_are_the_digest_lengths() {
-    assertThat(SuiteHash.SHA_256.length()).isEqualTo(32);
-    assertThat(SuiteHash.SHA_384.length()).isEqualTo(48);
+    assertThat(JcaHash.SHA_256.length()).isEqualTo(32);
+    assertThat(JcaHash.SHA_384.length()).isEqualTo(48);
   }
 
   @Test
   void every_suite_hash_is_available_in_this_runtime() {
-    for (SuiteHash hash : SuiteHash.values()) {
+    for (JcaHash hash : JcaHash.values()) {
       assertThatCode(hash::checkAvailable).doesNotThrowAnyException();
       assertThat(hash.newDigest().getDigestLength()).isEqualTo(hash.length());
     }

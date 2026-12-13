@@ -89,7 +89,7 @@ public interface DataCipher {
    *
    * @return the hash
    */
-  DataHash hash();
+  SuiteHash hash();
 
   /**
    * The key length.

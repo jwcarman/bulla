@@ -18,7 +18,7 @@ package org.jwcarman.bulla.internal.keylayer;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.Hmac;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -32,7 +32,7 @@ public final class HeaderMac {
    * bytes16(ctxBytes))}, where H is the data cipher suite's hash.
    */
   public static byte[] compute(
-      SuiteHash hash, byte[] hdrKey, int headerVersion, byte[] bytesBeforeMac, byte[] ctxBytes) {
+      JcaHash hash, byte[] hdrKey, int headerVersion, byte[] bytesBeforeMac, byte[] ctxBytes) {
     byte[] prefix =
         new ByteWriter().raw(Labels.label("key1/header")).u8(headerVersion).toByteArray();
     byte[] context = new ByteWriter().bytes16(ctxBytes).toByteArray();
@@ -45,7 +45,7 @@ public final class HeaderMac {
    * @throws EnvelopeOpenException if it does not match
    */
   public static void verify(
-      SuiteHash hash,
+      JcaHash hash,
       byte[] hdrKey,
       int headerVersion,
       byte[] bytesBeforeMac,

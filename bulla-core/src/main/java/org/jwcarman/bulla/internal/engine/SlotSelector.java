@@ -26,6 +26,7 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.internal.crypto.AddOns;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
@@ -103,8 +104,11 @@ final class SlotSelector {
   private Stream<Candidate> candidate(Slot slot) {
     return policy
         .matchSlot(slot.alg(), slot.kid())
-        .flatMap(
-            key -> algorithms.wrapper(key.alg()).map(wrapper -> new Candidate(slot, key, wrapper)))
+        .flatMap(key ->
+            algorithms
+                .wrapper(key.alg())
+                .map(wrapper ->
+                    new Candidate(slot, key, wrapper, algorithms.wrapperHash(key.alg()))))
         .stream();
   }
 
@@ -113,7 +117,7 @@ final class SlotSelector {
     return new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
   }
 
-  private record Candidate(Slot slot, KeyConfig key, KeyWrapper wrapper) {
+  private record Candidate(Slot slot, KeyConfig key, KeyWrapper wrapper, JcaHash hash) {
 
     Selection unwrap(Header header) {
       byte[] slotId =
@@ -121,7 +125,7 @@ final class SlotSelector {
       RecoveredKwk recovered = recover(slotId);
       try (Kwk kwk = recovered.kwk()) {
         byte[] aad = SlotCrypto.slotAad(slotId, slot.keyVersion(), slot.fieldBytes());
-        byte[] dek = SlotCrypto.unwrap(kwk, slotId, aad, slot.ek());
+        byte[] dek = SlotCrypto.unwrap(hash, kwk, slotId, aad, slot.ek());
         return new Selection(key, recovered.keyVersion(), dek);
       }
     }
@@ -134,7 +138,7 @@ final class SlotSelector {
      * surfaces directly instead of being judged by the wrapper's check.
      */
     private RecoveredKwk recover(byte[] slotId) {
-      BindHash bind = SlotCrypto.bindHash(slotId);
+      BindHash bind = SlotCrypto.bindHash(hash, slotId);
       Fields fields = fields(slot);
       KeyRef ref = keyRef(key);
       try {

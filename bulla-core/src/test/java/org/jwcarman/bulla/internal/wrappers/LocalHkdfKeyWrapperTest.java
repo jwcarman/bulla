@@ -40,7 +40,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 class LocalHkdfKeyWrapperTest {
 
   private static final String ALG = "LOCAL-HKDF-SHA256";
-  private static final BindHash BIND = BindHash.of(new byte[BindHash.LENGTH]);
+  private static final BindHash BIND = BindHash.of(new byte[32]);
 
   private static byte[] sequence(int start, int length) {
     var bytes = new byte[length];

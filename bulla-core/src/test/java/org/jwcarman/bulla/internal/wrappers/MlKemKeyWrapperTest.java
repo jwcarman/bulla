@@ -54,7 +54,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class MlKemKeyWrapperTest {
 
-  private static final BindHash BIND = BindHash.of(new byte[BindHash.LENGTH]);
+  private static final BindHash BIND = BindHash.of(new byte[32]);
   private static final String OPEN_FAILURE = "envelope could not be opened";
   private static final int SPKI_PREFIX = 22;
 
