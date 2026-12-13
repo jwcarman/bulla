@@ -99,7 +99,10 @@ tests against a real OpenBao in a container (Testcontainers): `OpenBaoLiveTest` 
 needs Docker**; without it those tests fail rather than skip, so CI can never pass without
 running them. The AWS KMS live tests are opt-in, through environment variables.
 
-AWS KMS ([details](docs/backends/aws-kms.md)), with credentials from the SDK's default chain:
+AWS KMS ([details](docs/backends/aws-kms.md)), with credentials from the SDK's
+[default credentials provider chain](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials-chain.html).
+A profile using IAM Identity Center or `aws login` needs the matching SDK module on the class
+path (`sso` and `ssooidc`, or `signin`); the module's tests already include `signin`:
 
 | Variable | |
 |---|---|
@@ -113,12 +116,13 @@ BULLA_AWS_LIVE=true BULLA_AWS_KEY_ARN=arn:aws:kms:... \
 ```
 
 OpenBao Transit ([details](docs/backends/openbao.md)): `OpenBaoLiveTest` starts its own
-OpenBao container. To run it against a server of your own instead, set `BAO_ADDR`:
+OpenBao container. To run it against a server of your own instead, set `BULLA_OPENBAO_ADDR`
+(Bulla's own variables, so an ambient `BAO_ADDR` never redirects a build):
 
 | Variable | |
 |---|---|
-| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200`; unset, the test starts a container |
-| `BAO_TOKEN` | a token allowed to use the Transit key (required with `BAO_ADDR`) |
+| `BULLA_OPENBAO_ADDR` | the server, such as `http://127.0.0.1:8200`; unset, the test starts a container |
+| `BULLA_OPENBAO_TOKEN` | a token allowed to use the Transit key (required with `BULLA_OPENBAO_ADDR`) |
 | `BULLA_OPENBAO_KEY` | optional: the Transit key on the `transit` mount; default `bulla` |
 | `BULLA_OPENBAO_ROLE_ID`, `BULLA_OPENBAO_SECRET_ID` | optional: an AppRole for the AppRole test |
 

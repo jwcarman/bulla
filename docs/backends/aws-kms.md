@@ -214,6 +214,11 @@ clients live for the life of the JVM and are never closed. The SDK's Apache and 
 clients are excluded from the module's dependencies: Bulla makes a few small synchronous
 calls and doesn't need them.
 
+Credentials come from the SDK's [default credentials provider chain](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials-chain.html).
+A local profile that uses IAM Identity Center or `aws login` needs the matching SDK module on
+your application's class path (`sso` and `ssooidc`, or `signin`); `bulla-aws-kms` doesn't
+bring them.
+
 The URL-connection client uses the JDK's TLS stack. Verified on JDK 25.0.5, which offers
 the hybrid post-quantum key exchange `X25519MLKEM768` first by default, so the connection
 that carries each key-wrapping key is post-quantum protected wherever the KMS endpoint
@@ -240,7 +245,8 @@ startup, resolving an alias: `BullaConfigurationException`), never a
 The default test suite uses an in-memory fake KMS client: no containers, no network.
 
 Live tests against real AWS are opt-in, and run with whatever credentials the SDK's default
-chain finds (`AWS_PROFILE`, environment variables, SSO, an instance role):
+chain finds (`AWS_PROFILE`, environment variables, SSO, an instance role). The module's test
+class path includes `signin`, so an `aws login` session works too:
 
 | Variable | |
 |---|---|

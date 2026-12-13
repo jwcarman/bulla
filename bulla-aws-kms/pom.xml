@@ -110,5 +110,39 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Lets AwsKmsLiveTest use credentials from `aws login` (a login_session profile): the
+             default provider chain needs this module on the class path for them. Test scope
+             only: an application picks the credential modules its own profiles need. -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>signin</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <profiles>
+        <profile>
+            <id>ci</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>analyze-dependencies</id>
+                                <configuration>
+                                    <!-- Loaded by the SDK's credential provider chain at runtime,
+                                         never named in code. -->
+                                    <usedDependencies combine.children="append">
+                                        <usedDependency>software.amazon.awssdk:signin</usedDependency>
+                                    </usedDependencies>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
