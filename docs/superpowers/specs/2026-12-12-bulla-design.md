@@ -138,6 +138,7 @@ protects/derives KWK  ──KWK──▶  wrapKey = HKDF(KWK, label(key1/wrap) �
                                 commit  = HKDF(DEK, label(data1/commit) ‖ enc)
                                 frames  = STREAM(encKey, noncePrefix, dataAAD)
                                 sig     = Sign(signer, sigInput)          (optional, §9)
+                                encSig  = AES-256-GCM(sigKey, sig)        (sign-then-encrypt)
 ```
 
 Invariants (enforced by the API, tested):
@@ -148,7 +149,7 @@ Invariants (enforced by the API, tested):
    hook in production), the wrap key is derived from the KWK *and* `slotId`, which contains
    `commit` (a function of the DEK) and `noncePrefix`: a repeated KWK with a different DEK
    still gives a different wrap key, so the fixed zero nonce never repeats under one key.
-3. **Context is bound once, by core**, in the header MAC (and in the signature, if signed).
+3. **Context is bound once, by core**, in the header MAC (and in the signature, if signed, which is stored encrypted, §9).
    It is in no slot and is never sent to a backend, not even as a hash, so nobody can test
    guesses of the context without the DEK. Changing the context therefore touches no slot.
 4. **The body is bound to exactly one DEK** by `commit` (key commitment) and the frame tags.
@@ -238,7 +239,10 @@ key section
     ek           48 bytes        ciphertext ‖ tag
 signature section
   present        u8              0 or 1; any other value → refused
-  if 1:  sigAlg str8, sid str8, sig bytes16
+  if 1:  sigAlg  str8
+         sid     str8
+         sigSalt 32 bytes      random per signature
+         encSig  bytes16       AES-256-GCM(sigKey, sig) = ciphertext ‖ 16-byte tag (§9)
 header MAC
   hdrMac         32 bytes        §6.4; always the last 32 bytes of the header
 ```
@@ -260,7 +264,7 @@ header MAC
   are parsed structurally only (generic field grammar and limits; no per-`alg` field
   checks) and are opaque but authenticated.
 - Parser limits (refuse beyond): header ≤ 128 KiB; ≤ 8 slots; ≤ 16 fields per slot, each value ≤ 16 KiB;
-  signature ≤ 64 KiB (room for SLH-DSA, ~8–50 KB, which JDK 25 does not yet provide;
+  `encSig` ≤ 64 KiB + 16 (room for SLH-DSA, ~8–50 KB, which JDK 25 does not yet provide;
   forward-looking); `kid` ≤ 2 KiB.
 - Decoders refuse invalid UTF-8, and non-ASCII bytes in identifiers (`enc`, `alg`, field
   names, `sigAlg`). Comparisons are bytewise and case-sensitive.
@@ -328,8 +332,8 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   backend wraps, and every slot, including ones for keys this service can't reach, is
   preserved.
 - Open order: parse with limits → allowlist → select a slot → `recoverKwk` → unwrap the DEK
-  (slot AEAD) → verify `hdrMac` with the caller's context → check `commit` → verify the
-  signature and apply signature policy → frames.
+  (slot AEAD) → verify `hdrMac` with the caller's context → check `commit` → decrypt
+  and verify the signature, and apply signature policy → frames.
 
 ### 6.5 Frames (STREAM, `dataVersion` 1)
 
@@ -510,11 +514,30 @@ sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
          ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)
 ```
 
+**Sign-then-encrypt.** The signature is stored encrypted under a key derived from the DEK,
+as OpenPGP, CMS (SignedData inside EnvelopedData) and nested JWTs do. Otherwise anyone with
+a stored envelope and the signer's public key (which is not secret) could test guesses of
+the context offline, one verification per guess.
+
+```
+sigKey  = HKDF(DEK, info = label(sig1/enc) ‖ sigSalt, L = 32)
+encSig  = AES-256-GCM(sigKey, nonce = 0^96, plaintext = sig,
+                      aad = label(sig1/enc) ‖ str8(sigAlg) ‖ str8(sid))
+```
+
+- `sigSalt` is fresh for every signature, so `resign`, re-context and `attest` (which
+  re-sign under the same DEK) never reuse a (key, nonce) pair.
+- `sigAlg` and `sid` stay in clear for key-less inventory; they are authenticated by the
+  GCM tag and the header MAC.
+- Only DEK holders can see or check the signature; that is everyone who can open the
+  envelope, which is who signature policy is for.
 - `commit` binds the DEK and the frames are authenticated under it, so the signature pins
-  the data without covering the key layer. **Rewraps keep signatures valid.**
+  the data without covering the key layer. The DEK never changes on rewrap, so the
+  encrypted signature is untouched. **Rewraps keep signatures valid.**
 - `deployment` stops cross-environment moves.
-- Everything signed is known before the first frame: streams carry the signature up front,
-  and readers verify it before unwrapping or reading data.
+- Everything signed is known before the first frame: streams carry the encrypted
+  signature up front, and readers decrypt and verify it after the header MAC and `commit`
+  check and before reading any frame (§6.4 open order).
 - JDK ML-DSA signing is randomized (hedged), so signed test vectors are verify-only unless
   a deterministic test hook is available.
 - The context is signed, so a re-context must be re-signed by a trusted signer on the
@@ -526,6 +549,12 @@ sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
 - The signature does not name the recipient key: a reader of one key can rewrap a signed
   envelope onto another configured key in the same deployment. Deployments with several
   tenants or trust domains should put a tenant/domain entry in the context.
+- **Former readers.** Anyone who ever held one envelope's DEK (a reader whose access was
+  later revoked; rewrap keeps the DEK) can reuse that envelope's genuine slots with a new
+  body and any context, because the context is bound by the DEK-keyed header MAC, not at
+  the KMS. That record was already exposed to them. Under `signatures: required` they
+  can't produce an envelope that opens. Binding the context at the KMS instead was
+  rejected: it leaks a guessable hash of the context into KMS audit logs.
 
 **Policy per key:** `signatures: required | optional`. Defaults: ML-KEM `required`; local
 and KMS `optional`.
