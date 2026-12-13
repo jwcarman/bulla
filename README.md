@@ -1,5 +1,7 @@
 # Bulla
 
+*Pronounced* **BULL-uh** (/ˈbʊl.ə/), *like "bull" with an "uh" on the end.*
+
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 **Envelope encryption you can change.** Bulla is a crypto-agility library for Java:
