@@ -16,6 +16,14 @@
 package org.jwcarman.bulla;
 
 import java.util.Objects;
+import java.util.Optional;
+import org.jwcarman.bulla.HeaderView.SignerView;
+import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.internal.header.Containers;
+import org.jwcarman.bulla.internal.header.Form;
+import org.jwcarman.bulla.internal.header.Header;
+import org.jwcarman.bulla.internal.header.Parsed;
+import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.TextForm;
 
 /** Key-less helpers for envelope bytes. */
@@ -47,5 +55,48 @@ public final class Envelope {
   public static byte[] fromText(String text) {
     Objects.requireNonNull(text, "text");
     return TextForm.decode(text);
+  }
+
+  /**
+   * Reads an envelope's header without any key, for inventory: which cipher, keys, key versions and
+   * signer the header names.
+   *
+   * <p><b>The result is unauthenticated.</b> Nothing can be checked without the data key, so anyone
+   * who can edit stored envelopes can make it say anything. Never make a security decision from it;
+   * see {@link HeaderView}. The header is parsed structurally only: names this deployment doesn't
+   * know are shown, not refused, and no configuration or key service is consulted. Only the header
+   * is read; an attached body is not examined. For the text form, decode it with {@link #fromText}
+   * first.
+   *
+   * @param envelopeOrDetachedHeader an attached envelope or a detached header
+   * @return the header's unauthenticated view
+   * @throws EnvelopeOpenException if the bytes are not a well-formed attached envelope or detached
+   *     header (a detached body has no header), with the usual single message
+   */
+  public static HeaderView header(byte[] envelopeOrDetachedHeader) {
+    Objects.requireNonNull(envelopeOrDetachedHeader, "envelopeOrDetachedHeader");
+    Parsed parsed = Containers.parse(envelopeOrDetachedHeader);
+    if (parsed.form() == Form.DETACHED_BODY) {
+      throw new EnvelopeOpenException();
+    }
+    return view(parsed.header());
+  }
+
+  private static HeaderView view(Header header) {
+    var slots =
+        header.slots().stream()
+            .map(slot -> new SlotView(slot.alg(), slot.kid(), slot.keyVersion()))
+            .toList();
+    Optional<SignerView> signer =
+        header.signature() instanceof SignatureSection.Present(var sigAlg, var sid, var _, var _)
+            ? Optional.of(new SignerView(sid, sigAlg))
+            : Optional.empty();
+    return new HeaderView(
+        header.headerVersion(),
+        header.data().dataVersion(),
+        header.data().enc(),
+        header.data().frameSize(),
+        slots,
+        signer);
   }
 }

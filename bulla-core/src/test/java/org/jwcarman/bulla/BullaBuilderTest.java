@@ -1179,4 +1179,106 @@ class BullaBuilderTest {
       assertThat(messages.getFirst()).contains("key 'leaky'");
     }
   }
+
+  @Nested
+  class Identifier_characters {
+
+    private static final String NOT_ALLOWED =
+        "must not contain whitespace, control, format or separator characters";
+
+    static Stream<Arguments> unsafeCharacters() {
+      return Stream.of(
+          Arguments.of("space", " "),
+          Arguments.of("tab", "\t"),
+          Arguments.of("line feed", "\n"),
+          Arguments.of("carriage return", "\r"),
+          Arguments.of("NUL", "\u0000"),
+          Arguments.of("DEL", "\u007F"),
+          Arguments.of("next line", "\u0085"),
+          Arguments.of("no-break space", "\u00A0"),
+          Arguments.of("ideographic space", "\u3000"),
+          Arguments.of("line separator", "\u2028"),
+          Arguments.of("paragraph separator", "\u2029"),
+          Arguments.of("zero-width space", "\u200B"),
+          Arguments.of("right-to-left override", "\u202E"),
+          Arguments.of("byte order mark", "\uFEFF"),
+          Arguments.of("supplementary format character", "\uDB40\uDC01"));
+    }
+
+    /** The exact message proves the offending value is not echoed. */
+    private static void assertRefusedExactly(BullaBuilder builder, String message) {
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(message)
+          .hasNoCause();
+    }
+
+    private static KeyConfig localWithKid(String kid) {
+      return key("a", ConfigFixtures.LOCAL_ALG, kid, KeyState.ACTIVE, Optional.empty());
+    }
+
+    private static KeyConfig awsWithEquivalent(String equivalent) {
+      return new KeyConfig(
+          "a",
+          "AWS-KMS",
+          "east",
+          KeyState.ACTIVE,
+          Optional.empty(),
+          List.of(equivalent),
+          KeySettings.of(Map.of()));
+    }
+
+    private static SignerConfig signerWithSid(String sid) {
+      return signer("api", sid, "ML-DSA-65", dsa65);
+    }
+
+    @ParameterizedTest(name = "a kid with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void a_kid_with_an_unsafe_character_is_refused(String label, String bad) {
+      var builder = Bulla.builder().key(localWithKid("a" + bad + "kid"));
+
+      assertRefusedExactly(builder, "key 'a': kid " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "an equivalent with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void an_equivalent_with_an_unsafe_character_is_refused(String label, String bad) {
+      var builder =
+          Bulla.builder()
+              .keyWrapper(new StubKeyWrapper("AWS-KMS"))
+              .key(awsWithEquivalent("we" + bad + "st"));
+
+      assertRefusedExactly(builder, "key 'a': an equivalent kid " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "a sid with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void a_sid_with_an_unsafe_character_is_refused(String label, String bad) {
+      var builder =
+          Bulla.builder().deployment("prod").key(local("a")).signer(signerWithSid("api" + bad));
+
+      assertRefusedExactly(builder, "signer 'api': sid " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = {"a=b", "key=1/v=2", "clé-ü", "arn:aws:kms:us-east-1:1:key/x", "😀"})
+    void printable_kids_including_equals_are_accepted(String kid) {
+      var builder = Bulla.builder().key(localWithKid(kid));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = {"a=b", "sid=1", "clé-ü"})
+    void printable_sids_and_equivalents_including_equals_are_accepted(String id) {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .keyWrapper(new StubKeyWrapper("AWS-KMS"))
+              .key(awsWithEquivalent(id))
+              .signer(signerWithSid(id));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+  }
 }

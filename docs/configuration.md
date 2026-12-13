@@ -88,7 +88,9 @@ to choose and rename.
 
 `kid`
 :   The key id stored in every envelope's header. Required, explicit and **permanent**: it
-    is bound into the key layer, so never change it. At most 2048 bytes.
+    is bound into the key layer, so never change it. At most 2048 bytes, with no whitespace,
+    control, format (such as zero-width or bidirectional) or separator characters, since it
+    appears in audit records; `=` and other printable characters are fine.
 
 `state`
 :   `active` (default; may seal) or `decrypt-only` (opens, never seals, always reported
@@ -100,7 +102,7 @@ to choose and rename.
 
 `equivalents`
 :   `AWS-KMS` only: other key ARNs of the same multi-Region key that also open this key's
-    slots.
+    slots. Each follows the same rules as `kid`.
 
 Backend settings
 :   Everything else under a key belongs to its backend: `secret` for
@@ -112,7 +114,8 @@ Backend settings
 ## `bulla.signers.<name>`
 
 `sid`
-:   The signer id stored in signed envelopes. Explicit and permanent, like `kid`.
+:   The signer id stored in signed envelopes. Explicit and permanent, like `kid`. At most
+    255 bytes, with the same character rules as `kid`.
 
 `alg`
 :   The signature scheme: `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (built in), or an add-on

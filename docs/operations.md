@@ -2,11 +2,8 @@
 
 Beyond seal and open, Bulla has six operations for changing how stored data is protected.
 Each takes an envelope and the context it was sealed under, and returns a new envelope to
-store in place of the old one.
-
-!!! note "Coming with v1"
-    `Envelope.header` is the API shape from the design (spec §10); it is documented in full
-    when it ships. Every other operation below is available now.
+store in place of the old one. [`Envelope.header`](#reading-a-header-without-keys) reads
+what protects an envelope without any key, to plan them.
 
 ```java
 byte[]  env    = bulla.seal(bytes, ctx);
@@ -17,7 +14,7 @@ byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and
 byte[]  signed = bulla.resign(env, ctx);
 byte[]  att    = bulla.attest(env, ctx, reason);    // deliberate only
 byte[]  mig    = bulla.migrate(env, ctx, key, reason); // operator-run migration
-Header  h      = Envelope.header(env);              // no keys; advisory view
+HeaderView h   = Envelope.header(env);              // no keys; unauthenticated view
 ```
 
 | Operation | Use it to | Data re-encrypted? | Reads the body? |
@@ -267,6 +264,9 @@ called, when there is no `seal.signer`, or when the `org.jwcarman.bulla.audit` l
 doesn't record `INFO`: the record is what accounts for bypassing signature policy, so attest
 never runs without it.
 
+Route the `org.jwcarman.bulla.audit` logger to durable storage: Bulla can only check that
+`INFO` is enabled, not that a handler keeps the record.
+
 **Signer compromise:** forbid the signer (its envelopes stop opening), then attest the
 envelopes whose provenance you can re-establish.
 
@@ -308,7 +308,35 @@ implicit paths.
 
 ## Reading a header without keys
 
-`Envelope.header(env)` reads the header without any keys, for inventory: which cipher,
-keys, key versions and signers protect what. It is an **advisory** view: it is authenticated
-only when the envelope is opened, so anyone who can edit stored headers can mislead a
-key-less scan. Bulla's own decisions always use values authenticated on open.
+`Envelope.header` reads an attached envelope or a detached header without any key, for
+inventory and planning: which cipher, keys, key versions and signer protect what.
+
+```java
+HeaderView h = Envelope.header(env);           // text form: Envelope.header(Envelope.fromText(text))
+h.cipher();                                    // "AES-256-GCM"
+h.slots();                                     // [SlotView[alg=AWS-KMS, kid=arn:…, keyVersion=Optional.empty], …]
+h.signer();                                    // Optional[SignerView[sid=api-svc-2026, sigAlg=ML-DSA-65]]
+
+boolean stillOnOldKey = h.slots().stream().anyMatch(s -> s.kid().equals("local-2025"));
+```
+
+Typical uses: find the envelopes that still have a slot for a key you want to retire, the
+ones that use a cipher you want to move away from, or the ones signed by a signer you are
+rotating, then rewrap, reencrypt or resign them.
+
+!!! danger "The view is unauthenticated"
+    The header MAC needs the data key, so nothing in this view is checked. Anyone who can
+    edit stored envelopes can make it say anything: add or hide slots, name another signer,
+    claim another cipher. **Never make a security decision from it** (whether to trust, open,
+    skip or delete a record). Use it only to choose what to process; `rewrap`, `reencrypt`,
+    `resign` and `open` authenticate every header byte before acting, and Bulla's own
+    decisions (stale status, the reported key and key version) always use values
+    authenticated on open.
+
+The header is parsed structurally only, without consulting configuration or key services:
+a cipher, key algorithm or signature algorithm this deployment doesn't know (from a newer
+version, or another team's disaster-recovery key) is shown as it is, not refused. Slot
+contents (wrapped keys, KMS ciphertexts, ML-KEM encapsulations) are not part of the view,
+and only the header is read, never the body. Input that is not a well-formed attached
+envelope or detached header (including a detached body, which has no header) fails with
+the usual `EnvelopeOpenException`.

@@ -77,7 +77,9 @@ the exceptions, because you need to act on them.
 ## Can I read what protects my data without keys?
 
 Yes: `Envelope.header(env)` reads cipher, keys, key versions and signer without keys, for
-inventory. It is an advisory view, authenticated only when the envelope is opened.
+inventory. The result is unauthenticated (it is only checked when the envelope is opened), so
+use it to plan rotations, never to make a security decision. See
+[Reading a header without keys](operations.md#reading-a-header-without-keys).
 
 ## Does it work with Spring Boot? Without it?
 
