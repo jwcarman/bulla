@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -33,6 +34,7 @@ public final class StubKeyWrapper implements KeyWrapper {
   private final List<KeyRef> validated = new ArrayList<>();
   private boolean publicKey;
   private boolean equivalents;
+  private Function<KeyRef, String> describer;
 
   public StubKeyWrapper(String alg) {
     this(alg, _ -> {});
@@ -55,6 +57,18 @@ public final class StubKeyWrapper implements KeyWrapper {
     var stub = new StubKeyWrapper(alg);
     stub.equivalents = true;
     return stub;
+  }
+
+  /** A wrapper whose startup summary description is {@code describer}'s. */
+  public static StubKeyWrapper describing(String alg, Function<KeyRef, String> describer) {
+    var stub = new StubKeyWrapper(alg);
+    stub.describer = describer;
+    return stub;
+  }
+
+  @Override
+  public String describe(KeyRef key) {
+    return describer == null ? KeyWrapper.super.describe(key) : describer.apply(key);
   }
 
   @Override

@@ -1032,6 +1032,99 @@ class OpenBaoTransitKeyWrapperTest {
   }
 
   @Nested
+  class Describe {
+
+    private static final String TOKEN = "s.token-value-0123456789";
+    private static final String SA_ROLE = "reader-role";
+
+    private static Map<String, String> settings(String... pairs) {
+      var settings = new HashMap<String, String>();
+      settings.put("address", FakeTransit.ADDRESS);
+      settings.put("key", "bulla");
+      for (int i = 0; i < pairs.length; i += 2) {
+        settings.put(pairs[i], pairs[i + 1]);
+      }
+      return settings;
+    }
+
+    private String described(Map<String, String> settings) {
+      var key = key(settings);
+      wrapper.validate(key);
+      return wrapper.describe(key);
+    }
+
+    @Test
+    void token_auth_shows_the_address_mount_key_and_auth_kind() {
+      assertThat(described(settings("auth", "token", "token", TOKEN)))
+          .isEqualTo(
+              "kid bao-main-2026, address https://bao.test:8200, mount transit, key bulla,"
+                  + " auth token");
+    }
+
+    @Test
+    void approle_auth_shows_the_mount_and_namespace_but_no_role_id_or_secret_id() {
+      var description =
+          described(
+              settings(
+                  "auth", "approle",
+                  "role-id", ROLE_ID,
+                  "secret-id", SECRET_ID,
+                  "mount", "team/transit",
+                  "namespace", "ns1/"));
+
+      assertThat(description)
+          .isEqualTo(
+              "kid bao-main-2026, address https://bao.test:8200, mount team/transit, key bulla,"
+                  + " namespace ns1/, auth approle")
+          .doesNotContain(ROLE_ID, SECRET_ID);
+    }
+
+    @Test
+    void kubernetes_auth_shows_no_role() {
+      assertThat(described(settings("auth", "kubernetes", "role", SA_ROLE)))
+          .isEqualTo(
+              "kid bao-main-2026, address https://bao.test:8200, mount transit, key bulla,"
+                  + " auth kubernetes")
+          .doesNotContain(SA_ROLE);
+    }
+
+    @Test
+    void a_key_never_validated_shows_only_its_kid() {
+      assertThat(wrapper.describe(key(settings("auth", "token", "token", TOKEN))))
+          .isEqualTo("kid bao-main-2026");
+    }
+
+    @Test
+    void the_startup_summary_shows_the_backend_and_no_credential() {
+      try (var capture = SummaryCapture.start()) {
+        Bulla.builder()
+            .keyWrapper(wrapper)
+            .key(config(NAME, settings("auth", "token", "token", TOKEN)))
+            .key(
+                config(
+                    "approle",
+                    settings("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID)))
+            .sealKeys(NAME)
+            .build();
+
+        assertThat(capture.messages())
+            .singleElement()
+            .isEqualTo(
+                "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
+                    + " frame-size 65536\n"
+                    + "  key 'bao-main': role seal, alg OPENBAO-TRANSIT, signatures optional,"
+                    + " kid bao-main-kid, address https://bao.test:8200, mount transit, key"
+                    + " bulla, auth token\n"
+                    + "  key 'approle': role open, alg OPENBAO-TRANSIT, signatures optional,"
+                    + " kid approle-kid, address https://bao.test:8200, mount transit, key"
+                    + " bulla, auth approle")
+            .asString()
+            .doesNotContain(TOKEN, ROLE_ID, SECRET_ID);
+      }
+    }
+  }
+
+  @Nested
   class Wiping {
 
     /** Records every response the fake returns, so a test can see whether it was wiped. */

@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -280,6 +281,46 @@ class MlKemKeyWrapperTest {
       var key = variant.writerOnlyKey();
 
       assertThatCode(() -> wrapper.validate(key)).doesNotThrowAnyException();
+    }
+  }
+
+  @Nested
+  class Describe {
+
+    /** sha256: and the first 8 and last 4 hex characters of SHA-256 over the raw public key. */
+    private static String fingerprint(Variant variant) throws NoSuchAlgorithmException {
+      var raw = Base64.getDecoder().decode(variant.rawPublic());
+      var hex = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw));
+      return "sha256:" + hex.substring(0, 8) + "\u2026" + hex.substring(60);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_key_pair_shows_its_kid_and_public_key_fingerprint(Variant variant)
+        throws NoSuchAlgorithmException {
+      assertThat(variant.wrapper().describe(variant.fullKey()))
+          .isEqualTo("kid k1, public-key " + fingerprint(variant));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_writer_only_key_says_so(Variant variant) throws NoSuchAlgorithmException {
+      assertThat(variant.wrapper().describe(variant.writerOnlyKey()))
+          .isEqualTo("kid k1, public-key " + fingerprint(variant) + ", writer-only");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void never_shows_the_private_key_in_any_form(Variant variant) {
+      var pkcs8 = variant.pair.getPrivate().getEncoded();
+      var description = variant.wrapper().describe(variant.fullKey());
+
+      assertThat(description)
+          .doesNotContain(
+              variant.privateKey(),
+              variant.privateKey().substring(0, 16),
+              HexFormat.of().formatHex(pkcs8).substring(0, 16),
+              HexFormat.of().formatHex(Arrays.copyOfRange(pkcs8, pkcs8.length - 32, pkcs8.length)));
     }
   }
 

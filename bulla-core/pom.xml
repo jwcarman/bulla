@@ -62,6 +62,21 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Keeps the startup summary of the many instances tests build off the console;
+                         StartupSummaryTest raises its logger to INFO itself. -->
+                    <systemPropertyVariables>
+                        <java.util.logging.config.file>${project.basedir}/src/test/resources/logging.properties</java.util.logging.config.file>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
     <profiles>
         <!-- Real fuzzing: ./mvnw -pl bulla-core -Pfuzz test. The normal build replays the committed
              inputs only (regression mode). Each fuzz test class runs in its own forked JVM

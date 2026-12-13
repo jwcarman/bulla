@@ -154,6 +154,18 @@ public final class OpenBaoTransitKeyWrapper implements KeyWrapper {
     connections.computeIfAbsent(key, Connection::parse);
   }
 
+  /**
+   * The {@code kid}, then the address (scheme, host and port), Transit mount, Transit key name,
+   * namespace if any and auth method of a validated key. Never a token, role id, secret id, role
+   * name or credential file path.
+   */
+  @Override
+  public String describe(KeyRef key) {
+    var kid = KeyWrapper.super.describe(key);
+    var connection = connections.get(key);
+    return connection == null ? kid : kid + ", " + connection.describe();
+  }
+
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(CIPHERTEXT).equals(fields.names())) {

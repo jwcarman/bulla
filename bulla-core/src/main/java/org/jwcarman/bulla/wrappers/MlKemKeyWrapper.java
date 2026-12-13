@@ -30,6 +30,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.crypto.Fingerprint;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.MlKem;
 import org.jwcarman.bulla.internal.crypto.Sha256;
@@ -193,6 +194,18 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   @Override
   public final boolean canOpen(KeyRef key) {
     return key.settings().optional(PRIVATE_KEY).isPresent();
+  }
+
+  /**
+   * The {@code kid}, the public key's fingerprint, and {@code writer-only} without a private key.
+   */
+  @Override
+  public final String describe(KeyRef key) {
+    var text =
+        KeyWrapper.super.describe(key)
+            + ", public-key "
+            + Fingerprint.of(key.settings().requireBase64(PUBLIC_KEY));
+    return canOpen(key) ? text : text + ", writer-only";
   }
 
   @Override

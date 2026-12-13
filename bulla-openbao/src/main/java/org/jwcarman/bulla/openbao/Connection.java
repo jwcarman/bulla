@@ -146,6 +146,29 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
   }
 
   /**
+   * Where this key lives, for the startup summary: no credential, role or file path.
+   *
+   * @return the address, mount, key, namespace if any and auth method
+   */
+  String describe() {
+    var method =
+        switch (auth) {
+          case TokenAuth _ -> TOKEN;
+          case AppRoleAuth _ -> APPROLE;
+          case KubernetesAuth _ -> KUBERNETES;
+        };
+    return "address "
+        + address
+        + ", mount "
+        + mount
+        + ", key "
+        + key
+        + (namespace.isEmpty() ? "" : ", namespace " + namespace)
+        + ", auth "
+        + method;
+  }
+
+  /**
    * The headers of a Transit request.
    *
    * @param token the token to send

@@ -695,6 +695,79 @@ class AwsKmsKeyWrapperTest {
   }
 
   @Nested
+  class Describe {
+
+    @Test
+    void shows_the_region_and_key_id_but_not_the_arn_or_account() {
+      var key = key(EAST);
+      wrapper.validate(key);
+
+      assertThat(wrapper.describe(key))
+          .isEqualTo("region us-east-2, key mrk-1234abcd")
+          .doesNotContain(EAST, ACCOUNT, "arn:");
+    }
+
+    @Test
+    void shows_where_call_as_points_by_key_id() {
+      var key = key(EAST, WEST);
+      wrapper.validate(key);
+
+      assertThat(wrapper.describe(key))
+          .isEqualTo(
+              "region us-east-2, key mrk-1234abcd, call-as region us-west-2, key mrk-1234abcd")
+          .doesNotContain(ACCOUNT, "arn:");
+    }
+
+    @Test
+    void shows_a_call_as_alias_by_name() {
+      var key = key(EAST, ALIAS);
+      wrapper.validate(key);
+
+      assertThat(wrapper.describe(key))
+          .isEqualTo(
+              "region us-east-2, key mrk-1234abcd, call-as region us-east-2, alias bulla-prod")
+          .doesNotContain(ACCOUNT, "arn:");
+    }
+
+    @Test
+    void shows_nothing_for_a_kid_that_is_not_a_key_arn() {
+      assertThat(wrapper.describe(key(ALIAS))).isEmpty();
+    }
+
+    @Test
+    void shows_no_call_as_that_is_not_an_arn() {
+      assertThat(wrapper.describe(key(EAST, "alias/bulla-prod")))
+          .isEqualTo("region us-east-2, key mrk-1234abcd");
+    }
+
+    @Test
+    void the_startup_summary_shows_no_arn_or_account_id() {
+      try (var capture = SummaryCapture.start()) {
+        Bulla.builder()
+            .keyWrapper(wrapper)
+            .key(config("prod-aws", EAST, List.of(WEST)))
+            .key(config("single", SINGLE, List.of()))
+            .sealKeys("prod-aws")
+            .forbidKid(FOREIGN)
+            .build();
+
+        assertThat(capture.messages())
+            .singleElement()
+            .isEqualTo(
+                "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
+                    + " frame-size 65536\n"
+                    + "  key 'prod-aws': role seal, alg AWS-KMS, signatures optional,"
+                    + " region us-east-2, key mrk-1234abcd\n"
+                    + "  key 'single': role open, alg AWS-KMS, signatures optional,"
+                    + " region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab\n"
+                    + "  forbid.keys: 1 (kids not shown)")
+            .asString()
+            .doesNotContain(ACCOUNT, "444455556666", "arn:");
+      }
+    }
+  }
+
+  @Nested
   class ThroughBulla {
 
     private Bulla bulla(Function<Region, KmsClient> clients, KeyConfig... keys) {

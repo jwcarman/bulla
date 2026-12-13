@@ -15,6 +15,9 @@
  */
 package org.jwcarman.bulla;
 
+import java.util.Arrays;
+import java.util.stream.Collectors;
+
 /**
  * The one rule for which characters an identifier (a {@code kid}, {@code sid}, key or signer name)
  * may hold, and the escaping used to show identifiers read from untrusted headers.
@@ -50,6 +53,16 @@ final class Identifiers {
     var escaped = new StringBuilder(text.length());
     text.codePoints().forEach(codePoint -> appendEscaped(escaped, codePoint));
     return escaped.toString();
+  }
+
+  /**
+   * Returns {@code text} escaped as {@link #escape} does, except that its plain spaces are kept,
+   * for free text such as a deployment name or a wrapper's description.
+   */
+  static String escapeText(String text) {
+    return Arrays.stream(text.split(" ", -1))
+        .map(Identifiers::escape)
+        .collect(Collectors.joining(" "));
   }
 
   private static void appendEscaped(StringBuilder out, int codePoint) {

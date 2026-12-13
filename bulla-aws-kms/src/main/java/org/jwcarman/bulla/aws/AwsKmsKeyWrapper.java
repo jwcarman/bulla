@@ -267,6 +267,24 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
     }
   }
 
+  /**
+   * The Region and key id of the {@code kid}, and of {@code call-as} (a key id or an alias name)
+   * when set. Never a full ARN or the account id; nothing for a {@code kid} that is not a key ARN.
+   */
+  @Override
+  public String describe(KeyRef key) {
+    var callAs =
+        key.settings()
+            .optional(CALL_AS)
+            .flatMap(KmsArn::parse)
+            .map(arn -> ", call-as " + arn.where())
+            .orElse("");
+    return KmsArn.parse(key.kid())
+        .filter(KmsArn::isKey)
+        .map(kid -> kid.where() + callAs)
+        .orElse("");
+  }
+
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(BLOB).equals(fields.names()) || !validBlob(fields.require(BLOB))) {
@@ -356,6 +374,11 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
               matcher.group(3),
               matcher.group(isKey ? 5 : 6),
               isKey));
+    }
+
+    /** The Region and the key id or alias name: no partition and no account. */
+    String where() {
+      return "region " + region + ", " + (isKey ? "key " : "alias ") + resource;
     }
 
     boolean sameAccount(KmsArn other) {

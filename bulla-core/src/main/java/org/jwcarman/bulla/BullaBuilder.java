@@ -302,7 +302,10 @@ public final class BullaBuilder {
   }
 
   /**
-   * Validates the configuration and builds an instance.
+   * Validates the configuration and builds an instance. On success it logs one {@code INFO} record
+   * on the {@code org.jwcarman.bulla.config} logger summarizing what the instance uses (mode,
+   * cipher, keys, signers, policy and non-secret backend details, never a secret); raise that
+   * logger's level to silence it.
    *
    * @return the instance
    * @throws BullaConfigurationException naming the entry and setting at fault
@@ -330,6 +333,8 @@ public final class BullaBuilder {
             ? openOnlyPolicy(algorithms, trusted, forbidden)
             : sealingPolicy(algorithms, trusted, forbidden);
     warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
+    StartupSummary.log(
+        new StartupSummary.Built(policy, algorithms, keys, trusted, allowCiphers, forbidden));
     return new Bulla(policy, algorithms);
   }
 

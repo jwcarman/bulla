@@ -121,6 +121,25 @@ public interface KeyWrapper {
   }
 
   /**
+   * Describes a configured key for the startup summary that core logs at {@code INFO} after a
+   * successful build: the text after its name, role, alg and signature policy. The default is
+   * {@code kid <kid>}. Override it to add backend details that are not secret, such as where the
+   * key lives, or to leave out a {@code kid} that should not be logged in full.
+   *
+   * <p>The text must never contain key material, a credential (token, password, secret id, role
+   * id), anything derived from one (a hash or fingerprint of a secret), or a value that identifies
+   * an account. A fingerprint of a public key is fine. Core escapes control and format characters,
+   * shows nothing more for an empty or null result, and logs {@code description unavailable} if
+   * this throws; the build succeeds either way.
+   *
+   * @param key the configured key, already accepted by {@link #validate}
+   * @return a short, single-line, non-secret description
+   */
+  default String describe(KeyRef key) {
+    return "kid " + key.kid();
+  }
+
+  /**
    * Startup check of a configured key. The default accepts everything.
    *
    * @param key the configured key
