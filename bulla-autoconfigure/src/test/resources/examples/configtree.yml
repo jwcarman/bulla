@@ -1,0 +1,11 @@
+spring:
+  config:
+    # Each file under the directory is one property, named after the file: Kubernetes or
+    # Docker mounts the secret /run/secrets/bulla.keys.main.secret, and it binds below.
+    import: "configtree:/run/secrets/"
+bulla:
+  keys:
+    main:
+      alg: LOCAL-HKDF-SHA256
+      kid: main-2026                    # stored in every envelope; never change it
+      # no secret here: it binds from the mounted file

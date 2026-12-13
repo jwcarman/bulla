@@ -66,7 +66,11 @@ bulla:
   seal:
     signer: api-svc
   signers:
-    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
+    api-svc:
+      sid: api-svc-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret; omit on services that only verify
 ```
 
 Like a key's `kid`, a signer's `sid` is explicit and permanent; the entry name can change.

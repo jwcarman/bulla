@@ -34,6 +34,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
@@ -107,6 +108,14 @@ class DocsExamplesTest {
                     .collect(Collectors.joining(",")));
   }
 
+  private static ConfigurableApplicationContext startFile(Path config, Class<?>... sources) {
+    return new SpringApplicationBuilder(sources)
+        .web(WebApplicationType.NONE)
+        .bannerMode(Banner.Mode.OFF)
+        .logStartupInfo(false)
+        .run("--spring.config.location=file:" + config);
+  }
+
   /** Starts an application that is expected to fail, closing it should it start after all. */
   private static void startAndClose(
       String example, Map<String, Object> environment, Class<?>... sources) {
@@ -126,6 +135,33 @@ class DocsExamplesTest {
         byte[] env = bulla.seal(RECORD, CTX);
         assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
       }
+    }
+
+    @Test
+    void the_configtree_example_binds_the_mounted_secret_and_seals_and_opens(@TempDir Path dir)
+        throws IOException {
+      var secret = TestKeys.localSecret();
+      // As `echo "$SECRET" > file` or a Kubernetes secret volume writes it: with a newline.
+      Files.writeString(dir.resolve("bulla.keys.main.secret"), secret + "\n", UTF_8);
+      var example = Files.readString(EXAMPLES.resolve("configtree.yml"), UTF_8);
+      var config = dir.resolve("application.yml");
+      Files.writeString(config, example.replace("/run/secrets/", dir + "/"), UTF_8);
+
+      try (var context = startFile(config, App.class)) {
+        var bulla = context.getBean(Bulla.class);
+        var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+        var key = KeyConfig.local("main", "main-2026", secret);
+        var elsewhere = Bulla.builder().key(key).build();
+        assertThat(opened.bytes()).isEqualTo(RECORD);
+        assertThat(elsewhere.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);
+      }
+    }
+
+    @Test
+    void the_configtree_example_holds_no_secret() throws IOException {
+      var example = Files.readString(EXAMPLES.resolve("configtree.yml"), UTF_8);
+
+      assertThat(example).contains("configtree:/run/secrets/").doesNotContain("secret: ");
     }
 
     @Test
@@ -309,6 +345,7 @@ class DocsExamplesTest {
     @ValueSource(
         strings = {
           "drop-in.yml",
+          "configtree.yml",
           "aws-kms.yml",
           "openbao-approle.yml",
           "signing.yml",

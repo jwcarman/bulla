@@ -102,7 +102,7 @@ plugins:
           - index.md: what Bulla is and where the name comes from
           - getting-started.md: installation, a first key, one key per service with a context per record, and the plain-Java builder
           - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), beans, audit logging
-          - examples.md: a runnable Spring Boot application with a sealed column, key rotation and OpenBao
+          - examples.md: a runnable Spring Boot application with a sealed column, key rotation, OpenBao Transit and OpenBao KV via Spring Cloud Vault
         Concepts:
           - concepts/index.md: crypto-agility and the two-layer envelope
           - concepts/envelopes.md: what an envelope holds and why it describes itself
@@ -112,6 +112,7 @@ plugins:
           - concepts/signatures.md: writer signatures and signature policy
         Reference:
           - configuration.md: every bulla.* setting
+          - secrets.md: where secrets and private keys live (Spring Cloud Vault/OpenBao KV, Spring Cloud AWS, configtree, env vars), never in config
           - backends/index.md: key backends and the KeyWrapper SPI
           - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, IAM permissions and errors
           - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, policy and errors
@@ -134,6 +135,7 @@ nav:
       - Key Rotation: concepts/key-rotation.md
       - Writer Signatures: concepts/signatures.md
   - Configuration: configuration.md
+  - Where Secrets Live: secrets.md
   - Key Backends:
       - backends/index.md
       - Local Keys: backends/local.md

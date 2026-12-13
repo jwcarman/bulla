@@ -16,6 +16,12 @@ APIs, each sealed with Bulla in its database column, and shows:
 - **A real key service.** The `openbao` profile seals with a key in
   [OpenBao Transit](backends/openbao.md), using a dev server from `compose.yaml`; only the
   configuration changes.
+- **No keys in configuration.** The `demo` profile generates its key at startup, the default
+  profile reads it from the environment or a mounted secret, and the `vault` profile loads a
+  local secret, an ML-KEM-768 key and an ML-DSA-65 signer from OpenBao KV through Spring
+  Cloud Vault, sealing to both keys with a signature. See [Where secrets live](secrets.md).
+
+Both OpenBao profiles are tested end to end against a real OpenBao with Testcontainers.
 
 It uses Spring Boot web, `JdbcClient` and an H2 database, and only Bulla's public API and
 `bulla.*` properties. The `demo` profile runs with zero setup:
@@ -25,6 +31,6 @@ It uses Spring Boot web, `JdbcClient` and an H2 database, and only Bulla's publi
 ./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
-The example's README has the `curl` commands, the rotation walkthrough and the OpenBao
-steps. The example is part of Bulla's build, so it always compiles and its tests run against
+The example's README has the `curl` commands, the rotation walkthrough and the steps for
+both OpenBao profiles. The example is part of Bulla's build, so it always compiles and its tests run against
 the current code, but it is never published.

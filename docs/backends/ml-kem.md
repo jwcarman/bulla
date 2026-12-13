@@ -17,9 +17,12 @@ bulla:
     intake-kem:
       alg: ML-KEM-768
       kid: intake-kem-2026
-      public-key: …       # raw FIPS 203 encoding, base64
-      private-key: …      # omit on writer-only services
+      public-key: ${BULLA_KEM_PUBLIC_KEY}     # raw FIPS 203 encoding, base64; not secret
+      private-key: ${BULLA_KEM_PRIVATE_KEY}   # secret; omit on writer-only services
 ```
+
+The public key is not secret and may be written into the file; the private key comes from
+a secrets manager or the environment ([Where secrets live](../secrets.md)).
 
 ## Settings
 
@@ -58,7 +61,15 @@ String dsaSeed =
 ```
 
 Use `ML-KEM-1024` and `ML-DSA-44` or `ML-DSA-87` the same way. Put the private values in
-your secret store, never in the repository.
+your secrets manager, never in the repository ([Where secrets live](../secrets.md)).
+
+## Why there is no ML-KEM-512
+
+ML-KEM-512 is NIST security category 1, roughly the strength of AES-128. Everything else in an
+envelope is 256-bit: the data ciphers (AES-256-GCM, ChaCha20-Poly1305) and the key-wrapping
+keys. A 512 slot would be the weakest link, and the reason to choose ML-KEM is usually data
+that must stay confidential for decades. `ML-KEM-768` (category 3) is the default choice;
+`ML-KEM-1024` (category 5) is what CNSA 2.0 requires for national security systems.
 
 ## Signatures are required by default
 
@@ -76,7 +87,11 @@ bulla:
     keys: [ intake-kem ]
     signer: api-svc
   signers:
-    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }  # raw key, 32-byte seed
+    api-svc:
+      sid: api-svc-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # raw FIPS 204 key, base64; not secret
+      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # the 32-byte seed, base64; secret
 ```
 
 ## How it works

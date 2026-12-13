@@ -26,13 +26,13 @@ bulla:
     intake-kem:
       alg: ML-KEM-768
       kid: intake-kem-2026               # required, explicit, permanent
-      public-key: …                      # raw FIPS 203 encoding, base64
-      private-key: …                     # omit on writer-only services
+      public-key: ${INTAKE_KEM_PUBLIC_KEY}   # raw FIPS 203 encoding, base64; not secret
+      private-key: ${INTAKE_KEM_PRIVATE_KEY} # secret; omit on writer-only services
       signatures: required
     dr-kem:                              # disaster-recovery copy; private key kept offline
       alg: ML-KEM-1024
       kid: dr-kem-2026
-      public-key: …
+      public-key: ${DR_KEM_PUBLIC_KEY}
       signatures: required
     local-2025:
       alg: LOCAL-HKDF-SHA256
@@ -40,7 +40,11 @@ bulla:
       secret: ${BULLA_LOCAL_2025}
       state: decrypt-only                # opens, never seals; urgent-stale
   signers:
-    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
+    api-svc:
+      sid: api-svc-2026
+      alg: ML-DSA-65
+      public-key: ${API_SVC_PUBLIC_KEY}     # not secret
+      private-key: ${API_SVC_PRIVATE_KEY}   # secret
   allow:
     ciphers: [ ]                         # add-on data ciphers (built-ins are always allowed)
   forbid:
@@ -51,6 +55,11 @@ bulla:
 ```
 
 Only `bulla.keys` is required. Everything else has a default.
+
+Secrets (`secret`, every `private-key`, and the credentials a key service needs) are never
+written into the file: they come from the environment, a mounted secret or a secrets manager,
+as described in [Where secrets live](secrets.md). Public keys, `kid`s and `sid`s are not
+secret.
 
 ## Top level
 
