@@ -193,9 +193,6 @@ public final class FramingInputStream extends InputStream {
         trailer.verify(Arrays.copyOfRange(window, length, have));
       }
       return opened;
-    } catch (EnvelopeOpenException _) {
-      wipe(opened);
-      throw fail();
     } catch (BullaConfigurationException e) {
       // An algorithm missing from this runtime: the stream can never continue, so wipe the keys and
       // report the same configuration error on every later read, not the generic failure.
@@ -204,7 +201,7 @@ public final class FramingInputStream extends InputStream {
       terminate();
       throw e;
     } catch (RuntimeException _) {
-      // Anything else escaping the final frame's check must not leave the stream usable: fail it
+      // A failed check, or anything else escaping it, must not leave the stream usable: fail it
       // with the generic failure, which says nothing about what went wrong.
       wipe(opened);
       throw fail();
