@@ -427,6 +427,7 @@ public interface KeyWrapper {
   default boolean sealsWithPublicKey() { return false; } // true for ML-KEM and other KEMs
   default boolean allowsEquivalents() { return false; }  // true for AWS-KMS
   default boolean canOpen(KeyRef key) { return true; }   // false for a writer-only ML-KEM key
+  default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary (§8)
 }
 
 record KeyRef(String name, String alg, String kid, KeySettings settings) {}   // from configuration only; name = configured key name, used in exceptions
@@ -448,7 +449,10 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   `allowsEquivalents()` lets a key list `equivalents` (§8); any other key that lists them is
   refused at startup. `canOpen(key)` says whether a configured key can recover KWKs here;
   `false` marks a writer-only key (ML-KEM with no private key), which an open-only
-  configuration refuses (§8).
+  configuration refuses (§8). `describe(key)` is the key's text in the startup summary
+  (§8): never secret, never derived from a secret; AWS KMS shows Region and key id instead
+  of the `kid` ARN, OpenBao adds its address, mount, key, namespace and auth method, ML-KEM
+  a public-key fingerprint.
 - `RecoveredKwk.kid` is informational: core ignores it (the slot's `kid` is what is bound).
   A wrapper may report the backend's actual key id there, for diagnostics.
 - Backends never see the DEK, the context or plaintext. Every rewrap, including a move
@@ -649,6 +653,16 @@ bulla:
   since staleness is measured against seal configuration. Opening, in every form, and
   `Envelope.header` are unchanged. A configuration is either open-only or able to seal;
   nothing in between.
+- **Startup summary.** A successful build logs one `INFO` record on the
+  `org.jwcarman.bulla.config` logger (through `System.Logger`, so Spring Boot routes it):
+  deployment, mode, seal cipher and frame size; one line per key with its role (`seal`,
+  `open`, `decrypt-only`, `forbidden`), alg, signature policy and `KeyWrapper.describe`
+  text; one line per signer with its role (`seal`, `verify`, `forbidden`), `sid`, alg and
+  public-key fingerprint (`sha256:` + first 8 + `…` + last 4 hex of SHA-256 over the raw
+  key); then `allow.ciphers` and the forbid lists, with forbidden `kid`s counted, not
+  listed. It never contains key material, credentials, a hash of any secret, full ARNs,
+  account ids, plaintext or context. Free text is escaped. Raising that logger above `INFO`
+  silences it and skips computing it; there is no API flag.
 
 ## 9. Writer signatures
 

@@ -361,3 +361,58 @@ contents (wrapped keys, KMS ciphertexts, ML-KEM encapsulations) are not part of 
 and only the header is read, never the body. Input that is not a well-formed attached
 envelope or detached header (including a detached body, which has no header) fails with
 the usual `EnvelopeOpenException`.
+
+## Startup summary
+
+Every successful `build()`, and so every Spring Boot start, logs one `INFO` record on the
+`org.jwcarman.bulla.config` logger saying what the instance uses. Plain Java gets it through
+`System.Logger` (JUL by default); Spring Boot routes it into its own log. This one is from the
+example application's `vault` profile:
+
+```
+INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM, frame-size 65536
+  key 'kem': role seal, alg ML-KEM-768, signatures required, kid vault-kem-2026, public-key sha256:8ac1a7d6…9c10
+  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, kid vault-main-2026
+  signer 'app': role seal, sid example-app-2026, alg ML-DSA-65, public-key sha256:b4b07e33…7672
+```
+
+- The first line has the deployment and the mode, `sealing` or `open-only`. A sealing
+  instance adds its data cipher and frame size.
+- Each key has a line in configuration order. Its role is `seal` (it gets a slot in every new
+  envelope), `open`, `decrypt-only` or `forbidden`. The line also gives its alg and the
+  signature policy in force, then what its backend reports:
+    - Local keys show the `kid`.
+    - ML-KEM keys add a public-key fingerprint, and `writer-only` when there is no private key.
+    - OpenBao Transit keys add the address, mount, Transit key, namespace and auth method.
+    - AWS KMS keys show only the Region and the key id (and the same for `call-as`, with an
+      alias by name), not the `kid`.
+- Each signer has a line too: role `seal`, `verify` or `forbidden`, its `sid`, its alg and a
+  public-key fingerprint.
+- Last come `allow.ciphers` and the forbid lists, when set. `forbid.keys` is a count only.
+
+A fingerprint is `sha256:`, then the first 8 and last 4 hex characters of SHA-256 over the raw
+public key. Compare it with the same digest of the key you deployed.
+
+**Never shown:**
+
+- Key material of any kind: local master keys, ML-KEM and ML-DSA private keys and seeds.
+- Any credential: OpenBao tokens, AppRole role ids and secret ids, Kubernetes role names,
+  credential file paths.
+- Any hash or fingerprint of a secret. Only public keys are fingerprinted.
+- Full AWS ARNs and account ids. A forbidden `kid` may be one, so only the count is shown.
+- Plaintext and context values.
+
+Free text such as the deployment name is escaped, so no value can start a line of its own.
+
+To silence the summary, raise the `org.jwcarman.bulla.config` logger above `INFO`. Nothing is
+computed then. Bulla's startup warnings use another logger and still show. A root level of
+`warn`, as in [the audit logger example](spring-boot.md#the-audit-logger), hides it too. With
+Spring Boot:
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/quiet-summary.yml"
+```
+
+With JUL in plain Java, set `org.jwcarman.bulla.config.level = WARNING` in your
+`logging.properties`. A key backend add-on supplies its part of the line through
+`KeyWrapper.describe` (see [Key backends](backends/index.md#the-keywrapper-spi)).

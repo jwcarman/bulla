@@ -38,6 +38,11 @@ by the published test vectors.
   its writer's ML-DSA public key. No seal setting may be set, no key need be `active`,
   signers need only public keys, and a writer-only key is refused. Every operation that
   produces an envelope, and `Opened.staleness()`, throws `IllegalStateException`.
+- **Startup summary:** every successful build logs one `INFO` record on the
+  `org.jwcarman.bulla.config` logger with the mode, cipher, each key's role, alg and `kid`,
+  public-key fingerprints, signers, forbid lists and non-secret backend details, through the
+  new `KeyWrapper.describe` hook. It never shows a secret, a hash of one, a full ARN or an
+  account id. Raise the logger's level to silence it.
   `KeyWrapper.canOpen(KeyRef)` lets a wrapper mark a writer-only key.
 - **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key

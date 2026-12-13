@@ -31,12 +31,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.LogManager;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -58,6 +63,8 @@ import org.springframework.boot.Banner;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -482,6 +489,51 @@ class DocsExamplesTest {
   }
 
   @Nested
+  @ExtendWith(OutputCaptureExtension.class)
+  class Startup_summary {
+
+    /**
+     * Logback passes levels set through Spring Boot on to JUL, and a later application in the same
+     * JVM does not reset them: clear what this and earlier examples (a quiet root) set.
+     */
+    @BeforeEach
+    @AfterEach
+    void clear_the_jul_levels() {
+      LogManager.getLogManager().getLogger("").setLevel(Level.INFO);
+      var summary = LogManager.getLogManager().getLogger("org.jwcarman.bulla.config");
+      if (summary != null) {
+        summary.setLevel(null);
+      }
+    }
+
+    @Test
+    void the_drop_in_example_logs_the_summary_in_the_boot_log(CapturedOutput output) {
+      var secret = TestKeys.localSecret();
+      var environment = Map.<String, Object>of("BULLA_LOCAL_KEY", secret);
+      try (var context = start("drop-in.yml", environment, App.class)) {
+        assertThat(context.getBean(Bulla.class)).isNotNull();
+        assertThat(output.getOut())
+            .contains(
+                "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
+                    + " frame-size 65536\n"
+                    + "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
+                    + " kid main-2026")
+            .contains("org.jwcarman.bulla.config")
+            .doesNotContain(secret);
+      }
+    }
+
+    @Test
+    void the_quiet_summary_example_silences_it(CapturedOutput output) {
+      var environment = Map.<String, Object>of("BULLA_LOCAL_KEY", TestKeys.localSecret());
+      try (var context = start("drop-in.yml,quiet-summary.yml", environment, App.class)) {
+        assertThat(context.getBean(Bulla.class)).isNotNull();
+        assertThat(output.getOut()).doesNotContain("Bulla configuration");
+      }
+    }
+  }
+
+  @Nested
   class The_docs {
 
     @ParameterizedTest
@@ -495,7 +547,8 @@ class DocsExamplesTest {
           "ml-kem-one-key.yml",
           "policy.yml",
           "extra.yml",
-          "audit-logging.yml"
+          "audit-logging.yml",
+          "quiet-summary.yml"
         })
     void include_each_example_verbatim(String example) throws IOException {
       assertThat(Files.exists(EXAMPLES.resolve(example))).isTrue();

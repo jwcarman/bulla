@@ -162,11 +162,13 @@ Normative contract:
 ### 4.4 `KeyWrapper` capabilities (final review, before 0.1.0)
 
 Core never infers a key wrapper's behaviour from its `alg` id, so an add-on wrapper is
-treated like a core one. Two default methods on `KeyWrapper` declare it:
+treated like a core one. Default methods on `KeyWrapper` declare it:
 
 ```java
 default boolean sealsWithPublicKey() { return false; } // ML-KEM overrides: true
 default boolean allowsEquivalents() { return false; }  // AWS-KMS overrides: true
+default boolean canOpen(KeyRef key) { return true; }   // ML-KEM: false without a private key
+default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary text
 ```
 
 - `sealsWithPublicKey()`: anyone holding public material can seal (a KEM). Such a key's
@@ -180,6 +182,12 @@ default boolean allowsEquivalents() { return false; }  // AWS-KMS overrides: tru
   key. An open-only configuration refuses such a writer-only key at startup, naming it;
   nothing else consults it. An add-on writer-only key that doesn't override it passes
   startup and fails on open with `KeyUnusableException`, as before.
+- `describe(KeyRef key)` (added with the startup summary, Task 26c; default
+  `"kid " + key.kid()`): the key's text in the startup summary core logs after a
+  successful build. Never secret or derived from a secret. ML-KEM adds a public-key
+  fingerprint and `writer-only`; OpenBao the address, mount, key, namespace and auth method;
+  AWS KMS replaces the `kid` ARN with its Region and key id, since an ARN names the account.
+  Core escapes it, and a null, empty or throwing result never fails the build.
 
 ## 5. Registry and enablement
 

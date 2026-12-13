@@ -1,0 +1,3 @@
+logging:
+  level:
+    org.jwcarman.bulla.config: warn    # no startup summary; Bulla's warnings still show
