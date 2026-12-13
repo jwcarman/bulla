@@ -190,6 +190,15 @@ public final class Policy {
                     && forbidden.kids().contains(key.kid()));
   }
 
+  /**
+   * Returns whether any trusted signer is not forbidden, so that a signed envelope can verify.
+   *
+   * @return true if some signer can verify a signature
+   */
+  public boolean hasTrustedSigner() {
+    return signers.stream().anyMatch(signer -> !signerForbidden(signer));
+  }
+
   /** Returns whether a signer is refused: by its signer id or by its algorithm. */
   private boolean signerForbidden(TrustedSigner signer) {
     return forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg());

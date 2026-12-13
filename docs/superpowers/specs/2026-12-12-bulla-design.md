@@ -639,6 +639,9 @@ bulla:
   - Every key must be able to open: a key whose wrapper reports `canOpen` false (§7.1), a
     writer-only ML-KEM key, is refused naming the key, since it can neither seal nor open
     there. At least one key must not be forbidden.
+  - If every key that is not forbidden requires signatures, at least one trusted,
+    non-forbidden signer (its public key) must be configured, else nothing could ever open;
+    the refusal names those keys.
   - Every other check is unchanged: allowlist, forbid lists, signature policy, deployment
     required when signers exist, and the rest.
 

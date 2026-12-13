@@ -353,7 +353,7 @@ public final class BullaBuilder {
   private Policy openOnlyPolicy(
       Algorithms algorithms, List<TrustedSigner> trusted, Forbidden forbidden) {
     for (KeyConfig key : keys) {
-      if (!wrapperFor(key, algorithms).canOpen(ref(key))) {
+      if (!canOpen(key, wrapperFor(key, algorithms))) {
         throw new BullaConfigurationException(
             "key '"
                 + key.name()
@@ -369,11 +369,40 @@ public final class BullaBuilder {
             forbidden,
             List.copyOf(enabled.values()),
             algorithms::wrapper);
-    if (keys.stream().allMatch(key -> policy.slotForbidden(key.alg(), key.kid()))) {
+    checkSomethingOpens(policy);
+    return policy;
+  }
+
+  private static boolean canOpen(KeyConfig key, KeyWrapper wrapper) {
+    try {
+      return wrapper.canOpen(ref(key));
+    } catch (RuntimeException _) {
+      throw new BullaConfigurationException("key '" + key.name() + "': validation failed");
+    }
+  }
+
+  /**
+   * A reader that can open nothing would start and then refuse every envelope: refuse it at
+   * startup. Every key forbidden opens nothing; nor does a set of keys that all require signatures
+   * with no trusted, non-forbidden signer to verify one.
+   */
+  private void checkSomethingOpens(Policy policy) {
+    var openable =
+        keys.stream().filter(key -> !policy.slotForbidden(key.alg(), key.kid())).toList();
+    if (openable.isEmpty()) {
       throw new BullaConfigurationException(
           "open-only: no configured key can open; every key is forbidden");
     }
-    return policy;
+    if (!policy.hasTrustedSigner()
+        && openable.stream()
+            .allMatch(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED)) {
+      var names =
+          openable.stream().map(key -> "'" + key.name() + "'").collect(Collectors.joining(", "));
+      throw new BullaConfigurationException(
+          "open-only: a trusted signer's public key must be configured because "
+              + (openable.size() == 1 ? "key " + names + " requires" : "keys " + names + " require")
+              + " signatures");
+    }
   }
 
   private void refuseSealSettings() {

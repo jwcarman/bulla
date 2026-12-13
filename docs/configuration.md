@@ -178,6 +178,9 @@ On an open-only service:
 - every key must be able to open: a writer-only ML-KEM key (public key only) is refused,
   naming the key, because it could neither seal nor open there,
 - at least one key must not be forbidden,
+- if every key that isn't forbidden requires signatures (ML-KEM keys do by default), at
+  least one signer that isn't forbidden must be configured, or nothing could ever open;
+  the refusal names those keys,
 - every other check is unchanged.
 
 Every operation that produces an envelope (`seal` and its streaming and detached forms,

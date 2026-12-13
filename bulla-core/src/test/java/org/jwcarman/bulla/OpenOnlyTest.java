@@ -32,6 +32,9 @@ import static org.jwcarman.bulla.EngineFixtures.withState;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -44,6 +47,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.spi.BindHash;
+import org.jwcarman.bulla.spi.Fields;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeySettings;
+import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.NewKwk;
+import org.jwcarman.bulla.spi.RecoveredKwk;
 
 /**
  * An open-only instance: it opens envelopes and never seals one. The headline case is a reader that
@@ -145,12 +155,122 @@ class OpenOnlyTest {
     }
 
     @Test
-    void a_key_that_requires_signatures_needs_no_seal_signer() {
+    void a_key_that_requires_signatures_needs_no_seal_signer_but_a_trusted_signer() {
       var key = withSignatures(LOCAL, SignaturePolicy.REQUIRED);
+      var signer = ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65);
 
-      var reader = Bulla.builder().openOnly().key(key).build();
+      var reader = Bulla.builder().deployment(DEPLOYMENT).openOnly().key(key).signer(signer);
+
+      assertThat(reader.build().policy().openOnly()).isTrue();
+    }
+
+    @Test
+    void a_reader_that_could_verify_no_signature_is_refused_naming_the_key() {
+      var builder = Bulla.builder().openOnly().key(withSignatures(LOCAL, SignaturePolicy.REQUIRED));
+
+      assertRefused(
+          builder,
+          "open-only: a trusted signer's public key must be configured because key 'a' requires"
+              + " signatures");
+    }
+
+    @Test
+    void every_key_that_requires_signatures_is_named() {
+      var builder =
+          Bulla.builder()
+              .openOnly()
+              .key(withSignatures(LOCAL, SignaturePolicy.REQUIRED))
+              .key(READER_KEY);
+
+      assertRefused(
+          builder,
+          "open-only: a trusted signer's public key must be configured because keys 'a', 'intake'"
+              + " require signatures");
+    }
+
+    static Stream<Named<UnaryOperator<BullaBuilder>>> everySignerForbidden() {
+      return Stream.of(
+          named("by sid", b -> b.forbidSid(WRITER_SID)),
+          named("by alg", b -> b.forbidAlg(DSA_ALG)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("everySignerForbidden")
+    void a_forbidden_signer_is_no_trusted_signer(UnaryOperator<BullaBuilder> forbid) {
+      var builder =
+          forbid.apply(
+              Bulla.builder()
+                  .deployment(DEPLOYMENT)
+                  .openOnly()
+                  .key(READER_KEY)
+                  .signer(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65)));
+
+      assertRefused(
+          builder,
+          "open-only: a trusted signer's public key must be configured because key 'intake'"
+              + " requires signatures");
+    }
+
+    @Test
+    void a_key_that_opens_unsigned_envelopes_needs_no_signer() {
+      var required = withSignatures(ConfigFixtures.local("b"), SignaturePolicy.REQUIRED);
+
+      var reader = openOnlyLocal().key(required).build();
 
       assertThat(reader.policy().openOnly()).isTrue();
+    }
+
+    @Test
+    void a_forbidden_key_does_not_count_as_one_that_opens_unsigned_envelopes() {
+      var required = withSignatures(ConfigFixtures.local("b"), SignaturePolicy.REQUIRED);
+      var builder = openOnlyLocal().key(required).forbidKid("a-kid");
+
+      assertRefused(
+          builder,
+          "open-only: a trusted signer's public key must be configured because key 'b' requires"
+              + " signatures");
+    }
+
+    @Test
+    void a_wrapper_whose_can_open_throws_is_refused_naming_the_key() {
+      var key =
+          new KeyConfig(
+              "odd",
+              THROWING_ALG,
+              "odd-kid",
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              KeySettings.of(Map.of()));
+      var builder = Bulla.builder().openOnly().keyWrapper(new ThrowingCanOpen()).key(key);
+
+      assertRefused(builder, "key 'odd': validation failed");
+    }
+
+    private static final String THROWING_ALG = "THROWING-CAN-OPEN";
+
+    /** An add-on wrapper whose {@code canOpen} throws. */
+    private static final class ThrowingCanOpen implements KeyWrapper {
+
+      @Override
+      public String alg() {
+        return THROWING_ALG;
+      }
+
+      @Override
+      public boolean canOpen(KeyRef key) {
+        throw new IllegalStateException("broken add-on");
+      }
+
+      @Override
+      public NewKwk newKwk(KeyRef key, BindHash bind) {
+        throw new UnsupportedOperationException();
+      }
+
+      @Override
+      public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
+        throw new UnsupportedOperationException();
+      }
     }
 
     @Test
