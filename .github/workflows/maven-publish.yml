@@ -90,15 +90,26 @@ jobs:
       - name: Stage the bundle without uploading it
         run: ./mvnw -P release --batch-mode deploy -DskipUpload=true -DskipTests -Dgpg.skip
 
+      # pipefail, so that an unreadable bundle fails here rather than reading as empty; and the
+      # bundle must hold bulla-core, so that an empty one can't pass either.
       - name: Refuse a bundle that contains an example
+        shell: bash
         run: |
+          set -o pipefail
           bundle=target/central-publishing/central-bundle.zip
           if [ ! -f "$bundle" ]; then
             echo "::error::no bundle at $bundle"
             exit 1
           fi
-          entries=$(unzip -Z1 "$bundle" | sort)
+          if ! entries=$(unzip -Z1 "$bundle" | sort); then
+            echo "::error::could not read the bundle at $bundle"
+            exit 1
+          fi
           echo "$entries"
+          if ! grep -q '/bulla-core/' <<< "$entries"; then
+            echo "::error::the bundle does not contain bulla-core"
+            exit 1
+          fi
           if grep -q 'bulla-example' <<< "$entries"; then
             echo "::error::the bundle contains example artifacts; add them to excludeArtifacts in the root pom"
             exit 1
