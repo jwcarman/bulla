@@ -55,8 +55,7 @@ final class HeaderFixtures {
     }
     SignatureSection signature =
         signed
-            ? new SignatureSection.Present(
-                "ML-DSA-65", "signer-1", filled(32, 0x55), filled(3309 + 16, 0x66))
+            ? new SignatureSection.Present("ML-DSA-65", "signer-1", filled(32, 0x55), 3309 + 18)
             : new SignatureSection.Absent();
     return new Header(1, data(), slots, signature, filled(32, 0x77));
   }
@@ -122,7 +121,6 @@ final class HeaderFixtures {
         .str8(sid)
         .raw(filled(32, 0x55))
         .u16(encSigLength)
-        .raw(filled(encSigLength, 0x66))
         .toByteArray();
   }
 

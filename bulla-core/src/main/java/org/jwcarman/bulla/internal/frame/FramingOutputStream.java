@@ -27,7 +27,8 @@ import java.util.Objects;
  * is written just before the first frame, so nothing reaches the target until a frame is sealed.
  * {@link #close()} emits the final frame (the empty frame 0 if nothing was written), is idempotent,
  * closes the target stream and wipes the frame parameters, which this stream owns. Plaintext held
- * back is wiped once sealed.
+ * back is wiped once sealed. Every frame is fed to a {@link TrailerSealer}, also owned, whose bytes
+ * follow the final frame: the encrypted writer signature of a signed body, or nothing.
  *
  * <p>Any failure while emitting a frame (sealing it or writing it) poisons the stream: the key is
  * wiped at once, every later {@code write} and {@code flush} throws, and {@link #close()} only
@@ -41,6 +42,7 @@ public final class FramingOutputStream extends FilterOutputStream {
   private static final byte[] NONE = new byte[0];
 
   private final FrameParams params;
+  private final TrailerSealer trailer;
   private final byte[] buffer;
   private byte[] preamble;
   private int filled;
@@ -66,14 +68,34 @@ public final class FramingOutputStream extends FilterOutputStream {
    * @param preamble the bytes that precede the frames; copied
    */
   public FramingOutputStream(OutputStream target, FrameParams params, byte[] preamble) {
-    this(target, params, 0);
+    this(target, params, preamble, TrailerSealer.none());
+  }
+
+  /**
+   * Seals frames to {@code target}, writing {@code preamble} just before the first frame and the
+   * trailer just after the final one.
+   *
+   * @param target where the preamble, frames and trailer go; closed by {@link #close()}
+   * @param params the frame parameters; owned by this stream from now on
+   * @param preamble the bytes that precede the frames; copied
+   * @param trailer fed every frame, its bytes follow the final one; owned from now on
+   */
+  public FramingOutputStream(
+      OutputStream target, FrameParams params, byte[] preamble, TrailerSealer trailer) {
+    this(target, params, 0, trailer);
     this.preamble = preamble.clone();
   }
 
   /** Test seam: starts at {@code firstIndex} so the frame-index limit is reachable. */
   FramingOutputStream(OutputStream target, FrameParams params, long firstIndex) {
+    this(target, params, firstIndex, TrailerSealer.none());
+  }
+
+  private FramingOutputStream(
+      OutputStream target, FrameParams params, long firstIndex, TrailerSealer trailer) {
     super(target);
     this.params = params;
+    this.trailer = trailer;
     this.buffer = new byte[params.frameSize()];
     this.preamble = NONE;
     this.nextIndex = firstIndex;
@@ -115,9 +137,11 @@ public final class FramingOutputStream extends FilterOutputStream {
     }
     closed = true;
     try (params;
+        trailer;
         OutputStream target = out) {
       if (!failed) {
         emit(target, true);
+        target.write(trailer.finish());
       }
     }
   }
@@ -135,6 +159,7 @@ public final class FramingOutputStream extends FilterOutputStream {
       nextIndex++;
       Arrays.fill(buffer, 0, filled, (byte) 0);
       filled = 0;
+      trailer.update(frame, 0, frame.length);
       if (preamble.length > 0) {
         target.write(preamble);
         preamble = NONE;
@@ -143,6 +168,7 @@ public final class FramingOutputStream extends FilterOutputStream {
     } catch (IOException | RuntimeException e) {
       failed = true;
       params.close();
+      trailer.close();
       throw e;
     }
   }

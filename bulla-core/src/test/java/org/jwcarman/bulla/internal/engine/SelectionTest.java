@@ -73,12 +73,11 @@ class SelectionTest {
           Arguments.of("copy", (Consumer<Selection>) Selection::copy),
           Arguments.of("keys", (Consumer<Selection>) s -> s.keys("AES-256-GCM", 32)),
           Arguments.of(
-              "openSignature",
+              "signatureBox",
               (Consumer<Selection>)
                   s ->
-                      s.openSignature(
-                          new SignatureSection.Present(
-                              "ML-DSA-44", "sid", new byte[32], new byte[17]))));
+                      s.signatureBox(
+                          new SignatureSection.Present("ML-DSA-44", "sid", new byte[32], 17))));
     }
 
     @ParameterizedTest(name = "{0}")

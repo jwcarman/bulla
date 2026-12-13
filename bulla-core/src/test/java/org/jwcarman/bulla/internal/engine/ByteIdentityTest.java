@@ -55,7 +55,8 @@ import org.jwcarman.bulla.wrappers.SeededWrappers;
  * fixture {@code fixtures/pre-spi-envelopes.txt} was captured from the code before the change
  * (commit b90d35e) with the same deterministic entropy, a LOCAL key, an ML-DSA-65 key pair
  * generated from a fixed seed and hedged signing with all-zero randomness (FIPS 204's deterministic
- * variant).
+ * variant). Its two signed envelopes were captured again, the same way, when the writer signature
+ * moved into a trailer that covers the body (Task 29); the unsigned ones are unchanged.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ByteIdentityTest {

@@ -54,7 +54,26 @@ public final class FrameSealer {
     }
   }
 
+  /** Seals {@code plaintext} into the frames of an unsigned body. */
   public static byte[] sealAll(FrameParams p, byte[] plaintext) {
+    return sealAll(p, plaintext, TrailerSealer.none());
+  }
+
+  /**
+   * Seals {@code plaintext} into frames and returns the body: the frames, then {@code trailer}'s
+   * bytes over them.
+   */
+  public static byte[] sealAll(FrameParams p, byte[] plaintext, TrailerSealer trailer) {
+    return withTrailer(sealFrames(p, plaintext), trailer);
+  }
+
+  /** Returns {@code frames}, a body's frames as stored, followed by {@code trailer}'s bytes. */
+  public static byte[] withTrailer(byte[] frames, TrailerSealer trailer) {
+    trailer.update(frames, 0, frames.length);
+    return new ByteWriter().raw(frames).raw(trailer.finish()).toByteArray();
+  }
+
+  private static byte[] sealFrames(FrameParams p, byte[] plaintext) {
     int frameSize = p.frameSize();
     outputSize(plaintext.length, frameSize, p.tagLength());
     int frames = (int) frameCount(plaintext.length, frameSize);

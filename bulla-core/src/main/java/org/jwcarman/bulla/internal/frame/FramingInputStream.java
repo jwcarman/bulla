@@ -23,17 +23,21 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 
 /**
- * Opens STREAM frames from an input stream, one frame at a time. A frame is final exactly when the
- * input ends right after it, so one byte of look-ahead is kept. A frame's plaintext is released
- * only after that frame authenticates. Truncation at a frame boundary is only detected when the
- * input ends, as the final frame then fails to authenticate.
+ * Opens STREAM frames from an input stream, one frame at a time. A body is its frames, then a
+ * trailer of fixed length (the encrypted writer signature of a signed body, or nothing). A frame is
+ * final exactly when the input ends within a frame and a trailer after it, so that much plus one
+ * byte is read ahead. A non-final frame's plaintext is released once that frame authenticates; the
+ * final frame's only once the {@link TrailerOpener}, fed every frame as stored, has verified the
+ * trailer, and only then is the end of input reported. Truncation at a frame boundary is only
+ * detected when the input ends, as the final frame or the trailer then fails to authenticate.
  *
- * <p>This stream owns its frame parameters and wipes them as soon as they are no longer needed:
- * when the final frame has been opened, when a frame fails, and on {@link #close()}. Each frame's
- * plaintext is wiped when the next frame replaces it and on close. An I/O failure from the source
- * also wipes the key, and every later read throws. So does a {@link BullaConfigurationException}
- * from a frame (an algorithm missing from this runtime): every later read rethrows that same
- * exception. Callers must close it, also when they stop reading early.
+ * <p>This stream owns its frame parameters and trailer opener and wipes them as soon as they are no
+ * longer needed: when the final frame and trailer have been checked, when either fails, and on
+ * {@link #close()}. Each frame's plaintext is wiped when the next frame replaces it and on close.
+ * An I/O failure from the source also wipes the keys, and every later read throws. So does a {@link
+ * BullaConfigurationException} from a frame or the trailer (an algorithm missing from this
+ * runtime): every later read rethrows that same exception. Callers must close it, also when they
+ * stop reading early.
  *
  * <p>A stream is meant for one reader, but {@code read}, {@code available} and {@code close} are
  * synchronized, so concurrent misuse can't corrupt the frame index or release unauthenticated
@@ -41,15 +45,14 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  */
 public final class FramingInputStream extends InputStream {
 
-  private static final int NO_LOOKAHEAD = -1;
-
   private final InputStream source;
   private final FrameParams params;
-  private final byte[] raw;
+  private final TrailerOpener trailer;
+  private final byte[] window;
+  private int have;
   private byte[] plain = new byte[0];
   private int pos;
   private long nextIndex;
-  private int lookahead = NO_LOOKAHEAD;
   private boolean sawFinal;
   private boolean failed;
   private BullaConfigurationException unavailable;
@@ -57,20 +60,37 @@ public final class FramingInputStream extends InputStream {
   private boolean closed;
 
   /**
-   * Opens frames read from {@code source}.
+   * Opens the frames of an unsigned body read from {@code source}.
    *
    * @param source the frames; closed by {@link #close()}
    * @param params the frame parameters; owned by this stream from now on
    */
   public FramingInputStream(InputStream source, FrameParams params) {
-    this(source, params, 0);
+    this(source, params, TrailerOpener.none(), 0);
+  }
+
+  /**
+   * Opens the frames read from {@code source}, then checks the trailer after them.
+   *
+   * @param source the frames and trailer; closed by {@link #close()}
+   * @param params the frame parameters; owned by this stream from now on
+   * @param trailer checks the trailer; owned by this stream from now on
+   */
+  public FramingInputStream(InputStream source, FrameParams params, TrailerOpener trailer) {
+    this(source, params, trailer, 0);
   }
 
   /** Test seam: starts at {@code firstIndex} so the frame-index limit is reachable. */
   FramingInputStream(InputStream source, FrameParams params, long firstIndex) {
+    this(source, params, TrailerOpener.none(), firstIndex);
+  }
+
+  private FramingInputStream(
+      InputStream source, FrameParams params, TrailerOpener trailer, long firstIndex) {
     this.source = source;
     this.params = params;
-    this.raw = new byte[params.fullFrameLength()];
+    this.trailer = trailer;
+    this.window = new byte[params.fullFrameLength() + trailer.length() + 1];
     this.nextIndex = firstIndex;
   }
 
@@ -120,31 +140,25 @@ public final class FramingInputStream extends InputStream {
   public synchronized void close() throws IOException {
     closed = true;
     Arrays.fill(plain, (byte) 0);
-    try (params) {
+    try (params;
+        trailer) {
       source.close();
     }
   }
 
   private void loadFrame() throws IOException {
-    int have = readFrame();
-    boolean last = lookahead == NO_LOOKAHEAD;
+    fill();
+    boolean last = have < window.length;
+    int length = last ? have - trailer.length() : params.fullFrameLength();
     long index = nextIndex;
     int tag = params.tagLength();
-    if (have < tag || (last && index > 0 && have == tag) || !FrameParams.indexInRange(index)) {
+    if (length < tag || (last && index > 0 && length == tag) || !FrameParams.indexInRange(index)) {
       throw fail();
     }
-    byte[] frame = Arrays.copyOf(raw, have);
-    byte[] opened;
-    try {
-      opened = params.open(index, last, frame);
-    } catch (EnvelopeOpenException _) {
-      throw fail();
-    } catch (BullaConfigurationException e) {
-      // An algorithm missing from this runtime: the stream can never continue, so wipe the key and
-      // report the same configuration error on every later read, not the generic failure.
-      unavailable = e;
-      params.close();
-      throw e;
+    byte[] opened = open(index, last, length);
+    if (!last) {
+      System.arraycopy(window, length, window, 0, have - length);
+      have -= length;
     }
     Arrays.fill(plain, (byte) 0);
     plain = opened;
@@ -152,39 +166,68 @@ public final class FramingInputStream extends InputStream {
     nextIndex++;
     sawFinal = last;
     if (last) {
-      params.close();
+      closeKeys();
     }
   }
 
   /**
-   * Reads one frame's bytes into {@code raw}, plus one byte of look-ahead when the frame is full;
-   * returns how many frame bytes were read. The frame is final when no look-ahead byte is left. An
-   * I/O failure poisons the stream: the key is wiped and every later read throws.
+   * Opens the frame at the start of the window and feeds it to the trailer opener; for the final
+   * frame, also checks the trailer that follows it. An authentication failure poisons the stream
+   * with the generic failure; a missing algorithm poisons it with that configuration error, which
+   * every later read reports. Either way the keys and any opened plaintext are wiped.
    */
-  private int readFrame() throws IOException {
-    int have = 0;
-    if (lookahead != NO_LOOKAHEAD) {
-      raw[0] = (byte) lookahead;
-      have = 1;
-      lookahead = NO_LOOKAHEAD;
-    }
+  private byte[] open(long index, boolean last, int length) {
+    byte[] frame = Arrays.copyOf(window, length);
+    byte[] opened = null;
     try {
-      have += source.readNBytes(raw, have, raw.length - have);
-      if (have == raw.length) {
-        lookahead = source.read();
+      opened = params.open(index, last, frame);
+      trailer.update(frame, 0, length);
+      if (last) {
+        trailer.verify(Arrays.copyOfRange(window, length, have));
       }
-    } catch (IOException e) {
-      ioFailed = true;
-      params.close();
+      return opened;
+    } catch (EnvelopeOpenException _) {
+      wipe(opened);
+      throw fail();
+    } catch (BullaConfigurationException e) {
+      // An algorithm missing from this runtime: the stream can never continue, so wipe the keys and
+      // report the same configuration error on every later read, not the generic failure.
+      wipe(opened);
+      unavailable = e;
+      closeKeys();
       throw e;
     }
-    return have;
   }
 
-  /** Marks the stream failed and wipes the key: no later read can release anything. */
+  private static void wipe(byte[] bytes) {
+    if (bytes != null) {
+      Arrays.fill(bytes, (byte) 0);
+    }
+  }
+
+  /**
+   * Reads into the window until it is full (a full frame, a trailer and one byte more) or the input
+   * ends. An I/O failure poisons the stream: the keys are wiped and every later read throws.
+   */
+  private void fill() throws IOException {
+    try {
+      have += source.readNBytes(window, have, window.length - have);
+    } catch (IOException e) {
+      ioFailed = true;
+      closeKeys();
+      throw e;
+    }
+  }
+
+  /** Marks the stream failed and wipes the keys: no later read can release anything. */
   private EnvelopeOpenException fail() {
     failed = true;
-    params.close();
+    closeKeys();
     return new EnvelopeOpenException();
+  }
+
+  private void closeKeys() {
+    params.close();
+    trailer.close();
   }
 }

@@ -63,8 +63,8 @@ import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
+import org.jwcarman.bulla.internal.sig.BodyHash;
 import org.jwcarman.bulla.internal.sig.SigInput;
-import org.jwcarman.bulla.internal.sig.SignatureBox;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ResignAttestMigrateTest {
@@ -165,17 +165,22 @@ class ResignAttestMigrateTest {
   /**
    * Checks the signature in a LOCAL envelope's header directly: decrypted under the data key
    * recovered through {@code key}, it verifies with {@code publicKey} over exactly the spec's
-   * {@code sigInput} for this deployment, data section and context.
+   * {@code sigInput} for this deployment, data section, context and frames.
    */
   private static boolean signatureVerifies(
       byte[] envelope, KeyConfig key, Context ctx, PublicKey publicKey)
       throws GeneralSecurityException {
     Header h = header(envelope);
     var present = (SignatureSection.Present) h.signature();
-    byte[] dek = Envelopes.dek(envelope, key);
-    byte[] sig = SignatureBox.open(dek, present);
+    byte[] sig = Envelopes.signature(envelope, key);
     byte[] input =
-        SigInput.build(DEPLOYMENT, present.sigAlg(), present.sid(), h.data(), ctx.encoded());
+        SigInput.build(
+            DEPLOYMENT,
+            present.sigAlg(),
+            present.sid(),
+            h.data(),
+            ctx.encoded(),
+            BodyHash.of(Envelopes.frames(envelope)));
     var verifier = Signature.getInstance("ML-DSA");
     verifier.initVerify(publicKey);
     verifier.update(input);
@@ -186,7 +191,8 @@ class ResignAttestMigrateTest {
   private static void assertOnlySignatureChanged(byte[] before, byte[] after) {
     assertThat(header(after).slots()).isEqualTo(header(before).slots());
     assertThat(header(after).data()).isEqualTo(header(before).data());
-    assertThat(Envelopes.body(after)).isEqualTo(Envelopes.body(before));
+    assertThat(Envelopes.frames(after)).isEqualTo(Envelopes.frames(before));
+    assertThat(Envelopes.trailer(after)).isNotEqualTo(Envelopes.trailer(before));
     assertThat(header(after).signature()).isNotEqualTo(header(before).signature());
     assertThat(header(after).hdrMac()).isNotEqualTo(header(before).hdrMac());
   }
@@ -253,16 +259,28 @@ class ResignAttestMigrateTest {
     }
 
     @Test
-    void resign_calls_no_backend_for_a_new_key_and_does_not_read_the_body() {
+    void resign_calls_no_backend_for_a_new_key() {
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer());
       byte[] scripted = bulla.sealSigner("writer").build().seal(PLAINTEXT, CTX);
-      byte[] badBody = Envelopes.flip(scripted, scripted.length - 1);
       var resigner =
           builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
       int sealCalls = backend.newKwkCalls();
 
-      assertThatCode(() -> resigner.resign(badBody, CTX)).doesNotThrowAnyException();
+      assertThatCode(() -> resigner.resign(scripted, CTX)).doesNotThrowAnyException();
+      assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
+    }
+
+    @Test
+    void resign_reads_the_body_and_refuses_one_the_signature_does_not_cover() {
+      var backend = new ScriptedKeyWrapper();
+      var resigner =
+          builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
+      byte[] scripted = resigner.seal(PLAINTEXT, CTX);
+      byte[] badBody = Envelopes.flip(scripted, scripted.length - 1);
+      int sealCalls = backend.newKwkCalls();
+
+      assertGeneric(() -> resigner.resign(badBody, CTX));
       assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
     }
 
@@ -382,6 +400,15 @@ class ResignAttestMigrateTest {
             assertThat(entry.getParameters()).isNull();
             assertThat(entry.getThrown()).isNull();
           });
+    }
+
+    @Test
+    void attest_refuses_a_signed_body_shorter_than_its_signature() {
+      byte[] signed = attester.seal(PLAINTEXT, CTX);
+      byte[] tooShort = Envelopes.withBody(signed, new byte[100]);
+
+      assertGeneric(() -> attester.attest(tooShort, CTX, REASON));
+      assertThat(audit.records).isEmpty();
     }
 
     @Test
@@ -592,7 +619,7 @@ class ResignAttestMigrateTest {
 
       assertThat(kids(migrated)).containsExactly("a-kid", "k-kid");
       assertThat(header(migrated).data()).isEqualTo(header(unsigned).data());
-      assertThat(Envelopes.body(migrated)).isEqualTo(Envelopes.body(unsigned));
+      assertThat(Envelopes.frames(migrated)).isEqualTo(Envelopes.body(unsigned));
       Opened opened = kemReader.open(migrated, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));

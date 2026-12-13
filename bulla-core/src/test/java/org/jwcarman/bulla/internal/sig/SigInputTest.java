@@ -33,6 +33,7 @@ import org.jwcarman.bulla.internal.header.DataSection;
 class SigInputTest {
 
   private static final byte[] CTX = Hex.decode("010001000674656e616e74000461636d65");
+  private static final byte[] BODY = filled(32, 0x33);
 
   private static byte[] filled(int length, int value) {
     byte[] bytes = new byte[length];
@@ -49,7 +50,7 @@ class SigInputTest {
   }
 
   private static byte[] base() {
-    return SigInput.build("prod", "ML-DSA-65", "signer-1", baseData(), CTX);
+    return SigInput.build("prod", "ML-DSA-65", "signer-1", baseData(), CTX, BODY);
   }
 
   @Test
@@ -58,18 +59,21 @@ class SigInputTest {
         .isEqualTo(
             "0a62756c6c612f736967310470726f64094d4c2d4453412d3635087369676e65722d31010b414553"
                 + "2d3235362d47434d0001000011111111111111222222222222222222222222222222222222222222"
-                + "22222222222222222222220011010001000674656e616e74000461636d65");
+                + "22222222222222222222220011010001000674656e616e74000461636d65"
+                + "3333333333333333333333333333333333333333333333333333333333333333");
   }
 
   static Stream<Arguments> every_input_changes_the_output() {
     return Stream.of(
         argumentSet(
-            "deployment", SigInput.build("stage", "ML-DSA-65", "signer-1", baseData(), CTX)),
-        argumentSet("sigAlg", SigInput.build("prod", "ML-DSA-87", "signer-1", baseData(), CTX)),
-        argumentSet("sid", SigInput.build("prod", "ML-DSA-65", "signer-2", baseData(), CTX)),
+            "deployment", SigInput.build("stage", "ML-DSA-65", "signer-1", baseData(), CTX, BODY)),
+        argumentSet(
+            "sigAlg", SigInput.build("prod", "ML-DSA-87", "signer-1", baseData(), CTX, BODY)),
+        argumentSet("sid", SigInput.build("prod", "ML-DSA-65", "signer-2", baseData(), CTX, BODY)),
         argumentSet(
             "context",
-            SigInput.build("prod", "ML-DSA-65", "signer-1", baseData(), new byte[] {1, 0, 0})),
+            SigInput.build(
+                "prod", "ML-DSA-65", "signer-1", baseData(), new byte[] {1, 0, 0}, BODY)),
         argumentSet(
             "frameSize",
             SigInput.build(
@@ -77,7 +81,8 @@ class SigInputTest {
                 "ML-DSA-65",
                 "signer-1",
                 data(4096, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22)),
-                CTX)),
+                CTX,
+                BODY)),
         argumentSet(
             "enc",
             SigInput.build(
@@ -85,7 +90,8 @@ class SigInputTest {
                 "ML-DSA-65",
                 "signer-1",
                 data(65536, "ChaCha20-Poly1305", filled(7, 0x11), filled(32, 0x22)),
-                CTX)),
+                CTX,
+                BODY)),
         argumentSet(
             "noncePrefix",
             SigInput.build(
@@ -93,7 +99,8 @@ class SigInputTest {
                 "ML-DSA-65",
                 "signer-1",
                 data(65536, "AES-256-GCM", filled(7, 0x12), filled(32, 0x22)),
-                CTX)),
+                CTX,
+                BODY)),
         argumentSet(
             "commit",
             SigInput.build(
@@ -101,7 +108,11 @@ class SigInputTest {
                 "ML-DSA-65",
                 "signer-1",
                 data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x23)),
-                CTX)));
+                CTX,
+                BODY)),
+        argumentSet(
+            "bodyHash",
+            SigInput.build("prod", "ML-DSA-65", "signer-1", baseData(), CTX, filled(32, 0x34))));
   }
 
   @ParameterizedTest
@@ -113,5 +124,19 @@ class SigInputTest {
   @Test
   void the_same_inputs_give_the_same_bytes() {
     assertThat(base()).isEqualTo(base());
+  }
+
+  @Test
+  void a_prefix_built_once_completes_to_the_same_bytes() {
+    var input = new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX);
+
+    assertThat(input.withBodyHash(BODY)).isEqualTo(base());
+    assertThat(input.withBodyHash(BODY)).isEqualTo(base());
+  }
+
+  @Test
+  void to_string_shows_only_the_length() {
+    assertThat(new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX))
+        .hasToString("SigInput[110 bytes]");
   }
 }

@@ -94,6 +94,7 @@ final class Tampers {
     all.addAll(containers());
     all.addAll(configuration());
     all.addAll(signatures());
+    all.addAll(trailers());
     all.addAll(slots());
     all.addAll(forgedSlots());
     return all;
@@ -425,7 +426,7 @@ final class Tampers {
             Envelopes.withSignature(
                 signedEnvelope,
                 new SignatureSection.Present(
-                    "ML-DSA-44", present.sid(), present.sigSalt(), present.encSig()))),
+                    "ML-DSA-44", present.sid(), present.sigSalt(), present.encSigLength()))),
         attached(
             signed,
             "tamper-edited-sid",
@@ -433,19 +434,96 @@ final class Tampers {
             Envelopes.withSignature(
                 signedEnvelope,
                 new SignatureSection.Present(
-                    present.sigAlg(), "writer-sie", present.sigSalt(), present.encSig()))),
+                    present.sigAlg(), "writer-sie", present.sigSalt(), present.encSigLength()))),
         editedToConfiguredSid(signedEnvelope, present),
         attached(
             signed,
-            "tamper-enc-sig-too-long",
-            "encSig one byte longer than the ML-DSA-65 limit (maxSignatureLength + 16).",
-            Envelopes.withSignature(
-                signedEnvelope,
-                new SignatureSection.Present(
-                    present.sigAlg(),
-                    present.sid(),
-                    present.sigSalt(),
-                    Arrays.copyOf(present.encSig(), present.encSig().length + 1)))));
+            "tamper-enc-sig-length",
+            "encSigLength one more than ML-DSA-65's fixed length (2 + maxSignatureLength + 16),"
+                + " and one more trailer byte.",
+            Envelopes.withTrailer(
+                Envelopes.withSignature(
+                    signedEnvelope,
+                    new SignatureSection.Present(
+                        present.sigAlg(),
+                        present.sid(),
+                        present.sigSalt(),
+                        present.encSigLength() + 1)),
+                concat(Envelopes.trailer(signedEnvelope), new byte[1]))));
+  }
+
+  // ---------------------------------------------------------------- the signature trailer
+
+  /**
+   * The trailer after the final frame: attacker edits, and forgeries by a reader who knows the
+   * LOCAL key and so the data key.
+   */
+  private List<VectorFile> trailers() {
+    byte[] envelope = envelope(signed);
+    byte[] frames = Envelopes.frames(envelope);
+    byte[] trailer = Envelopes.trailer(envelope);
+    byte[] donor = envelope(donor(signed, "aes256gcm-local-signed-attached-donor"));
+    KeyConfig key = Vectors.keys(signed).getFirst();
+    byte[] sigPlain = Envelopes.sigPlain(envelope, key);
+    byte[] tooLong = sigPlain.clone();
+    tooLong[1] += 1;
+    byte[] shortened = sigPlain.clone();
+    shortened[1] -= 1;
+    byte[] plaintext = signed.hex("plaintext");
+    for (int i = 0; i < plaintext.length; i++) {
+      plaintext[i] ^= 0x5A;
+    }
+    return List.of(
+        attached(
+            signed,
+            "tamper-trailer-swapped",
+            "The trailer replaced by another envelope's, signed by the same signer.",
+            Envelopes.withTrailer(envelope, Envelopes.trailer(donor))),
+        attached(
+            signed,
+            "tamper-trailer-bit-flip",
+            "One bit of the trailer (encSig) flipped.",
+            Envelopes.withTrailer(envelope, Envelopes.flip(trailer, 0))),
+        attached(
+            signed,
+            "tamper-trailer-dropped",
+            "The trailer removed: the body ends with the final frame.",
+            Envelopes.withBody(envelope, frames)),
+        attached(
+            signed,
+            "tamper-trailer-truncate",
+            "The trailer's last byte removed: the final frame then ends one byte early.",
+            Envelopes.withTrailer(envelope, Arrays.copyOf(trailer, trailer.length - 1))),
+        attached(
+            signed,
+            "tamper-trailer-extended",
+            "One byte appended after the trailer: the final frame then takes its first byte.",
+            Envelopes.withTrailer(envelope, concat(trailer, new byte[1]))),
+        attached(
+            signed,
+            "tamper-trailer-sig-length-too-long",
+            "Forged: sigLength one more than maxSignatureLength, under a valid trailer tag.",
+            Envelopes.withSealedTrailer(envelope, key, tooLong)),
+        attached(
+            signed,
+            "tamper-trailer-nonzero-padding",
+            "Forged: sigLength one less than the signature, so its last byte is non-zero"
+                + " padding, under a valid trailer tag.",
+            Envelopes.withSealedTrailer(envelope, key, shortened)),
+        attached(
+            signed,
+            "tamper-reader-new-body",
+            "Forged: a reader re-seals another plaintext of the same length under the same data"
+                + " key, keeping the writer's header and trailer: every frame is valid, the"
+                + " signature is not.",
+            BodyForgery.reFrame(envelope, key, plaintext)),
+        attached(
+            signed,
+            "tamper-reader-tag-preserving",
+            "Forged: the first two ciphertext blocks of frame 0 changed so that its GCM tag stays"
+                + " valid (d and d * H): every frame authenticates, but the body hash, over the"
+                + " whole ciphertext, differs.",
+            BodyForgery.keepTags(envelope, key, false)));
   }
 
   /**
@@ -466,7 +544,7 @@ final class Tampers {
                     present.sigAlg(),
                     VectorCatalog.OTHER_SIGNER_SID,
                     present.sigSalt(),
-                    present.encSig())));
+                    present.encSigLength())));
     VectorCatalog.putSigner(
         edited, 2, "ML-DSA-65", VectorCatalog.OTHER_SIGNER_NAME, VectorCatalog.OTHER_SIGNER_SID);
     return edited;
@@ -740,7 +818,7 @@ final class Tampers {
         "unsigned-under-required",
         "edited-sig-alg",
         "edited-sid",
-        "enc-sig-too-long");
+        "enc-sig-length");
     stage(stages, "fields", "local-salt-33-bytes", "fields-unknown");
     stage(
         stages,
@@ -764,7 +842,16 @@ final class Tampers {
         "slot-removed",
         "slot-reordered");
     stage(stages, "commit", "commitment-two-headers-one-body");
-    stage(stages, "signature", "signature-other-deployment");
+    stage(
+        stages,
+        "signature",
+        "signature-other-deployment",
+        "trailer-swapped",
+        "trailer-bit-flip",
+        "trailer-sig-length-too-long",
+        "trailer-nonzero-padding",
+        "reader-new-body",
+        "reader-tag-preserving");
     stage(
         stages,
         "frames",
@@ -777,7 +864,10 @@ final class Tampers {
         "frame-zero-frames",
         "frame-short-tail",
         "frame-empty-final-after-frame-0",
-        "detached-splice");
+        "detached-splice",
+        "trailer-dropped",
+        "trailer-truncate",
+        "trailer-extended");
     return Map.copyOf(stages);
   }
 

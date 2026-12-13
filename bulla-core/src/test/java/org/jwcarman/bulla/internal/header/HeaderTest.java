@@ -131,8 +131,7 @@ class HeaderTest {
 
     @Test
     void a_different_signature_is_not_equal() {
-      SignatureSection signed =
-          new SignatureSection.Present("ML-DSA-65", "s", filled(32, 1), filled(4, 1));
+      SignatureSection signed = new SignatureSection.Present("ML-DSA-65", "s", filled(32, 1), 4);
       assertThat(base())
           .isNotEqualTo(header(1, data(), List.of(slot("LOCAL", "k")), signed, filled(32, 7)));
     }

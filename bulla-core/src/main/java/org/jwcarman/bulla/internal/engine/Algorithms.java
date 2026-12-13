@@ -58,14 +58,14 @@ import org.jwcarman.bulla.wrappers.MlKemKeyWrapper;
  * <p>Ids use {@code [A-Za-z0-9._+-]}, 1 to 64 bytes, and are unique across the three kinds; an id
  * differing only by case from another is refused. An add-on cipher's lengths must be in range (key
  * 32 to 64, nonce 12 to 32, tag 16 to 32) and an add-on scheme's maximum signature length 1 to
- * 65519.
+ * 65517.
  *
  * <p>Immutable once built, so the open path never loads anything.
  */
 public final class Algorithms {
 
   private static final Pattern ID = Pattern.compile("[A-Za-z0-9._+-]{1,64}");
-  private static final int MAX_SIGNATURE_LENGTH = 65519;
+  private static final int MAX_SIGNATURE_LENGTH = 65517;
   private static final Map<String, String> OPTIONAL_MODULES =
       Map.of("AWS-KMS", "bulla-aws-kms", "OPENBAO-TRANSIT", "bulla-openbao");
 

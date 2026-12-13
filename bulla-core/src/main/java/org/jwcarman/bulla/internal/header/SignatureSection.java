@@ -24,11 +24,17 @@ public sealed interface SignatureSection permits SignatureSection.Absent, Signat
   /** No signature. */
   record Absent() implements SignatureSection {}
 
-  /** A signature: algorithm, signer id, per-signature salt and the encrypted signature. */
-  record Present(String sigAlg, String sid, byte[] sigSalt, byte[] encSig)
+  /**
+   * A signature: algorithm, signer id, per-signature salt and the length of the encrypted
+   * signature, which follows the final frame (spec section 9).
+   */
+  record Present(String sigAlg, String sid, byte[] sigSalt, int encSigLength)
       implements SignatureSection {
 
     static final int SALT_LENGTH = 32;
+
+    /** The largest {@code encSigLength}, the {@code u16} maximum. */
+    public static final int MAX_ENC_SIG_LENGTH = 65535;
 
     public Present {
       Objects.requireNonNull(sigAlg);
@@ -36,8 +42,10 @@ public sealed interface SignatureSection permits SignatureSection.Absent, Signat
       if (sigSalt.length != SALT_LENGTH) {
         throw new IllegalArgumentException("sigSalt must be 32 bytes");
       }
+      if (encSigLength < 0 || encSigLength > MAX_ENC_SIG_LENGTH) {
+        throw new IllegalArgumentException("encSigLength must fit a u16");
+      }
       sigSalt = sigSalt.clone();
-      encSig = encSig.clone();
     }
 
     @Override
@@ -46,27 +54,22 @@ public sealed interface SignatureSection permits SignatureSection.Absent, Signat
     }
 
     @Override
-    public byte[] encSig() {
-      return encSig.clone();
-    }
-
-    @Override
     public boolean equals(Object other) {
-      return other instanceof Present(String otherAlg, String otherSid, byte[] salt, byte[] sig)
-          && sigAlg.equals(otherAlg)
-          && sid.equals(otherSid)
-          && Arrays.equals(sigSalt, salt)
-          && Arrays.equals(encSig, sig);
+      return other instanceof Present that
+          && sigAlg.equals(that.sigAlg)
+          && sid.equals(that.sid)
+          && Arrays.equals(sigSalt, that.sigSalt)
+          && encSigLength == that.encSigLength;
     }
 
     @Override
     public int hashCode() {
-      return Objects.hash(sigAlg, sid, Arrays.hashCode(sigSalt), Arrays.hashCode(encSig));
+      return Objects.hash(sigAlg, sid, Arrays.hashCode(sigSalt), encSigLength);
     }
 
     @Override
     public String toString() {
-      return "Present[sigAlg=" + sigAlg + ", sid=" + sid + ", encSig=" + encSig.length + " bytes]";
+      return "Present[sigAlg=" + sigAlg + ", sid=" + sid + ", encSig=" + encSigLength + " bytes]";
     }
   }
 }

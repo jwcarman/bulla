@@ -24,18 +24,20 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.internal.header.SignatureSection.Absent;
 import org.jwcarman.bulla.internal.header.SignatureSection.Present;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SignatureSectionTest {
 
-  private static Present present(String alg, String sid, byte[] salt, byte[] sig) {
-    return new Present(alg, sid, salt, sig);
+  private static Present present(String alg, String sid, byte[] salt, int encSigLength) {
+    return new Present(alg, sid, salt, encSigLength);
   }
 
   private static Present base() {
-    return present("ML-DSA-65", "s1", filled(32, 1), filled(4, 2));
+    return present("ML-DSA-65", "s1", filled(32, 1), 4);
   }
 
   @Nested
@@ -44,24 +46,37 @@ class SignatureSectionTest {
     @Test
     void null_alg_is_refused() {
       byte[] salt = filled(32, 1);
-      byte[] sig = filled(4, 2);
-      assertThatNullPointerException().isThrownBy(() -> present(null, "s1", salt, sig));
+      assertThatNullPointerException().isThrownBy(() -> present(null, "s1", salt, 4));
     }
 
     @Test
     void null_sid_is_refused() {
       byte[] salt = filled(32, 1);
-      byte[] sig = filled(4, 2);
-      assertThatNullPointerException().isThrownBy(() -> present("ML-DSA-65", null, salt, sig));
+      assertThatNullPointerException().isThrownBy(() -> present("ML-DSA-65", null, salt, 4));
     }
 
     @Test
     void wrong_length_salt_is_refused() {
       byte[] salt = filled(31, 1);
-      byte[] sig = filled(4, 2);
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> present("ML-DSA-65", "s1", salt, sig))
+          .isThrownBy(() -> present("ML-DSA-65", "s1", salt, 4))
           .withMessage("sigSalt must be 32 bytes");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 65536})
+    void an_enc_sig_length_outside_a_u16_is_refused(int length) {
+      byte[] salt = filled(32, 1);
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> present("ML-DSA-65", "s1", salt, length))
+          .withMessage("encSigLength must fit a u16");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 65535})
+    void an_enc_sig_length_at_either_u16_bound_is_kept(int length) {
+      assertThat(present("ML-DSA-65", "s1", filled(32, 1), length).encSigLength())
+          .isEqualTo(length);
     }
   }
 
@@ -69,27 +84,22 @@ class SignatureSectionTest {
   class Defensive_copies {
 
     @Test
-    void accessors_return_copies() {
+    void the_salt_accessor_returns_a_copy() {
       Present present = base();
 
       present.sigSalt()[0] = 99;
-      present.encSig()[0] = 99;
 
       assertThat(present.sigSalt()).isEqualTo(filled(32, 1));
-      assertThat(present.encSig()).isEqualTo(filled(4, 2));
     }
 
     @Test
-    void constructor_copies_its_inputs() {
+    void constructor_copies_the_salt() {
       byte[] salt = filled(32, 1);
-      byte[] sig = filled(4, 2);
-      Present present = present("ML-DSA-65", "s1", salt, sig);
+      Present present = present("ML-DSA-65", "s1", salt, 4);
 
       salt[0] = 99;
-      sig[0] = 99;
 
       assertThat(present.sigSalt()).isEqualTo(filled(32, 1));
-      assertThat(present.encSig()).isEqualTo(filled(4, 2));
     }
   }
 
@@ -103,22 +113,22 @@ class SignatureSectionTest {
 
     @Test
     void a_different_alg_is_not_equal() {
-      assertThat(base()).isNotEqualTo(present("X", "s1", filled(32, 1), filled(4, 2)));
+      assertThat(base()).isNotEqualTo(present("X", "s1", filled(32, 1), 4));
     }
 
     @Test
     void a_different_sid_is_not_equal() {
-      assertThat(base()).isNotEqualTo(present("ML-DSA-65", "s2", filled(32, 1), filled(4, 2)));
+      assertThat(base()).isNotEqualTo(present("ML-DSA-65", "s2", filled(32, 1), 4));
     }
 
     @Test
     void a_different_salt_is_not_equal() {
-      assertThat(base()).isNotEqualTo(present("ML-DSA-65", "s1", filled(32, 9), filled(4, 2)));
+      assertThat(base()).isNotEqualTo(present("ML-DSA-65", "s1", filled(32, 9), 4));
     }
 
     @Test
-    void a_different_signature_is_not_equal() {
-      assertThat(base()).isNotEqualTo(present("ML-DSA-65", "s1", filled(32, 1), filled(4, 9)));
+    void a_different_signature_length_is_not_equal() {
+      assertThat(base()).isNotEqualTo(present("ML-DSA-65", "s1", filled(32, 1), 5));
     }
 
     @Test

@@ -47,6 +47,15 @@ public final class Sha256 {
     return digest.digest();
   }
 
+  /**
+   * Returns a fresh SHA-256 digest for incremental hashing.
+   *
+   * @throws BullaConfigurationException if no provider offers SHA-256
+   */
+  public static MessageDigest newDigest() {
+    return messageDigest();
+  }
+
   private static MessageDigest messageDigest() {
     return Jce.lookup("MessageDigest", ALGORITHM, () -> MessageDigest.getInstance(ALGORITHM));
   }

@@ -91,12 +91,12 @@ public final class Bulla {
   }
 
   /**
-   * Opens and fully verifies an envelope: header, context, commitment, signature policy and every
-   * frame are checked before anything is returned.
+   * Opens and fully verifies an envelope: header, context, commitment, every frame, the writer
+   * signature over them and signature policy are checked before anything is returned.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
-   * @return the plaintext with who wrote it, which key opened it and whether it is stale
+   * @return the plaintext with its verified writer, which key opened it and whether it is stale
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if every usable slot failed and the last one tried was
@@ -130,12 +130,15 @@ public final class Bulla {
   /**
    * Seals a value of any size as it is written. Every key service call happens here, before the
    * stream is returned; nothing reaches {@code target} until the first frame is sealed. The
-   * envelope is the same as {@link #seal} would produce for the bytes written.
+   * envelope is the same as {@link #seal} would produce for the bytes written. A writer signature
+   * covers every frame, so it is made on {@link OutputStream#close()} and written after the final
+   * frame; a seal signer whose scheme misbehaves makes {@code close()} throw {@link
+   * IllegalStateException}.
    *
    * <p>The returned stream holds the frame key and <strong>must be closed</strong>, even when
-   * sealing is abandoned: closing writes the final frame, closes {@code target} and wipes the key.
-   * An envelope whose stream was never closed has no final frame and will not open, and an
-   * abandoned stream keeps the key in memory until it is garbage collected.
+   * sealing is abandoned: closing writes the final frame and any signature, closes {@code target}
+   * and wipes the keys. An envelope whose stream was never closed has no final frame and will not
+   * open, and an abandoned stream keeps the key in memory until it is garbage collected.
    *
    * <pre>{@code
    * try (OutputStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
@@ -184,7 +187,7 @@ public final class Bulla {
    * @param header the detached header
    * @param body the detached body
    * @param ctx the context it was sealed with
-   * @return the plaintext with who wrote it, which key opened it and whether it is stale
+   * @return the plaintext with its verified writer, which key opened it and whether it is stale
    * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope,
    *     or a wrong context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
@@ -198,14 +201,18 @@ public final class Bulla {
   }
 
   /**
-   * Opens an envelope of any size as it is read. The header (context, key commitment, signature
-   * policy) is verified before this returns, so no byte is released from an unauthentic header. The
-   * plaintext is then released frame by frame, each frame only after it authenticates.
+   * Opens an envelope of any size as it is read. The header (context, key commitment, the signer
+   * allowlist, and the refusal of an unsigned envelope a key requires to be signed) is verified
+   * before this returns, so no byte is released from an unauthentic header. The plaintext is then
+   * released frame by frame, each frame only after it authenticates. In a signed envelope the
+   * writer signature covers every frame and comes after the last one: the final frame's plaintext,
+   * and the end of the stream, are released only after it verifies.
    *
-   * <p><strong>Truncation is only detected at the end.</strong> A stream cut at a frame boundary,
-   * or with bytes after the last frame, fails only on the read that reaches the end, with {@link
-   * EnvelopeOpenException} thrown from {@code read}. Do not act on partial output; use {@link
-   * #openVerified} for anything that fits in memory.
+   * <p><strong>Truncation and the signature are only checked at the end.</strong> A stream cut at a
+   * frame boundary, with bytes after the last frame, or whose body the signature does not cover,
+   * fails only on the read that reaches the end, with {@link EnvelopeOpenException} thrown from
+   * {@code read}. Every frame but the last may be released before then. Do not act on partial
+   * output; use {@link #openVerified} for anything that fits in memory.
    *
    * <p>The returned stream holds the frame key and <strong>must be closed</strong>, also when
    * reading stops early; closing wipes the key and closes {@code source}. An abandoned stream keeps
@@ -222,8 +229,8 @@ public final class Bulla {
    * @param ctx the context it was sealed with
    * @return the plaintext stream
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused header, or a wrong
-   *     context; it carries no detail. Reads throw it for any bad frame, truncation or trailing
-   *     bytes
+   *     context; it carries no detail. Reads throw it for any bad frame, truncation, trailing bytes
+   *     or bad signature
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws UncheckedIOException if reading the header fails
@@ -305,15 +312,18 @@ public final class Bulla {
   /**
    * Moves an envelope onto the current sealing keys without touching the data. The header is
    * authenticated first exactly as on open (slot unwrap, header MAC under {@code ctx}, key
-   * commitment, signature and signature policy), then the slots are rebuilt: a fresh slot for every
-   * sealing key, in order, each with a new key-wrapping key; then, unless {@link
+   * commitment, the signer allowlist and signature policy), then the slots are rebuilt: a fresh
+   * slot for every sealing key, in order, each with a new key-wrapping key; then, unless {@link
    * Slots#DROP_FOREIGN} is given, the slots for keys not configured here, unchanged and in their
    * original order. Slots for other configured keys, decrypt-only keys and forbidden keys are
    * dropped. The data key, the data section, the body and the signature section are kept byte for
-   * byte, so a signature stays valid; only the header MAC is recomputed.
+   * byte, so a signature, which covers the body but not the slots, stays valid; only the header MAC
+   * is recomputed.
    *
-   * <p>The body is not read unless {@link Verify#BODY} is given, in which case every frame is
-   * authenticated before anything is rewrapped.
+   * <p>The body is not read unless {@link Verify#BODY} is given, in which case every frame, and the
+   * signature over them, is verified before anything is rewrapped. Without it a signature is
+   * carried over without being verified; it is never recreated, so a body it does not cover still
+   * fails wherever the result is opened.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
@@ -402,11 +412,12 @@ public final class Bulla {
   /**
    * Re-contexts an envelope: binds it to {@code newCtx} instead of {@code oldCtx}, for example
    * after a record's id changes. The header is authenticated under {@code oldCtx} exactly as on
-   * open (including signature policy), but the body is not read. Every slot, the data key, the data
-   * section and the body are kept byte for byte; the header MAC is recomputed under {@code newCtx}.
-   * The context is signed, so a signed envelope is re-signed over {@code newCtx} by the current
-   * seal signer, with a fresh signature salt; the new signature names this service's signer. An
-   * unsigned envelope stays unsigned.
+   * open (including signature policy). Every slot, the data key, the data section and the frames
+   * are kept byte for byte; the header MAC is recomputed under {@code newCtx}. The context is
+   * signed, so a signed envelope's body is read and its existing signature verified over it, then
+   * it is re-signed over {@code newCtx} and the same frames by the current seal signer, with a
+   * fresh signature salt; the new signature names this service's signer. An unsigned envelope stays
+   * unsigned, and its body is not read.
    *
    * @param envelope the envelope
    * @param oldCtx the context it was sealed with
@@ -478,9 +489,10 @@ public final class Bulla {
   /**
    * Re-signs an envelope with the current seal signer, for a <strong>planned</strong> rotation of
    * the signer or the signature algorithm. The header is authenticated first exactly as on open, so
-   * the existing signature must verify under a trusted, non-forbidden signer; the body is not read.
-   * Every slot, the data section and the body are kept byte for byte and no key service is called:
-   * only the signature (with a fresh salt) and the header MAC change.
+   * the signer must be trusted and not forbidden; then the body is read and the existing signature
+   * must verify over it. Every slot, the data section and the frames are kept byte for byte and no
+   * key service is called: only the signature (with a fresh salt, over the same frames) and the
+   * header MAC change.
    *
    * <p>This cannot recover from a compromised signer, whose forgeries it would re-sign too: forbid
    * that signer and {@link #attest} what you can vouch for instead.
@@ -489,7 +501,8 @@ public final class Bulla {
    * @param ctx the context it was sealed with
    * @return the re-signed envelope
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, including an
-   *     untrusted, forbidden or invalid signature, or a wrong context; it carries no detail
+   *     untrusted, forbidden or invalid signature, a body the signature does not cover, or a wrong
+   *     context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned (use
@@ -515,8 +528,9 @@ public final class Bulla {
    *
    * <p>It runs an attest-open first: every check of an open (allowlist, slot unwrap, header MAC
    * under {@code ctx}, key commitment and every frame) except signature policy, the thing being
-   * replaced. Every slot, the data section and the body are kept byte for byte. On success one
-   * {@code INFO} record is logged on the {@code org.jwcarman.bulla.audit} logger:
+   * replaced. Every slot, the data section and the frames are kept byte for byte, and a new
+   * signature over them replaces any old one. On success one {@code INFO} record is logged on the
+   * {@code org.jwcarman.bulla.audit} logger:
    *
    * <pre>
    * attest sid=&lt;sid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
@@ -555,9 +569,9 @@ public final class Bulla {
    * <p>After the attest-open, the slots are rebuilt as {@link #rewrap(byte[], Context)} would, with
    * {@code targetKeyName} added to the sealing keys for this call: a fresh slot for each sealing
    * key and then the target, followed by the slots for keys not configured here, unchanged. The
-   * envelope is signed by the current seal signer, the data section and the body are kept byte for
-   * byte, and one audit record is logged, as for {@link #attest}. The data cipher is not changed:
-   * reencrypt the result if it is stale for its cipher.
+   * envelope is signed by the current seal signer, the data section and the frames are kept byte
+   * for byte, and one audit record is logged, as for {@link #attest}. The data cipher is not
+   * changed: reencrypt the result if it is stale for its cipher.
    *
    * <p>The target should already be in the sealing keys. One that is not is reported stale and
    * dropped again by the next ordinary rewrap; add it to the sealing keys first, then migrate.

@@ -136,15 +136,18 @@ class FramesTest {
   @Nested
   class Body_length_bound {
 
-    @ParameterizedTest(name = "{0} plaintext bytes allow a {1}-byte body")
+    @ParameterizedTest(name = "{0} plaintext bytes and a {1}-byte trailer allow a {2}-byte body")
     @CsvSource({
-      "0, 16", // an empty value is one empty frame
-      "8192, 8224", // whole frames: one tag each
-      "8193, 8241", // a partial frame: one more tag
-      "9223372036854775807, 2147483639" // never beyond the largest array
+      "0, 0, 16", // an empty value is one empty frame
+      "8192, 0, 8224", // whole frames: one tag each
+      "8193, 0, 8241", // a partial frame: one more tag
+      "8193, 3327, 11568", // and the trailer after the frames
+      "9223372036854775807, 0, 2147483639", // never beyond the largest array
+      "9223372036854775807, 3327, 2147483639"
     })
-    void the_bound_is_the_plaintext_plus_one_tag_per_frame(long maxPlaintext, long expected) {
-      assertThat(FrameOpener.maxBodyLength(P, maxPlaintext)).isEqualTo(expected);
+    void the_bound_is_the_plaintext_plus_one_tag_per_frame_plus_the_trailer(
+        long maxPlaintext, int trailer, long expected) {
+      assertThat(FrameOpener.maxBodyLength(P, maxPlaintext, trailer)).isEqualTo(expected);
     }
   }
 

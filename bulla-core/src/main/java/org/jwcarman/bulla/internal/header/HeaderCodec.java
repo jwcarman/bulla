@@ -44,7 +44,6 @@ public final class HeaderCodec {
   /** The bytes16 maximum: room for a FrodoKEM-1344 ciphertext (21696 bytes) in one field. */
   private static final int MAX_FIELD_VALUE = 65535;
 
-  private static final int MAX_ENC_SIG = 65535;
   private static final int EK_LENGTH = 48;
 
   private HeaderCodec() {}
@@ -87,7 +86,7 @@ public final class HeaderCodec {
               .str8(present.sigAlg())
               .str8(present.sid())
               .raw(present.sigSalt())
-              .bytes16(present.encSig());
+              .u16(present.encSigLength());
     }
     return writer.toByteArray();
   }
@@ -156,8 +155,8 @@ public final class HeaderCodec {
     String sigAlg = reader.ascii8();
     String sid = reader.str8();
     byte[] sigSalt = reader.raw(SignatureSection.Present.SALT_LENGTH);
-    byte[] encSig = reader.bytes16(MAX_ENC_SIG);
-    return new SignatureSection.Present(sigAlg, sid, sigSalt, encSig);
+    int encSigLength = reader.u16();
+    return new SignatureSection.Present(sigAlg, sid, sigSalt, encSigLength);
   }
 
   private static boolean noSlotWithSameIdentity(List<Slot> slots, Slot candidate) {

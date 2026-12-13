@@ -78,8 +78,7 @@ class HeaderViewTest {
                 List.of(new Field("ct", filled(1568, 0x5A))),
                 filled(48, 3)),
             new Slot("LOCAL-HKDF-SHA256", "a-kid", Optional.empty(), List.of(), filled(48, 4)));
-    var signature =
-        new SignatureSection.Present("FUTURE-SIG", "dr-sid", filled(32, 5), filled(100, 6));
+    var signature = new SignatureSection.Present("FUTURE-SIG", "dr-sid", filled(32, 5), 100);
     return new Header(1, data, slots, signature, filled(32, 7));
   }
 
@@ -317,7 +316,7 @@ class HeaderViewTest {
       var data = new DataSection(1, "ENC\u001B[2J", 4096, filled(7, 1), filled(32, 2));
       var slot =
           new Slot("ALG\r\n", KID, Optional.of("v\\1\uDB40\uDC01"), List.of(), filled(48, 3));
-      var signature = new SignatureSection.Present("SIG\u0000", SID, filled(32, 5), filled(100, 6));
+      var signature = new SignatureSection.Present("SIG\u0000", SID, filled(32, 5), 100);
       var header = new Header(1, data, List.of(slot), signature, filled(32, 7));
       return Containers.attached(HeaderCodec.encode(header), new byte[0]);
     }

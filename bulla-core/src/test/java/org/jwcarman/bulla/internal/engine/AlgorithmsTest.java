@@ -523,7 +523,7 @@ class AlgorithmsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 65520})
+    @ValueSource(ints = {0, 65518})
     void a_maximum_signature_length_out_of_range_is_refused(int length) {
       var catalog =
           new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("TOY", length)));
@@ -532,12 +532,12 @@ class AlgorithmsTest {
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "signature scheme TOY (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65519 bytes")
+              "signature scheme TOY (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65517 bytes")
           .hasNoCause();
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 65519})
+    @ValueSource(ints = {1, 65517})
     void a_maximum_signature_length_in_range_is_accepted(int length) {
       var catalog =
           new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("TOY", length)));

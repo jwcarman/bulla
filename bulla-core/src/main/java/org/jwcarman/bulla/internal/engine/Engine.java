@@ -50,11 +50,14 @@ import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.engine.Unwrapped.PendingSignature;
 import org.jwcarman.bulla.internal.frame.FrameOpener;
 import org.jwcarman.bulla.internal.frame.FrameParams;
 import org.jwcarman.bulla.internal.frame.FrameSealer;
 import org.jwcarman.bulla.internal.frame.FramingInputStream;
 import org.jwcarman.bulla.internal.frame.FramingOutputStream;
+import org.jwcarman.bulla.internal.frame.TrailerOpener;
+import org.jwcarman.bulla.internal.frame.TrailerSealer;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Field;
@@ -68,38 +71,46 @@ import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
 import org.jwcarman.bulla.internal.sig.SigInput;
 import org.jwcarman.bulla.internal.sig.SignatureBox;
+import org.jwcarman.bulla.internal.sig.SignatureTrailer;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
+import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
  * Seals and opens envelopes, attached or detached, in memory or streamed, owning the order of
  * operations of spec section 6.4.
  *
- * <p>Seal: generate the DEK and nonce prefix; derive {@code encKey} and {@code commit}; sign if a
- * signer is configured; for each sealing key build {@code slotId}, call {@code newKwk(bindHash)},
- * build {@code slotAAD} from the returned key version and fields, wrap; serialize the header;
- * compute {@code hdrMac}; seal the frames.
+ * <p>Seal: generate the DEK and nonce prefix; derive {@code encKey} and {@code commit}; if a signer
+ * is configured draw the signature salt (the header holds it and {@code encSigLength}); for each
+ * sealing key build {@code slotId}, call {@code newKwk(bindHash)}, build {@code slotAAD} from the
+ * returned key version and fields, wrap; serialize the header; compute {@code hdrMac}; seal the
+ * frames, hashing each; then sign over the header data, the context and the body hash, and append
+ * the encrypted signature as the trailer.
  *
  * <p>Open: parse with limits; look up the cipher among the enabled ones; select a slot ({@code
  * recoverKwk}, unwrap); verify {@code hdrMac} with the caller's context; check {@code commit};
- * decrypt and verify the signature and apply signature policy; open the frames. No data cipher or
- * signature scheme code runs before the header MAC verifies: the cipher's lengths were read at
- * startup. Every failure is a bare {@link EnvelopeOpenException}, except that slot selection may
- * surface {@link KeyServiceUnavailableException} or {@link KeyUnusableException} when no slot
- * failed generically.
+ * refuse an unsigned envelope its key requires to be signed; open the frames, hashing each; at the
+ * end of the body decrypt the trailer and verify the signature over the header data, the context
+ * and the body hash. No data cipher or signature scheme code runs before the header MAC verifies:
+ * the cipher's lengths were read at startup. Every failure is a bare {@link EnvelopeOpenException},
+ * except that slot selection may surface {@link KeyServiceUnavailableException} or {@link
+ * KeyUnusableException} when no slot failed generically.
  *
  * <p>Every open path, streamed or not, authenticates the whole header before any frame is read: a
- * stream is returned only after the header MAC, commitment and signature policy pass, and holds no
- * secret but the frame key, which it owns and wipes on close.
+ * stream is returned only after the header MAC, commitment and the signer allowlist pass, and holds
+ * no secret but the frame key and, for a signed envelope, the signature box key, which it owns and
+ * wipes on close. It releases the final frame only after the signature over every frame verifies.
  *
  * <p>Rewrap, re-context, reencrypt and resign authenticate exactly as open does before they change
  * anything: no backend is asked for a new key-wrapping key, and nothing is signed, until the header
- * MAC, commitment and signature policy have passed. Attest and migrate run an attest-open instead:
- * every check of an open, every frame included, except signature policy, which they replace. Their
- * own refusals (an operator error, not an open failure) are {@link IllegalStateException}s, raised
- * only after authentication when they depend on the envelope. Attest and migrate also refuse bad
+ * MAC, commitment and signature policy have passed. Re-signing (resign, the re-context of a signed
+ * envelope) and reencrypt also verify the existing signature over the body first; rewrap carries it
+ * over unread unless asked to verify the body. Attest and migrate run an attest-open instead: every
+ * check of an open, every frame included, except signature policy, which they replace. Their own
+ * refusals (an operator error, not an open failure) are {@link IllegalStateException}s, raised only
+ * after authentication when they depend on the envelope. Attest and migrate also refuse bad
  * arguments (a blank or multi-line reason, a migration target that is unknown, decrypt-only or
  * forbidden) with {@link IllegalArgumentException}s, before anything is parsed or any backend is
  * called.
@@ -119,7 +130,7 @@ public final class Engine {
   private static final int NONCE_PREFIX_LENGTH = 7;
   private static final int MAC_LENGTH = 32;
   private static final int EK_LENGTH = 48;
-  private static final int BOX_TAG_LENGTH = 16;
+  private static final int SIG_SALT_LENGTH = 32;
   private static final int MAX_SLOTS = 8;
   private static final int DRAIN_CHUNK = 8192;
   private static final byte[] NO_BYTES = new byte[0];
@@ -167,9 +178,11 @@ public final class Engine {
     return sealWith(
         ctx,
         signing,
-        (headerBytes, params) -> {
-          try (params) {
-            return Containers.attached(headerBytes, FrameSealer.sealAll(params, plaintext));
+        (headerBytes, params, trailer) -> {
+          try (params;
+              trailer) {
+            return Containers.attached(
+                headerBytes, FrameSealer.sealAll(params, plaintext, trailer));
           }
         });
   }
@@ -187,11 +200,13 @@ public final class Engine {
     return sealWith(
         ctx,
         this::sign,
-        (headerBytes, params) -> {
-          try (params) {
+        (headerBytes, params, trailer) -> {
+          try (params;
+              trailer) {
             return new Detached(
                 Containers.detachedHeader(headerBytes),
-                Containers.detachedBody(DATA_VERSION, FrameSealer.sealAll(params, plaintext)));
+                Containers.detachedBody(
+                    DATA_VERSION, FrameSealer.sealAll(params, plaintext, trailer)));
           }
         });
   }
@@ -215,8 +230,8 @@ public final class Engine {
             sealWith(
                 ctx,
                 this::sign,
-                (headerBytes, params) ->
-                    framing(target, params, Containers.attached(headerBytes, NO_BYTES))));
+                (headerBytes, params, trailer) ->
+                    framing(target, params, Containers.attached(headerBytes, NO_BYTES), trailer)));
   }
 
   /**
@@ -237,10 +252,14 @@ public final class Engine {
             sealWith(
                 ctx,
                 this::sign,
-                (headerBytes, params) ->
+                (headerBytes, params, trailer) ->
                     new DetachedSealing(
                         Containers.detachedHeader(headerBytes),
-                        framing(bodyTarget, params, Containers.detachedBodyPrefix(DATA_VERSION)))));
+                        framing(
+                            bodyTarget,
+                            params,
+                            Containers.detachedBodyPrefix(DATA_VERSION),
+                            trailer))));
   }
 
   /**
@@ -299,7 +318,7 @@ public final class Engine {
         () -> {
           Parsed parsed = Containers.parseHeaderPrefix(source);
           require(parsed, Form.ATTACHED);
-          return framing(source, frameParams(parsed, ctx));
+          return framing(source, bodyKeys(parsed, ctx));
         });
   }
 
@@ -321,19 +340,24 @@ public final class Engine {
           Parsed parsedHeader = Containers.parse(header);
           require(parsedHeader, Form.DETACHED_HEADER);
           requireBodyOf(parsedHeader, Containers.parseHeaderPrefix(body));
-          return framing(body, frameParams(parsedHeader, ctx));
+          return framing(body, bodyKeys(parsedHeader, ctx));
         });
   }
 
-  /** Builds an opening stream that owns {@code params}, wiping them if it cannot be built. */
-  private static InputStream framing(InputStream source, FrameParams params) {
-    return Handoff.closingOnFailure(params, () -> new FramingInputStream(source, params));
+  /** Builds an opening stream that owns {@code keys}, wiping them if it cannot be built. */
+  private static InputStream framing(InputStream source, BodyKeys keys) {
+    return Handoff.closingOnFailure(
+        keys, () -> new FramingInputStream(source, keys.params(), keys.trailer()));
   }
 
-  /** Builds a sealing stream that owns {@code params}, wiping them if it cannot be built. */
-  private static OutputStream framing(OutputStream target, FrameParams params, byte[] preamble) {
+  /**
+   * Builds a sealing stream that owns {@code params} and {@code trailer}, wiping {@code params} if
+   * it cannot be built ({@link #sealWith} wipes the trailer).
+   */
+  private static OutputStream framing(
+      OutputStream target, FrameParams params, byte[] preamble, TrailerSealer trailer) {
     return Handoff.closingOnFailure(
-        params, () -> new FramingOutputStream(target, params, preamble));
+        params, () -> new FramingOutputStream(target, params, preamble, trailer));
   }
 
   /**
@@ -352,9 +376,11 @@ public final class Engine {
   public byte[] openVerified(InputStream source, Context ctx, long maxBytes) {
     Parsed parsed = Containers.parseHeaderPrefix(source);
     require(parsed, Form.ATTACHED);
-    try (FrameParams params = frameParams(parsed, ctx)) {
-      byte[] body = readBody(source, FrameOpener.maxBodyLength(params, maxBytes));
-      return FrameOpener.openAll(params, body, maxBytes);
+    try (BodyKeys keys = bodyKeys(parsed, ctx)) {
+      byte[] body =
+          readBody(
+              source, FrameOpener.maxBodyLength(keys.params(), maxBytes, keys.trailer().length()));
+      return FrameOpener.openAll(keys.params(), body, maxBytes, keys.trailer());
     }
   }
 
@@ -379,10 +405,10 @@ public final class Engine {
     policy.requireSealing();
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
-    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
     byte[] header =
-        rewrapped(parsed, ctx, Choices.of(options), unwrapped -> verifyFrames(unwrapped, frames));
-    return Containers.attached(header, frames);
+        rewrapped(parsed, ctx, Choices.of(options), unwrapped -> verifyBody(unwrapped, body));
+    return Containers.attached(header, body);
   }
 
   /**
@@ -470,7 +496,9 @@ public final class Engine {
   /**
    * Authenticates an attached envelope under {@code authCtx}, then reseals its header under {@code
    * newCtx} with every slot and the data section unchanged and the signature section that {@code
-   * signingFor} decides, which may refuse. Only the header changes; the body is kept as it is.
+   * signingFor} decides, which may refuse. A signed envelope's whole body is verified first, its
+   * signature over the frames included; then the frames are kept as they are and only the signature
+   * after them is replaced.
    */
   private byte[] resealed(
       byte[] envelope,
@@ -479,20 +507,59 @@ public final class Engine {
       Function<SignatureSection, Signing> signingFor) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
-    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
     byte[] ctxBytes = newCtx.encoded();
     try (Unwrapped unwrapped = authenticate(parsed, authCtx)) {
       Header header = unwrapped.header();
-      DataSection data = header.data();
       Signing signing = signingFor.apply(header.signature());
-      byte[] headerBytes =
-          withDataKey(
-              unwrapped,
-              (dek, keys) ->
-                  sealHeader(
-                      keys, data, header.slots(), signing.sign(dek, data, ctxBytes), ctxBytes));
-      return Containers.attached(headerBytes, frames);
+      if (unwrapped.signature().isPresent()) {
+        verifyBody(unwrapped, body);
+      }
+      byte[] frames = framesOf(header, body);
+      return withDataKey(
+          unwrapped,
+          (dek, keys) ->
+              sealed(
+                  keys,
+                  header.data(),
+                  header.slots(),
+                  signing.sign(dek, header.data(), ctxBytes),
+                  ctxBytes,
+                  frames));
     }
+  }
+
+  /**
+   * Builds an attached envelope from the parts of a header and the frames: the header with {@code
+   * footer}'s signature section and a new MAC, then the frames and {@code footer}'s trailer over
+   * them. Closes the footer.
+   */
+  private static byte[] sealed(
+      DataKeys keys,
+      DataSection data,
+      List<Slot> slots,
+      Footer footer,
+      byte[] ctxBytes,
+      byte[] frames) {
+    try (TrailerSealer trailer = footer.trailer()) {
+      byte[] headerBytes = sealHeader(keys, data, slots, footer.section(), ctxBytes);
+      return Containers.attached(headerBytes, FrameSealer.withTrailer(frames, trailer));
+    }
+  }
+
+  /**
+   * Returns the frames of a body: all of it when unsigned, all but the {@code encSigLength} bytes
+   * of the signature after them when signed.
+   *
+   * @throws EnvelopeOpenException if the body is shorter than the signature
+   */
+  private static byte[] framesOf(Header header, byte[] body) {
+    int trailer =
+        header.signature() instanceof SignatureSection.Present present ? present.encSigLength() : 0;
+    if (body.length < trailer) {
+      throw new EnvelopeOpenException();
+    }
+    return Arrays.copyOf(body, body.length - trailer);
   }
 
   /**
@@ -608,14 +675,14 @@ public final class Engine {
       BiConsumer<byte[], byte[]> onAttested) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
-    byte[] headerBytes = parsed.headerBytes();
-    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    Header header = parsed.header();
+    byte[] frames =
+        framesOf(header, Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length));
     byte[] attested =
         unlock(
             parsed,
             ctx,
             (cipher, selection, ctxBytes) -> {
-              Header header = parsed.header();
               DataSection data = header.data();
               verifyFrames(cipher, selection, data, frames);
               SlotPlan plan = planFor.apply(header);
@@ -623,15 +690,17 @@ public final class Engine {
                   cipher,
                   selection,
                   (dek, keys) ->
-                      sealHeader(
+                      sealed(
                           keys,
                           data,
                           plan.slots(dek, data),
                           signWith(signer, dek, data, ctxBytes),
-                          ctxBytes));
+                          ctxBytes,
+                          frames));
             });
-    onAttested.accept(beforeMac(headerBytes), beforeMac(attested));
-    return Containers.attached(attested, frames);
+    onAttested.accept(
+        beforeMac(parsed.headerBytes()), beforeMac(Containers.parse(attested).headerBytes()));
+    return attested;
   }
 
   /** Builds the slots of a header being resealed, under its data key. */
@@ -660,7 +729,7 @@ public final class Engine {
     boolean dropForeign = options.stream().anyMatch(Slots.DROP_FOREIGN::equals);
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
-    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
     Signing signing;
     byte[] plaintext;
     try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
@@ -672,8 +741,8 @@ public final class Engine {
       }
       requireSignedOnto(header.signature(), "reencrypted");
       signing = resigning(header.signature(), "reencrypted");
-      try (FrameParams params = frameParams(unwrapped)) {
-        plaintext = FrameOpener.openAll(params, frames, Long.MAX_VALUE);
+      try (BodyKeys keys = bodyKeys(unwrapped)) {
+        plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
       }
     }
     try {
@@ -788,7 +857,7 @@ public final class Engine {
    */
   private Signing resigning(SignatureSection signature, String operation) {
     if (signature instanceof SignatureSection.Absent) {
-      return (_, _, _) -> new SignatureSection.Absent();
+      return (_, _, _) -> Footer.unsigned();
     }
     TrustedSigner signer =
         policy
@@ -799,11 +868,18 @@ public final class Engine {
     return (dek, data, ctxBytes) -> signWith(signer, dek, data, ctxBytes);
   }
 
-  /** Opens every frame of an attached body in memory, wiping the plaintext. */
-  private static void verifyFrames(Unwrapped unwrapped, byte[] frames) {
-    verifyFrames(unwrapped.cipher(), unwrapped.selection(), unwrapped.header().data(), frames);
+  /**
+   * Opens every frame of an attached body in memory and verifies the signature after them, if any,
+   * wiping the plaintext.
+   */
+  private void verifyBody(Unwrapped unwrapped, byte[] body) {
+    try (BodyKeys keys = bodyKeys(unwrapped)) {
+      Arrays.fill(
+          FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer()), (byte) 0);
+    }
   }
 
+  /** Opens every frame of a body without its trailer, wiping the plaintext. */
   private static void verifyFrames(
       CheckedCipher cipher, Selection selection, DataSection data, byte[] frames) {
     try (FrameParams params = frameParams(cipher, selection, data)) {
@@ -812,13 +888,13 @@ public final class Engine {
   }
 
   /**
-   * Streams a detached body past the frame opener, which authenticates every frame and the end of
-   * the body; the caller's stream is read but never closed.
+   * Streams a detached body past the frame opener, which authenticates every frame, the end of the
+   * body and the signature after it, if any; the caller's stream is read but never closed.
    */
-  private static void verifyBody(Parsed header, InputStream body, Unwrapped unwrapped) {
+  private void verifyBody(Parsed header, InputStream body, Unwrapped unwrapped) {
     requireBodyOf(header, Containers.parseHeaderPrefix(body));
     byte[] chunk = new byte[DRAIN_CHUNK];
-    try (InputStream frames = framing(new BorrowedStream(body), frameParams(unwrapped))) {
+    try (InputStream frames = framing(new BorrowedStream(body), bodyKeys(unwrapped))) {
       int read;
       do {
         read = frames.read(chunk);
@@ -843,20 +919,54 @@ public final class Engine {
     }
   }
 
-  /** Makes the signature section of a header being sealed, under its data key. */
+  /** Makes the signature section and trailer of an envelope being sealed, under its data key. */
   @FunctionalInterface
   private interface Signing {
-    SignatureSection sign(byte[] dek, DataSection data, byte[] ctxBytes);
+    Footer sign(byte[] dek, DataSection data, byte[] ctxBytes);
+  }
+
+  /**
+   * What a signature adds to an envelope being sealed: the header's signature section, and the
+   * trailer that signs the frames, which owns a key derived from the data key.
+   */
+  private record Footer(SignatureSection section, TrailerSealer trailer) {
+
+    static Footer unsigned() {
+      return new Footer(new SignatureSection.Absent(), TrailerSealer.none());
+    }
+  }
+
+  /** Hands the header and frame keys of an envelope being sealed to what writes its body. */
+  @FunctionalInterface
+  private interface Finish<T> {
+    T apply(byte[] headerBytes, FrameParams params, TrailerSealer trailer);
+  }
+
+  /**
+   * The keys that open a body: the frame parameters, and the opener of the trailer after the
+   * frames. Closing wipes both.
+   */
+  private record BodyKeys(FrameParams params, TrailerOpener trailer) implements AutoCloseable {
+
+    @Override
+    public void close() {
+      try (params) {
+        trailer.close();
+      }
+    }
   }
 
   /**
    * Authenticates a parsed header: cipher enablement, slot selection and unwrap, header MAC,
-   * commitment, then signature and signature policy. The body is not read.
+   * commitment, then the signer allowlist and signature policy. The body is not read: a signature
+   * covers the body, so the result carries it as pending, for whatever reads the body to verify
+   * through {@link #bodyKeys}.
    *
-   * <p>A signature naming a signer that is not configured here, is forbidden, or whose configured
-   * scheme is not the header's {@code sigAlg} is refused before any slot is tried, so no backend is
-   * called for it (spec invariant 6). The check after the MAC stays authoritative. Attest and
-   * migrate go through {@link #unlock} directly: replacing such a signature is their purpose.
+   * <p>A signature naming a signer that is not configured here, is forbidden, whose configured
+   * scheme is not the header's {@code sigAlg}, or whose {@code encSigLength} is not that scheme's
+   * is refused before any slot is tried, so no backend is called for it (spec invariant 6). The
+   * check after the MAC stays authoritative. Attest and migrate go through {@link #unlock}
+   * directly: replacing such a signature is their purpose.
    */
   Unwrapped authenticate(Parsed parsed, Context ctx) {
     Header header = parsed.header();
@@ -868,8 +978,12 @@ public final class Engine {
         parsed,
         ctx,
         (cipher, selection, ctxBytes) -> {
-          Writer writer = verifySignature(selection, header, ctxBytes);
-          return new Unwrapped(header, cipher, selection.copy(), writer);
+          Optional<PendingSignature> pending = pendingSignature(header, ctxBytes);
+          Writer writer =
+              pending
+                  .<Writer>map(p -> new Writer.Signed(p.section().sid(), p.section().sigAlg()))
+                  .orElseGet(() -> unsigned(selection.key()));
+          return new Unwrapped(header, cipher, selection.copy(), writer, pending);
         });
   }
 
@@ -899,11 +1013,12 @@ public final class Engine {
   }
 
   /**
-   * Builds everything but the frames: a fresh DEK and nonce prefix, the data section, the
-   * signature, one slot per sealing key and the MACed header. Hands the header bytes and the frame
-   * parameters to {@code finish}, which owns the parameters from then on.
+   * Builds everything but the body: a fresh DEK and nonce prefix, the data section, the signature
+   * section and the trailer that will sign the frames, one slot per sealing key and the MACed
+   * header. Hands the header bytes, the frame parameters and the trailer to {@code finish}, which
+   * owns both from then on.
    */
-  private <T> T sealWith(Context ctx, Signing signing, BiFunction<byte[], FrameParams, T> finish) {
+  private <T> T sealWith(Context ctx, Signing signing, Finish<T> finish) {
     policy.requireSealing();
     byte[] dek = random(DEK_LENGTH);
     byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
@@ -913,23 +1028,48 @@ public final class Engine {
           new DataSection(
               DATA_VERSION, cipher.id(), policy.frameSize(), noncePrefix, keys.commit());
       byte[] ctxBytes = ctx.encoded();
-      SignatureSection signature = signing.sign(dek, data, ctxBytes);
-      List<Slot> slots = new ArrayList<>();
-      for (KeyConfig key : policy.sealKeys()) {
-        slots.add(wrapSlot(key, dek, data));
-      }
-      byte[] headerBytes = sealHeader(keys, data, slots, signature, ctxBytes);
-      return finish.apply(headerBytes, frameParams(cipher, keys, data));
+      Footer footer = signing.sign(dek, data, ctxBytes);
+      return Handoff.closingOnFailure(
+          footer.trailer(),
+          () -> {
+            List<Slot> slots = new ArrayList<>();
+            for (KeyConfig key : policy.sealKeys()) {
+              slots.add(wrapSlot(key, dek, data));
+            }
+            byte[] headerBytes = sealHeader(keys, data, slots, footer.section(), ctxBytes);
+            return finish.apply(headerBytes, frameParams(cipher, keys, data), footer.trailer());
+          });
     } finally {
       Arrays.fill(dek, (byte) 0);
     }
   }
 
-  /** Authenticates the header, then keeps only the frame key: the DEK is wiped before returning. */
-  private FrameParams frameParams(Parsed parsed, Context ctx) {
+  /** Authenticates the header, then keeps only the body keys: the DEK is wiped before returning. */
+  private BodyKeys bodyKeys(Parsed parsed, Context ctx) {
     try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      return frameParams(unwrapped);
+      return bodyKeys(unwrapped);
     }
+  }
+
+  /**
+   * The keys that open an authenticated envelope's body: its frame parameters and, for a signed
+   * envelope, the opener that verifies the pending signature over the frames.
+   */
+  private BodyKeys bodyKeys(Unwrapped unwrapped) {
+    FrameParams params = frameParams(unwrapped);
+    return Handoff.closingOnFailure(params, () -> new BodyKeys(params, trailerOpener(unwrapped)));
+  }
+
+  private TrailerOpener trailerOpener(Unwrapped unwrapped) {
+    return unwrapped
+        .signature()
+        .<TrailerOpener>map(pending ->
+            new SignatureTrailer.Opener(
+                unwrapped.selection().signatureBox(pending.section()),
+                pending.input(),
+                pending.signer().maxSignatureLength(),
+                (input, sig) -> verifies(pending.signer(), input, sig)))
+        .orElseGet(TrailerOpener::none);
   }
 
   private static FrameParams frameParams(Unwrapped unwrapped) {
@@ -952,10 +1092,10 @@ public final class Engine {
         encKey -> new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad));
   }
 
-  private Opened opened(Parsed parsed, byte[] frames, Context ctx) {
+  private Opened opened(Parsed parsed, byte[] body, Context ctx) {
     try (Unwrapped unwrapped = authenticate(parsed, ctx);
-        FrameParams params = frameParams(unwrapped)) {
-      byte[] plaintext = FrameOpener.openAll(params, frames, Long.MAX_VALUE);
+        BodyKeys keys = bodyKeys(unwrapped)) {
+      byte[] plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
       try {
         return new Opened(
             plaintext,
@@ -1008,17 +1148,37 @@ public final class Engine {
     return bytes;
   }
 
-  private SignatureSection sign(byte[] dek, DataSection data, byte[] ctxBytes) {
+  private Footer sign(byte[] dek, DataSection data, byte[] ctxBytes) {
     return policy
         .sealSigner()
-        .<SignatureSection>map(signer -> signWith(signer, dek, data, ctxBytes))
-        .orElseGet(SignatureSection.Absent::new);
+        .map(signer -> signWith(signer, dek, data, ctxBytes))
+        .orElseGet(Footer::unsigned);
   }
 
-  private SignatureSection.Present signWith(
-      TrustedSigner signer, byte[] dek, DataSection data, byte[] ctxBytes) {
-    byte[] input = SigInput.build(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
-    var signing = signer.signer().orElseThrow();
+  /**
+   * The signature section, with a fresh salt and the scheme's {@code encSigLength}, and the trailer
+   * that signs the frames once they are written (spec section 9).
+   */
+  private Footer signWith(TrustedSigner signer, byte[] dek, DataSection data, byte[] ctxBytes) {
+    byte[] salt = random(SIG_SALT_LENGTH);
+    int max = signer.maxSignatureLength();
+    var section =
+        new SignatureSection.Present(
+            signer.alg(), signer.sid(), salt, SignatureTrailer.encSigLength(max));
+    var input = new SigInput(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
+    SignatureScheme.Signer signing = signer.signer().orElseThrow();
+    var trailer =
+        new SignatureTrailer.Sealer(
+            new SignatureBox(dek, salt, signer.alg(), signer.sid()),
+            input,
+            max,
+            complete -> signature(signer, signing, complete));
+    return new Footer(section, trailer);
+  }
+
+  /** Signs a complete input; a scheme that fails or misbehaves is an error naming it. */
+  private static byte[] signature(
+      TrustedSigner signer, SignatureScheme.Signer signing, byte[] input) {
     byte[] sig =
         AddOns.onSeal(
             "signature scheme " + signer.alg() + " failed to sign", () -> signing.sign(input));
@@ -1026,11 +1186,7 @@ public final class Engine {
       throw new IllegalStateException(
           "signature scheme " + signer.alg() + " returned a signature of the wrong length");
     }
-    try {
-      return SignatureBox.seal(dek, signer.alg(), signer.sid(), sig, entropy);
-    } finally {
-      Arrays.fill(sig, (byte) 0);
-    }
+    return sig;
   }
 
   private Slot wrapSlot(KeyConfig key, byte[] dek, DataSection data) {
@@ -1112,16 +1268,24 @@ public final class Engine {
   }
 
   /**
-   * Applies signature policy, which follows the key whose slot opened the envelope: an unsigned
-   * envelope opens only under {@code OPTIONAL}; a signature must come from a trusted, non-forbidden
-   * signer whose configured scheme is the header's {@code sigAlg}, fit that scheme's length limit,
-   * decrypt under the DEK and verify over this deployment, data section and context, whatever the
-   * key's policy. The scheme always comes from configuration, never from the header.
+   * The signature to verify over the body, if any. Signature policy follows the key whose slot
+   * opened the envelope: an unsigned envelope opens only under {@code OPTIONAL} ({@link
+   * #unsigned}); a signature must come from a trusted, non-forbidden signer whose configured scheme
+   * is the header's {@code sigAlg} and whose {@code encSigLength} is that scheme's, whatever the
+   * key's policy, and must later decrypt under the DEK and verify over this deployment, data
+   * section, context and body hash. The scheme always comes from configuration, never from the
+   * header.
    */
-  private Writer verifySignature(Selection selection, Header header, byte[] ctx) {
+  private Optional<PendingSignature> pendingSignature(Header header, byte[] ctx) {
     return switch (header.signature()) {
-      case SignatureSection.Absent _ -> unsigned(selection.key());
-      case SignatureSection.Present present -> verified(present, header.data(), selection, ctx);
+      case SignatureSection.Absent _ -> Optional.empty();
+      case SignatureSection.Present present ->
+          Optional.of(
+              new PendingSignature(
+                  trustedSignerFor(present).orElseThrow(EnvelopeOpenException::new),
+                  present,
+                  new SigInput(
+                      policy.deployment(), present.sigAlg(), present.sid(), header.data(), ctx)));
     };
   }
 
@@ -1132,33 +1296,19 @@ public final class Engine {
     return new Writer.Unsigned();
   }
 
-  private Writer verified(
-      SignatureSection.Present present, DataSection data, Selection selection, byte[] ctx) {
-    TrustedSigner signer = trustedSignerFor(present).orElseThrow(EnvelopeOpenException::new);
-    byte[] sig = selection.openSignature(present);
-    try {
-      byte[] input =
-          SigInput.build(policy.deployment(), present.sigAlg(), present.sid(), data, ctx);
-      if (!verifies(signer, input, sig)) {
-        throw new EnvelopeOpenException();
-      }
-    } finally {
-      Arrays.fill(sig, (byte) 0);
-    }
-    return new Writer.Signed(present.sid(), present.sigAlg());
-  }
-
   /**
    * Returns the trusted, non-forbidden signer a signature section names, provided its configured
-   * scheme is the header's {@code sigAlg} and the encrypted signature fits that scheme's limit.
-   * Reads only the header; the scheme always comes from configuration.
+   * scheme is the header's {@code sigAlg} and {@code encSigLength} is exactly that scheme's: the
+   * signature is padded to the scheme's maximum, so the length is fixed per scheme. Reads only the
+   * header; the scheme always comes from configuration.
    */
   private Optional<TrustedSigner> trustedSignerFor(SignatureSection.Present present) {
     return policy
         .trustedSigner(present.sid())
         .filter(candidate -> candidate.alg().equals(present.sigAlg()))
         .filter(candidate ->
-            present.encSig().length <= candidate.maxSignatureLength() + BOX_TAG_LENGTH);
+            present.encSigLength()
+                == SignatureTrailer.encSigLength(candidate.maxSignatureLength()));
   }
 
   /**

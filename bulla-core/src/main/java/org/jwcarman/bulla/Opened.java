@@ -21,16 +21,17 @@ import java.util.Optional;
 import org.jwcarman.bulla.internal.engine.Policy;
 
 /**
- * A fully verified envelope: its plaintext, who wrote it, which configured key opened it and
- * whether it is stale. Every value here was authenticated or reported by the backend that opened
- * it; none is read from unauthenticated header text.
+ * A fully verified envelope: its plaintext, its writer (the trusted signer whose signature over the
+ * header and the body verified, if any), which configured key opened it and whether it is stale.
+ * Every value here was authenticated or reported by the backend that opened it; none is read from
+ * unauthenticated header text.
  *
  * <p>An {@code Opened} from an open-only instance has no staleness: {@link #staleness()} throws, so
  * a record deconstruction pattern, or a reflective serializer that calls every accessor, throws on
  * it too.
  *
  * @param bytes the plaintext; copied in and out
- * @param writer the verified writer, or {@link Writer.Unsigned}
+ * @param writer the signer whose signature over this content verified, or {@link Writer.Unsigned}
  * @param keyName the configured name of the key that opened the envelope
  * @param keyVersion the key version the backend reported on recovery, if it has one
  * @param staleness whether, why and how the envelope should be migrated; null only from an

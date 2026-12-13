@@ -72,25 +72,27 @@ class SignatureSchemeTest {
     }
 
     @Test
-    void large_signature_scheme_respects_65519() {
-      var bulla = toyBulla(65519);
+    void large_signature_scheme_respects_65517() {
+      var bulla = toyBulla(65517);
 
       byte[] envelope = bulla.seal(new byte[] {1}, CTX);
 
       assertThat(Envelopes.header(envelope).signature())
           .isInstanceOfSatisfying(
-              SignatureSection.Present.class, box -> assertThat(box.encSig()).hasSize(65535));
+              SignatureSection.Present.class,
+              box -> assertThat(box.encSigLength()).isEqualTo(65535));
+      assertThat(Envelopes.body(envelope)).hasSize(1 + 16 + 65535);
       assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
     }
 
     @Test
     void a_scheme_whose_signatures_cannot_fit_is_refused() {
       var builder =
-          builder().key(LOCAL).signatureScheme(new ToyScheme(TOY, 65520)).signer(toySigner(TOY));
+          builder().key(LOCAL).signatureScheme(new ToyScheme(TOY, 65518)).signer(toySigner(TOY));
 
       assertRefused(
           builder,
-          "signature scheme TOY-SIG (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65519 bytes");
+          "signature scheme TOY-SIG (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65517 bytes");
     }
 
     @Test

@@ -26,9 +26,9 @@ import java.util.Objects;
  * the detached body to the target it was opened on.
  *
  * <p>The body stream holds the frame key and must be closed, even when sealing is abandoned:
- * closing writes the final frame, closes the target and wipes the key. Closing this closes the body
- * stream, so use try-with-resources on it. An abandoned body stream keeps the key in memory until
- * it is garbage collected.
+ * closing writes the final frame and any writer signature after it, closes the target and wipes the
+ * keys. Closing this closes the body stream, so use try-with-resources on it. An abandoned body
+ * stream keeps the key in memory until it is garbage collected.
  *
  * <pre>{@code
  * try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {

@@ -432,9 +432,31 @@ class RewrapTest {
     }
 
     @Test
-    void a_signature_from_an_untrusted_signer_fails_generically() {
+    void a_signature_a_configured_signer_did_not_make_is_carried_over_but_never_opens() {
       byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
       var stranger = ConfigFixtures.signer("other", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
+      var bulla = builder().key(A).key(B).sealKeys("b").signer(stranger).build();
+
+      byte[] rewrapped = bulla.rewrap(signed, CTX);
+
+      assertDataUntouched(signed, rewrapped);
+      assertGeneric(() -> bulla.open(rewrapped, CTX));
+    }
+
+    @Test
+    void verifying_the_body_checks_the_signature_too() {
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      var stranger = ConfigFixtures.signer("other", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
+      var bulla = builder().key(A).key(B).sealKeys("b").signer(stranger).build();
+      Set<Verify> verify = Set.of(Verify.BODY);
+
+      assertGeneric(() -> bulla.rewrap(signed, CTX, verify));
+    }
+
+    @Test
+    void a_signature_from_an_unconfigured_signer_fails_generically() {
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      var stranger = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
       var bulla = builder().key(A).key(B).sealKeys("b").signer(stranger).build();
 
       assertGeneric(() -> bulla.rewrap(signed, CTX));

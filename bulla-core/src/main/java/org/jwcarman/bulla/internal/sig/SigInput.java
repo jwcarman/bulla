@@ -19,26 +19,52 @@ import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.DataSection;
 
-/** Builds the bytes a writer signs (spec section 9). */
+/**
+ * The writer signature's input (spec section 9): {@code label(sig1) ‖ str8(deployment) ‖
+ * str8(sigAlg) ‖ str8(sid) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖
+ * bytes16(ctxBytes) ‖ bodyHash}. Everything but {@code bodyHash} is known before the first frame,
+ * so it is built once and completed when the body has been hashed.
+ */
 public final class SigInput {
 
-  private SigInput() {}
+  private final byte[] prefix;
 
   /**
-   * Returns {@code label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid) ‖ u8 dataVersion ‖
-   * str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)}.
+   * Builds the part of the input that is known before the first frame.
    *
    * @param ctxBytes the encoded context (spec section 6.3)
    */
+  public SigInput(String deployment, String sigAlg, String sid, DataSection data, byte[] ctxBytes) {
+    this.prefix =
+        new ByteWriter()
+            .raw(Labels.label("sig1"))
+            .str8(deployment)
+            .str8(sigAlg)
+            .str8(sid)
+            .raw(data.encode())
+            .bytes16(ctxBytes)
+            .toByteArray();
+  }
+
+  /** Returns the whole input: the prefix, then the 32-byte {@code bodyHash}, unprefixed. */
+  public byte[] withBodyHash(byte[] bodyHash) {
+    return new ByteWriter().raw(prefix).raw(bodyHash).toByteArray();
+  }
+
+  /** Returns the whole input in one step. */
   public static byte[] build(
-      String deployment, String sigAlg, String sid, DataSection data, byte[] ctxBytes) {
-    return new ByteWriter()
-        .raw(Labels.label("sig1"))
-        .str8(deployment)
-        .str8(sigAlg)
-        .str8(sid)
-        .raw(data.encode())
-        .bytes16(ctxBytes)
-        .toByteArray();
+      String deployment,
+      String sigAlg,
+      String sid,
+      DataSection data,
+      byte[] ctxBytes,
+      byte[] bodyHash) {
+    return new SigInput(deployment, sigAlg, sid, data, ctxBytes).withBodyHash(bodyHash);
+  }
+
+  /** Prints nothing derived from the context. */
+  @Override
+  public String toString() {
+    return "SigInput[" + prefix.length + " bytes]";
   }
 }

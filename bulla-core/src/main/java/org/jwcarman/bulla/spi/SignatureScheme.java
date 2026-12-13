@@ -67,7 +67,8 @@ public interface SignatureScheme {
   /**
    * The longest signature this scheme produces.
    *
-   * @return bytes, 1 to 65519, so that the encrypted signature fits its 16-bit length
+   * @return bytes, 1 to 65517, so that the encrypted signature (a 2-byte length, the signature
+   *     padded to this maximum and a 16-byte tag) fits its 16-bit length
    */
   int maxSignatureLength();
 

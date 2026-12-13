@@ -396,17 +396,15 @@ class HeaderCodecTest {
     void present_signature_decodes() {
       Header decoded = HeaderCodec.decode(withSignature(rawSignature("ML-DSA-65", "sid", 100)));
       assertThat(decoded.signature())
-          .isEqualTo(
-              new SignatureSection.Present(
-                  "ML-DSA-65", "sid", filled(32, 0x55), filled(100, 0x66)));
+          .isEqualTo(new SignatureSection.Present("ML-DSA-65", "sid", filled(32, 0x55), 100));
     }
 
     @Test
-    void large_enc_sig_up_to_the_u16_ceiling_accepted() {
+    void enc_sig_length_up_to_the_u16_ceiling_accepted() {
       Header decoded = HeaderCodec.decode(withSignature(rawSignature("ML-DSA-87", "sid", 65535)));
       assertThat(decoded.signature())
           .isInstanceOfSatisfying(
-              SignatureSection.Present.class, p -> assertThat(p.encSig()).hasSize(65535));
+              SignatureSection.Present.class, p -> assertThat(p.encSigLength()).isEqualTo(65535));
     }
 
     @Test

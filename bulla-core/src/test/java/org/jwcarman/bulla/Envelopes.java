@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
+import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Field;
@@ -31,6 +32,7 @@ import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
+import org.jwcarman.bulla.internal.sig.SignatureBox;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.Kwk;
@@ -54,6 +56,80 @@ final class Envelopes {
 
   static byte[] body(byte[] envelope) {
     return Arrays.copyOfRange(envelope, Containers.parse(envelope).bodyOffset(), envelope.length);
+  }
+
+  /** The trailer of a signed envelope: its last {@code encSigLength} bytes; none if unsigned. */
+  static byte[] trailer(byte[] envelope) {
+    byte[] body = body(envelope);
+    return Arrays.copyOfRange(body, body.length - trailerLength(envelope), body.length);
+  }
+
+  /** The frames of an envelope: its body without the trailer. */
+  static byte[] frames(byte[] envelope) {
+    byte[] body = body(envelope);
+    return Arrays.copyOf(body, body.length - trailerLength(envelope));
+  }
+
+  private static int trailerLength(byte[] envelope) {
+    return header(envelope).signature() instanceof SignatureSection.Present present
+        ? present.encSigLength()
+        : 0;
+  }
+
+  /** Replaces the body, keeping the container and header as they are. */
+  static byte[] withBody(byte[] envelope, byte[] body) {
+    var parsed = Containers.parse(envelope);
+    return Containers.attached(parsed.headerBytes(), body);
+  }
+
+  /** Replaces the trailer after the frames with {@code trailer}, of any length. */
+  static byte[] withTrailer(byte[] envelope, byte[] trailer) {
+    return withBody(envelope, concat(frames(envelope), trailer));
+  }
+
+  static byte[] concat(byte[]... parts) {
+    var writer = new ByteWriter();
+    for (byte[] part : parts) {
+      writer.raw(part);
+    }
+    return writer.toByteArray();
+  }
+
+  /**
+   * Decrypts a signed envelope's trailer under the data key recovered through {@code key}, a LOCAL
+   * key, and returns the padded {@code sigPlain}: {@code u16 sigLength || sig || zero padding}.
+   */
+  static byte[] sigPlain(byte[] envelope, KeyConfig key) {
+    var present = (SignatureSection.Present) header(envelope).signature();
+    try (var box =
+        new SignatureBox(dek(envelope, key), present.sigSalt(), present.sigAlg(), present.sid())) {
+      return box.open(trailer(envelope));
+    }
+  }
+
+  /** The signature in a signed envelope's trailer, as {@link #sigPlain} recovers it. */
+  static byte[] signature(byte[] envelope, KeyConfig key) {
+    byte[] plain = sigPlain(envelope, key);
+    int length = (plain[0] & 0xFF) << 8 | plain[1] & 0xFF;
+    return Arrays.copyOfRange(plain, 2, 2 + length);
+  }
+
+  /**
+   * Encrypts {@code sigPlain} as a reader would, under the signature box of the envelope's own
+   * header, and returns the envelope with it as the trailer.
+   */
+  static byte[] withSealedTrailer(byte[] envelope, KeyConfig key, byte[] sigPlain) {
+    var present = (SignatureSection.Present) header(envelope).signature();
+    try (var box =
+        new SignatureBox(dek(envelope, key), present.sigSalt(), present.sigAlg(), present.sid())) {
+      return withTrailer(envelope, box.seal(sigPlain));
+    }
+  }
+
+  /** Returns {@code u16 sig.length || sig || zero padding} of {@code 2 + max} bytes. */
+  static byte[] padded(byte[] sig, int max) {
+    return Arrays.copyOf(
+        concat(new byte[] {(byte) (sig.length >> 8), (byte) sig.length}, sig), 2 + max);
   }
 
   /** Returns a copy with one bit flipped at {@code index}. */

@@ -30,18 +30,19 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
-import org.jwcarman.bulla.internal.header.SignatureSection;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SignatureBoxTest {
 
   private static final String SIG_ALG = "ML-DSA-65";
   private static final String SID = "signer-1";
+  private static final String KNOWN_BOX =
+      "ef4d655dcc0eb6e059e2ef8fbb9f4cef8464ff657011f2232c6eb7ba603e95d0"
+          + "2676aeed5378ba699669e41fd37a02fd059f401940509342953351f15bd7495b";
 
   private static byte[] seq(int start, int length) {
     byte[] bytes = new byte[length];
@@ -51,19 +52,19 @@ class SignatureBoxTest {
     return bytes;
   }
 
-  private static Entropy fixed(byte[] value) {
-    return out -> System.arraycopy(value, 0, out, 0, out.length);
-  }
-
   private final byte[] dek = seq(0x40, 32);
   private final byte[] salt = seq(0x80, 32);
   private final byte[] sig = seq(0, 48);
 
-  private static void assertOpenFails(byte[] key, SignatureSection.Present box) {
-    assertThatThrownBy(() -> SignatureBox.open(key, box))
+  private static void assertOpenFails(SignatureBox box, byte[] encSig) {
+    assertThatThrownBy(() -> box.open(encSig))
         .isExactlyInstanceOf(EnvelopeOpenException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
+  }
+
+  private SignatureBox box() {
+    return new SignatureBox(dek, salt, SIG_ALG, SID);
   }
 
   @Nested
@@ -92,29 +93,16 @@ class SignatureBoxTest {
 
     @Test
     void seal_matches_the_independently_computed_value() {
-      var box = SignatureBox.seal(dek, SIG_ALG, SID, sig, fixed(salt));
-
-      assertThat(box.sigAlg()).isEqualTo(SIG_ALG);
-      assertThat(box.sid()).isEqualTo(SID);
-      assertThat(box.sigSalt()).isEqualTo(salt);
-      assertThat(Hex.encode(box.encSig()))
-          .isEqualTo(
-              "ef4d655dcc0eb6e059e2ef8fbb9f4cef8464ff657011f2232c6eb7ba603e95d0"
-                  + "2676aeed5378ba699669e41fd37a02fd059f401940509342953351f15bd7495b");
+      try (var box = box()) {
+        assertThat(Hex.encode(box.seal(sig))).isEqualTo(KNOWN_BOX);
+      }
     }
 
     @Test
     void open_reads_the_independently_computed_box() {
-      var box =
-          new SignatureSection.Present(
-              SIG_ALG,
-              SID,
-              salt,
-              Hex.decode(
-                  "ef4d655dcc0eb6e059e2ef8fbb9f4cef8464ff657011f2232c6eb7ba603e95d0"
-                      + "2676aeed5378ba699669e41fd37a02fd059f401940509342953351f15bd7495b"));
-
-      assertThat(SignatureBox.open(dek, box)).isEqualTo(sig);
+      try (var box = box()) {
+        assertThat(box.open(Hex.decode(KNOWN_BOX))).isEqualTo(sig);
+      }
     }
   }
 
@@ -122,35 +110,34 @@ class SignatureBoxTest {
   class Round_trip {
 
     @ParameterizedTest
-    @ValueSource(ints = {2420, 3309, 4627})
-    void opens_to_the_sealed_signature_at_every_ml_dsa_size(int length) {
-      var signature = seq(7, length);
-      var box = SignatureBox.seal(dek, SIG_ALG, SID, signature, Entropy.secure());
-
-      assertThat(SignatureBox.open(dek, box)).isEqualTo(signature);
+    @ValueSource(ints = {2422, 3311, 4629})
+    void opens_to_the_sealed_plaintext_at_every_padded_ml_dsa_size(int length) {
+      var plain = seq(7, length);
+      try (var box = box()) {
+        assertThat(box.open(box.seal(plain))).isEqualTo(plain);
+      }
     }
 
     @Test
-    void leaves_the_callers_data_key_untouched() {
-      var before = dek.clone();
-      var box = SignatureBox.seal(dek, SIG_ALG, SID, sig, Entropy.secure());
-      SignatureBox.open(dek, box);
+    void leaves_the_callers_data_key_and_salt_untouched() {
+      var dekBefore = dek.clone();
+      var saltBefore = salt.clone();
+      try (var box = box()) {
+        box.open(box.seal(sig));
+      }
 
-      assertThat(dek).isEqualTo(before);
+      assertThat(dek).isEqualTo(dekBefore);
+      assertThat(salt).isEqualTo(saltBefore);
     }
 
     @Test
-    void draws_a_32_byte_salt_from_the_entropy_source() {
-      var requested = new int[1];
-      Entropy counting =
-          out -> {
-            requested[0] += out.length;
-            Arrays.fill(out, (byte) 5);
-          };
+    void outlives_the_data_key_it_came_from() {
+      byte[] key = dek.clone();
+      try (var box = new SignatureBox(key, salt, SIG_ALG, SID)) {
+        Arrays.fill(key, (byte) 0);
 
-      SignatureBox.seal(dek, SIG_ALG, SID, sig, counting);
-
-      assertThat(requested[0]).isEqualTo(32);
+        assertThat(Hex.encode(box.seal(sig))).isEqualTo(KNOWN_BOX);
+      }
     }
   }
 
@@ -158,62 +145,101 @@ class SignatureBoxTest {
   class Hides_the_signature {
 
     @Test
-    void the_ciphertext_is_the_signature_length_plus_a_16_byte_tag_and_differs_from_it() {
-      var box = SignatureBox.seal(dek, SIG_ALG, SID, sig, Entropy.secure());
+    void the_ciphertext_is_the_plaintext_length_plus_a_16_byte_tag_and_differs_from_it() {
+      try (var box = box()) {
+        byte[] encSig = box.seal(sig);
 
-      assertThat(box.encSig()).hasSize(sig.length + 16).isNotEqualTo(sig);
-      assertThat(Arrays.equals(box.encSig(), 0, sig.length, sig, 0, sig.length)).isFalse();
+        assertThat(encSig).hasSize(sig.length + 16).isNotEqualTo(sig);
+        assertThat(Arrays.equals(encSig, 0, sig.length, sig, 0, sig.length)).isFalse();
+      }
     }
 
     @Test
-    void two_boxes_under_the_same_dek_use_different_salts_and_ciphertexts() {
-      var first = SignatureBox.seal(dek, SIG_ALG, SID, sig, Entropy.secure());
-      var second = SignatureBox.seal(dek, SIG_ALG, SID, sig, Entropy.secure());
-
-      assertThat(first.sigSalt()).isNotEqualTo(second.sigSalt());
-      assertThat(SignatureBox.sigKey(dek, first.sigSalt()))
-          .isNotEqualTo(SignatureBox.sigKey(dek, second.sigSalt()));
-      assertThat(first.encSig()).isNotEqualTo(second.encSig());
+    void two_salts_under_the_same_dek_give_different_keys_and_ciphertexts() {
+      byte[] other = seq(0x81, 32);
+      try (var first = box();
+          var second = new SignatureBox(dek, other, SIG_ALG, SID)) {
+        assertThat(SignatureBox.sigKey(dek, salt)).isNotEqualTo(SignatureBox.sigKey(dek, other));
+        assertThat(first.seal(sig)).isNotEqualTo(second.seal(sig));
+      }
     }
   }
 
   @Nested
   class Open_fails_with_the_bare_exception {
 
-    private final SignatureSection.Present box =
-        SignatureBox.seal(dek, SIG_ALG, SID, sig, fixed(salt));
-
     @Test
     void under_another_data_key() {
-      assertOpenFails(seq(0x41, 32), box);
+      try (var box = new SignatureBox(seq(0x41, 32), salt, SIG_ALG, SID)) {
+        assertOpenFails(box, Hex.decode(KNOWN_BOX));
+      }
     }
 
     static Stream<Arguments> edited_boxes() {
       var salt = seq(0x80, 32);
-      var box = SignatureBox.seal(seq(0x40, 32), SIG_ALG, SID, seq(0, 48), fixed(salt));
-      var flippedSalt = box.sigSalt();
+      var flippedSalt = salt.clone();
       flippedSalt[0] ^= 1;
-      var flippedCiphertext = box.encSig();
-      flippedCiphertext[0] ^= 1;
-      var flippedTag = box.encSig();
-      flippedTag[flippedTag.length - 1] ^= 1;
       return Stream.of(
-          argumentSet("sigAlg", new SignatureSection.Present("ML-DSA-87", SID, salt, box.encSig())),
-          argumentSet("sid", new SignatureSection.Present(SIG_ALG, "signer-2", salt, box.encSig())),
-          argumentSet(
-              "sigSalt", new SignatureSection.Present(SIG_ALG, SID, flippedSalt, box.encSig())),
-          argumentSet(
-              "ciphertext", new SignatureSection.Present(SIG_ALG, SID, salt, flippedCiphertext)),
-          argumentSet("tag", new SignatureSection.Present(SIG_ALG, SID, salt, flippedTag)),
-          argumentSet("truncated", new SignatureSection.Present(SIG_ALG, SID, salt, seq(0, 15))),
-          argumentSet("empty", new SignatureSection.Present(SIG_ALG, SID, salt, new byte[0])));
+          argumentSet("sigAlg", "ML-DSA-87", SID, salt),
+          argumentSet("sid", SIG_ALG, "signer-2", salt),
+          argumentSet("sigSalt", SIG_ALG, SID, flippedSalt));
     }
 
     @ParameterizedTest
     @MethodSource("edited_boxes")
-    void when_the_box_is_edited(SignatureSection.Present edited) {
-      assertThat(edited).isNotEqualTo(box);
-      assertOpenFails(dek, edited);
+    void when_what_it_binds_is_edited(String sigAlg, String sid, byte[] edited) {
+      try (var box = new SignatureBox(dek, edited, sigAlg, sid)) {
+        assertOpenFails(box, Hex.decode(KNOWN_BOX));
+      }
+    }
+
+    static Stream<Arguments> edited_ciphertexts() {
+      byte[] known = Hex.decode(KNOWN_BOX);
+      var flippedCiphertext = known.clone();
+      flippedCiphertext[0] ^= 1;
+      var flippedTag = known.clone();
+      flippedTag[flippedTag.length - 1] ^= 1;
+      return Stream.of(
+          argumentSet("ciphertext", (Object) flippedCiphertext),
+          argumentSet("tag", (Object) flippedTag),
+          argumentSet("truncated", (Object) seq(0, 15)),
+          argumentSet("empty", (Object) new byte[0]));
+    }
+
+    @ParameterizedTest
+    @MethodSource("edited_ciphertexts")
+    void when_the_ciphertext_is_edited(byte[] edited) {
+      try (var box = box()) {
+        assertOpenFails(box, edited);
+      }
+    }
+  }
+
+  @Nested
+  class Closing {
+
+    @Test
+    void every_use_after_close_throws() {
+      var box = box();
+      box.close();
+      box.close();
+      byte[] known = Hex.decode(KNOWN_BOX);
+
+      assertThatThrownBy(() -> box.seal(sig))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("SignatureBox is closed");
+      assertThatThrownBy(() -> box.open(known))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("SignatureBox is closed");
+    }
+
+    @Test
+    void to_string_shows_no_key_material() {
+      var box = box();
+
+      assertThat(box).hasToString("SignatureBox[closed=false]");
+      box.close();
+      assertThat(box).hasToString("SignatureBox[closed=true]");
     }
   }
 }

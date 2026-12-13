@@ -16,67 +16,79 @@
 package org.jwcarman.bulla.internal.sig;
 
 import java.util.Arrays;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
-import org.jwcarman.bulla.internal.header.SignatureSection;
 
 /**
- * Sign-then-encrypt box for the writer signature (spec section 9): the signature is stored under a
- * key derived from the DEK, so it reveals nothing to anyone without the DEK.
+ * The signature box of spec section 9: AES-256-GCM under {@code sigKey ‖ sigNonce = HKDF(DEK, no
+ * salt, info = label(sig1/enc) ‖ sigSalt, L = 44)} with {@code aad = label(sig1/enc) ‖ str8(sigAlg)
+ * ‖ str8(sid)}. Both the key and the nonce depend on {@code sigSalt}, which is fresh for every
+ * signature, so a (key, nonce) pair is never reused.
+ *
+ * <p>The key and nonce are derived once, so a box outlives the data key it came from; {@link
+ * #close()} wipes them, may be repeated, and makes every later use throw.
  */
-public final class SignatureBox {
+public final class SignatureBox implements AutoCloseable {
 
-  private static final int SALT_LENGTH = 32;
   private static final int KEY_LENGTH = 32;
   private static final int NONCE_LENGTH = 12;
   private static final int MATERIAL_LENGTH = KEY_LENGTH + NONCE_LENGTH;
 
-  private SignatureBox() {}
+  private final byte[] key;
+  private final byte[] nonce;
+  private final byte[] aad;
+  private volatile boolean closed;
 
   /**
-   * Encrypts {@code sig} under the key and nonce taken from {@code HKDF(DEK, label(sig1/enc) ‖
-   * sigSalt)}. Both are unique per box because {@code sigSalt} is fresh random, so a (key, nonce)
-   * pair is never reused.
+   * Derives the box's key and nonce; {@code dek} is not kept.
    *
-   * @param entropy supplies the 32-byte {@code sigSalt}
+   * @param dek the data key
+   * @param sigSalt the 32-byte per-signature salt
+   * @param sigAlg the signature scheme id, bound as associated data
+   * @param sid the signer id, bound as associated data
    */
-  public static SignatureSection.Present seal(
-      byte[] dek, String sigAlg, String sid, byte[] sig, Entropy entropy) {
-    byte[] salt = new byte[SALT_LENGTH];
-    entropy.nextBytes(salt);
-    byte[] material = sigMaterial(dek, salt);
-    byte[] key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
-    byte[] nonce = Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
+  public SignatureBox(byte[] dek, byte[] sigSalt, String sigAlg, String sid) {
+    byte[] material = sigMaterial(dek, sigSalt);
     try {
-      byte[] encSig = KeyLayerAead.seal(key, nonce, sig, aad(sigAlg, sid));
-      return new SignatureSection.Present(sigAlg, sid, salt, encSig);
+      this.key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
+      this.nonce = Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
     } finally {
       Arrays.fill(material, (byte) 0);
-      Arrays.fill(key, (byte) 0);
-      Arrays.fill(nonce, (byte) 0);
     }
+    this.aad = new ByteWriter().raw(Labels.label("sig1/enc")).str8(sigAlg).str8(sid).toByteArray();
+  }
+
+  /** Encrypts the padded signature {@code sigPlain}; returns ciphertext ‖ 16-byte tag. */
+  public byte[] seal(byte[] sigPlain) {
+    requireOpen();
+    return KeyLayerAead.seal(key, nonce, sigPlain, aad);
   }
 
   /**
-   * Decrypts the signature; the caller should wipe the result when done.
+   * Decrypts; the caller wipes the result.
    *
-   * @throws EnvelopeOpenException if authentication fails (wrong DEK, or an edited {@code sigAlg},
-   *     {@code sid}, salt or ciphertext)
+   * @throws EnvelopeOpenException if authentication fails
+   * @throws BullaConfigurationException if no provider offers AES-256-GCM
    */
-  public static byte[] open(byte[] dek, SignatureSection.Present box) {
-    byte[] material = sigMaterial(dek, box.sigSalt());
-    byte[] key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
-    byte[] nonce = Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
-    try {
-      return KeyLayerAead.open(key, nonce, box.encSig(), aad(box.sigAlg(), box.sid()));
-    } finally {
-      Arrays.fill(material, (byte) 0);
-      Arrays.fill(key, (byte) 0);
-      Arrays.fill(nonce, (byte) 0);
+  public byte[] open(byte[] encSig) {
+    requireOpen();
+    return KeyLayerAead.open(key, nonce, encSig, aad);
+  }
+
+  @Override
+  public void close() {
+    closed = true;
+    Arrays.fill(key, (byte) 0);
+    Arrays.fill(nonce, (byte) 0);
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException("SignatureBox is closed");
     }
   }
 
@@ -106,7 +118,9 @@ public final class SignatureBox {
     return Hkdf.derive(dek, null, info, MATERIAL_LENGTH);
   }
 
-  private static byte[] aad(String sigAlg, String sid) {
-    return new ByteWriter().raw(Labels.label("sig1/enc")).str8(sigAlg).str8(sid).toByteArray();
+  /** Prints no key material. */
+  @Override
+  public String toString() {
+    return "SignatureBox[closed=" + closed + "]";
   }
 }

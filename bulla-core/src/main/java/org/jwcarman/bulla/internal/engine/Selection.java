@@ -88,10 +88,10 @@ final class Selection implements AutoCloseable {
     return DataKeys.derive(dek, enc, encKeyLength);
   }
 
-  /** Decrypts a writer signature under the data key; the caller wipes the result. */
-  byte[] openSignature(SignatureSection.Present box) {
+  /** Returns the box of a writer signature under the data key; the caller closes it. */
+  SignatureBox signatureBox(SignatureSection.Present section) {
     requireOpen();
-    return SignatureBox.open(dek, box);
+    return new SignatureBox(dek, section.sigSalt(), section.sigAlg(), section.sid());
   }
 
   @Override

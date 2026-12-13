@@ -34,9 +34,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.header.SignatureSection;
-import org.jwcarman.bulla.internal.sig.SignatureBox;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SignaturePolicyTest {
@@ -220,32 +218,24 @@ class SignaturePolicyTest {
 
     @Test
     void an_encrypted_signature_that_does_not_decrypt_is_refused() {
-      var present = (SignatureSection.Present) Envelopes.header(envelope).signature();
       byte[] forged =
-          forgeSignature(
-              new SignatureSection.Present(
-                  present.sigAlg(),
-                  present.sid(),
-                  present.sigSalt(),
-                  Envelopes.flip(present.encSig(), 5)));
+          Envelopes.withTrailer(envelope, Envelopes.flip(Envelopes.trailer(envelope), 5));
 
       assertOpenFails(sealer, forged, CTX);
     }
 
     @Test
     void a_signature_that_does_not_verify_is_refused() {
-      byte[] dek = Envelopes.dek(envelope, A);
-      var junk =
-          SignatureBox.seal(dek, "ML-DSA-65", "writer-sid", new byte[3309], Entropy.secure());
+      byte[] junk = Envelopes.padded(new byte[3309], 3309);
 
-      assertOpenFails(sealer, forgeSignature(junk), CTX);
+      assertOpenFails(sealer, Envelopes.withSealedTrailer(envelope, A, junk), CTX);
     }
 
     @Test
     void a_signature_claiming_another_alg_for_a_trusted_sid_is_refused() {
-      byte[] dek = Envelopes.dek(envelope, A);
+      var present = (SignatureSection.Present) Envelopes.header(envelope).signature();
       var claimed =
-          SignatureBox.seal(dek, "ML-DSA-44", "writer-sid", new byte[2420], Entropy.secure());
+          new SignatureSection.Present("ML-DSA-44", "writer-sid", present.sigSalt(), 2420 + 18);
 
       assertOpenFails(sealer, forgeSignature(claimed), CTX);
     }
