@@ -81,8 +81,31 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: ./mvnw -B versions:set -DnewVersion="$RELEASE_TAG"
 
+      # The examples are reactor modules that must never reach Central; the excludeArtifacts list
+      # in the root pom's release profile keeps them out of the bundle. Check that before anything
+      # leaves the runner: stage the bundle without uploading it and look inside. What the bundle
+      # holds depends only on the reactor and that configuration, not on tests or signatures, so
+      # this run skips both; the publish step below builds the same commit with the same
+      # configuration.
+      - name: Stage the bundle without uploading it
+        run: ./mvnw -P release --batch-mode deploy -DskipUpload=true -DskipTests -Dgpg.skip
+
+      - name: Refuse a bundle that contains an example
+        run: |
+          bundle=target/central-publishing/central-bundle.zip
+          if [ ! -f "$bundle" ]; then
+            echo "::error::no bundle at $bundle"
+            exit 1
+          fi
+          entries=$(unzip -Z1 "$bundle" | sort)
+          echo "$entries"
+          if grep -q 'bulla-example' <<< "$entries"; then
+            echo "::error::the bundle contains example artifacts; add them to excludeArtifacts in the root pom"
+            exit 1
+          fi
+
       - name: Publish package
-        run: ./mvnw -P release --batch-mode deploy
+        run: ./mvnw -P release --batch-mode clean deploy
         env:
           MAVEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
