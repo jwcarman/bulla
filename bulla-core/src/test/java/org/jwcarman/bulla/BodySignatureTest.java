@@ -36,6 +36,7 @@ import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Optional;
@@ -641,7 +642,7 @@ class BodySignatureTest {
     }
 
     @Test
-    void a_signing_failure_on_close_leaves_bytes_that_never_open() throws IOException {
+    void a_signing_failure_on_finish_leaves_bytes_that_never_open() throws IOException {
       var fail = new AtomicBoolean();
       var bulla =
           builder()
@@ -652,11 +653,11 @@ class BodySignatureTest {
               .build();
       var out = new ByteArrayOutputStream();
       var target = new Tracking(out);
-      OutputStream sealing = bulla.sealing(target, CTX);
+      SealingStream sealing = bulla.sealing(target, CTX);
       sealing.write(plaintext(THREE_FRAMES));
       fail.set(true);
 
-      assertThatThrownBy(sealing::close)
+      assertThatThrownBy(sealing::finish)
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("hsm down");
       fail.set(false);
@@ -672,11 +673,59 @@ class BodySignatureTest {
     }
 
     @Test
+    void an_aborted_write_never_signs_and_leaves_bytes_that_never_open() {
+      var fail = new AtomicBoolean();
+      var bulla =
+          builder()
+              .key(KEY)
+              .signatureScheme(new Flaky(new ToyScheme("FLAKY", 64), fail))
+              .signer(new SignerConfig("toy", "toy-sid", "FLAKY", TOY_KEY, Optional.of(TOY_KEY)))
+              .sealSigner("toy")
+              .build();
+      var out = new ByteArrayOutputStream();
+      InputStream source = failingAfter(plaintext(THREE_FRAMES));
+      fail.set(true);
+
+      assertThatThrownBy(() -> sealFrom(bulla, source, out))
+          .isExactlyInstanceOf(IOException.class)
+          .hasMessage("source failed")
+          .hasNoSuppressedExceptions();
+      byte[] emitted = out.toByteArray();
+      fail.set(false);
+
+      assertOpenFails(bulla, emitted, CTX);
+      Drained drained = streamed(bulla, emitted);
+      assertThat(drained.sawEnd()).isFalse();
+    }
+
+    /** The documented pattern: copy the value in, finishing only if the copy succeeds. */
+    private static void sealFrom(Bulla bulla, InputStream source, OutputStream target)
+        throws IOException {
+      try (SealingStream sealing = bulla.sealing(target, CTX)) {
+        source.transferTo(sealing);
+        sealing.finish();
+      }
+    }
+
+    /** A source that yields {@code bytes} and then fails, as a dropped upload would. */
+    private static InputStream failingAfter(byte[] bytes) {
+      return new SequenceInputStream(
+          new ByteArrayInputStream(bytes),
+          new InputStream() {
+            @Override
+            public int read() throws IOException {
+              throw new IOException("source failed");
+            }
+          });
+    }
+
+    @Test
     void sealing_streamed_writes_the_trailer_after_the_final_frame() throws IOException {
       var bulla = signed(BodyForgery.CHACHA);
       var out = new ByteArrayOutputStream();
       try (var sealing = bulla.sealing(out, CTX)) {
         sealing.write(plaintext(THREE_FRAMES));
+        sealing.finish();
       }
       byte[] envelope = out.toByteArray();
 

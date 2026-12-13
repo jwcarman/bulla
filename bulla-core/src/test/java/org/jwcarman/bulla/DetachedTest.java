@@ -29,7 +29,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -70,8 +69,9 @@ class DetachedTest {
     var sink = new ByteArrayOutputStream();
     DetachedSealing sealing = bulla.sealingDetached(sink, CTX);
     byte[] header = sealing.header();
-    try (OutputStream body = sealing.body()) {
+    try (SealingStream body = sealing.body()) {
       body.write(plaintext);
+      body.finish();
     }
     return new Detached(header, sink.toByteArray());
   }
@@ -290,17 +290,33 @@ class DetachedTest {
     }
 
     @Test
-    void closing_the_sealing_finishes_the_body() throws IOException {
+    void finishing_the_body_completes_it() throws IOException {
       var target = new ClosableSink();
       byte[] header;
       try (DetachedSealing sealing = bulla.sealingDetached(target, CTX)) {
         header = sealing.header();
         sealing.body().write(plaintext(10));
+        sealing.body().finish();
       }
 
       assertThat(target.closed()).isTrue();
       assertThat(bulla.openDetached(header, target.toByteArray(), CTX).bytes())
           .isEqualTo(plaintext(10));
+    }
+
+    @Test
+    void closing_the_sealing_without_finishing_leaves_a_body_that_never_opens() throws IOException {
+      var target = new ClosableSink();
+      byte[] header;
+      try (DetachedSealing sealing = bulla.sealingDetached(target, CTX)) {
+        header = sealing.header();
+        sealing.body().write(plaintext(2 * FRAME_SIZE + 1));
+      }
+      byte[] body = target.toByteArray();
+
+      assertThat(target.closed()).isTrue();
+      assertGeneric(() -> bulla.openDetached(header, body, CTX));
+      assertGeneric(() -> readAll(header, new ByteArrayInputStream(body), CTX));
     }
 
     @Test
@@ -373,7 +389,7 @@ class DetachedTest {
   class Detached_sealing_values {
 
     private final byte[] header = {1, 2, 3};
-    private final OutputStream body = new ByteArrayOutputStream();
+    private final SealingStream body = bulla.sealing(new ByteArrayOutputStream(), CTX);
 
     @Test
     void the_header_is_copied_in_and_out() {
@@ -393,7 +409,8 @@ class DetachedTest {
           .isEqualTo(new DetachedSealing(header.clone(), body))
           .hasSameHashCodeAs(new DetachedSealing(header.clone(), body))
           .isNotEqualTo(new DetachedSealing(new byte[] {1}, body))
-          .isNotEqualTo(new DetachedSealing(header, new ByteArrayOutputStream()))
+          .isNotEqualTo(
+              new DetachedSealing(header, bulla.sealing(new ByteArrayOutputStream(), CTX)))
           .isNotEqualTo("DetachedSealing");
     }
 

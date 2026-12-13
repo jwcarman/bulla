@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -41,8 +42,48 @@ class FramingInputStreamTest {
     return new FramingInputStream(new ByteArrayInputStream(sealed), params());
   }
 
+  /** A body of two full frames whose final frame does not authenticate. */
+  private static byte[] badFinalFrame() {
+    byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME));
+    sealed[sealed.length - 1] ^= 1;
+    return sealed;
+  }
+
   @Nested
   class After_close {
+
+    @Test
+    void available_is_zero_and_the_unread_plaintext_is_dropped() throws IOException {
+      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {1, 2, 3}));
+      assertThat(in.read()).isEqualTo(1);
+
+      in.close();
+
+      assertThat(in.available()).isZero();
+      assertThat(in.held()).isEmpty();
+    }
+
+    @Test
+    void closing_after_a_failed_authentication_closes_the_source() throws IOException {
+      var source =
+          new ByteArrayInputStream(badFinalFrame()) {
+            private boolean closed;
+
+            @Override
+            public void close() {
+              closed = true;
+            }
+          };
+      FramingInputStream in = new FramingInputStream(source, params());
+      in.readNBytes(FramesTest.FRAME);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+
+      in.close();
+
+      assertThat(source.closed).isTrue();
+      assertThat(in.available()).isZero();
+      assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("stream closed");
+    }
 
     @Test
     void reading_fails() throws IOException {
@@ -100,6 +141,44 @@ class FramingInputStreamTest {
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
       FramesTest.assertWiped(params);
+    }
+  }
+
+  @Nested
+  class A_terminal_failure_drops_the_held_plaintext {
+
+    @Test
+    void when_a_frame_fails_to_authenticate() throws IOException {
+      FramingInputStream in = over(badFinalFrame());
+      in.readNBytes(FramesTest.FRAME);
+      assertThat(in.held())
+          .isEqualTo(Arrays.copyOf(FramesTest.bytes(2 * FramesTest.FRAME), FramesTest.FRAME));
+
+      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+
+      assertThat(in.held()).isEmpty();
+      assertThat(in.available()).isZero();
+    }
+
+    @Test
+    void when_the_source_fails() throws IOException {
+      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(3 * FramesTest.FRAME));
+      InputStream source =
+          new SequenceInputStream(
+              new ByteArrayInputStream(Arrays.copyOf(sealed, 2 * FramesTest.FULL)),
+              new InputStream() {
+                @Override
+                public int read() throws IOException {
+                  throw new IOException("disk on fire");
+                }
+              });
+      FramingInputStream in = new FramingInputStream(source, params());
+      in.readNBytes(FramesTest.FRAME);
+
+      assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
+
+      assertThat(in.held()).isEmpty();
+      assertThat(in.available()).isZero();
     }
   }
 

@@ -15,32 +15,38 @@
  */
 package org.jwcarman.bulla.internal.frame;
 
-import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.SealingStream;
 
 /**
  * Seals written bytes into STREAM frames. One full frame is held back until more input or {@link
- * #close()} shows whether it is the final one. An optional preamble (a container prefix and header)
- * is written just before the first frame, so nothing reaches the target until a frame is sealed.
- * {@link #close()} emits the final frame (the empty frame 0 if nothing was written), is idempotent,
- * closes the target stream and wipes the frame parameters, which this stream owns. Plaintext held
- * back is wiped once sealed. Every frame is fed to a {@link TrailerSealer}, also owned, whose bytes
- * follow the final frame: the encrypted writer signature of a signed body, or nothing.
+ * #finish()} shows whether it is the final one. An optional preamble (a container prefix and
+ * header) is written just before the first frame, so nothing reaches the target until a frame is
+ * sealed. Every frame is fed to a {@link TrailerSealer}, owned by this stream, whose bytes follow
+ * the final frame: the encrypted writer signature of a signed body, or nothing.
  *
- * <p>Any failure while emitting a frame (sealing it or writing it) poisons the stream: the key is
- * wiped at once, every later {@code write} and {@code flush} throws, and {@link #close()} only
- * closes the target. A frame index is therefore never used twice, even if the caller retries.
+ * <p>Only {@link #finish()} emits the final frame (the empty frame 0 if nothing was written) and
+ * the trailer, then closes. {@link #close()} without it abandons the body: the held-back plaintext
+ * is wiped and neither the final frame nor the trailer is written, so the output never opens. Both
+ * close the target and wipe the frame parameters and trailer, which this stream owns; close is
+ * idempotent.
  *
- * <p>A stream is meant for one writer, but {@code write}, {@code flush} and {@code close} are
- * synchronized, so even concurrent misuse can never seal two frames under one index.
+ * <p>Any failure while emitting a frame (sealing it, signing, or writing it) or while flushing
+ * poisons the stream: the held-back plaintext and the keys are wiped at once, every later {@code
+ * write}, {@code flush} and {@code finish} throws, and {@link #close()} only closes the target. A
+ * frame index is therefore never used twice, even if the caller retries.
+ *
+ * <p>A stream is meant for one writer, but {@code write}, {@code flush}, {@code finish} and {@code
+ * close} are synchronized, so even concurrent misuse can never seal two frames under one index.
  */
-public final class FramingOutputStream extends FilterOutputStream {
+public final class FramingOutputStream extends SealingStream {
 
   private static final byte[] NONE = new byte[0];
 
+  private final OutputStream out;
   private final FrameParams params;
   private final TrailerSealer trailer;
   private final byte[] buffer;
@@ -53,7 +59,7 @@ public final class FramingOutputStream extends FilterOutputStream {
   /**
    * Seals frames to {@code target} with nothing before them.
    *
-   * @param target where the frames go; closed by {@link #close()}
+   * @param target where the frames go; closed by {@link #finish()} or {@link #close()}
    * @param params the frame parameters; owned by this stream from now on
    */
   public FramingOutputStream(OutputStream target, FrameParams params) {
@@ -63,7 +69,7 @@ public final class FramingOutputStream extends FilterOutputStream {
   /**
    * Seals frames to {@code target}, writing {@code preamble} just before the first frame.
    *
-   * @param target where the preamble and frames go; closed by {@link #close()}
+   * @param target where the preamble and frames go; closed by {@link #finish()} or {@link #close()}
    * @param params the frame parameters; owned by this stream from now on
    * @param preamble the bytes that precede the frames; copied
    */
@@ -75,7 +81,8 @@ public final class FramingOutputStream extends FilterOutputStream {
    * Seals frames to {@code target}, writing {@code preamble} just before the first frame and the
    * trailer just after the final one.
    *
-   * @param target where the preamble, frames and trailer go; closed by {@link #close()}
+   * @param target where the preamble, frames and trailer go; closed by {@link #finish()} or {@link
+   *     #close()}
    * @param params the frame parameters; owned by this stream from now on
    * @param preamble the bytes that precede the frames; copied
    * @param trailer fed every frame, its bytes follow the final one; owned from now on
@@ -93,7 +100,7 @@ public final class FramingOutputStream extends FilterOutputStream {
 
   private FramingOutputStream(
       OutputStream target, FrameParams params, long firstIndex, TrailerSealer trailer) {
-    super(target);
+    this.out = target;
     this.params = params;
     this.trailer = trailer;
     this.buffer = new byte[params.frameSize()];
@@ -114,7 +121,7 @@ public final class FramingOutputStream extends FilterOutputStream {
     int remaining = len;
     while (remaining > 0) {
       if (filled == buffer.length) {
-        emit(out, false);
+        emit(false);
       }
       int n = Math.min(remaining, buffer.length - filled);
       System.arraycopy(b, pos, buffer, filled, n);
@@ -124,10 +131,25 @@ public final class FramingOutputStream extends FilterOutputStream {
     }
   }
 
+  /** Flushes the target; a failure poisons the stream. */
   @Override
   public synchronized void flush() throws IOException {
     requireOpen();
-    out.flush();
+    try {
+      out.flush();
+    } catch (IOException | RuntimeException e) {
+      poison();
+      throw e;
+    }
+  }
+
+  @Override
+  public synchronized void finish() throws IOException {
+    requireOpen();
+    FramingOutputStream self = this;
+    try (self) {
+      emit(true);
+    }
   }
 
   @Override
@@ -136,41 +158,57 @@ public final class FramingOutputStream extends FilterOutputStream {
       return;
     }
     closed = true;
+    wipeBuffer();
     try (params;
-        trailer;
-        OutputStream target = out) {
-      if (!failed) {
-        emit(target, true);
-        target.write(trailer.finish());
-      }
+        trailer) {
+      out.close();
     }
   }
 
+  /** Test seam: a copy of the whole plaintext buffer, held-back bytes and all. */
+  synchronized byte[] heldBack() {
+    return buffer.clone();
+  }
+
   /**
-   * Seals and writes the held-back frame. The index advances before anything is written, and any
-   * exception poisons the stream, so no (key, nonce) pair can be used twice.
+   * Seals and writes the held-back frame, and after the final one the trailer. The index advances
+   * before anything is written, and any exception poisons the stream, so no (key, nonce) pair can
+   * be used twice.
    */
-  private void emit(OutputStream target, boolean last) throws IOException {
+  private void emit(boolean last) throws IOException {
     try {
       if (!FrameParams.indexInRange(nextIndex) || (!last && nextIndex == 0xFFFFFFFFL)) {
         throw new IOException("too many frames");
       }
       byte[] frame = FrameSealer.sealFrame(params, nextIndex, last, buffer, 0, filled);
       nextIndex++;
-      Arrays.fill(buffer, 0, filled, (byte) 0);
-      filled = 0;
+      wipeBuffer();
       trailer.update(frame, 0, frame.length);
       if (preamble.length > 0) {
-        target.write(preamble);
+        out.write(preamble);
         preamble = NONE;
       }
-      target.write(frame);
+      out.write(frame);
+      if (last) {
+        out.write(trailer.finish());
+      }
     } catch (IOException | RuntimeException e) {
-      failed = true;
-      params.close();
-      trailer.close();
+      poison();
       throw e;
     }
+  }
+
+  /** Terminal failure: wipes the held-back plaintext and the keys; every later use throws. */
+  private void poison() {
+    failed = true;
+    wipeBuffer();
+    params.close();
+    trailer.close();
+  }
+
+  private void wipeBuffer() {
+    Arrays.fill(buffer, 0, filled, (byte) 0);
+    filled = 0;
   }
 
   private void requireOpen() throws IOException {

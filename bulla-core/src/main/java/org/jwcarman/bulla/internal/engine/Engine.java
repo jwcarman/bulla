@@ -41,6 +41,7 @@ import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.RewrapOption;
+import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Slots;
 import org.jwcarman.bulla.Verify;
@@ -214,7 +215,7 @@ public final class Engine {
   /**
    * Starts sealing an attached envelope to {@code target}. The header is built now (every backend
    * call happens here) and written just before the first frame; the returned stream owns the frame
-   * key and wipes it on close.
+   * key and wipes it on finish or close, and only finish completes the envelope.
    *
    * @param target where the envelope goes; closed when the returned stream is closed, or at once if
    *     this throws
@@ -223,7 +224,7 @@ public final class Engine {
    * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
    * @throws KeyUnusableException if a sealing key is unusable
    */
-  public OutputStream sealing(OutputStream target, Context ctx) {
+  public SealingStream sealing(OutputStream target, Context ctx) {
     return Handoff.closingOnFailure(
         target,
         () ->
@@ -354,7 +355,7 @@ public final class Engine {
    * Builds a sealing stream that owns {@code params} and {@code trailer}, wiping {@code params} if
    * it cannot be built ({@link #sealWith} wipes the trailer).
    */
-  private static OutputStream framing(
+  private static SealingStream framing(
       OutputStream target, FrameParams params, byte[] preamble, TrailerSealer trailer) {
     return Handoff.closingOnFailure(
         params, () -> new FramingOutputStream(target, params, preamble, trailer));

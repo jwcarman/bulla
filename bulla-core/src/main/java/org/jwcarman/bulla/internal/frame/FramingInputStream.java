@@ -33,11 +33,11 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  *
  * <p>This stream owns its frame parameters and trailer opener and wipes them as soon as they are no
  * longer needed: when the final frame and trailer have been checked, when either fails, and on
- * {@link #close()}. Each frame's plaintext is wiped when the next frame replaces it and on close.
- * An I/O failure from the source also wipes the keys, and every later read throws. So does a {@link
- * BullaConfigurationException} from a frame or the trailer (an algorithm missing from this
- * runtime): every later read rethrows that same exception. Callers must close it, also when they
- * stop reading early.
+ * {@link #close()}. Each frame's plaintext is wiped when the next frame replaces it, on close and
+ * on any terminal failure, after which {@link #available()} is 0. An I/O failure from the source
+ * also wipes the keys, and every later read throws. So does a {@link BullaConfigurationException}
+ * from a frame or the trailer (an algorithm missing from this runtime): every later read rethrows
+ * that same exception. Callers must close it, also when they stop reading early.
  *
  * <p>A stream is meant for one reader, but {@code read}, {@code available} and {@code close} are
  * synchronized, so concurrent misuse can't corrupt the frame index or release unauthenticated
@@ -131,6 +131,7 @@ public final class FramingInputStream extends InputStream {
     return n;
   }
 
+  /** The released plaintext not yet read; 0 once the stream is closed or has failed. */
   @Override
   public synchronized int available() {
     return plain.length - pos;
@@ -139,11 +140,16 @@ public final class FramingInputStream extends InputStream {
   @Override
   public synchronized void close() throws IOException {
     closed = true;
-    Arrays.fill(plain, (byte) 0);
+    dropPlaintext();
     try (params;
         trailer) {
       source.close();
     }
+  }
+
+  /** Test seam: a copy of the plaintext this stream still holds. */
+  synchronized byte[] held() {
+    return plain.clone();
   }
 
   private void loadFrame() throws IOException {
@@ -195,7 +201,7 @@ public final class FramingInputStream extends InputStream {
       // report the same configuration error on every later read, not the generic failure.
       wipe(opened);
       unavailable = e;
-      closeKeys();
+      terminate();
       throw e;
     } catch (RuntimeException _) {
       // Anything else escaping the final frame's check must not leave the stream usable: fail it
@@ -220,7 +226,7 @@ public final class FramingInputStream extends InputStream {
       have += source.readNBytes(window, have, window.length - have);
     } catch (IOException e) {
       ioFailed = true;
-      closeKeys();
+      terminate();
       throw e;
     }
   }
@@ -228,8 +234,21 @@ public final class FramingInputStream extends InputStream {
   /** Marks the stream failed and wipes the keys: no later read can release anything. */
   private EnvelopeOpenException fail() {
     failed = true;
-    closeKeys();
+    terminate();
     return new EnvelopeOpenException();
+  }
+
+  /** Terminal failure: drops the plaintext held from the last frame and wipes the keys. */
+  private void terminate() {
+    dropPlaintext();
+    closeKeys();
+  }
+
+  /** Wipes the held plaintext and releases nothing more, so {@link #available()} is 0. */
+  private void dropPlaintext() {
+    Arrays.fill(plain, (byte) 0);
+    plain = new byte[0];
+    pos = 0;
   }
 
   private void closeKeys() {

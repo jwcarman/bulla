@@ -27,6 +27,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.SealingStream;
 
 /**
  * {@code seal-file} and {@code open-file}: files of any size, sealed and opened as streams in
@@ -56,8 +57,9 @@ final class FileCommands {
       replace(
           paths.target(),
           file -> {
-            try (OutputStream sealing = bulla.sealing(file, ctx)) {
+            try (SealingStream sealing = bulla.sealing(file, ctx)) {
               source.transferTo(sealing);
+              sealing.finish();
             }
           });
     }
@@ -95,8 +97,7 @@ final class FileCommands {
    * Writes the content to a temporary file beside the target, then moves it into place in one step.
    * Until then the target is untouched: a file already there survives a failure, and a failure part
    * way (an input that cannot be read to the end, a cut or altered sealed file caught at its last
-   * frame) leaves nothing behind, never a shorter file that looks complete. A sealed file cut short
-   * would even open, as an envelope of the part that was read.
+   * frame) leaves nothing behind, never a shorter file that looks complete.
    *
    * <p>A file that is replaced keeps its permissions. A new file is readable by its owner only, as
    * the temporary file is created: sealed files and, above all, opened plaintext are not for

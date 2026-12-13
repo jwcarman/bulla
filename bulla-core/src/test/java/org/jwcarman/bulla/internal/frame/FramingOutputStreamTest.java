@@ -33,7 +33,10 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
+import org.jwcarman.bulla.spi.DataCipher;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingOutputStreamTest {
@@ -72,7 +75,7 @@ class FramingOutputStreamTest {
           task.get();
         }
       }
-      out.close();
+      out.finish();
 
       byte[] plaintext;
       try (var in =
@@ -108,6 +111,26 @@ class FramingOutputStreamTest {
     }
 
     @Test
+    void a_failed_flush_poisons_the_stream() throws IOException {
+      FrameParams params = params();
+      OutputStream target =
+          new ByteArrayOutputStream() {
+            @Override
+            public void flush() throws IOException {
+              throw new IOException("network down");
+            }
+          };
+      FramingOutputStream out = new FramingOutputStream(target, params);
+      out.write(FramesTest.bytes(10));
+
+      assertThatThrownBy(out::flush).isInstanceOf(IOException.class).hasMessage("network down");
+
+      assertThat(out.heldBack()).containsOnly(0);
+      FramesTest.assertWiped(params);
+      assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("stream failed");
+    }
+
+    @Test
     void flush_after_close_fails() throws IOException {
       FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params());
       out.close();
@@ -131,13 +154,14 @@ class FramingOutputStreamTest {
     }
 
     @Test
-    void a_failed_close_still_wipes_the_key() {
+    void a_failed_finish_still_wipes_the_key_and_closes_the_target() {
       FrameParams params = params();
-      FramingOutputStream out =
-          new FramingOutputStream(new ByteArrayOutputStream(), params, 1L << 32);
+      var target = new FailingOnce();
+      FramingOutputStream out = new FramingOutputStream(target, params);
 
-      assertThatThrownBy(out::close).isInstanceOf(IOException.class);
+      assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("disk full");
       FramesTest.assertWiped(params);
+      assertThat(target.closed).isTrue();
     }
   }
 
@@ -216,11 +240,135 @@ class FramingOutputStreamTest {
     }
 
     @Test
-    void a_failed_final_frame_is_not_retried_by_a_second_close() {
+    void a_failed_final_frame_is_not_retried() {
       FramingOutputStream fresh = new FramingOutputStream(new FailingOnce(), params());
-      assertThatThrownBy(fresh::close).isInstanceOf(IOException.class).hasMessage("disk full");
+      assertThatThrownBy(fresh::finish).isInstanceOf(IOException.class).hasMessage("disk full");
 
+      assertThatThrownBy(fresh::finish).isInstanceOf(IOException.class).hasMessage("stream closed");
       assertThatCode(fresh::close).doesNotThrowAnyException();
+    }
+
+    @Test
+    void the_held_back_plaintext_is_wiped_at_once() {
+      failFirstFrame();
+
+      assertThat(out.heldBack()).containsOnly(0);
+    }
+  }
+
+  @Nested
+  class Closing_without_finishing {
+
+    @Test
+    void writes_no_final_frame_so_nothing_opens() throws IOException {
+      ByteArrayOutputStream sink = new ByteArrayOutputStream();
+      FramingOutputStream out = new FramingOutputStream(sink, params());
+      out.write(FramesTest.bytes(FramesTest.FRAME + 1));
+
+      out.close();
+
+      byte[] partial = sink.toByteArray();
+      assertThat(partial).hasSize(FramesTest.FULL);
+      var in = new FramingInputStream(new ByteArrayInputStream(partial), params());
+      assertThatThrownBy(in::readAllBytes).isInstanceOf(EnvelopeOpenException.class);
+    }
+
+    @Test
+    void writes_nothing_at_all_before_the_first_frame_is_full() throws IOException {
+      ByteArrayOutputStream sink = new ByteArrayOutputStream();
+      FramingOutputStream out = new FramingOutputStream(sink, params(), new byte[] {9, 8, 7});
+      out.write(FramesTest.bytes(10));
+
+      out.close();
+
+      assertThat(sink.size()).isZero();
+    }
+
+    @Test
+    void wipes_the_held_back_plaintext_and_the_key() throws IOException {
+      FrameParams params = params();
+      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params);
+      out.write(FramesTest.bytes(10));
+
+      out.close();
+
+      assertThat(out.heldBack()).containsOnly(0);
+      FramesTest.assertWiped(params);
+    }
+
+    @Test
+    void finishing_afterwards_fails() throws IOException {
+      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params());
+      out.close();
+
+      assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("stream closed");
+    }
+  }
+
+  @Nested
+  class A_cipher_that_throws_while_sealing_a_frame {
+
+    /** AES-256-GCM's lengths, but every seal fails. */
+    private static final class Throwing implements DataCipher {
+
+      @Override
+      public String id() {
+        return "THROWING";
+      }
+
+      @Override
+      public int keyLength() {
+        return 32;
+      }
+
+      @Override
+      public int nonceLength() {
+        return 12;
+      }
+
+      @Override
+      public int tagLength() {
+        return 16;
+      }
+
+      @Override
+      public byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
+        throw new IllegalStateException("cipher failed");
+      }
+
+      @Override
+      public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad) {
+        throw new IllegalStateException("cipher failed");
+      }
+    }
+
+    private final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+    private final FrameParams params = FramesTest.params(new CheckedCipher(new Throwing()));
+    private final FramingOutputStream out = new FramingOutputStream(sink, params);
+    private final byte[] moreThanAFrame = FramesTest.bytes(FramesTest.FRAME + 1);
+
+    @Test
+    void poisons_the_stream_and_wipes_the_plaintext_and_the_key() {
+      assertThatThrownBy(() -> out.write(moreThanAFrame))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("cipher failed");
+
+      assertThat(out.heldBack()).containsOnly(0);
+      assertThatThrownBy(params::encKey).isExactlyInstanceOf(IllegalStateException.class);
+      assertThatThrownBy(() -> out.write(1))
+          .isInstanceOf(IOException.class)
+          .hasMessage("stream failed");
+      assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("stream failed");
+    }
+
+    @Test
+    void close_afterwards_writes_nothing() throws IOException {
+      assertThatThrownBy(() -> out.write(moreThanAFrame))
+          .isExactlyInstanceOf(IllegalStateException.class);
+
+      out.close();
+
+      assertThat(sink.size()).isZero();
     }
   }
 
@@ -245,6 +393,7 @@ class FramingOutputStreamTest {
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
       try (FramingOutputStream out = new FramingOutputStream(sink, params(), PREAMBLE)) {
         out.write(plain);
+        out.finish();
       }
 
       byte[] frames = FrameSealer.sealAll(params(), plain);
@@ -260,7 +409,7 @@ class FramingOutputStreamTest {
       FramingOutputStream out = new FramingOutputStream(sink, params(), preamble);
       preamble[0] = 0;
 
-      out.close();
+      out.finish();
 
       assertThat(sink.toByteArray()).startsWith(PREAMBLE);
     }
@@ -275,7 +424,7 @@ class FramingOutputStreamTest {
       FramingOutputStream out = new FramingOutputStream(sink, params(), 0xFFFFFFFFL);
       out.write(new byte[FramesTest.FRAME]);
 
-      out.close();
+      out.finish();
 
       assertThat(sink.size()).isEqualTo(FramesTest.FULL);
     }
@@ -296,7 +445,7 @@ class FramingOutputStreamTest {
       FramingOutputStream out =
           new FramingOutputStream(new ByteArrayOutputStream(), params(), 1L << 32);
 
-      assertThatThrownBy(out::close).isInstanceOf(IOException.class).hasMessage("too many frames");
+      assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("too many frames");
     }
   }
 }

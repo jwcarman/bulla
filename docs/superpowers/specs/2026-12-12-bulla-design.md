@@ -904,7 +904,7 @@ Bulla bulla = Bulla.builder()
     .forbidCipher(id).forbidAlg(alg)
     .build();
 
-try (OutputStream out = bulla.sealing(target, ctx)) { … }
+try (SealingStream out = bulla.sealing(target, ctx)) { …; out.finish(); } // close alone abandons
 try (InputStream in  = bulla.opening(source, ctx)) { … }        // see caveat
 byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
 // detached variants take/return header and body separately

@@ -28,7 +28,14 @@ by the published test vectors.
   sign-then-encrypt in a trailer after the final frame, kept valid across rewraps, with
   per-key signature policy (required by default for ML-KEM).
 - **Streaming:** framed `sealing()` and `opening()` with truncation detection, and
-  `openVerified()` for a fully verified buffered read.
+  `openVerified()` for a fully verified buffered read. `sealing()` returns a
+  `SealingStream`: only its `finish()` writes the final frame and any writer signature.
+  Closing it without `finish()` (for example when the value's source throws inside
+  try-with-resources) abandons the envelope, so an aborted write never leaves a truncated
+  envelope that opens, attached or detached, and is never signed. A failed write, flush or
+  finish wipes the held plaintext and the keys at once. An opening stream drops its held
+  plaintext on any terminal failure, and its `available()` is 0 once it is closed or has
+  failed.
 - **Detached and text forms:** header and body stored apart (`sealDetached`,
   `sealingDetached`, `openDetached`, `openingDetached`, `rewrapHeader`), the `bulla1.` text
   form, and `Envelope.header()` to inspect an envelope without keys.
@@ -133,7 +140,7 @@ by the published test vectors.
     signature verifies; a single-frame signed value is fully verified before any byte is
     released. Earlier frames are still released as they authenticate, now also under
     `signatures: required` to a holder of only the public key; `open` and `openVerified` are
-    unaffected. `sealing()` signs on `close()`.
+    unaffected. `sealing()` signs on `SealingStream.finish()`.
   - `rewrap` stays header-only and carries the signature over without verifying it;
     `Verify.BODY` verifies it. `resign` and the re-context of a signed envelope now read the
     body and refuse one the old signature does not cover; `reencrypt`, `attest` and `migrate`

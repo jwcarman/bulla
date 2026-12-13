@@ -52,17 +52,27 @@ Opened opened   = bulla.open(envelope, ctx);
 ### Streaming
 
 `sealing` and `opening` wrap streams, for values of any size. Both streams hold the frame key
-and **must be closed**, also when you stop early: closing writes the final frame (sealing),
-wipes the key and closes the underlying stream. A stream that is abandoned without being
-closed keeps the key in memory until it is garbage collected. Always use try-with-resources.
+and **must be closed**, also when you stop early: closing wipes the key and closes the
+underlying stream. A stream that is abandoned without being closed keeps the key in memory
+until it is garbage collected. Always use try-with-resources.
+
+`sealing` returns a `SealingStream`, and **only its `finish()` completes the envelope**: it
+writes the final frame and any writer signature, then closes the stream. Call it once the whole
+value is written. Closing without `finish()` abandons the envelope: no final frame and no
+signature are written, so if the value's source fails part-way (a dropped upload, a read
+error), the exception leaves the try block before `finish()` and what reached the target never
+opens. It is never a valid envelope of the part that was read. A failed write, flush or
+`finish()` abandons it the same way. Don't hand the stream to code that closes it when done,
+as some serializers do: that abandons the envelope too.
 
 The streaming methods take over the stream you give them: it is closed when the returned
 stream is closed, or at once if the call itself throws (a refused header, an unavailable key
 service), so the idiom below never leaks a file handle.
 
 ```java
-try (OutputStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
+try (SealingStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
   value.transferTo(out);
+  out.finish();                                                 // only on success
 }
 
 try (InputStream in = bulla.opening(Files.newInputStream(path), ctx)) {
@@ -74,7 +84,7 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
 
 `sealing` makes every key service call before it returns, and writes nothing to the target
 until the first frame is sealed. Its envelope is the same as `seal` would produce for the same
-bytes, apart from the random values; a writer signature is made on `close()`, after the final
+bytes, apart from the random values; a writer signature is made by `finish()`, after the final
 frame, and written after it. `opening` authenticates the header (context, key commitment and
 the signer allowlist, and refuses an unsigned envelope a key requires to be signed) before it
 returns, so no byte is released from an envelope whose header is unauthentic; after that, each
@@ -103,8 +113,9 @@ Detached detached = bulla.sealDetached(bytes, ctx);
 Opened opened     = bulla.openDetached(detached.header(), detached.body(), ctx);
 
 try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
-  rows.saveHeader(id, sealing.header());                        // ready before any body byte
-  value.transferTo(sealing.body());
+  value.transferTo(sealing.body());                             // the header is ready already
+  sealing.body().finish();                                      // only on success
+  rows.saveHeader(id, sealing.header());
 }
 
 try (InputStream in = bulla.openingDetached(header, objectStoreIn, ctx)) {

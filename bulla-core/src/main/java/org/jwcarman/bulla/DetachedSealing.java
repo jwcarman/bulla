@@ -16,7 +16,6 @@
 package org.jwcarman.bulla;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -25,22 +24,24 @@ import java.util.Objects;
  * the stream the value is written to. Store the header wherever headers go; the body stream writes
  * the detached body to the target it was opened on.
  *
- * <p>The body stream holds the frame key and must be closed, even when sealing is abandoned:
- * closing writes the final frame and any writer signature after it, closes the target and wipes the
- * keys. Closing this closes the body stream, so use try-with-resources on it. An abandoned body
- * stream keeps the key in memory until it is garbage collected.
+ * <p>The body is a {@link SealingStream}: only {@link SealingStream#finish()} writes the final
+ * frame and any writer signature after it. Closing this closes the body stream, so use
+ * try-with-resources on it; closed without {@code finish()}, the body is abandoned and never opens.
+ * Either way the target is closed and the keys are wiped. An abandoned body stream that is never
+ * closed keeps the key in memory until it is garbage collected.
  *
  * <pre>{@code
  * try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
- *   headers.save(id, sealing.header());
  *   value.transferTo(sealing.body());
+ *   sealing.body().finish();
+ *   headers.save(id, sealing.header());
  * }
  * }</pre>
  *
  * @param header the detached header container; copied in and out
  * @param body the stream to write the value to
  */
-public record DetachedSealing(byte[] header, OutputStream body) implements AutoCloseable {
+public record DetachedSealing(byte[] header, SealingStream body) implements AutoCloseable {
 
   /** Rejects nulls and copies the header. */
   public DetachedSealing {
@@ -59,10 +60,11 @@ public record DetachedSealing(byte[] header, OutputStream body) implements AutoC
   }
 
   /**
-   * Closes the body stream: writes the final frame, closes the target and wipes the frame key.
+   * Closes the body stream: closes the target and wipes the frame key. Unless the body was
+   * {@linkplain SealingStream#finish() finished} first, the body is abandoned and never opens.
    * Idempotent.
    *
-   * @throws IOException if the final frame cannot be written or the target cannot be closed
+   * @throws IOException if the target cannot be closed
    */
   @Override
   public void close() throws IOException {

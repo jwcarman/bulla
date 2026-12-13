@@ -59,12 +59,29 @@ class StreamingTest {
 
   private byte[] streamed(byte[] plaintext, int chunk) throws IOException {
     var sink = new ByteArrayOutputStream();
-    try (OutputStream out = bulla.sealing(sink, CTX)) {
+    try (SealingStream out = bulla.sealing(sink, CTX)) {
       for (int i = 0; i < plaintext.length; i += chunk) {
         out.write(plaintext, i, Math.min(chunk, plaintext.length - i));
       }
+      out.finish();
     }
     return sink.toByteArray();
+  }
+
+  /** The documented pattern: copy the value in, finishing only if the copy succeeds. */
+  private void sealFrom(InputStream source, OutputStream target) throws IOException {
+    try (SealingStream out = bulla.sealing(target, CTX)) {
+      source.transferTo(out);
+      out.finish();
+    }
+  }
+
+  /** A source that fails on every read, as a dropped upload would. */
+  private static final class FailingInputStream extends InputStream {
+    @Override
+    public int read() throws IOException {
+      throw new IOException("source failed");
+    }
   }
 
   private byte[] readAll(InputStream source, Context ctx) throws IOException {
@@ -126,12 +143,29 @@ class StreamingTest {
     @Test
     void nothing_reaches_the_target_before_the_first_frame_is_sealed() throws IOException {
       var sink = new ByteArrayOutputStream();
-      try (OutputStream out = bulla.sealing(sink, CTX)) {
+      try (SealingStream out = bulla.sealing(sink, CTX)) {
         out.write(plaintext(FRAME_SIZE));
 
         assertThat(sink.size()).isZero();
+        out.finish();
       }
       assertThat(bulla.open(sink.toByteArray(), CTX).bytes()).isEqualTo(plaintext(FRAME_SIZE));
+    }
+
+    @Test
+    void a_source_that_fails_midway_leaves_bytes_that_never_open() {
+      var sink = new ByteArrayOutputStream();
+      InputStream source =
+          new SequenceInputStream(
+              new ByteArrayInputStream(plaintext(2 * FRAME_SIZE + 5)), new FailingInputStream());
+
+      assertThatThrownBy(() -> sealFrom(source, sink))
+          .isExactlyInstanceOf(IOException.class)
+          .hasMessage("source failed");
+      byte[] partial = sink.toByteArray();
+
+      assertGeneric(() -> bulla.open(partial, CTX));
+      assertGeneric(() -> readAll(new ByteArrayInputStream(partial), CTX));
     }
 
     @Test
@@ -147,7 +181,7 @@ class StreamingTest {
     void a_stream_that_is_never_written_still_seals_an_empty_value() throws IOException {
       var sink = new ByteArrayOutputStream();
 
-      bulla.sealing(sink, CTX).close();
+      bulla.sealing(sink, CTX).finish();
 
       assertThat(bulla.open(sink.toByteArray(), CTX).bytes()).isEmpty();
     }

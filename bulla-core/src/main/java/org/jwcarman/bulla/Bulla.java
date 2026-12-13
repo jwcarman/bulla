@@ -131,30 +131,33 @@ public final class Bulla {
    * Seals a value of any size as it is written. Every key service call happens here, before the
    * stream is returned; nothing reaches {@code target} until the first frame is sealed. The
    * envelope is the same as {@link #seal} would produce for the bytes written. A writer signature
-   * covers every frame, so it is made on {@link OutputStream#close()} and written after the final
-   * frame; a seal signer whose scheme misbehaves makes {@code close()} throw {@link
+   * covers every frame, so it is made by {@link SealingStream#finish()} and written after the final
+   * frame; a seal signer whose scheme misbehaves makes {@code finish()} throw {@link
    * IllegalStateException}.
    *
-   * <p>The returned stream holds the frame key and <strong>must be closed</strong>, even when
-   * sealing is abandoned: closing writes the final frame and any signature, closes {@code target}
-   * and wipes the keys. An envelope whose stream was never closed has no final frame and will not
-   * open, and an abandoned stream keeps the key in memory until it is garbage collected.
+   * <p><strong>Only {@code finish()} completes the envelope.</strong> Call it once the whole value
+   * is written. Closing the stream without it abandons the envelope: no final frame and no
+   * signature are written, so a value whose source fails part-way never becomes a truncated
+   * envelope that opens. The returned stream holds the frame key and must be closed (or finished):
+   * either closes {@code target} and wipes the keys. An abandoned stream that is never closed keeps
+   * the key in memory until it is garbage collected.
    *
    * <pre>{@code
-   * try (OutputStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
+   * try (SealingStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
    *   value.transferTo(out);
+   *   out.finish();
    * }
    * }</pre>
    *
    * @param target where the envelope goes; this method takes it over: it is closed when the
-   *     returned stream is closed, or at once if this method throws
+   *     returned stream is finished or closed, or at once if this method throws
    * @param ctx what the value belongs to; it must be supplied again to open the envelope
    * @return the stream to write the value to
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
    * @throws KeyUnusableException if a sealing key cannot be used
    * @throws IllegalStateException if this instance is open-only
    */
-  public OutputStream sealing(OutputStream target, Context ctx) {
+  public SealingStream sealing(OutputStream target, Context ctx) {
     Objects.requireNonNull(target, "target");
     Objects.requireNonNull(ctx, "ctx");
     return engine.sealing(target, ctx);
@@ -162,11 +165,12 @@ public final class Bulla {
 
   /**
    * Seals a value of any size into a detached envelope: the header is available at once, the body
-   * is written to {@code bodyTarget} as the value is written. The body stream must be closed; see
-   * {@link DetachedSealing}.
+   * is written to {@code bodyTarget} as the value is written. As with {@link #sealing}, only {@link
+   * SealingStream#finish()} completes the body, and the body stream must be closed; see {@link
+   * DetachedSealing}.
    *
    * @param bodyTarget where the detached body goes; this method takes it over: it is closed when
-   *     the body stream is closed, or at once if this method throws
+   *     the body stream is finished or closed, or at once if this method throws
    * @param ctx what the value belongs to; it must be supplied again to open the envelope
    * @return the header and the body stream
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)

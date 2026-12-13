@@ -51,6 +51,7 @@ class FramingStreamsTest {
       for (int i = 0; i < plain.length; i += chunk) {
         out.write(plain, i, Math.min(chunk, plain.length - i));
       }
+      out.finish();
     }
     return sink.toByteArray();
   }
@@ -83,6 +84,7 @@ class FramingStreamsTest {
         for (byte b : plain) {
           out.write(b);
         }
+        out.finish();
       }
       assertThat(sink.toByteArray()).isEqualTo(FrameSealer.sealAll(params(), plain));
     }
@@ -92,7 +94,7 @@ class FramingStreamsTest {
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
       FramingOutputStream out = new FramingOutputStream(sink, params());
       out.write(new byte[10]);
-      out.close();
+      out.finish();
       int size = sink.size();
       out.close();
       assertThat(sink.size()).isEqualTo(size);
