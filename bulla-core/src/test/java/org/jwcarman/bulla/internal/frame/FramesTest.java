@@ -179,7 +179,8 @@ class FramesTest {
     @Test
     void openAll_refuses_more_than_maxPlaintext() {
       byte[] body = FrameSealer.sealAll(P, bytes(5001), TrailerSealer.none());
-      assertThatThrownBy(() -> FrameOpener.openAll(P, body, 5000, TrailerOpener.none()))
+      TrailerOpener trailer = TrailerOpener.none();
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, 5000, trailer))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("envelope exceeds maxBytes");
     }
@@ -188,7 +189,8 @@ class FramesTest {
   @Nested
   class Refuses {
     private void assertRefused(byte[] body) {
-      assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE, TrailerOpener.none()))
+      TrailerOpener trailer = TrailerOpener.none();
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE, trailer))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }
 
@@ -270,8 +272,8 @@ class FramesTest {
               P.noncePrefix(),
               FRAME,
               FrameSealer.dataAAD(1, P.cipher().id(), FRAME, P.noncePrefix(), new byte[] {1}));
-      assertThatThrownBy(
-              () -> FrameOpener.openAll(other, body, Long.MAX_VALUE, TrailerOpener.none()))
+      TrailerOpener trailer = TrailerOpener.none();
+      assertThatThrownBy(() -> FrameOpener.openAll(other, body, Long.MAX_VALUE, trailer))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }
   }
