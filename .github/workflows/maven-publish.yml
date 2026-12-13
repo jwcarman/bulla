@@ -78,11 +78,12 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: ./mvnw -B versions:set -DnewVersion="$RELEASE_TAG"
 
-      # The full test suite, end-to-end tests in containers included, on exactly what is published:
-      # this checkout, at the release version. No secret is in this step's environment, and the
-      # signing key has not been imported.
+      # The full test suite, as the main build runs it (-Pci: the dependency gate and the fuzz
+      # regression seeds too), end-to-end tests in containers included, on exactly what is
+      # published: this checkout, at the release version. No secret is in this step's
+      # environment, and the signing key has not been imported.
       - name: Test
-        run: ./mvnw -B clean verify
+        run: ./mvnw -B -Pci clean verify
 
       # The examples are reactor modules that must never reach Central; the excludeArtifacts list
       # in the root pom's release profile keeps them out of the bundle. Check that before anything
