@@ -163,16 +163,6 @@ public final class Policy {
   }
 
   /**
-   * Finds a configured key by its configuration entry name.
-   *
-   * @param name the entry name
-   * @return the key, forbidden or not, if one has that name
-   */
-  public Optional<KeyConfig> key(String name) {
-    return keys.stream().filter(key -> key.name().equals(name)).findFirst();
-  }
-
-  /**
    * Returns whether a slot names a forbidden key: its algorithm or {@code kid} is forbidden, or it
    * selects a configured key (for example through an AWS equivalent) whose own {@code kid} is.
    *

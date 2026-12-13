@@ -98,9 +98,8 @@ public final class Envelope {
                     slot.ek().length))
             .toList();
     Optional<SignerView> signer =
-        header.signature()
-                instanceof SignatureSection.Present(var sigAlg, var sid, _, var encSigLength)
-            ? Optional.of(new SignerView(sid, sigAlg, encSigLength))
+        header.signature() instanceof SignatureSection.Present present
+            ? Optional.of(new SignerView(present.sid(), present.sigAlg(), present.encSigLength()))
             : Optional.empty();
     return new HeaderView(
         header.headerVersion(),
