@@ -1,0 +1,97 @@
+name: Bug Report
+description: Report a bug or unexpected behavior
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill out the information below.
+
+        **Security issues do not belong here.** If this could weaken confidentiality or
+        integrity (a way to read, forge, or tamper with data), report it privately:
+        https://github.com/jwcarman/bulla/security/advisories/new
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of the bug
+      placeholder: What happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Detailed steps to reproduce the behavior
+      placeholder: |
+        1. Seal a value with...
+        2. Open it with...
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What you expected to happen
+      placeholder: Describe the expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What actually happened (include error messages, stack traces)
+      placeholder: Paste error messages or describe what went wrong
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Bulla Version
+      description: Which version are you using?
+      placeholder: e.g., 1.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: java-version
+    attributes:
+      label: Java Version
+      description: Which Java version are you running?
+      placeholder: e.g., Java 25
+    validations:
+      required: true
+
+  - type: input
+    id: spring-boot-version
+    attributes:
+      label: Spring Boot Version
+      description: Which Spring Boot version are you using, if any?
+      placeholder: e.g., 4.1.2, or "not using Spring"
+    validations:
+      required: false
+
+  - type: input
+    id: backends
+    attributes:
+      label: Key Wrappers and Cipher
+      description: Which key wrapper(s) and data cipher are involved? Never paste keys, key ids you consider sensitive, plaintext, or envelopes holding real data.
+      placeholder: e.g., AWS-KMS, ML-KEM-768, AES-256-GCM
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional Context
+      description: Any other context, configuration, or information
+      placeholder: Add any other context about the problem here
+    validations:
+      required: false
