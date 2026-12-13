@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -22,7 +23,9 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Detached;
 import org.jwcarman.bulla.DetachedSealing;
@@ -31,7 +34,10 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.Slots;
+import org.jwcarman.bulla.Verify;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -82,6 +88,11 @@ import org.jwcarman.bulla.spi.NewKwk;
  * stream is returned only after the header MAC, commitment and signature policy pass, and holds no
  * secret but the frame key, which it owns and wipes on close.
  *
+ * <p>Rewrap, re-context and reencrypt authenticate exactly as open does before they change
+ * anything: no backend is asked for a new key-wrapping key, and nothing is signed, until the header
+ * MAC, commitment and signature policy have passed. Their own refusals (an operator error, not an
+ * open failure) are {@link IllegalStateException}s.
+ *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
  */
@@ -94,6 +105,8 @@ public final class Engine {
   private static final int MAC_LENGTH = 32;
   private static final int EK_LENGTH = 48;
   private static final int BOX_TAG_LENGTH = 16;
+  private static final int MAX_SLOTS = 8;
+  private static final int DRAIN_CHUNK = 8192;
   private static final byte[] NO_BYTES = new byte[0];
 
   private final Policy policy;
@@ -130,8 +143,13 @@ public final class Engine {
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public byte[] seal(byte[] plaintext, Context ctx) {
+    return sealAttached(plaintext, ctx, this::sign);
+  }
+
+  private byte[] sealAttached(byte[] plaintext, Context ctx, Signing signing) {
     return sealWith(
         ctx,
+        signing,
         (headerBytes, params) -> {
           try (params) {
             return Containers.attached(headerBytes, FrameSealer.sealAll(params, plaintext));
@@ -151,6 +169,7 @@ public final class Engine {
   public Detached sealDetached(byte[] plaintext, Context ctx) {
     return sealWith(
         ctx,
+        this::sign,
         (headerBytes, params) -> {
           try (params) {
             return new Detached(
@@ -178,6 +197,7 @@ public final class Engine {
         () ->
             sealWith(
                 ctx,
+                this::sign,
                 (headerBytes, params) ->
                     framing(target, params, Containers.attached(headerBytes, NO_BYTES))));
   }
@@ -199,6 +219,7 @@ public final class Engine {
         () ->
             sealWith(
                 ctx,
+                this::sign,
                 (headerBytes, params) ->
                     new DetachedSealing(
                         Containers.detachedHeader(headerBytes),
@@ -321,6 +342,276 @@ public final class Engine {
   }
 
   /**
+   * Rewraps an attached envelope onto the current sealing keys (spec section 10). The header is
+   * authenticated as on open, and with {@link Verify#BODY} every frame too, before any backend is
+   * asked for a new key-wrapping key. The new key section is a fresh slot for each sealing key, in
+   * order, then the foreign slots (keys not configured here) unchanged and in header order, unless
+   * {@link Slots#DROP_FOREIGN}; slots for other configured keys, decrypt-only and forbidden keys
+   * are dropped. The data key, data section, signature section and body are kept byte for byte;
+   * only the header MAC is recomputed, under the same context.
+   *
+   * @param envelope the attached envelope
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}
+   * @return the rewrapped envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws IllegalStateException if an unsigned envelope would go onto a key that requires
+   *     signatures, or the result would have more than eight slots
+   */
+  public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
+    Parsed parsed = Containers.parse(envelope);
+    require(parsed, Form.ATTACHED);
+    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] header = rewrapped(parsed, ctx, options, unwrapped -> verifyFrames(unwrapped, frames));
+    return Containers.attached(header, frames);
+  }
+
+  /**
+   * As {@link #rewrap}, for a detached header; the body is not read.
+   *
+   * @param header the detached header
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN}
+   * @return the rewrapped detached header
+   */
+  public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
+    return rewrapHeader(header, InputStream.nullInputStream(), ctx, options);
+  }
+
+  /**
+   * As {@link #rewrap}, for a detached header. With {@link Verify#BODY} the body is checked to
+   * belong to the header and every frame is authenticated as it streams past, before anything is
+   * rewrapped; otherwise it is never read. It is never closed.
+   *
+   * @param header the detached header
+   * @param body the detached body
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}
+   * @return the rewrapped detached header
+   * @throws UncheckedIOException if reading the body fails
+   */
+  public byte[] rewrapHeader(
+      byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
+    Parsed parsed = Containers.parse(header);
+    require(parsed, Form.DETACHED_HEADER);
+    return Containers.detachedHeader(
+        rewrapped(parsed, ctx, options, unwrapped -> verifyBody(parsed, body, unwrapped)));
+  }
+
+  /**
+   * Re-contexts an attached envelope (spec sections 9 and 10): authenticates the header under
+   * {@code oldCtx}, then reseals it under {@code newCtx}. Every slot, the data section and the body
+   * are kept byte for byte, so no backend is called. A signed envelope is re-signed over {@code
+   * newCtx} by the current seal signer with a fresh salt; an unsigned one stays unsigned.
+   *
+   * @param envelope the attached envelope
+   * @param oldCtx the context it was sealed with
+   * @param newCtx the context to bind
+   * @return the re-contexted envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws IllegalStateException if the envelope is signed and no seal signer is configured
+   */
+  public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
+    Parsed parsed = Containers.parse(envelope);
+    require(parsed, Form.ATTACHED);
+    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] ctxBytes = newCtx.encoded();
+    try (Unwrapped unwrapped = authenticate(parsed, oldCtx)) {
+      Header header = unwrapped.header();
+      DataSection data = header.data();
+      Signing signing = resigning(header.signature(), "re-contexted");
+      byte[] headerBytes =
+          withDataKey(
+              unwrapped,
+              (dek, keys) ->
+                  sealHeader(
+                      keys, data, header.slots(), signing.sign(dek, data, ctxBytes), ctxBytes));
+      return Containers.attached(headerBytes, frames);
+    }
+  }
+
+  /**
+   * Re-encrypts an attached envelope under the current policy (spec sections 9 and 10): a full,
+   * verified open, then a seal of the same plaintext with a new data key and nonce prefix, the
+   * current cipher, frame size and sealing keys. A signed envelope is re-signed by the current seal
+   * signer; an unsigned one stays unsigned. Every refusal happens before the body is decrypted.
+   *
+   * @param envelope the attached envelope
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN}
+   * @return the re-encrypted envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws IllegalStateException if foreign slots would be lost without {@link
+   *     Slots#DROP_FOREIGN}, an unsigned envelope would go onto a key that requires signatures, or
+   *     a signed envelope has no seal signer to re-sign it
+   */
+  public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
+    Parsed parsed = Containers.parse(envelope);
+    require(parsed, Form.ATTACHED);
+    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    Signing signing;
+    byte[] plaintext;
+    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
+      Header header = unwrapped.header();
+      if (!options.contains(Slots.DROP_FOREIGN) && !foreignSlots(header).isEmpty()) {
+        throw new IllegalStateException(
+            "the envelope has slots for keys not configured here, which a new data key would lose;"
+                + " pass Slots.DROP_FOREIGN to drop them");
+      }
+      requireSignedOnto(header.signature(), "reencrypted");
+      signing = resigning(header.signature(), "reencrypted");
+      try (FrameParams params = frameParams(unwrapped)) {
+        plaintext = FrameOpener.openAll(params, frames, Long.MAX_VALUE);
+      }
+    }
+    try {
+      return sealAttached(plaintext, ctx, signing);
+    } finally {
+      Arrays.fill(plaintext, (byte) 0);
+    }
+  }
+
+  /**
+   * Authenticates, applies the rewrap refusals, then builds the new header: fresh slots for the
+   * sealing keys, then the kept foreign slots, the signature section unchanged, a new MAC.
+   */
+  private byte[] rewrapped(
+      Parsed parsed,
+      Context ctx,
+      Set<? extends RewrapOption> options,
+      Consumer<Unwrapped> bodyCheck) {
+    byte[] ctxBytes = ctx.encoded();
+    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
+      if (options.contains(Verify.BODY)) {
+        bodyCheck.accept(unwrapped);
+      }
+      Header header = unwrapped.header();
+      List<Slot> kept = options.contains(Slots.DROP_FOREIGN) ? List.of() : foreignSlots(header);
+      requireSignedOnto(header.signature(), "rewrapped");
+      int slotCount = policy.sealKeys().size() + kept.size();
+      if (slotCount > MAX_SLOTS) {
+        throw new IllegalStateException(
+            "the rewrapped envelope would have "
+                + slotCount
+                + " slots, more than "
+                + MAX_SLOTS
+                + "; drop the slots for keys not configured here with Slots.DROP_FOREIGN");
+      }
+      DataSection data = header.data();
+      return withDataKey(
+          unwrapped,
+          (dek, keys) -> {
+            List<Slot> slots = new ArrayList<>();
+            for (KeyConfig key : policy.sealKeys()) {
+              slots.add(wrapSlot(key, dek, data));
+            }
+            slots.addAll(kept);
+            return sealHeader(keys, data, slots, header.signature(), ctxBytes);
+          });
+    }
+  }
+
+  /**
+   * Hands an authenticated envelope's data key and its derived keys to {@code action}, wiping both
+   * afterwards.
+   */
+  private static <T> T withDataKey(Unwrapped unwrapped, BiFunction<byte[], DataKeys, T> action) {
+    CheckedCipher cipher = unwrapped.cipher();
+    byte[] dek = unwrapped.selection().dek();
+    try (DataKeys keys = unwrapped.selection().keys(cipher.id(), cipher.keyLength())) {
+      return action.apply(dek, keys);
+    } finally {
+      Arrays.fill(dek, (byte) 0);
+    }
+  }
+
+  /** Slots for keys not configured here: neither matching a configured key nor forbidden. */
+  private List<Slot> foreignSlots(Header header) {
+    return header.slots().stream()
+        .filter(slot ->
+            policy.matchSlot(slot.alg(), slot.kid()).isEmpty()
+                && !policy.slotForbidden(slot.alg(), slot.kid()))
+        .toList();
+  }
+
+  /**
+   * Refuses to put an unsigned envelope onto a sealing key that requires signatures: it would not
+   * open, and signing it here would launder it (spec section 9).
+   */
+  private void requireSignedOnto(SignatureSection signature, String operation) {
+    if (signature instanceof SignatureSection.Absent
+        && policy.sealKeys().stream()
+            .anyMatch(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED)) {
+      throw new IllegalStateException(
+          "unsigned envelope cannot be "
+              + operation
+              + " onto a key that requires signatures; use attest or migrate");
+    }
+  }
+
+  /**
+   * How an operation that changes signed content signs it again: an unsigned envelope stays
+   * unsigned; a signed one, whose signature has verified, is signed by the current seal signer.
+   */
+  private Signing resigning(SignatureSection signature, String operation) {
+    if (signature instanceof SignatureSection.Absent) {
+      return (_, _, _) -> new SignatureSection.Absent();
+    }
+    TrustedSigner signer =
+        policy
+            .sealSigner()
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "a signed envelope cannot be " + operation + " without a seal signer"));
+    return (dek, data, ctxBytes) -> signWith(signer, dek, data, ctxBytes);
+  }
+
+  /** Opens every frame of an attached body in memory, wiping the plaintext. */
+  private static void verifyFrames(Unwrapped unwrapped, byte[] frames) {
+    try (FrameParams params = frameParams(unwrapped)) {
+      Arrays.fill(FrameOpener.openAll(params, frames, Long.MAX_VALUE), (byte) 0);
+    }
+  }
+
+  /**
+   * Streams a detached body past the frame opener, which authenticates every frame and the end of
+   * the body; the caller's stream is read but never closed.
+   */
+  private static void verifyBody(Parsed header, InputStream body, Unwrapped unwrapped) {
+    requireBodyOf(header, Containers.parseHeaderPrefix(body));
+    byte[] chunk = new byte[DRAIN_CHUNK];
+    try (InputStream frames = framing(new Borrowed(body), frameParams(unwrapped))) {
+      int read;
+      do {
+        read = frames.read(chunk);
+      } while (read >= 0);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    } finally {
+      Arrays.fill(chunk, (byte) 0);
+    }
+  }
+
+  /** A caller's stream lent to a framing stream: closing the framing stream leaves it open. */
+  private static final class Borrowed extends FilterInputStream {
+
+    Borrowed(InputStream in) {
+      super(in);
+    }
+
+    @Override
+    public void close() {
+      // The caller owns the stream.
+    }
+  }
+
+  /** Makes the signature section of a header being sealed, under its data key. */
+  @FunctionalInterface
+  private interface Signing {
+    SignatureSection sign(byte[] dek, DataSection data, byte[] ctxBytes);
+  }
+
+  /**
    * Authenticates a parsed header: cipher enablement, slot selection and unwrap, header MAC,
    * commitment, then signature and signature policy. The body is not read.
    */
@@ -344,7 +635,7 @@ public final class Engine {
    * signature, one slot per sealing key and the MACed header. Hands the header bytes and the frame
    * parameters to {@code finish}, which owns the parameters from then on.
    */
-  private <T> T sealWith(Context ctx, BiFunction<byte[], FrameParams, T> finish) {
+  private <T> T sealWith(Context ctx, Signing signing, BiFunction<byte[], FrameParams, T> finish) {
     byte[] dek = random(DEK_LENGTH);
     byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
     CheckedCipher cipher = policy.sealCipher();
@@ -353,7 +644,7 @@ public final class Engine {
           new DataSection(
               DATA_VERSION, cipher.id(), policy.frameSize(), noncePrefix, keys.commit());
       byte[] ctxBytes = ctx.encoded();
-      SignatureSection signature = sign(dek, data, ctxBytes);
+      SignatureSection signature = signing.sign(dek, data, ctxBytes);
       List<Slot> slots = new ArrayList<>();
       for (KeyConfig key : policy.sealKeys()) {
         slots.add(wrapSlot(key, dek, data));
@@ -479,11 +770,25 @@ public final class Engine {
             "key wrapper " + key.alg() + " failed to wrap",
             () -> wrapper.newKwk(SlotSelector.keyRef(key), SlotCrypto.bindHash(slotId)));
     try (Kwk kwk = fresh.kwk()) {
+      requireOwnFields(wrapper, key.alg(), fresh.fields());
       List<Field> fields = fields(fresh.fields());
       var draft = new Slot(key.alg(), key.kid(), fresh.keyVersion(), fields, new byte[EK_LENGTH]);
       byte[] aad = SlotCrypto.slotAad(slotId, fresh.keyVersion(), draft.fieldBytes());
       byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
       return new Slot(key.alg(), key.kid(), fresh.keyVersion(), fields, ek);
+    }
+  }
+
+  /**
+   * Checks a wrapper's new fields with its own {@code validateFields}: a cheap self-check against a
+   * wrapper that writes slots it could not open. Any failure, even an undeclared checked one, is a
+   * misbehaving wrapper.
+   */
+  private static void requireOwnFields(KeyWrapper wrapper, String alg, Fields fields) {
+    try {
+      wrapper.validateFields(fields);
+    } catch (Exception _) {
+      throw new IllegalStateException("key wrapper " + alg + " returned fields it does not accept");
     }
   }
 

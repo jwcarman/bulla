@@ -79,8 +79,12 @@ scheme.
 
 - [`rewrap`](../operations.md#rewrap) keeps an existing signature. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is refused.
+- A [re-context](../operations.md#re-context) re-signs a signed envelope over the new
+  context with the current `seal.signer`, and is refused when there is none.
 - [`reencrypt`](../operations.md#reencrypt) re-signs with the current signer, but only if
-  the existing signature verified under a trusted signer.
+  the existing signature verified under a trusted signer. A signed envelope is refused when
+  there is no `seal.signer`, and an unsigned one is refused onto a key that requires
+  signatures.
 - [`resign`](../operations.md#resign) is for planned signer or algorithm rotation.
 - [`attest`](../operations.md#attest) and [`migrate`](../operations.md#migrate) sign
   unsigned data whose provenance you have established some other way.

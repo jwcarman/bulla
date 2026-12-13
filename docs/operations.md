@@ -5,8 +5,9 @@ Each takes an envelope and the context it was sealed under, and returns a new en
 store in place of the old one.
 
 !!! note "Coming with v1"
-    The calls below are the API shape from the design (spec §10). Overloads, option types
-    and the exact return types are documented when v1 ships.
+    `resign`, `attest`, `migrate` and `Envelope.header` are the API shape from the design
+    (spec §10); they are documented in full when they ship. Seal, open, rewrap, re-context
+    and reencrypt are available now and documented below.
 
 ```java
 byte[]  env    = bulla.seal(bytes, ctx);
@@ -114,31 +115,59 @@ byte[] envelope = Envelope.fromText(text);
 ## Rewrap
 
 Moves an envelope onto the current [sealing keys](concepts/slots.md#sealing-keys) without
-touching the data. Bulla unwraps the data key through a usable slot, then:
+touching the data. Bulla unwraps the data key through a usable slot, then builds the new
+slot set:
 
-- produces a slot for every key in `seal.keys` (a fresh key-wrapping key per slot; slots
-  already present for those keys are rewrapped too),
-- drops slots for `decrypt-only` and forbidden keys,
-- **keeps slots for keys not configured here** unchanged (they still wrap the same data key),
-  unless told to drop foreign slots,
-- recomputes the header MAC.
+- a fresh slot for every key in `seal.keys`, in that order, each with a new key-wrapping
+  key (slots already present for those keys are rewrapped too),
+- then the **slots for keys not configured here**, unchanged and in their original order
+  (they still wrap the same data key), unless called with `Slots.DROP_FOREIGN`,
+- and nothing else: slots for `decrypt-only` keys, forbidden keys and configured keys no
+  longer in `seal.keys` are dropped.
 
-Rewrap authenticates the whole header (it unwraps the data key, verifies the header MAC
-under the given context, checks the key commitment and verifies any signature) but doesn't
-read the body, so a detached multi-gigabyte body is never read to change keys. The body is
-still checked on every open; a rewrap variant that also reads and authenticates the body is
-there for migrations that want proof before retiring a key.
+The data key, the data section (cipher, frame size, nonce prefix, key commitment), the body
+and the signature section stay byte for byte the same; only the header MAC is recomputed.
 
-Rewrap keeps an existing signature. Rewrapping an **unsigned** envelope onto a key that
-requires signatures is refused: it would be unopenable, and signing it automatically would
-launder it. Use [`attest`](#attest) or [`migrate`](#migrate).
+```java
+byte[] moved   = bulla.rewrap(env, ctx);
+byte[] checked = bulla.rewrap(env, ctx, Set.of(Verify.BODY));      // also open every frame
+byte[] trimmed = bulla.rewrap(env, ctx, Set.of(Slots.DROP_FOREIGN)); // drop foreign slots
+
+byte[] header2 = bulla.rewrapHeader(header, ctx);                    // detached: body untouched
+byte[] header3 = bulla.rewrapHeader(header, bodyIn, ctx, Set.of(Verify.BODY));
+```
+
+Rewrap authenticates the whole header first (it unwraps the data key, verifies the header
+MAC under the given context, checks the key commitment and verifies any signature against
+signature policy), before any key service is asked for a new key. It doesn't read the body,
+so a detached multi-gigabyte body is never read to change keys; the body is still checked on
+every open. With `Verify.BODY` every frame is authenticated too, for migrations that want
+proof before retiring a key. `rewrapHeader` then streams the body frame by frame and never
+buffers it; it reads the stream you pass to the end but never closes it.
+
+Rewrap keeps an existing signature, which stays valid because the signature covers the data
+section and the context, not the slots. Rewrapping an **unsigned** envelope onto a key that
+requires signatures is refused with `IllegalStateException`: it would be unopenable, and
+signing it automatically would launder it. Use [`attest`](#attest) or [`migrate`](#migrate).
+A rewrap whose result would have more than 8 slots is refused the same way; drop the
+foreign slots with `Slots.DROP_FOREIGN`.
 
 ## Re-context
 
 `rewrap(env, oldCtx, newCtx)` changes the [context](concepts/context.md) an envelope is bound
-to: for example after a record's id changes. It keeps every slot and only recomputes the
-header MAC. A signed envelope is re-signed, because the context is signed; that needs a
-trusted signer on the service doing it.
+to: for example after a record's id changes. It authenticates the header under `oldCtx`
+exactly as an open would (without reading the body), keeps every slot, the data key, the
+data section and the body byte for byte, and recomputes the header MAC under `newCtx`. No
+key service is called. Afterwards the envelope opens only under `newCtx`.
+
+```java
+byte[] moved = bulla.rewrap(env, oldCtx, newCtx);
+```
+
+A signed envelope is re-signed over the new context, because the context is signed: the
+current `seal.signer` signs it with a fresh salt, so the new signature names the service
+doing the re-context. Without a `seal.signer`, re-contexting a signed envelope is refused
+with `IllegalStateException`. An unsigned envelope stays unsigned.
 
 ## Reencrypt
 
@@ -150,10 +179,21 @@ service can't recreate. Reencrypt therefore **refuses** when foreign slots are p
 told to drop them, so a disaster-recovery copy is never lost silently. (Writer-only ML-KEM
 keys configured here *can* be recreated, since only the public key is needed.)
 
+```java
+byte[] fresh   = bulla.reencrypt(env, ctx);
+byte[] dropped = bulla.reencrypt(env, ctx, Set.of(Slots.DROP_FOREIGN));
+```
+
+Reencrypt always fully opens and verifies the envelope first, every frame included, then
+seals the same bytes with a new data key and nonce prefix, the current cipher and frame
+size, and a fresh slot for every key in `seal.keys`.
+
 A signed envelope is re-signed by the current `seal.signer`, but only if its existing
 signature verified under a trusted signer. The new signature names the re-encrypting
-service, not the original writer. Reencrypting an unsigned envelope onto a key that requires
-signatures is refused, as for rewrap. Reencrypt always fully opens the envelope first.
+service, not the original writer. A signed envelope is refused when there is no
+`seal.signer` (its provenance would be lost silently); an unsigned one stays unsigned, and
+reencrypting it onto a key that requires signatures is refused, as for rewrap. Every refusal
+is an `IllegalStateException`, raised before the body is decrypted.
 
 ## Resign
 

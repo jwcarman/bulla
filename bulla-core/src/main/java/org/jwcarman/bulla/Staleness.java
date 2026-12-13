@@ -15,6 +15,8 @@
  */
 package org.jwcarman.bulla;
 
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 
@@ -22,10 +24,16 @@ import java.util.Set;
  * Whether an opened envelope should be migrated, why, and which operation fixes it. Decided from
  * authenticated values only, never from unauthenticated header text.
  *
+ * <p>{@link #fix()} is a single operation, the one for the most serious reason. The {@link
+ * #reasons()} may need more than one: a rewrap keeps the old signature, for example, so an envelope
+ * that is stale for both {@link Reason#SLOT_SET} and {@link Reason#SIGNER} reports {@link
+ * Fix#REWRAP} and still needs a resign afterwards. Open the result again to see what is left.
+ *
  * @param stale whether anything about the envelope differs from current policy
  * @param fix the cheapest operation that addresses the most serious reason; {@link Fix#NONE} when
  *     not stale
- * @param reasons every reason it is stale; empty when not stale
+ * @param reasons every reason it is stale, unmodifiable and in the order {@link Reason} declares
+ *     them; empty when not stale
  */
 public record Staleness(boolean stale, Fix fix, Set<Reason> reasons) {
 
@@ -61,7 +69,9 @@ public record Staleness(boolean stale, Fix fix, Set<Reason> reasons) {
    */
   public Staleness {
     Objects.requireNonNull(fix, "fix");
-    reasons = Set.copyOf(reasons);
+    reasons =
+        Collections.unmodifiableSet(
+            reasons.isEmpty() ? EnumSet.noneOf(Reason.class) : EnumSet.copyOf(reasons));
     if (stale == reasons.isEmpty() || stale == (fix == Fix.NONE)) {
       throw new IllegalArgumentException("stale, fix and reasons disagree");
     }

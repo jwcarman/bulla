@@ -53,12 +53,18 @@ differently from what the policy says new data uses. An envelope is stale when:
 - its cipher differs from the current cipher,
 - the set of slots for keys configured here differs from `seal.keys`,
 - any slot uses a `decrypt-only` or forbidden key, or
-- its signer or signature algorithm differs from the current one.
+- its signer or signature algorithm differs from the current one (only when a current
+  `seal.signer` is configured: with none, there is nothing to re-sign onto).
 
 A changed `keyVersion` alone never makes data stale, and an unsigned envelope under a key
 whose signatures are `optional` is not stale. The opened result says whether a rewrap or a
 re-encrypt fixes it. Stale status always uses the values recovered and authenticated on
 open, never header values, so editing a stored header cannot hide stale data.
+
+The staleness report names one fix, the one for the most serious reason, but its reasons
+may need more than one operation. A rewrap keeps the old signature, for example, so an
+envelope stale for both its slots and its signer reports a rewrap and still needs a resign
+afterwards. A reencrypt fixes every reason. Open the result again to see what is left.
 
 **Coming with v1:** the exact shape of the stale report on the opened result.
 

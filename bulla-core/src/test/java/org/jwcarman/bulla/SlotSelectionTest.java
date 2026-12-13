@@ -341,7 +341,7 @@ class SlotSelectionTest {
                       .forbidAlg(ScriptedKeyWrapper.ALG)
                       .keyWrapper(backend)
                       .build()),
-          named("no wrapper for the alg here", _ -> builder().key(LOCAL).build()));
+          named("the slots' keys are not configured here", _ -> builder().key(LOCAL).build()));
     }
 
     @ParameterizedTest

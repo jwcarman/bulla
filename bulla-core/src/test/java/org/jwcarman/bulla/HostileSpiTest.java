@@ -313,6 +313,22 @@ class HostileSpiTest {
           .hasNoCause();
     }
 
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY"})
+    void new_fields_the_wrapper_itself_refuses_are_an_illegal_state(Misbehaviour misbehaviour) {
+      var wrapper = new HostileWrapper();
+      var bulla = wrapped(wrapper);
+      wrapper.onValidateFields = misbehaviour;
+      byte[] plaintext = {1};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("key wrapper HOSTILE-KW returned fields it does not accept")
+          .hasNoCause();
+    }
+
     @Test
     void an_undeclared_checked_exception_from_wrapping_is_contained() {
       var wrapper = new HostileWrapper();

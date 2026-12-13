@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.Objects;
+import java.util.Set;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.Policy;
@@ -253,6 +254,191 @@ public final class Bulla {
       throw new IllegalArgumentException("maxBytes must not be negative");
     }
     return engine.openVerified(source, ctx, maxBytes);
+  }
+
+  /**
+   * Moves an envelope onto the current sealing keys without touching the data; see {@link
+   * #rewrap(byte[], Context, Set)}. Foreign slots are kept and the body is not read.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @return the rewrapped envelope, with the same data section, body and signature
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   *     context; it carries no detail
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException if the envelope is unsigned and a sealing key requires
+   *     signatures, or the result would have more than 8 slots
+   */
+  public byte[] rewrap(byte[] envelope, Context ctx) {
+    return rewrap(envelope, ctx, Set.of());
+  }
+
+  /**
+   * Moves an envelope onto the current sealing keys without touching the data. The header is
+   * authenticated first exactly as on open (slot unwrap, header MAC under {@code ctx}, key
+   * commitment, signature and signature policy), then the slots are rebuilt: a fresh slot for every
+   * sealing key, in order, each with a new key-wrapping key; then, unless {@link
+   * Slots#DROP_FOREIGN} is given, the slots for keys not configured here, unchanged and in their
+   * original order. Slots for other configured keys, decrypt-only keys and forbidden keys are
+   * dropped. The data key, the data section, the body and the signature section are kept byte for
+   * byte, so a signature stays valid; only the header MAC is recomputed.
+   *
+   * <p>The body is not read unless {@link Verify#BODY} is given, in which case every frame is
+   * authenticated before anything is rewrapped.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}, as wanted
+   * @return the rewrapped envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope or body, or a
+   *     wrong context; it carries no detail
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException if the envelope is unsigned and a sealing key requires signatures
+   *     (use attest or migrate), or the result would have more than 8 slots
+   */
+  public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(ctx, "ctx");
+    Objects.requireNonNull(options, "options");
+    return engine.rewrap(envelope, ctx, options);
+  }
+
+  /**
+   * As {@link #rewrap(byte[], Context)}, for a detached header: only the header changes, and the
+   * body, which this never reads, stays valid with the new header.
+   *
+   * @param header the detached header
+   * @param ctx the context it was sealed with
+   * @return the rewrapped detached header
+   * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
+   */
+  public byte[] rewrapHeader(byte[] header, Context ctx) {
+    return rewrapHeader(header, ctx, Set.of());
+  }
+
+  /**
+   * As {@link #rewrap(byte[], Context, Set)}, for a detached header, without reading the body.
+   *
+   * @param header the detached header
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN}, if wanted
+   * @return the rewrapped detached header
+   * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
+   */
+  public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
+    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(ctx, "ctx");
+    Objects.requireNonNull(options, "options");
+    return engine.rewrapHeader(header, ctx, options);
+  }
+
+  /**
+   * As {@link #rewrap(byte[], Context, Set)}, for a detached header whose body is available as a
+   * stream. The body is read only when {@link Verify#BODY} is given: then it is read to the end and
+   * every frame is authenticated, frame by frame and never buffered whole, before anything is
+   * rewrapped. It must belong to the header.
+   *
+   * @param header the detached header
+   * @param body the detached body; never closed: the caller owns it
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}, as wanted
+   * @return the rewrapped detached header
+   * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}, and for a body that
+   *     does not belong to the header
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws UncheckedIOException if reading the body fails
+   */
+  public byte[] rewrapHeader(
+      byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
+    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(body, "body");
+    Objects.requireNonNull(ctx, "ctx");
+    Objects.requireNonNull(options, "options");
+    return engine.rewrapHeader(header, body, ctx, options);
+  }
+
+  /**
+   * Re-contexts an envelope: binds it to {@code newCtx} instead of {@code oldCtx}, for example
+   * after a record's id changes. The header is authenticated under {@code oldCtx} exactly as on
+   * open (including signature policy), but the body is not read. Every slot, the data key, the data
+   * section and the body are kept byte for byte; the header MAC is recomputed under {@code newCtx}.
+   * The context is signed, so a signed envelope is re-signed over {@code newCtx} by the current
+   * seal signer, with a fresh signature salt; the new signature names this service's signer. An
+   * unsigned envelope stays unsigned.
+   *
+   * @param envelope the envelope
+   * @param oldCtx the context it was sealed with
+   * @param newCtx the context to bind it to
+   * @return the re-contexted envelope; it no longer opens under {@code oldCtx}
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   *     {@code oldCtx}; it carries no detail
+   * @throws KeyServiceUnavailableException as for {@link #open}
+   * @throws KeyUnusableException as for {@link #open}
+   * @throws IllegalStateException if the envelope is signed and no seal signer is configured
+   */
+  public byte[] rewrap(byte[] envelope, Context oldCtx, Context newCtx) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(oldCtx, "oldCtx");
+    Objects.requireNonNull(newCtx, "newCtx");
+    return engine.recontext(envelope, oldCtx, newCtx);
+  }
+
+  /**
+   * Re-encrypts an envelope under the current policy; see {@link #reencrypt(byte[], Context, Set)}.
+   * Refuses an envelope with slots for keys not configured here.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @return the re-encrypted envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   *     context; it carries no detail
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException as for {@link #reencrypt(byte[], Context, Set)}
+   */
+  public byte[] reencrypt(byte[] envelope, Context ctx) {
+    return reencrypt(envelope, ctx, Set.of());
+  }
+
+  /**
+   * Re-encrypts an envelope under the current policy, for a stale data cipher: the envelope is
+   * fully opened and verified first (every frame), then sealed again with a new data key, a new
+   * nonce prefix, the current cipher and frame size, and a fresh slot for every sealing key. A
+   * signed envelope, whose signature verified under a trusted signer, is re-signed by the current
+   * seal signer; the new signature names this service's signer, not the original writer. An
+   * unsigned envelope stays unsigned.
+   *
+   * <p>A new data key invalidates every old slot, including slots for keys not configured here,
+   * which this service cannot recreate; so an envelope with such slots is refused unless {@link
+   * Slots#DROP_FOREIGN} is given.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @param options {@link Slots#DROP_FOREIGN}, if wanted
+   * @return the re-encrypted envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   *     context; it carries no detail
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalStateException if the envelope has foreign slots and {@link Slots#DROP_FOREIGN}
+   *     is not given, if it is unsigned and a sealing key requires signatures (use attest or
+   *     migrate), or if it is signed and no seal signer is configured
+   */
+  public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(ctx, "ctx");
+    Objects.requireNonNull(options, "options");
+    return engine.reencrypt(envelope, ctx, options);
   }
 
   Policy policy() {

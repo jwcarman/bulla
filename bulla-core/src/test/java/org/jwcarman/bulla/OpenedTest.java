@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Named.named;
 
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -173,6 +174,44 @@ class OpenedTest {
       reasons.add(Reason.SIGNER);
 
       assertThat(staleness.reasons()).containsExactly(Reason.CIPHER);
+    }
+
+    @Test
+    void reasons_iterate_in_declaration_order() {
+      var reasons = new LinkedHashSet<Reason>();
+      reasons.add(Reason.SIGNER);
+      reasons.add(Reason.DECRYPT_ONLY_KEY);
+      reasons.add(Reason.CIPHER);
+
+      var staleness = new Staleness(true, Fix.REENCRYPT, reasons);
+
+      assertThat(staleness.reasons())
+          .containsExactly(Reason.CIPHER, Reason.DECRYPT_ONLY_KEY, Reason.SIGNER);
+    }
+
+    @Test
+    void reasons_cannot_be_changed() {
+      var reasons = OLD_CIPHER.reasons();
+
+      assertThatThrownBy(() -> reasons.add(Reason.SIGNER))
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void no_reasons_are_an_empty_unchangeable_set() {
+      var reasons = CURRENT.reasons();
+
+      assertThat(reasons).isEmpty();
+      assertThatThrownBy(reasons::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void a_null_reason_is_refused() {
+      var reasons = new HashSet<Reason>();
+      reasons.add(null);
+
+      assertThatThrownBy(() -> new Staleness(true, Fix.REWRAP, reasons))
+          .isInstanceOf(NullPointerException.class);
     }
   }
 

@@ -572,7 +572,9 @@ bulla:
   key strands its data, so retire keys through `decrypt-only` first.
 - **Stale** (from recovered values, inv. 7): the cipher differs from current; the set of
   slots for keys configured here differs from `seal.keys`; any slot uses a `decrypt-only`
-  or forbidden key; or the signer or `sigAlg` differs from current.
+  or forbidden key; or the signer or `sigAlg` differs from current. (Only when a current
+  `seal.signer` exists: with none there is nothing to `resign` onto, so a signed envelope is
+  not signer-stale.)
   `keyVersion` alone never makes data stale. An unsigned envelope under an `optional` key
   is not stale (`Opened.writer()` reports `Unsigned`). `Opened` says whether a rewrap or a
   re-encrypt fixes it.

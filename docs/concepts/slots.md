@@ -47,8 +47,10 @@ through: a slot that unwraps but fails the MAC means a wrong context or an alter
 
 A slot for a key not configured on this service (say, a disaster-recovery key another team
 holds) is parsed structurally, kept, and authenticated by the header MAC, but never used.
-A rewrap **keeps** those foreign slots unchanged unless told to drop them, so a
-disaster-recovery copy is never lost silently.
+A rewrap **keeps** those foreign slots unchanged (after the fresh slots for `seal.keys`,
+in their original order) unless called with `Slots.DROP_FOREIGN`, so a disaster-recovery
+copy is never lost silently. A reencrypt can't keep them, because the data key changes, so
+it refuses an envelope that has them unless called with `Slots.DROP_FOREIGN`.
 
 ## Why a slot can't be forged or moved
 
