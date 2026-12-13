@@ -100,5 +100,5 @@ Examples, docs and build:
 
 ## In progress
 
-- [ ] Task 26f follow-up, M1–M11: core crypto, AddOns, SlotSelector, FramingInputStream and the specs. Another agent is fixing them. Task 26f review
-- [ ] Task 28: `examples/cli`, the crypto-agility CLI demo. Another agent is building it. Plan Task 28
+- [x] Task 26f follow-up, M1–M11: done (`8247d8c`, `d2343f1`).
+- [x] Task 28: `examples/cli`: done (`b00a41d` and fix rounds).
