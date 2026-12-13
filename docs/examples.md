@@ -9,9 +9,10 @@ APIs, each sealed with Bulla in its database column, and shows:
 - **A sealed column bound to its row.** The row is inserted first so its id exists, then the
   token is sealed under `Context.of("connection", id)` and stored in
   [text form](operations.md#text-form). A token copied onto another row doesn't open.
-- **Key rotation driven by staleness.** A maintenance endpoint opens each token and, when
-  `Opened.staleness()` asks for it, stores `bulla.rewrap(envelope, ctx)` in its place. The
-  README walks through adding a key, making the old one `decrypt-only` and rewrapping.
+- **Rotation driven by staleness.** A maintenance endpoint opens each token and applies the
+  fix `Opened.staleness()` names (rewrap, reencrypt or resign), storing the result only if
+  the row hasn't changed meanwhile. The README walks through adding a key, making the old
+  one `decrypt-only`, changing the cipher, and retiring the old key once nothing is stale.
 - **A real key service.** The `openbao` profile seals with a key in
   [OpenBao Transit](backends/openbao.md), using a dev server from `compose.yaml`; only the
   configuration changes.
