@@ -1,0 +1,12 @@
+bulla:
+  keys:
+    bao-main:
+      alg: OPENBAO-TRANSIT
+      kid: bao-main-2026
+      address: https://bao.internal:8200
+      mount: transit                    # the default
+      key: orders                       # the Transit key name
+      auth: approle
+      role-id: 59d6d1ca-47bb-4e7e-a40b-8be3bc5a0ba8
+      secret-id-file: /run/secrets/bao-secret-id   # re-read when it changes
+      auth-mount: approle               # the default

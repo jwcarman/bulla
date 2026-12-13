@@ -1,0 +1,560 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.autoconfigure;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URI;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
+import org.jwcarman.bulla.openbao.HttpTransport;
+import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
+import org.jwcarman.bulla.spi.BindHash;
+import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.Fields;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeySettings;
+import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.NewKwk;
+import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class BullaAutoConfigurationTest {
+
+  private static final String SECRET = TestKeys.localSecret();
+  private static final String LOCAL = "LOCAL-HKDF-SHA256";
+  private static final Context CTX = Context.of("table", "patients", "id", "42");
+  private static final byte[] RECORD = "a record".getBytes(UTF_8);
+
+  private final ApplicationContextRunner runner =
+      new ApplicationContextRunner()
+          .withConfiguration(
+              AutoConfigurations.of(
+                  BullaAutoConfiguration.class,
+                  AwsKmsAutoConfiguration.class,
+                  OpenBaoAutoConfiguration.class));
+
+  /** A single LOCAL key named {@code main}: the drop-in shape. */
+  private static String[] localKey(String... more) {
+    var values =
+        new ArrayList<>(
+            List.of(
+                "bulla.keys.main.alg=" + LOCAL,
+                "bulla.keys.main.kid=main-2026",
+                "bulla.keys.main.secret=" + SECRET));
+    values.addAll(List.of(more));
+    return values.toArray(String[]::new);
+  }
+
+  private static Throwable rootCause(AssertableApplicationContext context) {
+    Throwable cause = context.getStartupFailure();
+    while (cause.getCause() != null) {
+      cause = cause.getCause();
+    }
+    return cause;
+  }
+
+  @Nested
+  class Drop_in {
+
+    @Test
+    void drop_in_single_local_key_seals_and_opens() {
+      runner
+          .withPropertyValues(localKey())
+          .run(context -> {
+            var bulla = context.getBean(Bulla.class);
+            byte[] env = bulla.seal(RECORD, CTX);
+            assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
+            assertThat(Envelope.header(env).cipher()).isEqualTo(Ciphers.AES_256_GCM);
+          });
+    }
+
+    @Test
+    void the_seal_settings_reach_new_envelopes() {
+      runner
+          .withPropertyValues(
+              localKey(
+                  "bulla.seal.cipher=ChaCha20-Poly1305",
+                  "bulla.seal.frame-size=4096",
+                  "bulla.seal.keys=main,backup",
+                  "bulla.keys.backup.alg=" + LOCAL,
+                  "bulla.keys.backup.kid=backup-2026",
+                  "bulla.keys.backup.secret=" + TestKeys.localSecret()))
+          .run(context -> {
+            var header = Envelope.header(context.getBean(Bulla.class).seal(RECORD, CTX));
+            assertThat(header.cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
+            assertThat(header.frameSize()).isEqualTo(4096);
+            assertThat(header.slots())
+                .extracting(HeaderView.SlotView::kid)
+                .containsExactly("main-2026", "backup-2026");
+          });
+    }
+
+    @Test
+    void user_bulla_bean_wins() {
+      var mine = Bulla.builder().key(TestConfigs.local("mine", SECRET)).build();
+      runner
+          .withBean(Bulla.class, () -> mine)
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(Bulla.class)).isSameAs(mine);
+          });
+    }
+
+    @Test
+    void customizers_run_after_the_properties() {
+      runner
+          .withPropertyValues(localKey("bulla.seal.cipher=AES-256-GCM"))
+          .withBean(
+              BullaBuilderCustomizer.class,
+              () -> builder -> builder.sealCipher(Ciphers.CHACHA20_POLY1305))
+          .run(context -> {
+            var env = context.getBean(Bulla.class).seal(RECORD, CTX);
+            assertThat(Envelope.header(env).cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
+          });
+    }
+  }
+
+  @Nested
+  class Startup_failures {
+
+    static Stream<Arguments> bad_configurations() {
+      var dsaPublic = TestKeys.rawPublic(TestKeys.ML_DSA_65);
+      var dsaSeed = TestKeys.seed(TestKeys.ML_DSA_65);
+      String[] signer = {
+        "bulla.signers.api.sid=api-2026",
+        "bulla.signers.api.alg=ML-DSA-65",
+        "bulla.signers.api.public-key=" + dsaPublic,
+        "bulla.signers.api.private-key=" + dsaSeed
+      };
+      return Stream.of(
+          Arguments.of(new String[] {"bulla.deployment=prod"}, "at least one key"),
+          Arguments.of(
+              new String[] {"bulla.keys.main.kid=k", "bulla.keys.main.secret=" + SECRET},
+              "key 'main': alg is required"),
+          Arguments.of(
+              new String[] {"bulla.keys.main.alg=" + LOCAL, "bulla.keys.main.secret=" + SECRET},
+              "key 'main': kid is required"),
+          Arguments.of(localKey("bulla.keys.main.call-as=x"), "unknown setting"),
+          Arguments.of(localKey("bulla.keys.main.state=decrypt-only"), "ACTIVE key"),
+          Arguments.of(
+              localKey("bulla.keys.main.signatures=required"),
+              "seal-signer must be set because key 'main' requires signatures"),
+          Arguments.of(
+              localKey("bulla.keys.main.equivalents=other"),
+              "equivalents are only allowed for AWS-KMS keys"),
+          Arguments.of(
+              localKey("bulla.keys.main.extra.secret=" + SECRET),
+              "key 'main': setting secret is set both directly and under extra"),
+          Arguments.of(localKey("bulla.seal.cipher=Nope-1"), "seal-cipher: cipher Nope-1"),
+          Arguments.of(localKey("bulla.seal.frame-size=10"), "frame-size must be from"),
+          Arguments.of(localKey("bulla.seal.keys=nope"), "seal-keys: key 'nope'"),
+          Arguments.of(localKey("bulla.allow.ciphers=Nope-2"), "allow-ciphers: cipher Nope-2"),
+          Arguments.of(
+              localKey("bulla.forbid.ciphers=AES-256-GCM"), "seal-cipher AES-256-GCM is forbidden"),
+          Arguments.of(
+              localKey("bulla.forbid.keys=main-2026"), "seal-keys: key 'main' is forbidden"),
+          Arguments.of(
+              localKey("bulla.forbid.algs=" + LOCAL), "seal-keys: key 'main' is forbidden"),
+          Arguments.of(localKey(signer), "deployment must be set"),
+          Arguments.of(
+              localKey(concat(signer, "bulla.deployment=" + "d".repeat(256))),
+              "deployment is longer than"),
+          Arguments.of(
+              localKey(concat(signer, "bulla.deployment=prod", "bulla.seal.signer=nope")),
+              "seal-signer: 'nope' is not a configured signer"),
+          Arguments.of(
+              localKey(
+                  concat(
+                      signer,
+                      "bulla.deployment=prod",
+                      "bulla.seal.signer=api",
+                      "bulla.forbid.signers=api-2026")),
+              "seal-signer: signer 'api' is forbidden"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=" + dsaPublic),
+              "signer 'api': sid is required"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.public-key=" + dsaPublic),
+              "signer 'api': alg is required"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65"),
+              "signer 'api': public-key is required"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=not*base64"),
+              "signer 'api': public-key is not valid base64"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=" + dsaPublic,
+                  "bulla.signers.api.private-key=not*base64"),
+              "signer 'api': private-key is not valid base64"));
+    }
+
+    private static String[] concat(String[] first, String... more) {
+      return Stream.concat(Stream.of(first), Stream.of(more)).toArray(String[]::new);
+    }
+
+    @ParameterizedTest
+    @MethodSource("bad_configurations")
+    void bad_config_fails_startup_naming_setting(String[] properties, String message) {
+      runner
+          .withPropertyValues(properties)
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootCause(context))
+                .isInstanceOf(BullaConfigurationException.class)
+                .hasMessageContaining(message);
+          });
+    }
+
+    @Test
+    void failures_never_print_a_secret() {
+      var secret = Base64.getEncoder().encodeToString(new byte[31]);
+      var seed = "c2VjcmV0LXNlZWQ=";
+      runner
+          .withPropertyValues(
+              "bulla.keys.main.alg=" + LOCAL,
+              "bulla.keys.main.kid=main-2026",
+              "bulla.keys.main.secret=" + secret,
+              "bulla.deployment=prod",
+              "bulla.signers.api.sid=api-2026",
+              "bulla.signers.api.alg=ML-DSA-65",
+              "bulla.signers.api.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+              "bulla.signers.api.private-key=" + seed)
+          .run(context -> {
+            assertThat(context).hasFailed();
+            for (Throwable t = context.getStartupFailure(); t != null; t = t.getCause()) {
+              assertThat(String.valueOf(t.getMessage())).doesNotContain(secret, seed);
+            }
+          });
+    }
+  }
+
+  @Nested
+  class Backend_modules {
+
+    @Test
+    void aws_wrapper_bean_present_only_when_module_on_classpath() {
+      var configured = runner.withPropertyValues(localKey());
+      configured.run(context -> assertThat(context).hasSingleBean(AwsKmsKeyWrapper.class));
+      configured
+          .withClassLoader(new FilteredClassLoader(AwsKmsKeyWrapper.class))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(AwsKmsKeyWrapper.class);
+          });
+      configured
+          .withClassLoader(new FilteredClassLoader("software.amazon.awssdk.services.kms"))
+          .run(context -> assertThat(context).doesNotHaveBean(AwsKmsKeyWrapper.class));
+    }
+
+    @Test
+    void openbao_wrapper_bean_present_only_when_module_on_classpath() {
+      var configured = runner.withPropertyValues(localKey());
+      configured.run(context -> assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.class));
+      configured
+          .withClassLoader(new FilteredClassLoader(OpenBaoTransitKeyWrapper.class))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(OpenBaoTransitKeyWrapper.class);
+          });
+    }
+
+    @Test
+    void a_user_wrapper_bean_replaces_the_default_and_is_the_one_used() {
+      var transport = new FakeTransit();
+      runner
+          .withBean(
+              OpenBaoTransitKeyWrapper.class,
+              () -> new OpenBaoTransitKeyWrapper(transport, Clock.systemUTC()))
+          .withPropertyValues(
+              "bulla.keys.bao.alg=OPENBAO-TRANSIT",
+              "bulla.keys.bao.kid=bao-2026",
+              "bulla.keys.bao.address=http://127.0.0.1:8200",
+              "bulla.keys.bao.key=orders",
+              "bulla.keys.bao.auth=token",
+              "bulla.keys.bao.token=s.dev-token")
+          .run(context -> {
+            assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.class);
+            var bulla = context.getBean(Bulla.class);
+            byte[] env = bulla.seal(RECORD, CTX);
+            assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
+            assertThat(transport.calls).hasValue(2);
+          });
+    }
+  }
+
+  @Nested
+  class Add_ons {
+
+    @Test
+    void a_data_cipher_bean_is_registered_and_usable_once_allowed() {
+      runner
+          .withBean(DataCipher.class, () -> new StandInCipher("AES-256-GCM-SIV"))
+          .withPropertyValues(localKey("bulla.seal.cipher=AES-256-GCM-SIV"))
+          .run(context -> {
+            var bulla = context.getBean(Bulla.class);
+            byte[] env = bulla.seal(RECORD, CTX);
+            assertThat(Envelope.header(env).cipher()).isEqualTo("AES-256-GCM-SIV");
+            assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
+          });
+    }
+
+    @Test
+    void a_key_wrapper_bean_gets_its_extra_settings() {
+      var wrapper = new SettingsWrapper();
+      runner
+          .withBean(KeyWrapper.class, () -> wrapper)
+          .withPropertyValues(
+              localKey(
+                  "bulla.keys.addon.alg=Test-Wrap",
+                  "bulla.keys.addon.kid=addon-2026",
+                  "bulla.keys.addon.state=decrypt-only",
+                  "bulla.keys.addon.extra.region-name=north",
+                  "bulla.keys.addon.extra[dotted.name]=x"))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(wrapper.validated)
+                .containsExactly(
+                    KeySettings.of(Map.of("region-name", "north", "dotted.name", "x")));
+          });
+    }
+  }
+
+  @Nested
+  class Properties {
+
+    @Test
+    void secrets_not_in_properties_toString() {
+      var seed = TestKeys.seed(TestKeys.ML_DSA_65);
+      var publicKey = TestKeys.rawPublic(TestKeys.ML_DSA_65);
+      runner
+          .withPropertyValues(
+              localKey(
+                  "bulla.keys.main.extra.api-key=extra-secret",
+                  "bulla.keys.bao.alg=OPENBAO-TRANSIT",
+                  "bulla.keys.bao.kid=bao",
+                  "bulla.keys.bao.token=token-secret",
+                  "bulla.keys.bao.secret-id=secret-id-secret",
+                  "bulla.keys.kem.alg=ML-KEM-768",
+                  "bulla.keys.kem.kid=kem",
+                  "bulla.keys.kem.private-key=kem-private-secret",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=" + publicKey,
+                  "bulla.signers.api.private-key=" + seed))
+          .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
+          .run(context -> {
+            var text = context.getBean(BullaProperties.class).toString();
+            assertThat(text)
+                .doesNotContain(
+                    SECRET,
+                    "extra-secret",
+                    "token-secret",
+                    "secret-id-secret",
+                    "kem-private-secret",
+                    seed)
+                .contains("main", "api-2026", "secret", "api-key", "token", "private-key");
+          });
+    }
+
+    @Test
+    void every_key_setting_binds_under_its_dashed_name() {
+      runner
+          .withPropertyValues(
+              "bulla.keys.k.alg=X",
+              "bulla.keys.k.kid=k",
+              "bulla.keys.k.secret=1",
+              "bulla.keys.k.public-key=2",
+              "bulla.keys.k.private-key=3",
+              "bulla.keys.k.call-as=4",
+              "bulla.keys.k.address=5",
+              "bulla.keys.k.mount=6",
+              "bulla.keys.k.key=7",
+              "bulla.keys.k.namespace=8",
+              "bulla.keys.k.auth=9",
+              "bulla.keys.k.token=10",
+              "bulla.keys.k.token-file=11",
+              "bulla.keys.k.role-id=12",
+              "bulla.keys.k.secret-id=13",
+              "bulla.keys.k.secret-id-file=14",
+              "bulla.keys.k.role=15",
+              "bulla.keys.k.service-account-token-file=16",
+              "bulla.keys.k.auth-mount=17")
+          .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
+          .run(context -> {
+            var key = context.getBean(BullaProperties.class).keys().get("k").toConfig("k");
+            assertThat(key.settings())
+                .isEqualTo(
+                    KeySettings.of(
+                        Map.ofEntries(
+                            Map.entry("secret", "1"),
+                            Map.entry("public-key", "2"),
+                            Map.entry("private-key", "3"),
+                            Map.entry("call-as", "4"),
+                            Map.entry("address", "5"),
+                            Map.entry("mount", "6"),
+                            Map.entry("key", "7"),
+                            Map.entry("namespace", "8"),
+                            Map.entry("auth", "9"),
+                            Map.entry("token", "10"),
+                            Map.entry("token-file", "11"),
+                            Map.entry("role-id", "12"),
+                            Map.entry("secret-id", "13"),
+                            Map.entry("secret-id-file", "14"),
+                            Map.entry("role", "15"),
+                            Map.entry("service-account-token-file", "16"),
+                            Map.entry("auth-mount", "17"))));
+          });
+    }
+
+    @Test
+    void relaxed_names_bind_the_same_setting() {
+      runner
+          .withPropertyValues(
+              "bulla.keys.k.alg=X",
+              "bulla.keys.k.kid=k",
+              "bulla.keys.k.serviceAccountTokenFile=/a",
+              "bulla.keys.k.secret_id_file=/b",
+              "bulla.keys.k.state=DECRYPT_ONLY",
+              "bulla.keys.k.signatures=Required")
+          .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
+          .run(context -> {
+            var key = context.getBean(BullaProperties.class).keys().get("k").toConfig("k");
+            assertThat(key)
+                .isEqualTo(
+                    new KeyConfig(
+                        "k",
+                        "X",
+                        "k",
+                        KeyState.DECRYPT_ONLY,
+                        Optional.of(SignaturePolicy.REQUIRED),
+                        List.of(),
+                        KeySettings.of(
+                            Map.of("service-account-token-file", "/a", "secret-id-file", "/b"))));
+          });
+    }
+
+    @Test
+    void the_configuration_metadata_describes_the_properties() throws IOException {
+      try (var in =
+          getClass()
+              .getClassLoader()
+              .getResourceAsStream("META-INF/spring-configuration-metadata.json")) {
+        assertThat(in).isNotNull();
+        var json = new String(in.readAllBytes(), UTF_8);
+        assertThat(json)
+            .contains(
+                "\"bulla.seal.cipher\"",
+                "\"bulla.allow.ciphers\"",
+                "\"bulla.forbid.signers\"",
+                "\"bulla.keys\"",
+                "\"bulla.signers\"",
+                "\"bulla.deployment\"",
+                "The data cipher for new envelopes");
+      }
+    }
+  }
+
+  /** An add-on key wrapper that records the settings it is asked to validate. */
+  private static final class SettingsWrapper implements KeyWrapper {
+
+    private final List<KeySettings> validated = new ArrayList<>();
+
+    @Override
+    public String alg() {
+      return "Test-Wrap";
+    }
+
+    @Override
+    public NewKwk newKwk(KeyRef key, BindHash bind) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void validate(KeyRef key) {
+      validated.add(key.settings());
+    }
+  }
+
+  /** A Transit server in memory: one fixed data key, answered to the right paths. */
+  private static final class FakeTransit implements HttpTransport {
+
+    private static final String PLAINTEXT = Base64.getEncoder().encodeToString(new byte[32]);
+    private final AtomicInteger calls = new AtomicInteger();
+
+    @Override
+    public Response send(String method, URI uri, Map<String, String> headers, byte[] body) {
+      calls.incrementAndGet();
+      var path = uri.getPath();
+      var json =
+          path.endsWith("/datakey/plaintext/orders")
+              ? "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\",\"ciphertext\":\"vault:v1:AAAA\"}}"
+              : "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\"}}";
+      return new Response(200, json.getBytes(UTF_8));
+    }
+  }
+}

@@ -1,0 +1,17 @@
+bulla:
+  seal:
+    keys: [ orders, orders-dr ]         # every new envelope gets a slot for each; first is primary
+  keys:
+    orders:                             # a multi-Region key, called through this Region's replica
+      alg: AWS-KMS
+      kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab
+      call-as: arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab
+      equivalents:                      # slots naming another replica open with this entry too
+        - arn:aws:kms:eu-west-1:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab
+    orders-dr:                          # disaster-recovery copy, in another account
+      alg: AWS-KMS
+      kid: arn:aws:kms:us-east-1:444455556666:key/0987dcba-09fe-87dc-65ba-ab0987654321
+    orders-2025:                        # last year's key: still opens, never seals
+      alg: AWS-KMS
+      kid: arn:aws:kms:us-east-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+      state: decrypt-only

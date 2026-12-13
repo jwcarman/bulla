@@ -1,0 +1,272 @@
+# Spring Boot
+
+`bulla-spring-boot-starter` binds the `bulla.*` properties into one `Bulla` bean. Add the
+starter, configure at least one key, inject `Bulla`.
+
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.jwcarman.bulla</groupId>
+      <artifactId>bulla-bom</artifactId>
+      <version>${bulla.version}</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+<dependencies>
+  <dependency>
+    <groupId>org.jwcarman.bulla</groupId>
+    <artifactId>bulla-spring-boot-starter</artifactId>
+  </dependency>
+  <dependency>  <!-- only for AWS-KMS keys -->
+    <groupId>org.jwcarman.bulla</groupId>
+    <artifactId>bulla-aws-kms</artifactId>
+  </dependency>
+  <dependency>  <!-- only for OPENBAO-TRANSIT keys -->
+    <groupId>org.jwcarman.bulla</groupId>
+    <artifactId>bulla-openbao</artifactId>
+  </dependency>
+</dependencies>
+```
+
+Local keys and ML-KEM are in `bulla-core`, which the starter brings. The BOM lists
+`bulla-core`, `bulla-aws-kms`, `bulla-openbao`, `bulla-autoconfigure` and
+`bulla-spring-boot-starter`, and nothing else: importing it never changes your Spring Boot,
+Jackson or AWS SDK versions.
+
+Every YAML example on this page is a file that Bulla's own tests start a Spring Boot
+application with, so what you see here is what is tested.
+
+## One key from the environment
+
+The smallest configuration: one local key whose master key comes from an environment
+variable. With exactly one key, it is the key every new envelope is sealed with.
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/drop-in.yml"
+```
+
+```java
+@Service
+class PatientStore {
+
+  private final Bulla bulla;
+
+  PatientStore(Bulla bulla) {
+    this.bulla = bulla;
+  }
+
+  byte[] protect(String id, byte[] record) {
+    return bulla.seal(record, Context.of("table", "patients", "id", id));
+  }
+
+  byte[] read(String id, byte[] envelope) {
+    return bulla.open(envelope, Context.of("table", "patients", "id", id)).bytes();
+  }
+}
+```
+
+The [context](concepts/context.md) names the record the value belongs to: an envelope
+copied to another record doesn't open. Make a master key with
+`openssl rand -base64 32`, and keep it in your secret store.
+
+An ML-KEM key from the environment works the same way: `alg: ML-KEM-768`, with
+`public-key` and `private-key` placeholders instead of `secret`. ML-KEM keys require
+[writer signatures](concepts/signatures.md) by default, so add a signer as in
+[Signing](#signing).
+
+## AWS KMS with several keys
+
+Each entry under `bulla.keys` is one key. `seal.keys` gives every new envelope a slot for
+each listed key; any listed key opens it.
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/aws-kms.yml"
+```
+
+- `kid` is always a key ARN and never changes. `call-as` is the ARN Bulla calls, and its
+  Region picks the endpoint: a service in us-west-2 calls its local replica of a
+  multi-Region key while writing the same `kid` as everyone else.
+- `equivalents` lists other replicas' ARNs, for envelopes that were written naming them.
+- With the `bulla-aws-kms` jar on the classpath, the starter registers an
+  `AwsKmsKeyWrapper` bean that uses the AWS SDK's default credentials chain. See
+  [AWS KMS](backends/aws-kms.md) for the IAM permissions and errors.
+
+## OpenBao with AppRole
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/openbao-approle.yml"
+```
+
+Token and Kubernetes auth use the same shape with `auth: token` or `auth: kubernetes`;
+[OpenBao Transit](backends/openbao.md) lists every setting.
+
+## Signing
+
+A signer proves which service sealed an envelope. This is the usual post-quantum shape:
+an ML-KEM key, which requires signatures, and an ML-DSA signer.
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/signing.yml"
+```
+
+Signer keys are base64, in the scheme's own encoding. For ML-DSA that is the raw FIPS 204
+public key and the 32-byte private seed (not X.509 or PKCS#8). Services that only read
+need the `public-key` alone. `deployment` is bound into every signature, so a signed
+envelope from `staging` doesn't open in `prod`.
+
+## Allowing and forbidding
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/policy.yml"
+```
+
+- An add-on data cipher (from a module on the classpath) is used only once `allow.ciphers`
+  or `seal.cipher` names it. Allowing an id that no module provides fails startup.
+- `forbid` refuses things outright: envelopes that use them don't open. Keys are
+  forbidden by `kid` and signers by `sid`, never by entry name. Forbidding strands data, so
+  retire a key through `state: decrypt-only` and a rewrap first.
+
+[Configuration](configuration.md) describes every setting.
+
+## Property names
+
+- Bulla's own settings and every backend setting it knows (`secret`, `public-key`,
+  `call-as`, `role-id`, `service-account-token-file` and the rest) are typed properties, so
+  they get IDE completion with descriptions, and Spring Boot's relaxed binding applies:
+  `secret-id-file`, `secretIdFile` and `secret_id_file` are the same setting, and an
+  environment variable follows Spring Boot's usual mapping (`BULLA_KEYS_MAIN_SECRET` for
+  `bulla.keys.main.secret`).
+- An entry name is a map key, so it is used as written. Use lowercase names with dashes
+  (`orders-dr`). An environment variable can't express a dash inside a map key, which is
+  one more reason to keep the keys in `application.yml` and only the secret values in the
+  environment, as the examples do.
+- Settings for an add-on key wrapper go under `extra`, by the names its documentation
+  gives. `extra` is a plain map, so its names are passed as written. Use the bracket form
+  for a name with a dot or a capital letter:
+
+  ```yaml
+  bulla:
+    keys:
+      vault-key:
+        alg: EXAMPLE-KMS                # an add-on wrapper's id
+        kid: example-2026
+        extra:
+          region-name: north            # passed as region-name
+          "[endpoint.url]": https://kms.internal   # passed as endpoint.url
+  ```
+
+## Startup failures
+
+The configuration is validated in full at startup. A problem stops the application with a
+report naming the entry and the setting at fault, never its value:
+
+```text
+***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+Bulla's configuration is invalid: key 'main': kid is required
+
+Action:
+
+Fix the bulla.* setting named above. Bulla never prints configured values, so check the value you gave that setting.
+```
+
+Without any `bulla.keys`, startup fails too: an application that has the starter is
+expected to configure a key, or to define its own `Bulla` bean.
+
+## Your own beans
+
+- **A `Bulla` bean** of your own replaces the auto-configured one entirely; the `bulla.*`
+  properties are then not used.
+- **`BullaBuilderCustomizer` beans** run after the properties are applied, for anything
+  properties can't express.
+- **`KeyWrapper`, `DataCipher` and `SignatureScheme` beans** are registered with the
+  builder explicitly. An explicit registration takes precedence over the same id found
+  through `ServiceLoader`, so a bean never conflicts with the module's own service entry.
+  Registering an add-on doesn't enable it: a key, a signer or `allow.ciphers` still has to
+  name it. Two beans with one id are refused, and a bean may not reuse a built-in id.
+- **A different AWS client setup** (credentials, HTTP client, endpoint): define your own
+  `AwsKmsKeyWrapper` bean and it replaces the default. A KMS client serves one Region and
+  each key's `call-as` picks its own, so give the wrapper a function from Region to client:
+
+  ```java
+  @Bean
+  AwsKmsKeyWrapper awsKmsKeyWrapper(AwsCredentialsProvider credentials) {
+    return new AwsKmsKeyWrapper(region -> KmsClient.builder()
+        .region(region)
+        .credentialsProvider(credentials)
+        .build());
+  }
+  ```
+
+  The wrapper never closes clients you give it.
+- **A private CA for OpenBao**: define your own `OpenBaoTransitKeyWrapper` bean over
+  `HttpTransport.of(httpClient)`, with an `HttpClient` whose `SSLContext` trusts the CA
+  and which never follows redirects:
+
+  ```java
+  @Bean
+  OpenBaoTransitKeyWrapper openBaoTransitKeyWrapper(SSLContext internalCa) {
+    var client = HttpClient.newBuilder().sslContext(internalCa).build();
+    return new OpenBaoTransitKeyWrapper(HttpTransport.of(client), Clock.systemUTC());
+  }
+  ```
+
+## The audit logger
+
+`attest` and `migrate` refuse to run unless the `org.jwcarman.bulla.audit` logger records
+`INFO` (see [Attest](operations.md#attest)). Bulla logs through `System.Logger`, which
+Spring Boot's default Logback setup receives through its `java.util.logging` bridge, and
+Spring Boot passes the level you set on to that bridge:
+
+```yaml
+logging:
+  level:
+    org.jwcarman.bulla.audit: info
+```
+
+That is the default, but set it explicitly if your root level is `warn` or higher. Then
+send the logger to durable storage, separate from the application log, for example with a
+`logback-spring.xml`:
+
+```xml
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/base.xml"/>
+  <appender name="BULLA_AUDIT" class="ch.qos.logback.core.FileAppender">
+    <file>/var/log/orders/bulla-audit.log</file>
+    <encoder>
+      <pattern>%d{ISO8601} %msg%n</pattern>
+    </encoder>
+  </appender>
+  <logger name="org.jwcarman.bulla.audit" level="INFO" additivity="false">
+    <appender-ref ref="BULLA_AUDIT"/>
+  </logger>
+</configuration>
+```
+
+Bulla can only check that `INFO` is enabled, not that a handler keeps the record.
+
+## Secrets in properties
+
+- Bulla never prints a key, secret or token: not in `toString` of `BullaProperties`, not
+  in startup failures, not in logs.
+- Spring Boot itself never echoes them either: Bulla's secret settings are plain strings,
+  so binding them can't fail with a conversion error that shows the value. A misspelled
+  setting is ignored rather than reported, because Spring Boot's report of unknown
+  properties would print the value. A misspelled required setting then fails startup as
+  missing; a misspelled optional one (`mount`, say) leaves its default in force, so check
+  the names against this page.
+- The actuator's `configprops` and `env` endpoints mask every value unless you set
+  `show-values`. Leave it unset, or at `never`, in production.
+- Secrets bound from properties, such as a local master key or a signer's private seed,
+  are Java `String`s, which can't be wiped from memory. Bulla wipes the bytes it decodes
+  from them once it has its own copy; the strings stay until the garbage collector
+  reclaims them. If that matters to you, build `Bulla` yourself from a secret store's
+  byte arrays (see [Without Spring](getting-started.md#without-spring)).

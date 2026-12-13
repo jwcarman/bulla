@@ -1,0 +1,16 @@
+bulla:
+  deployment: prod                      # bound into every signature
+  seal:
+    signer: orders-api                  # signs every new envelope
+  keys:
+    intake:
+      alg: ML-KEM-768                   # requires signatures by default
+      kid: intake-2026
+      public-key: ${BULLA_KEM_PUBLIC_KEY}       # raw FIPS 203 encapsulation key, base64
+      private-key: ${BULLA_KEM_PRIVATE_KEY}     # PKCS#8, base64; omit on writer-only services
+  signers:
+    orders-api:
+      sid: orders-api-2026              # stored in signed envelopes; never change it
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # raw FIPS 204 public key, base64
+      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # the 32-byte seed, base64; omit on readers

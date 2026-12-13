@@ -25,6 +25,8 @@ on:
       # the published format spec page includes the design spec verbatim
       - 'docs/superpowers/specs/**'
       - 'mkdocs.yml'
+      # the YAML examples the Spring Boot page includes, which the autoconfigure tests run
+      - 'bulla-autoconfigure/src/test/resources/examples/**'
       - '.github/workflows/docs.yml'
   # The API docs workflow dispatches this workflow after it updates the api-docs branch.
   workflow_dispatch:

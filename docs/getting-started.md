@@ -1,9 +1,8 @@
 # Getting Started
 
 !!! note "Coming with v1"
-    Bulla is not released, so the artifacts below are not on Maven Central yet. This page
-    shows the drop-in shape the design commits to (spec §11.1); exact coordinates,
-    versions and method names are confirmed when v1 ships.
+    Bulla is not released, so the artifacts below are not on Maven Central yet; until
+    0.1.0 ships, install them from a clone with `./mvnw install`.
 
 Bulla is meant to be drop-in: add the starter, configure a key, inject `Bulla`. Every
 cryptographic choice has a safe default, and nothing unsafe can be configured.
@@ -50,12 +49,7 @@ Or, with no key management service at all, a local key (a 32-byte master key in 
 from a secret store or the environment):
 
 ```yaml
-bulla:
-  keys:
-    main:
-      alg: LOCAL-HKDF-SHA256
-      kid: local-2026
-      secret: ${BULLA_LOCAL_2026}
+--8<-- "bulla-autoconfigure/src/test/resources/examples/drop-in.yml"
 ```
 
 The `kid` is stored in every envelope and never changes; the entry name (`main`) can be
@@ -80,6 +74,10 @@ nothing says which check failed.
 
 Values of any size work: streaming variants seal and open without holding the whole value
 in memory. See [Operations](operations.md).
+
+[Spring Boot](spring-boot.md) has complete, tested examples for AWS KMS, OpenBao, signing
+and allow and forbid lists, and shows how to supply your own beans and route the audit
+logger.
 
 ## Defaults
 

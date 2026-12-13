@@ -101,6 +101,7 @@ plugins:
         Start here:
           - index.md: what Bulla is and where the name comes from
           - getting-started.md: the Spring Boot starter and a first key
+          - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), beans, audit logging
         Concepts:
           - concepts/index.md: crypto-agility and the two-layer envelope
           - concepts/envelopes.md: what an envelope holds and why it describes itself
@@ -122,6 +123,7 @@ plugins:
 nav:
   - Home: index.md
   - Getting Started: getting-started.md
+  - Spring Boot: spring-boot.md
   - Concepts:
       - concepts/index.md
       - Envelopes: concepts/envelopes.md

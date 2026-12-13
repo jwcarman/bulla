@@ -265,7 +265,9 @@ doesn't record `INFO`: the record is what accounts for bypassing signature polic
 never runs without it.
 
 Route the `org.jwcarman.bulla.audit` logger to durable storage: Bulla can only check that
-`INFO` is enabled, not that a handler keeps the record.
+`INFO` is enabled, not that a handler keeps the record. With Spring Boot, see
+[The audit logger](spring-boot.md#the-audit-logger) for the level setting and a Logback
+appender.
 
 **Signer compromise:** forbid the signer (its envelopes stop opening), then attest the
 envelopes whose provenance you can re-establish.

@@ -1,0 +1,245 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.autoconfigure;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.KeySettings;
+import org.springframework.boot.Banner;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Runs each YAML example the documentation shows through a real Spring Boot application: the files
+ * under {@code src/test/resources/examples} are what the docs include verbatim, so neither can
+ * drift from the other.
+ */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class DocsExamplesTest {
+
+  private static final Path EXAMPLES = Path.of("src/test/resources/examples");
+  private static final Path DOCS = Path.of("../docs");
+  private static final String INCLUDE = "--8<-- \"bulla-autoconfigure/src/test/resources/examples/";
+  private static final Context CTX = Context.of("table", "patients", "id", "42");
+  private static final byte[] RECORD = "a record".getBytes(UTF_8);
+
+  /** An application with nothing but auto-configuration, found through the imports file. */
+  @Configuration(proxyBeanMethods = false)
+  @EnableAutoConfiguration
+  static class App {}
+
+  /** Stands in for an add-on cipher module that provides {@code AES-256-GCM-SIV}. */
+  @Configuration(proxyBeanMethods = false)
+  static class AddOnCipher {
+    @Bean
+    DataCipher gcmSiv() {
+      return new StandInCipher("AES-256-GCM-SIV");
+    }
+  }
+
+  private static ConfigurableApplicationContext start(
+      String example, Map<String, Object> environment, Class<?>... sources) {
+    return new SpringApplicationBuilder(sources)
+        .web(WebApplicationType.NONE)
+        .bannerMode(Banner.Mode.OFF)
+        .logStartupInfo(false)
+        .properties(environment)
+        .run("--spring.config.location=classpath:examples/" + example);
+  }
+
+  /** Starts an application that is expected to fail, closing it should it start after all. */
+  private static void startAndClose(
+      String example, Map<String, Object> environment, Class<?>... sources) {
+    try (var context = start(example, environment, sources)) {
+      context.getBean(Bulla.class);
+    }
+  }
+
+  @Nested
+  class Examples {
+
+    @Test
+    void the_drop_in_example_seals_and_opens() {
+      try (var context =
+          start("drop-in.yml", Map.of("BULLA_LOCAL_KEY", TestKeys.localSecret()), App.class)) {
+        var bulla = context.getBean(Bulla.class);
+        byte[] env = bulla.seal(RECORD, CTX);
+        assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
+      }
+    }
+
+    @Test
+    void the_aws_example_binds_every_key_and_starts() {
+      try (var context = start("aws-kms.yml", Map.of(), App.class)) {
+        var keys = context.getBean(BullaProperties.class).keys();
+        assertThat(keys.keySet()).containsExactly("orders", "orders-dr", "orders-2025");
+        assertThat(keys.get("orders").toConfig("orders"))
+            .isEqualTo(
+                new KeyConfig(
+                    "orders",
+                    "AWS-KMS",
+                    "arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+                    KeyState.ACTIVE,
+                    Optional.empty(),
+                    List.of(
+                        "arn:aws:kms:eu-west-1:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab"),
+                    KeySettings.of(
+                        Map.of(
+                            "call-as",
+                            "arn:aws:kms:us-west-2:111122223333:key/"
+                                + "mrk-1234abcd12ab34cd56ef1234567890ab"))));
+        assertThat(keys.get("orders-2025").state()).isEqualTo(KeyState.DECRYPT_ONLY);
+        assertThat(context.getBean(Bulla.class)).isNotNull();
+      }
+    }
+
+    @Test
+    void the_openbao_example_binds_its_dashed_settings_and_starts() {
+      try (var context = start("openbao-approle.yml", Map.of(), App.class)) {
+        var key = context.getBean(BullaProperties.class).keys().get("bao-main");
+        assertThat(key.toConfig("bao-main").settings())
+            .isEqualTo(
+                KeySettings.of(
+                    Map.of(
+                        "address", "https://bao.internal:8200",
+                        "mount", "transit",
+                        "key", "orders",
+                        "auth", "approle",
+                        "role-id", "59d6d1ca-47bb-4e7e-a40b-8be3bc5a0ba8",
+                        "secret-id-file", "/run/secrets/bao-secret-id",
+                        "auth-mount", "approle")));
+        assertThat(context.getBean(Bulla.class)).isNotNull();
+      }
+    }
+
+    @Test
+    void the_signing_example_seals_signed_envelopes() {
+      var environment =
+          Map.<String, Object>of(
+              "BULLA_KEM_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_KEM_768),
+              "BULLA_KEM_PRIVATE_KEY", TestKeys.pkcs8(TestKeys.ML_KEM_768),
+              "BULLA_SIGNER_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_DSA_65),
+              "BULLA_SIGNER_PRIVATE_KEY", TestKeys.seed(TestKeys.ML_DSA_65));
+      try (var context = start("signing.yml", environment, App.class)) {
+        var bulla = context.getBean(Bulla.class);
+        var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+        assertThat(opened.bytes()).isEqualTo(RECORD);
+        assertThat(opened.writer()).isEqualTo(new Writer.Signed("orders-api-2026", "ML-DSA-65"));
+      }
+    }
+
+    @Test
+    void the_policy_example_starts_with_its_add_on_cipher() {
+      var environment =
+          Map.<String, Object>of(
+              "BULLA_LOCAL_KEY", TestKeys.localSecret(),
+              "BULLA_LOCAL_KEY_2025", TestKeys.localSecret());
+      try (var context = start("policy.yml", environment, App.class, AddOnCipher.class)) {
+        var env = context.getBean(Bulla.class).seal(RECORD, CTX);
+        assertThat(Envelope.header(env).cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
+      }
+    }
+
+    @Test
+    void the_policy_example_refuses_to_start_without_its_add_on_cipher() {
+      var environment =
+          Map.<String, Object>of(
+              "BULLA_LOCAL_KEY", TestKeys.localSecret(),
+              "BULLA_LOCAL_KEY_2025", TestKeys.localSecret());
+      var failure = catchThrowable(() -> startAndClose("policy.yml", environment, App.class));
+      assertThat(failure)
+          .rootCause()
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessage("allow-ciphers: cipher AES-256-GCM-SIV is unknown");
+    }
+  }
+
+  @Nested
+  class The_docs {
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "drop-in.yml",
+          "aws-kms.yml",
+          "openbao-approle.yml",
+          "signing.yml",
+          "policy.yml"
+        })
+    void include_each_example_verbatim(String example) throws IOException {
+      assertThat(Files.exists(EXAMPLES.resolve(example))).isTrue();
+      assertThat(includes()).contains(example);
+    }
+
+    @Test
+    void include_only_examples_that_are_tested() throws IOException {
+      try (Stream<Path> files = Files.list(EXAMPLES)) {
+        var tested = files.map(path -> path.getFileName().toString()).collect(Collectors.toSet());
+        assertThat(tested).containsAll(includes());
+      }
+    }
+
+    /** The example files that some documentation page includes. */
+    private static List<String> includes() throws IOException {
+      try (Stream<Path> pages = Files.walk(DOCS)) {
+        return pages
+            .filter(path -> path.toString().endsWith(".md"))
+            .flatMap(DocsExamplesTest::lines)
+            .map(String::strip)
+            .filter(line -> line.startsWith(INCLUDE))
+            .map(line -> line.substring(INCLUDE.length(), line.length() - 1))
+            .toList();
+      }
+    }
+  }
+
+  private static Stream<String> lines(Path page) {
+    try {
+      return Files.readAllLines(page, UTF_8).stream();
+    } catch (IOException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+}

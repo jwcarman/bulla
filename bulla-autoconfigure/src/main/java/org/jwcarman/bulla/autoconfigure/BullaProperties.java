@@ -1,0 +1,356 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.autoconfigure;
+
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import org.jwcarman.bulla.BullaBuilder;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.spi.KeySettings;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * The {@code bulla.*} properties: the whole of a {@code Bulla} configuration. Each setting maps
+ * onto one {@link BullaBuilder} call, and the builder validates all of it at startup. {@code
+ * toString} never shows a key, secret or token.
+ *
+ * @param deployment The deployment name (such as prod) bound into every writer signature, so a
+ *     signed envelope cannot move between deployments. Required when signers are configured.
+ * @param seal What new envelopes use: the data cipher, the sealing keys and the signer.
+ * @param keys The complete allowlist of keys, by entry name. A slot naming any other key is never
+ *     used. Entry names can be renamed freely; kid values never change.
+ * @param signers Trusted writers, by entry name.
+ * @param allow Add-on algorithms to enable.
+ * @param forbid Ids that are refused whatever else is configured. Forbidding strands data.
+ */
+@ConfigurationProperties("bulla")
+public record BullaProperties(
+    String deployment,
+    @DefaultValue Seal seal,
+    @DefaultValue Map<String, Key> keys,
+    @DefaultValue Map<String, Signer> signers,
+    @DefaultValue Allow allow,
+    @DefaultValue Forbid forbid) {
+
+  private static final String PUBLIC_KEY = "public-key";
+  private static final String PRIVATE_KEY = "private-key";
+
+  /** Keeps the configured order of keys and signers, read-only. */
+  public BullaProperties {
+    keys = Collections.unmodifiableMap(new LinkedHashMap<>(keys));
+    signers = Collections.unmodifiableMap(new LinkedHashMap<>(signers));
+  }
+
+  /**
+   * Applies every setting to a builder.
+   *
+   * @param builder the builder
+   * @throws BullaConfigurationException naming the entry and setting at fault, never a value
+   */
+  void applyTo(BullaBuilder builder) {
+    Optional.ofNullable(deployment).ifPresent(builder::deployment);
+    seal.applyTo(builder);
+    keys.forEach((name, key) -> builder.key(key.toConfig(name)));
+    signers.forEach((name, signer) -> builder.signer(signer.toConfig(name)));
+    allow.ciphers().forEach(builder::allowCipher);
+    forbid.applyTo(builder);
+  }
+
+  private static String required(String label, String setting, String value) {
+    if (value == null) {
+      throw new BullaConfigurationException(label + setting + " is required");
+    }
+    return value;
+  }
+
+  /**
+   * What new envelopes use.
+   *
+   * @param cipher The data cipher for new envelopes: AES-256-GCM (the default), ChaCha20-Poly1305,
+   *     or an add-on cipher's id, which naming here also allows.
+   * @param keys The entry names of the keys every new envelope gets a slot for, at most 8, all
+   *     active; the first is the primary. Defaults to the only active key when there is exactly
+   *     one.
+   * @param signer The entry name of the signer that signs new envelopes. Required when a sealing
+   *     key requires signatures.
+   * @param frameSize The frame size of new envelopes in bytes, from 4096 to 4194304. Defaults to
+   *     65536.
+   */
+  public record Seal(
+      String cipher, @DefaultValue List<String> keys, String signer, Integer frameSize) {
+
+    /** Copies the key names. */
+    public Seal {
+      keys = List.copyOf(keys);
+    }
+
+    void applyTo(BullaBuilder builder) {
+      Optional.ofNullable(cipher).ifPresent(builder::sealCipher);
+      if (!keys.isEmpty()) {
+        builder.sealKeys(keys.toArray(String[]::new));
+      }
+      Optional.ofNullable(signer).ifPresent(builder::sealSigner);
+      Optional.ofNullable(frameSize).ifPresent(builder::frameSize);
+    }
+  }
+
+  /**
+   * One key of the allowlist. {@code alg}, {@code kid}, {@code state}, {@code signatures} and
+   * {@code equivalents} are Bulla's; every other setting belongs to the key's backend and is passed
+   * to it under its dashed name. Settings for an add-on backend go under {@code extra}.
+   *
+   * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, ML-KEM-768, ML-KEM-1024, AWS-KMS,
+   *     OPENBAO-TRANSIT or an add-on's id. The module that provides it must be present.
+   * @param kid The key id stored in every envelope this key seals. Required, explicit and
+   *     permanent: never change it.
+   * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale).
+   * @param signatures required or optional: whether envelopes opened by this key must be signed.
+   *     Defaults to required for ML-KEM keys and optional for the rest.
+   * @param equivalents AWS-KMS only: other key ARNs of the same multi-Region key whose slots this
+   *     entry also opens.
+   * @param secret LOCAL-HKDF-SHA256: the 32-byte master key, base64. Held as a String, which cannot
+   *     be wiped from memory.
+   * @param publicKey ML-KEM: the raw FIPS 203 encapsulation key, base64.
+   * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. Omit on writer-only
+   *     services.
+   * @param callAs AWS-KMS: the key ARN or alias ARN that Bulla calls; its Region picks the
+   *     endpoint. Defaults to the kid.
+   * @param address OPENBAO-TRANSIT: the server, https://host[:port] (plain http for loopback only).
+   * @param mount OPENBAO-TRANSIT: the Transit mount path. Defaults to transit.
+   * @param key OPENBAO-TRANSIT: the Transit key name.
+   * @param namespace OPENBAO-TRANSIT: the namespace, sent as X-Vault-Namespace.
+   * @param auth OPENBAO-TRANSIT: how to log in: token, approle or kubernetes.
+   * @param token OPENBAO-TRANSIT token auth: the token. Set this or token-file.
+   * @param tokenFile OPENBAO-TRANSIT token auth: a file holding the token, re-read when it changes.
+   * @param roleId OPENBAO-TRANSIT approle auth: the role id.
+   * @param secretId OPENBAO-TRANSIT approle auth: the secret id. Set this or secret-id-file.
+   * @param secretIdFile OPENBAO-TRANSIT approle auth: a file holding the secret id.
+   * @param role OPENBAO-TRANSIT kubernetes auth: the role.
+   * @param serviceAccountTokenFile OPENBAO-TRANSIT kubernetes auth: the service account token file.
+   *     Defaults to /var/run/secrets/kubernetes.io/serviceaccount/token.
+   * @param authMount OPENBAO-TRANSIT approle and kubernetes auth: the auth mount path. Defaults to
+   *     approle or kubernetes.
+   * @param extra Settings for an add-on backend, passed to it by name as written. Use the bracket
+   *     form for names with dots or capitals, such as extra[my.setting].
+   */
+  public record Key(
+      String alg,
+      String kid,
+      @DefaultValue("active") KeyState state,
+      SignaturePolicy signatures,
+      @DefaultValue List<String> equivalents,
+      String secret,
+      String publicKey,
+      String privateKey,
+      String callAs,
+      String address,
+      String mount,
+      String key,
+      String namespace,
+      String auth,
+      String token,
+      String tokenFile,
+      String roleId,
+      String secretId,
+      String secretIdFile,
+      String role,
+      String serviceAccountTokenFile,
+      String authMount,
+      @DefaultValue Map<String, String> extra) {
+
+    /**
+     * The key as the builder takes it.
+     *
+     * @param name the entry name
+     * @return the key
+     * @throws BullaConfigurationException if alg or kid is missing, or a setting is given both
+     *     directly and under extra
+     */
+    public KeyConfig toConfig(String name) {
+      var label = "key '" + name + "': ";
+      return new KeyConfig(
+          name,
+          required(label, "alg", alg),
+          required(label, "kid", kid),
+          state,
+          Optional.ofNullable(signatures),
+          equivalents,
+          KeySettings.of(settings(label)));
+    }
+
+    private Map<String, String> settings(String label) {
+      var settings = direct();
+      extra.forEach((setting, value) -> {
+        if (settings.putIfAbsent(setting, value) != null) {
+          throw new BullaConfigurationException(
+              label + "setting " + setting + " is set both directly and under extra");
+        }
+      });
+      return settings;
+    }
+
+    /** The backend settings Bulla names, under their dashed names; absent ones left out. */
+    private Map<String, String> direct() {
+      var settings = new TreeMap<String, String>();
+      put(settings, "secret", secret);
+      put(settings, PUBLIC_KEY, publicKey);
+      put(settings, PRIVATE_KEY, privateKey);
+      put(settings, "call-as", callAs);
+      put(settings, "address", address);
+      put(settings, "mount", mount);
+      put(settings, "key", key);
+      put(settings, "namespace", namespace);
+      put(settings, "auth", auth);
+      put(settings, "token", token);
+      put(settings, "token-file", tokenFile);
+      put(settings, "role-id", roleId);
+      put(settings, "secret-id", secretId);
+      put(settings, "secret-id-file", secretIdFile);
+      put(settings, "role", role);
+      put(settings, "service-account-token-file", serviceAccountTokenFile);
+      put(settings, "auth-mount", authMount);
+      return settings;
+    }
+
+    private static void put(Map<String, String> settings, String name, String value) {
+      if (value != null) {
+        settings.put(name, value);
+      }
+    }
+
+    /** Names the settings present, never their values. */
+    @Override
+    public String toString() {
+      return "Key[alg="
+          + alg
+          + ", kid="
+          + kid
+          + ", state="
+          + state
+          + ", signatures="
+          + signatures
+          + ", equivalents="
+          + equivalents
+          + ", settings="
+          + direct().keySet()
+          + ", extra="
+          + new TreeMap<>(extra).keySet()
+          + "]";
+    }
+  }
+
+  /**
+   * A trusted writer. Both keys are base64 in the scheme's own encoding: for ML-DSA, the raw FIPS
+   * 204 public key and the 32-byte private seed.
+   *
+   * @param sid The signer id stored in signed envelopes. Explicit and permanent, like kid.
+   * @param alg The signature scheme: ML-DSA-44, ML-DSA-65 (the usual choice), ML-DSA-87 or an
+   *     add-on scheme's id.
+   * @param publicKey The verification key, base64.
+   * @param privateKey The signing key, base64; only on a service that signs. Held as a String,
+   *     which cannot be wiped from memory.
+   */
+  public record Signer(String sid, String alg, String publicKey, String privateKey) {
+
+    /**
+     * The signer as the builder takes it. The decoded private key is wiped once copied.
+     *
+     * @param name the entry name
+     * @return the signer
+     * @throws BullaConfigurationException if a setting is missing or a key is not valid base64
+     */
+    public SignerConfig toConfig(String name) {
+      var label = "signer '" + name + "': ";
+      var verification = decode(label, PUBLIC_KEY, required(label, PUBLIC_KEY, publicKey));
+      var signing = Optional.ofNullable(privateKey).map(value -> decode(label, PRIVATE_KEY, value));
+      try {
+        return new SignerConfig(
+            name, required(label, "sid", sid), required(label, "alg", alg), verification, signing);
+      } finally {
+        signing.ifPresent(bytes -> Arrays.fill(bytes, (byte) 0));
+      }
+    }
+
+    private static byte[] decode(String label, String setting, String value) {
+      try {
+        return Base64.getDecoder().decode(value);
+      } catch (IllegalArgumentException _) {
+        throw new BullaConfigurationException(label + setting + " is not valid base64");
+      }
+    }
+
+    /** Never shows either key. */
+    @Override
+    public String toString() {
+      return "Signer[sid=" + sid + ", alg=" + alg + "]";
+    }
+  }
+
+  /**
+   * Add-on algorithms to enable.
+   *
+   * @param ciphers Add-on data ciphers that may seal and open. Built-in ciphers are always allowed;
+   *     allowing an id that no module provides is a startup error.
+   */
+  public record Allow(@DefaultValue List<String> ciphers) {
+
+    /** Copies the ids. */
+    public Allow {
+      ciphers = List.copyOf(ciphers);
+    }
+  }
+
+  /**
+   * Ids refused whatever else is configured: envelopes that use them do not open.
+   *
+   * @param keys Forbidden keys, by kid (not entry name).
+   * @param algs Forbidden key-wrapping and signature algorithms; they share one namespace.
+   * @param ciphers Forbidden data ciphers. Forbidding beats allowing.
+   * @param signers Forbidden signers, by sid (not entry name).
+   */
+  public record Forbid(
+      @DefaultValue List<String> keys,
+      @DefaultValue List<String> algs,
+      @DefaultValue List<String> ciphers,
+      @DefaultValue List<String> signers) {
+
+    /** Copies the ids. */
+    public Forbid {
+      keys = List.copyOf(keys);
+      algs = List.copyOf(algs);
+      ciphers = List.copyOf(ciphers);
+      signers = List.copyOf(signers);
+    }
+
+    void applyTo(BullaBuilder builder) {
+      keys.forEach(builder::forbidKid);
+      algs.forEach(builder::forbidAlg);
+      ciphers.forEach(builder::forbidCipher);
+      signers.forEach(builder::forbidSid);
+    }
+  }
+}

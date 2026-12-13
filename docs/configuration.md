@@ -3,9 +3,9 @@
 All of Bulla's policy lives under `bulla.*`. With Spring Boot it binds from
 `application.yml`; without Spring the same settings go through `Bulla.builder()`.
 
-!!! note "Coming with v1"
-    The property names here follow the design (spec §8 and §11). The builder methods that
-    mirror them, and any detail the implementation settles, are documented when v1 ships.
+With Spring Boot, `bulla-autoconfigure` binds these properties (see
+[Spring Boot](spring-boot.md) for tested examples); each one maps onto one
+`BullaBuilder` method.
 
 ## A full example
 
@@ -76,6 +76,10 @@ What **new** data uses.
 :   The signer (entry name under `bulla.signers`) that signs new envelopes. Required if any
     sealing key requires signatures.
 
+`frame-size`
+:   The frame size of new envelopes, in bytes: 4096 to 4194304, default 65536. Streams are
+    sealed and opened one frame at a time.
+
 ## `bulla.keys.<name>`
 
 The **complete allowlist** of keys. A slot naming any other key is never used, and an
@@ -111,8 +115,14 @@ Backend settings
 :   Everything else under a key belongs to its backend: `secret` for
     [local keys](backends/local.md), `public-key` and `private-key` for
     [ML-KEM](backends/ml-kem.md), `call-as` for [AWS KMS](backends/aws-kms.md), and
-    `address`, `mount`, `key`, `namespace` and `auth` for
-    [OpenBao Transit](backends/openbao.md).
+    `address`, `mount`, `key`, `namespace`, `auth`, `token`, `token-file`, `role-id`,
+    `secret-id`, `secret-id-file`, `role`, `service-account-token-file` and `auth-mount` for
+    [OpenBao Transit](backends/openbao.md). A backend refuses settings it doesn't know.
+
+`extra`
+:   Settings for an add-on key wrapper, by the names its documentation gives, passed as
+    written. Use the bracket form for a name with a dot or a capital letter
+    (`"[endpoint.url]": …`). See [Property names](spring-boot.md#property-names).
 
 ## `bulla.signers.<name>`
 
@@ -127,8 +137,9 @@ Backend settings
 
 `public-key`, `private-key`
 :   The signer's key pair, base64, in the scheme's own encoding. For ML-DSA: the raw FIPS 204
-    public key and the 32-byte private seed. Readers need only the public key; the private
-    key is needed only on a service that signs, and must match the public key.
+    public key and the 32-byte private seed, not the X.509 and PKCS#8 forms the JDK's
+    `getEncoded()` returns. Readers need only the public key; the private key is needed
+    only on a service that signs, and must match the public key.
 
 ## `bulla.allow`
 
