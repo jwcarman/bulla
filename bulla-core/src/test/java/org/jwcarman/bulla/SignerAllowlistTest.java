@@ -117,7 +117,7 @@ class SignerAllowlistTest {
           new Route("rewrap", b -> b.rewrap(ATTACHED, CTX)),
           new Route("rewrap with body check", b -> b.rewrap(ATTACHED, CTX, Set.of(Verify.BODY))),
           new Route("rewrapHeader", b -> b.rewrapHeader(DETACHED.header(), CTX)),
-          new Route("recontext", b -> b.rewrap(ATTACHED, CTX, OTHER_CTX)),
+          new Route("recontext", b -> b.recontext(ATTACHED, CTX, OTHER_CTX)),
           new Route("reencrypt", b -> b.reencrypt(ATTACHED, CTX)),
           new Route("resign", b -> b.resign(ATTACHED, CTX)));
 

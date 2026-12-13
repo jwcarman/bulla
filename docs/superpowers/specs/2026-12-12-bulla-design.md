@@ -730,7 +730,7 @@ the rest (local and KMS).
 byte[]  env    = bulla.seal(bytes, ctx);
 Opened  opened = bulla.open(env, ctx);             // fully verified before returning
 byte[]  moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
-byte[]  moved2 = bulla.rewrap(env, oldCtx, newCtx); // re-context; re-sign if signed
+byte[]  moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign if signed
 byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
 byte[]  signed = bulla.resign(env, ctx);            // §9
 byte[]  att    = bulla.attest(env, ctx, reason);    // §9, deliberate only

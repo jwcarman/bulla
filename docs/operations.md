@@ -9,7 +9,7 @@ what protects an envelope without any key, to plan them.
 byte[]  env    = bulla.seal(bytes, ctx);
 Opened  opened = bulla.open(env, ctx);             // fully verified before returning
 byte[]  moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
-byte[]  moved2 = bulla.rewrap(env, oldCtx, newCtx); // re-context; re-sign if signed
+byte[]  moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign if signed
 byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
 byte[]  signed = bulla.resign(env, ctx);
 byte[]  att    = bulla.attest(env, ctx, reason);    // deliberate only
@@ -20,7 +20,7 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
 | Operation | Use it to | Data re-encrypted? | Reads the body? |
 |---|---|---|---|
 | [`rewrap`](#rewrap) | Move to the current keys | No | No (optional) |
-| [re-context](#re-context) | Change the context | No | No |
+| [`recontext`](#recontext) | Change the context | No | No |
 | [`reencrypt`](#reencrypt) | Change the data cipher | Yes | Yes |
 | [`resign`](#resign) | Rotate the signer | No | No |
 | [`attest`](#attest) | Sign unsigned data | No | Yes |
@@ -148,16 +148,16 @@ signing it automatically would launder it. Use [`attest`](#attest) or [`migrate`
 A rewrap whose result would have more than 8 slots is refused the same way; drop the
 foreign slots with `Slots.DROP_FOREIGN`.
 
-## Re-context
+## Recontext
 
-`rewrap(env, oldCtx, newCtx)` changes the [context](concepts/context.md) an envelope is bound
+`recontext(env, oldCtx, newCtx)` changes the [context](concepts/context.md) an envelope is bound
 to: for example after a record's id changes. It authenticates the header under `oldCtx`
 exactly as an open would (without reading the body), keeps every slot, the data key, the
 data section and the body byte for byte, and recomputes the header MAC under `newCtx`. No
 key service is called. Afterwards the envelope opens only under `newCtx`.
 
 ```java
-byte[] moved = bulla.rewrap(env, oldCtx, newCtx);
+byte[] moved = bulla.recontext(env, oldCtx, newCtx);
 ```
 
 A signed envelope is re-signed over the new context, because the context is signed: the

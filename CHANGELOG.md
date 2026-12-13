@@ -31,7 +31,7 @@ by the published test vectors.
 - **Detached and text forms:** header and body stored apart (`sealDetached`,
   `sealingDetached`, `openDetached`, `openingDetached`, `rewrapHeader`), the `bulla1.` text
   form, and `Envelope.header()` to inspect an envelope without keys.
-- **Maintenance operations:** `rewrap` (data untouched), re-context, `reencrypt`, `resign`,
+- **Maintenance operations:** `rewrap` (data untouched), `recontext`, `reencrypt`, `resign`,
   `attest` and `migrate`.
 - **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key

@@ -164,7 +164,7 @@ final class FuzzChecks {
     allowGenericFailure(() -> readAll(bulla.opening(stream(input), ctx)));
     allowGenericFailure(() -> bulla.rewrap(input, ctx));
     allowGenericFailure(() -> bulla.rewrap(input, ctx, Set.of(Verify.BODY, Slots.DROP_FOREIGN)));
-    allowGenericFailure(() -> bulla.rewrap(input, ctx, OTHER_CTX));
+    allowGenericFailure(() -> bulla.recontext(input, ctx, OTHER_CTX));
     allowGenericFailure(() -> bulla.reencrypt(input, ctx));
     allowGenericFailure(() -> bulla.resign(input, ctx));
     allowGenericFailure(() -> bulla.attest(input, ctx, REASON));

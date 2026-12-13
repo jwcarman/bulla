@@ -23,7 +23,7 @@ binds it once, uniformly, in the header MAC, which is keyed from the data key. S
   plain text to CloudTrail, so patient ids there would leak),
 - every backend behaves the same, including asymmetric keys and vaults that accept no
   associated data at all,
-- changing the context touches no slot: a [re-context](../operations.md#re-context) only
+- changing the context touches no slot: a [`recontext`](../operations.md#recontext) only
   recomputes the header MAC.
 
 Backends receive a per-envelope *binding hash* instead, which ties each slot to its

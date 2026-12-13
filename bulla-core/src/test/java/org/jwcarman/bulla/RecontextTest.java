@@ -67,7 +67,7 @@ class RecontextTest {
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(A).keyWrapper(backend).build();
 
-      byte[] moved = bulla.rewrap(envelope, CTX, OTHER_CTX);
+      byte[] moved = bulla.recontext(envelope, CTX, OTHER_CTX);
 
       assertThat(header(moved).slots()).isEqualTo(header(envelope).slots());
       assertThat(header(moved).data()).isEqualTo(header(envelope).data());
@@ -84,7 +84,7 @@ class RecontextTest {
       byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
       var bulla = builder().key(A).signer(writer()).sealSigner("writer").build();
 
-      byte[] moved = bulla.rewrap(envelope, CTX, OTHER_CTX);
+      byte[] moved = bulla.recontext(envelope, CTX, OTHER_CTX);
 
       assertThat(bulla.open(moved, OTHER_CTX).writer()).isEqualTo(new Writer.Unsigned());
     }
@@ -100,7 +100,7 @@ class RecontextTest {
     void recontext_resigns_signed_envelope() {
       var bulla = builder().key(A).signer(writer()).signer(OTHER).sealSigner("other").build();
 
-      byte[] moved = bulla.rewrap(envelope, CTX, OTHER_CTX);
+      byte[] moved = bulla.recontext(envelope, CTX, OTHER_CTX);
 
       assertThat(signature(moved).sid()).isEqualTo("other-sid");
       Opened opened = bulla.open(moved, OTHER_CTX);
@@ -113,7 +113,7 @@ class RecontextTest {
     void the_same_signer_signs_again_with_a_fresh_salt() {
       var bulla = builder().key(A).signer(writer()).sealSigner("writer").build();
 
-      byte[] moved = bulla.rewrap(envelope, CTX, OTHER_CTX);
+      byte[] moved = bulla.recontext(envelope, CTX, OTHER_CTX);
 
       assertThat(signature(moved).sid()).isEqualTo("writer-sid");
       assertThat(signature(moved).sigSalt()).isNotEqualTo(signature(envelope).sigSalt());
@@ -126,7 +126,7 @@ class RecontextTest {
     void a_signed_envelope_needs_a_seal_signer() {
       var bulla = builder().key(A).signer(writer()).build();
 
-      assertThatThrownBy(() -> bulla.rewrap(envelope, CTX, OTHER_CTX))
+      assertThatThrownBy(() -> bulla.recontext(envelope, CTX, OTHER_CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("a signed envelope cannot be re-contexted without a seal signer")
           .hasNoCause();
@@ -136,7 +136,7 @@ class RecontextTest {
     void an_untrusted_signature_fails_generically() {
       var bulla = builder().key(A).signer(OTHER).sealSigner("other").build();
 
-      assertGeneric(() -> bulla.rewrap(envelope, CTX, OTHER_CTX));
+      assertGeneric(() -> bulla.recontext(envelope, CTX, OTHER_CTX));
     }
 
     @Test
@@ -144,8 +144,8 @@ class RecontextTest {
       var bulla = builder().key(A).signer(writer()).build();
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
-      assertGeneric(() -> bulla.rewrap(envelope, OTHER_CTX, CTX));
-      assertGeneric(() -> bulla.rewrap(tampered, CTX, OTHER_CTX));
+      assertGeneric(() -> bulla.recontext(envelope, OTHER_CTX, CTX));
+      assertGeneric(() -> bulla.recontext(tampered, CTX, OTHER_CTX));
     }
   }
 
@@ -157,19 +157,19 @@ class RecontextTest {
 
     @Test
     void a_wrong_old_context_fails_generically() {
-      assertGeneric(() -> bulla.rewrap(envelope, OTHER_CTX, CTX));
+      assertGeneric(() -> bulla.recontext(envelope, OTHER_CTX, CTX));
     }
 
     @Test
     void a_detached_header_is_refused() {
       byte[] header = bulla.sealDetached(PLAINTEXT, CTX).header();
 
-      assertGeneric(() -> bulla.rewrap(header, CTX, OTHER_CTX));
+      assertGeneric(() -> bulla.recontext(header, CTX, OTHER_CTX));
     }
 
     @Test
     void nulls_are_refused() {
-      assertThatThrownBy(() -> bulla.rewrap(envelope, CTX, (Context) null))
+      assertThatThrownBy(() -> bulla.recontext(envelope, CTX, (Context) null))
           .isInstanceOf(NullPointerException.class)
           .hasMessage("newCtx");
     }

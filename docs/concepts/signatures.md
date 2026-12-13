@@ -79,7 +79,7 @@ scheme.
 
 - [`rewrap`](../operations.md#rewrap) keeps an existing signature. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is refused.
-- A [re-context](../operations.md#re-context) re-signs a signed envelope over the new
+- A [`recontext`](../operations.md#recontext) re-signs a signed envelope over the new
   context with the current `seal.signer`, and is refused when there is none.
 - [`reencrypt`](../operations.md#reencrypt) re-signs with the current signer, but only if
   the existing signature verified under a trusted signer. A signed envelope is refused when

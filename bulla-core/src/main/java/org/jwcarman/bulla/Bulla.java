@@ -390,7 +390,7 @@ public final class Bulla {
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalStateException if the envelope is signed and no seal signer is configured
    */
-  public byte[] rewrap(byte[] envelope, Context oldCtx, Context newCtx) {
+  public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(oldCtx, "oldCtx");
     Objects.requireNonNull(newCtx, "newCtx");
