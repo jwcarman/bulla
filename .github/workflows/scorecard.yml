@@ -1,55 +1,19 @@
-name: CI with Maven
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
 
-on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
-    branches: [ "main" ]
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # lets the job request a GitHub OIDC token for secretless SonarQube Cloud analysis
-      id-token: write
-    steps:
-    - name: Checkout Code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        fetch-depth: 0
-
-    - name: Set up JDK 25
-      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-      with:
-        java-version: '25'
-        distribution: 'liberica'
-        cache: maven
-
-    - name: Build with Maven
-      run: mvn -Pci -B verify
-
-    # Secretless: GitHub's OIDC token is exchanged for a short-lived token scoped to this project,
-    # so there is no SONAR_TOKEN to expire. Fork and Dependabot PRs get no id-token, so they skip
-    # the login and the analysis rather than fail.
-    - name: Authenticate to SonarQube Cloud
-      id: auth
-      if: >-
-        github.actor != 'dependabot[bot]' &&
-        (github.event_name != 'pull_request' ||
-         github.event.pull_request.head.repo.full_name == github.repository)
-      uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
-
-    - name: Analyze with SonarCloud
-      if: steps.auth.outcome == 'success'
-      run: mvn -Pci -B sonar:sonar
 
 name: OpenSSF Scorecard
 
