@@ -62,6 +62,9 @@ by the published test vectors.
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key
   wrapper declares its own capabilities (`sealsWithPublicKey()`, `allowsEquivalents()`), so
   an add-on KEM gets the same `required` signature default and startup warning as ML-KEM.
+  Each SPI has a retention contract: an implementation never keeps a call's arguments
+  beyond the call, though caches of configuration or of the key service's own state are
+  allowed.
 - **Algorithm availability check:** `DataCipher`, `KeyWrapper` and `SignatureScheme` gain a
   default `checkAvailable()`, which looks the algorithm up and nothing else (no key material,
   no I/O). At startup Bulla checks, once each, the format's own algorithms (HKDF-SHA256,
@@ -110,8 +113,8 @@ by the published test vectors.
   tampering (found by a BC-FIPS spike: a provider without ChaCha20-Poly1305 used to make
   every ChaCha20 envelope look forged). A real authentication failure is still the generic
   error. An add-on's `BullaConfigurationException` on open reaches the caller only when its
-  argument-free `checkAvailable()` confirms it (so a stateless add-on cannot make an envelope
-  produce one); otherwise it is still the generic error. A
+  argument-free `checkAvailable()` confirms it (so an add-on that keeps its SPI's retention
+  contract cannot make an envelope produce one); otherwise it is still the generic error. A
   stream from `opening()` that hits one rethrows it on every later read.
 - `bulla.forbid.algs` and `bulla.forbid.ciphers` entries (`forbidAlg`, `forbidCipher`) must
   have the form of an algorithm id, 1 to 64 characters of `[A-Za-z0-9._+-]`; startup refuses

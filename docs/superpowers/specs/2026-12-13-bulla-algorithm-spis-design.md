@@ -100,7 +100,9 @@ Normative contract (Javadoc):
 - `open` throws `AuthenticationException` on any authentication failure and on a ciphertext
   shorter than the tag. A key or nonce of the wrong length is a core bug and may be an
   `IllegalArgumentException`.
-- Stateless, thread-safe, no retained or logged arguments, no mutation of inputs.
+- **Retention contract:** never keeps a call's arguments (key, nonce, plaintext,
+  ciphertext, AAD), or anything derived from them, beyond the call; never logs or mutates
+  them. Stateless and thread-safe.
 - **Must not register JCE providers globally** (`Security.addProvider`/`insertProviderAt`),
   in constructors, static initialisers or anywhere else; use a provider instance
   (`getInstance(alg, provider)`) or a non-JCE API.
@@ -138,6 +140,9 @@ Normative contract:
   raw FIPS 203 encodings the ML-KEM wrappers already use). *(call)*
 - `verify` returns `false` for any malformed signature and never throws. `Signer` and
   `Verifier` are thread-safe and hold no secrets in `toString`.
+- **Retention contract:** `sign` and `verify` never keep the message, the signature or
+  anything derived from them beyond the call. The decoded key a `Signer` or `Verifier` is
+  bound to is configuration, and keeping it, or other configuration, is allowed.
 - No self-declared metadata (security level, "post-quantum" flags): policy must not rest on
   claims core cannot verify.
 
@@ -155,10 +160,11 @@ Normative contract:
   BC-FIPS spike, and its follow-up:)* the one exception is a `BullaConfigurationException`
   reporting an algorithm missing from the runtime (a provider without it). It reaches the
   caller only if the add-on's argument-free `checkAvailable()` also throws one, and then as
-  that report; otherwise it is the generic failure. The confirmation, together with the
-  SPIs' statelessness rule (a stateful add-on could stash envelope data and throw it from
-  its check), is what makes this safe, not the open order: ciphers and schemes run after the header MAC, but key wrappers
-  run before it and read attacker-chosen fields (main spec §7.1).
+  that report; otherwise it is the generic failure. The confirmation, together with each
+  SPI's retention contract (§4.1, §4.2, and main spec §7.1 for key wrappers: an add-on
+  that kept envelope data could throw it from its check), is what makes this safe, not
+  the open order: ciphers and schemes run after the header MAC, but key wrappers run
+  before it and read attacker-chosen fields (main spec §7.1).
 - **Startup availability check** (Task 26f): `checkAvailable()` is called once per enabled,
   non-forbidden cipher, before its self-test, and once per scheme a configured signer
   names, before any key is decoded. It looks algorithms up and does nothing else; a

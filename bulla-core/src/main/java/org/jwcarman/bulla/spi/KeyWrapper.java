@@ -53,6 +53,14 @@ import org.jwcarman.bulla.KeyUnusableException;
  *   <li>{@link #describe}: the summary shows "description unavailable" and the build goes on.
  * </ul>
  *
+ * <p>Retention contract: a wrapper never keeps a call's arguments beyond the call. That covers the
+ * slot's fields, the bind hash, the key material it is given or returns (the wrapped key in the
+ * fields, the KWK) and anything derived from them. Caches of configuration (per {@link KeyRef}:
+ * parsed settings, resolved key ids) and of the key service's own state (clients, connections) are
+ * allowed; the AWS KMS and OpenBao wrappers keep such caches. Core relies on this when it lets a
+ * missing algorithm through on open: {@link #checkAvailable} is given no envelope data, and a
+ * wrapper that kept none has none to report.
+ *
  * <p>Implementations must be thread-safe, because one instance serves every concurrent seal and
  * open.
  */

@@ -46,10 +46,12 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       {@link #checkAvailable} it refuses startup. From {@link #seal} it reaches the caller
  *       unchanged. From {@link #open} it reaches the caller only if {@link #checkAvailable}, which
  *       takes no arguments, also throws one, and then as that report; otherwise it is the generic
- *       open failure. A stateless cipher therefore cannot make an envelope a distinguishable error:
- *       the check that decides is given no envelope data. The startup self-test refuses a cipher
- *       that throws, naming only its id.
- *   <li>Stateless and thread-safe; never retains or logs its arguments and never mutates them.
+ *       open failure. A cipher that keeps the retention contract below therefore cannot make an
+ *       envelope a distinguishable error: the check that decides is given no envelope data. The
+ *       startup self-test refuses a cipher that throws, naming only its id.
+ *   <li>Retention contract: never keeps a call's arguments (key, nonce, plaintext, ciphertext,
+ *       AAD), or anything derived from them, beyond the call; never logs them and never mutates
+ *       them. Stateless and thread-safe.
  *   <li>Never registers JCE providers globally ({@code Security.addProvider} or {@code
  *       insertProviderAt}), anywhere; use a provider instance or a non-JCE API.
  *   <li>The lengths are constants of the instance. They are checked once at registration: key 32 to

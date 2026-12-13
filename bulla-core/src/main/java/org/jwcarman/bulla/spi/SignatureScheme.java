@@ -46,6 +46,11 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       the caller unchanged. From {@link Verifier#verify} it reaches the caller only if {@link
  *       #checkAvailable}, which takes no arguments, also throws one, and then as that report;
  *       otherwise the verification fails, the generic open failure.
+ *   <li>Retention contract: {@link Signer#sign} and {@link Verifier#verify} never keep the message,
+ *       the signature or anything derived from them beyond the call. The decoded key a signer or
+ *       verifier is bound to is configuration, and keeping it, or other configuration, is allowed.
+ *       Core relies on this when it lets a missing algorithm through on open: {@link
+ *       #checkAvailable} is given no envelope data, and a scheme that kept none has none to report.
  *   <li>The scheme must not register JCE providers globally.
  * </ul>
  */

@@ -48,8 +48,10 @@ same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableE
 and a `BullaConfigurationException` are distinguishable. An algorithm the security
 providers lack is a `BullaConfigurationException` naming it, at startup or, if it disappears
 later, on open, and never reads as tampering. An add-on's report of one reaches you only
-when its argument-free availability check confirms it, so a stateless add-on (as the SPIs
-require) cannot produce one from an envelope.
+when its argument-free availability check confirms it, so an add-on that keeps its SPI's
+retention contract (never keeping a call's envelope data beyond the call, as the
+`DataCipher`, `KeyWrapper` and `SignatureScheme` Javadoc require) cannot produce one from an
+envelope.
 
 **No secrets in output.** Key material, plaintext and context values never appear in
 `toString`, logs or exception messages.

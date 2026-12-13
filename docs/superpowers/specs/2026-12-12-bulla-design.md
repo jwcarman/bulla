@@ -453,6 +453,12 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   open core lets it through only when the wrapper's argument-free `checkAvailable()`
   confirms it, and then reports that check's message; an unconfirmed one is generic. Slot
   selection treats a confirmed one like `KeyUnusableException` (§6.2, §10).
+- **Retention contract:** a wrapper never keeps a call's arguments beyond the call: the
+  slot's fields, the bind hash, the key material it is given or returns (the wrapped key,
+  the KWK), or anything derived from them. Caches of configuration (per `KeyRef`: parsed
+  settings, resolved key ids) and of the key service's own state (clients, connections)
+  are allowed; the AWS KMS and OpenBao wrappers keep such caches. The confirmation rule
+  above depends on it (§10).
 - **Capabilities** are declared by the wrapper, never inferred from its `alg` id, so an
   add-on gets the same treatment as a core wrapper. `sealsWithPublicKey()` (anyone with
   public material can seal, as with a KEM) makes the key's signature policy default to
@@ -863,11 +869,13 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
     argument-free `checkAvailable()` also throws one; what then reaches the caller is that
     check's report, which is given no envelope data; otherwise it is the generic failure.
     This matters most for key wrappers, which run before the header MAC and read
-    attacker-chosen fields (§7.1); ciphers and schemes run only after it. So a stateless
-    add-on, as the SPIs require, cannot turn an envelope into a distinguishable error (a
-    stateful one that stashed envelope data and threw it from its check could, against its
-    contract). A tag mismatch stays the generic failure. A stream from `opening()` that hits one is poisoned: every later read throws
-    the same exception, and the frame key is wiped.
+    attacker-chosen fields (§7.1); ciphers and schemes run only after it. So an add-on
+    that keeps its SPI's retention contract (§7.1 for key wrappers; SPI design §4.1 and
+    §4.2 for ciphers and schemes) cannot turn an envelope into a distinguishable error
+    (one that stashed envelope data and threw it from its check could, against that
+    contract). A tag mismatch stays the generic failure. A stream from `opening()` that
+    hits one is poisoned: every later read throws the same exception, and the frame key
+    is wiped.
 - **Open-only refusal:** on an open-only instance (§8) every operation that produces an
   envelope (`seal`, `sealDetached`, `sealing`, `sealingDetached`, `rewrap`, `rewrapHeader`,
   `recontext`, `reencrypt`, `resign`, `attest`, `migrate`) throws

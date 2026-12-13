@@ -79,10 +79,11 @@ public final class AddOns {
    * Decides, on the open path, whether a {@link BullaConfigurationException} an algorithm threw
    * while working on an envelope may reach the caller. It may only if the algorithm's own
    * argument-free {@code checkAvailable()} also reports the algorithm missing; then that report is
-   * what the caller sees. Otherwise the failure is treated as the generic open failure. So a
-   * stateless add-on, as the SPIs require, cannot turn an envelope into a distinguishable error:
-   * its check never sees one. (A stateful add-on that kept envelope data and threw it from its
-   * check could, but it would break its contract.)
+   * what the caller sees. Otherwise the failure is treated as the generic open failure. So an
+   * add-on that keeps the retention contract of its SPI ({@code DataCipher}, {@code KeyWrapper},
+   * {@code SignatureScheme}) cannot turn an envelope into a distinguishable error: its check never
+   * sees one. (An add-on that kept envelope data and threw it from its check could, but it would
+   * break that contract.)
    *
    * @param check the algorithm's {@code checkAvailable}
    * @return the check's own report, or empty when it passes or fails in any other way

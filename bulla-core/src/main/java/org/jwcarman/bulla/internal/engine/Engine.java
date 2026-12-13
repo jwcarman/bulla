@@ -1165,7 +1165,9 @@ public final class Engine {
    * Any exception from a scheme's verifier counts as a failed verification, including an undeclared
    * checked one: letting its type escape would be an oracle. The one exception is a {@link
    * BullaConfigurationException} that the scheme's argument-free {@code checkAvailable()} confirms:
-   * an algorithm missing from this runtime, reported by a check that is given no envelope data.
+   * an algorithm missing from this runtime, reported by a check that is given no envelope data. A
+   * scheme that keeps the {@code SignatureScheme} retention contract therefore cannot turn an
+   * envelope into a distinguishable error.
    */
   private boolean verifies(TrustedSigner signer, byte[] input, byte[] sig) {
     try {
