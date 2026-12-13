@@ -20,7 +20,7 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 ## Decisions for James
 
 - [ ] Approve cutting 0.1.0. Conversation
-- [ ] AWS multi-Region live test on a paid account: the equivalents case was skipped because an org SCP blocks replicas (`AwsKmsLiveTest`). Task 19 review, Task 25 live run
+- [x] AWS multi-Region live test: passed 2026-12-13 against a real us-east-2 primary and us-west-2 replica (3 tests, 0 skipped). Keys scheduled for deletion.
 - [ ] Schedule deletion of the test KMS key `mrk-20ed727b…` in us-east-2. Task 25 live run
 - [ ] Rule on `-Xlint:all,-processing` for the autoconfigure main compile (`bulla-autoconfigure/pom.xml:170-181`). Task 21 concerns
 - [ ] Confirm the SPI defaults added before the freeze: `KeyWrapper.canOpen` and `describe`, and `checkAvailable` on all three SPIs (`KeyWrapper.java:136,162,180`). Tasks 26a, 26c, 26f
