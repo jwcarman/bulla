@@ -466,10 +466,11 @@ public final class Engine {
   /**
    * Re-signs an attached envelope with the current seal signer (spec section 9), for planned signer
    * or algorithm rotation. The header is authenticated exactly as on open, so the existing
-   * signature must verify under a trusted, non-forbidden signer; the body is not read. Every slot,
-   * the data section and the body are kept byte for byte, so no backend is called; the new
-   * signature, under a fresh salt, covers the same data section and context, and the header MAC is
-   * recomputed.
+   * signature must verify under a trusted, non-forbidden signer, over the body as it stands: every
+   * frame is read and the old signature checked before anything is replaced. Every slot, the data
+   * section and the frames are kept byte for byte, so no backend is called; the new signature,
+   * under a fresh salt, covers the same data section, context and a hash of the frames, and the
+   * header MAC is recomputed.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
@@ -565,17 +566,23 @@ public final class Engine {
   /**
    * Attests an attached envelope (spec section 9): signs it with the current seal signer, asserting
    * a provenance the operator established out of band. It runs an attest-open first: every check of
-   * an open (cipher, allowlist, slot unwrap, header MAC under {@code ctx}, commitment, every frame)
-   * except signature policy, the thing being replaced, so the existing signature section, absent or
-   * from any signer, is authenticated by the MAC but never verified or trusted. Every slot, the
-   * data section and the body are kept byte for byte; the new signature has a fresh salt and the
-   * header MAC is recomputed. One audit record is logged, only on success.
+   * an open (cipher, slot unwrap, header MAC under {@code ctx}, commitment, every frame) except
+   * signature policy, the thing being replaced. An existing signature is checked before it is
+   * replaced when its signer is configured here and neither the signer nor its algorithm is
+   * forbidden: it must verify over the body as it stands, so a body a reader swapped in under a
+   * trusted writer's header is refused, not re-signed. A signature from a retired signer, one that
+   * is unknown here or forbidden, is dropped unread: that is the recovery path after a signer is
+   * compromised, and it means the operator vouches for such an envelope unchecked. An unsigned
+   * envelope is signed as it is. Every slot, the data section and the frames are kept byte for
+   * byte; the new signature has a fresh salt and the header MAC is recomputed. One audit record is
+   * logged, only on success.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
    * @param reason why its provenance is trusted, recorded in the audit log
    * @return the attested envelope
-   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, or a wrong context
+   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, a wrong context, or a
+   *     signature from a trusted, non-forbidden signer that does not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line
    * @throws IllegalStateException if no seal signer is configured, or the audit logger does not
    *     record {@code INFO}
@@ -598,15 +605,18 @@ public final class Engine {
    * targetKeyName} added to the sealing keys for this call. After the attest-open, the slots are
    * rebuilt as a rewrap would build them (a fresh slot for each sealing key and then the target,
    * and the slots for keys not configured here, unchanged), the envelope is signed by the current
-   * seal signer and one audit record is logged. The data section and the body are kept byte for
-   * byte.
+   * seal signer and one audit record is logged. The data section and the frames are kept byte for
+   * byte. An existing signature is checked first, or dropped unread, exactly as {@link #attest}
+   * does: a signer that is unknown here or forbidden is a retired signer's, and the operator
+   * vouches for its envelopes unchecked.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
    * @param targetKeyName the configured key to move it onto
    * @param reason why its provenance is trusted, recorded in the audit log
    * @return the migrated envelope
-   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, or a wrong context
+   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, a wrong context, or a
+   *     signature from a trusted, non-forbidden signer that does not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line, or the target is
    *     not a configured, active, non-forbidden key
    * @throws IllegalStateException if no seal signer is configured, the audit logger does not record
@@ -662,10 +672,12 @@ public final class Engine {
   }
 
   /**
-   * Attest-opens an attached envelope, then builds its new header: the slots {@code planFor}
-   * decides (it may refuse, after authentication and before any new key is made), a new signature
-   * by {@code signer} and a new MAC, all under the same data key and context. Once the new envelope
-   * is built, hands {@code onAttested} the attested and the new header, each without its MAC.
+   * Attest-opens an attached envelope (checking an existing signature from a trusted, non-forbidden
+   * signer over the body, and dropping any other unread), then builds its new header: the slots
+   * {@code planFor} decides (it may refuse, after authentication and before any new key is made), a
+   * new signature by {@code signer} and a new MAC, all under the same data key and context. Once
+   * the new envelope is built, hands {@code onAttested} the attested and the new header, each
+   * without its MAC.
    */
   private byte[] attested(
       byte[] envelope,
@@ -676,15 +688,16 @@ public final class Engine {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     Header header = parsed.header();
-    byte[] frames =
-        framesOf(header, Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length));
+    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] frames = framesOf(header, body);
     byte[] attested =
         unlock(
             parsed,
             ctx,
             (cipher, selection, ctxBytes) -> {
               DataSection data = header.data();
-              verifyFrames(cipher, selection, data, frames);
+              Optional<PendingSignature> vouched = vouchedSignature(header, ctxBytes);
+              verifyAttested(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
               SlotPlan plan = planFor.apply(header);
               return withDataKey(
                   cipher,
@@ -879,11 +892,19 @@ public final class Engine {
     }
   }
 
-  /** Opens every frame of a body without its trailer, wiping the plaintext. */
-  private static void verifyFrames(
-      CheckedCipher cipher, Selection selection, DataSection data, byte[] frames) {
-    try (FrameParams params = frameParams(cipher, selection, data)) {
-      Arrays.fill(FrameOpener.openAll(params, frames, Long.MAX_VALUE), (byte) 0);
+  /**
+   * Opens every frame of {@code body}, wiping the plaintext. A body that ends with a signature to
+   * check ({@code vouched}) is verified through it; otherwise {@code body} is the frames alone.
+   */
+  private void verifyAttested(
+      CheckedCipher cipher,
+      Selection selection,
+      DataSection data,
+      Optional<PendingSignature> vouched,
+      byte[] body) {
+    try (BodyKeys keys = bodyKeys(cipher, selection, data, vouched)) {
+      Arrays.fill(
+          FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer()), (byte) 0);
     }
   }
 
@@ -1056,19 +1077,36 @@ public final class Engine {
    * envelope, the opener that verifies the pending signature over the frames.
    */
   private BodyKeys bodyKeys(Unwrapped unwrapped) {
-    FrameParams params = frameParams(unwrapped);
-    return Handoff.closingOnFailure(params, () -> new BodyKeys(params, trailerOpener(unwrapped)));
+    return bodyKeys(
+        unwrapped.cipher(),
+        unwrapped.selection(),
+        unwrapped.header().data(),
+        unwrapped.signature());
   }
 
-  private TrailerOpener trailerOpener(Unwrapped unwrapped) {
-    return unwrapped
-        .signature()
-        .<TrailerOpener>map(pending ->
-            new SignatureTrailer.Opener(
-                unwrapped.selection().signatureBox(pending.section()),
-                pending.input(),
-                pending.signer().maxSignatureLength(),
-                (input, sig) -> verifies(pending.signer(), input, sig)))
+  private BodyKeys bodyKeys(
+      CheckedCipher cipher,
+      Selection selection,
+      DataSection data,
+      Optional<PendingSignature> signature) {
+    FrameParams params = frameParams(cipher, selection, data);
+    return Handoff.closingOnFailure(
+        params, () -> new BodyKeys(params, trailerOpener(selection, signature)));
+  }
+
+  private TrailerOpener trailerOpener(Selection selection, Optional<PendingSignature> signature) {
+    return signature
+        .<TrailerOpener>map(pending -> {
+          SignatureBox box = selection.signatureBox(pending.section());
+          return Handoff.closingOnFailure(
+              box,
+              () ->
+                  new SignatureTrailer.Opener(
+                      box,
+                      pending.input(),
+                      pending.signer().maxSignatureLength(),
+                      (input, sig) -> verifies(pending.signer(), input, sig)));
+        })
         .orElseGet(TrailerOpener::none);
   }
 
@@ -1167,12 +1205,13 @@ public final class Engine {
             signer.alg(), signer.sid(), salt, SignatureTrailer.encSigLength(max));
     var input = new SigInput(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
     SignatureScheme.Signer signing = signer.signer().orElseThrow();
-    var trailer =
-        new SignatureTrailer.Sealer(
-            new SignatureBox(dek, salt, signer.alg(), signer.sid()),
-            input,
-            max,
-            complete -> signature(signer, signing, complete));
+    var box = new SignatureBox(dek, salt, signer.alg(), signer.sid());
+    TrailerSealer trailer =
+        Handoff.closingOnFailure(
+            box,
+            () ->
+                new SignatureTrailer.Sealer(
+                    box, input, max, complete -> signature(signer, signing, complete)));
     return new Footer(section, trailer);
   }
 
@@ -1286,6 +1325,20 @@ public final class Engine {
                   present,
                   new SigInput(
                       policy.deployment(), present.sigAlg(), present.sid(), header.data(), ctx)));
+    };
+  }
+
+  /**
+   * The signature an attest or migrate checks before it replaces it: one that names a trusted,
+   * non-forbidden signer of the configured scheme and length, exactly as {@link #pendingSignature}
+   * would. A signature from any other signer, unknown or forbidden or of another scheme, is a
+   * retired signer's: it is dropped unread, and the operator vouches for the envelope.
+   */
+  private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx) {
+    return switch (header.signature()) {
+      case SignatureSection.Absent _ -> Optional.empty();
+      case SignatureSection.Present present ->
+          trustedSignerFor(present).isPresent() ? pendingSignature(header, ctx) : Optional.empty();
     };
   }
 

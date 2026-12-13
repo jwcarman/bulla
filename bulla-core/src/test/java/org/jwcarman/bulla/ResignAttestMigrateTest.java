@@ -837,6 +837,161 @@ class ResignAttestMigrateTest {
     }
   }
 
+  /**
+   * What attest and migrate do with the signature already there: check it over the body when its
+   * signer is trusted here, drop it unread when the signer is retired (unknown or forbidden).
+   */
+  @Nested
+  class Existing_signature {
+
+    private final byte[] envelope = signedBy(writer(), "writer").seal(PLAINTEXT, CTX);
+    private final byte[] forged = BodyForgery.reBody(envelope, CTX, A, flipped(PLAINTEXT));
+    private final Bulla trusting =
+        builder()
+            .key(A)
+            .key(KEM)
+            .sealKeys("a")
+            .signer(writer())
+            .signer(OTHER)
+            .sealSigner("other")
+            .build();
+    private final Bulla forbidding =
+        builder()
+            .key(A)
+            .key(KEM)
+            .sealKeys("a")
+            .signer(writer())
+            .signer(OTHER)
+            .sealSigner("other")
+            .forbidSid("writer-sid")
+            .build();
+    private final Bulla forgetting =
+        builder().key(A).key(KEM).sealKeys("a").signer(OTHER).sealSigner("other").build();
+
+    private static byte[] flipped(byte[] bytes) {
+      byte[] out = bytes.clone();
+      for (int i = 0; i < out.length; i++) {
+        out[i] ^= 0x5A;
+      }
+      return out;
+    }
+
+    @Test
+    void a_reader_forgery_under_a_trusted_writer_does_not_open_to_begin_with() {
+      assertOpenFails(trusting, forged, CTX);
+    }
+
+    @Test
+    void attest_refuses_a_forgery_under_a_trusted_signer() {
+      assertGeneric(() -> trusting.attest(forged, CTX, REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void migrate_refuses_a_forgery_under_a_trusted_signer() {
+      assertGeneric(() -> trusting.migrate(forged, CTX, "k", REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void attest_refuses_a_trusted_signers_bad_signature_even_over_the_real_body() {
+      byte[] flippedTrailer =
+          Envelopes.withTrailer(envelope, Envelopes.flip(Envelopes.trailer(envelope), 9));
+
+      assertGeneric(() -> trusting.attest(flippedTrailer, CTX, REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void attest_of_an_honest_signed_envelope_still_works() {
+      byte[] attested = trusting.attest(envelope, CTX, REASON);
+
+      assertOnlySignatureChanged(envelope, attested);
+      Opened opened = trusting.open(attested, CTX);
+      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+      assertThat(audit.records).hasSize(1);
+    }
+
+    @Test
+    void migrate_of_an_honest_signed_envelope_still_works() {
+      byte[] migrated = trusting.migrate(envelope, CTX, "k", REASON);
+
+      assertThat(kids(migrated)).containsSubsequence("a-kid", "k-kid");
+      Opened opened = trusting.open(migrated, CTX);
+      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+    }
+
+    @Test
+    void an_unknown_signers_envelope_is_attested_unchecked() {
+      byte[] attested = forgetting.attest(forged, CTX, REASON);
+
+      Opened opened = forgetting.open(attested, CTX);
+      assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+    }
+
+    @Test
+    void an_unknown_signers_envelope_is_migrated_unchecked() {
+      byte[] migrated = forgetting.migrate(forged, CTX, "k", REASON);
+
+      assertThat(kids(migrated)).containsSubsequence("a-kid", "k-kid");
+      assertThat(forgetting.open(migrated, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
+    }
+
+    @Test
+    void a_forbidden_signers_envelope_is_attested_unchecked() {
+      assertOpenFails(forbidding, envelope, CTX);
+
+      byte[] attested = forbidding.attest(forged, CTX, REASON);
+
+      Opened opened = forbidding.open(attested, CTX);
+      assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+    }
+
+    @Test
+    void a_forbidden_signers_envelope_is_migrated_unchecked() {
+      byte[] migrated = forbidding.migrate(forged, CTX, "k", REASON);
+
+      assertThat(kids(migrated)).containsSubsequence("a-kid", "k-kid");
+      assertThat(forbidding.open(migrated, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
+    }
+
+    @Test
+    void a_signer_whose_algorithm_is_forbidden_is_retired_too() {
+      var small = ConfigFixtures.signer("small", "small-sid", "ML-DSA-44", DSA_44);
+      byte[] smallSigned = signedBy(small, "small").seal(PLAINTEXT, CTX);
+      byte[] smallForged = BodyForgery.reBody(smallSigned, CTX, A, flipped(PLAINTEXT));
+      var bulla =
+          builder()
+              .key(A)
+              .key(B)
+              .sealKeys("a", "b")
+              .signer(small)
+              .signer(writer())
+              .sealSigner("writer")
+              .forbidAlg("ML-DSA-44")
+              .build();
+      assertOpenFails(bulla, smallSigned, CTX);
+
+      byte[] attested = bulla.attest(smallForged, CTX, REASON);
+
+      assertThat(bulla.open(attested, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
+    }
+
+    @Test
+    void an_unsigned_envelope_is_attested_as_before() {
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+
+      byte[] attested = trusting.attest(unsigned, CTX, REASON);
+
+      assertThat(trusting.open(attested, CTX).writer())
+          .isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+    }
+  }
+
   @Nested
   class No_automation {
 
