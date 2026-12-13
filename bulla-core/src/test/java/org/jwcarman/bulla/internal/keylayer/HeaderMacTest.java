@@ -18,12 +18,16 @@ package org.jwcarman.bulla.internal.keylayer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -41,8 +45,9 @@ class HeaderMacTest {
     return bytes;
   }
 
-  private final byte[] hdrKey =
+  private static final byte[] HDR_KEY =
       Hex.decode("113cee06566fd674c34a074466eecbd2436fa535f609bd13b72974eb39bcfdfe");
+  private final byte[] hdrKey = HDR_KEY;
   private final byte[] before = seq(0, 64);
   private final byte[] ctx = {1, 0, 0};
 
@@ -76,24 +81,19 @@ class HeaderMacTest {
       }
     }
 
-    @Test
-    void the_context_changes_the_mac() {
-      byte[] otherCtx = {1, 0, 1};
-      assertThat(HeaderMac.compute(hdrKey, 1, before, otherCtx))
-          .isNotEqualTo(HeaderMac.compute(hdrKey, 1, before, ctx));
+    static Stream<Arguments> other_inputs() {
+      return Stream.of(
+          argumentSet("context", 1, HDR_KEY, new byte[] {1, 0, 1}),
+          argumentSet("header version", 2, HDR_KEY, new byte[] {1, 0, 0}),
+          argumentSet("key", 1, seq(1, 32), new byte[] {1, 0, 0}));
     }
 
-    @Test
-    void the_header_version_changes_the_mac() {
-      assertThat(HeaderMac.compute(hdrKey, 2, before, ctx))
-          .isNotEqualTo(HeaderMac.compute(hdrKey, 1, before, ctx));
-    }
-
-    @Test
-    void the_key_changes_the_mac() {
-      byte[] otherKey = seq(1, 32);
-      assertThat(HeaderMac.compute(otherKey, 1, before, ctx))
-          .isNotEqualTo(HeaderMac.compute(hdrKey, 1, before, ctx));
+    @ParameterizedTest
+    @MethodSource("other_inputs")
+    void a_different_context_version_or_key_changes_the_mac(
+        int headerVersion, byte[] key, byte[] otherCtx) {
+      byte[] expected = HeaderMac.compute(hdrKey, 1, before, ctx);
+      assertThat(HeaderMac.compute(key, headerVersion, before, otherCtx)).isNotEqualTo(expected);
     }
   }
 
