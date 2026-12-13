@@ -36,6 +36,9 @@ class JcaHashTest {
   void the_lengths_are_the_digest_lengths() {
     assertThat(JcaHash.SHA_256.length()).isEqualTo(32);
     assertThat(JcaHash.SHA_384.length()).isEqualTo(48);
+    for (SuiteHash hash : SuiteHash.values()) {
+      assertThat(JcaHash.of(hash).length()).isEqualTo(hash.length());
+    }
   }
 
   @Test

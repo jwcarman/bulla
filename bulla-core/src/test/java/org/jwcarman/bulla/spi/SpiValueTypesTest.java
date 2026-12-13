@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -104,11 +105,17 @@ class SpiValueTypesTest {
   class BindHashBehaviour {
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 31, 33})
+    @ValueSource(ints = {0, 31, 33, 47, 49, 64})
     void bind_hash_rejects_wrong_lengths(int length) {
       var bytes = new byte[length];
       assertThatThrownBy(() -> BindHash.of(bytes))
           .isExactlyInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SuiteHash.class)
+    void bind_hash_accepts_every_suite_hash_length(SuiteHash hash) {
+      assertThat(BindHash.of(new byte[hash.length()]).bytes()).hasSize(hash.length());
     }
 
     @Test

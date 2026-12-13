@@ -21,9 +21,9 @@ import org.jwcarman.bulla.internal.format.Hex;
 
 /**
  * The binding hash of one envelope slot, {@code H(label(key1/bind) || slotId)} under the slot
- * algorithm's {@link SuiteHash}: 32 bytes for SHA-256, 48 for SHA-384. It is unique per envelope
- * because it covers the commitment and the nonce prefix. Backends that can bind request data (an
- * AWS encryption context) use {@link #hex()}; the rest ignore it. It is not secret.
+ * algorithm's {@link SuiteHash}, as long as its output. It is unique per envelope because it covers
+ * the commitment and the nonce prefix. Backends that can bind request data (an AWS encryption
+ * context) use {@link #hex()}; the rest ignore it. It is not secret.
  */
 public final class BindHash {
 
@@ -36,14 +36,14 @@ public final class BindHash {
   /**
    * Wraps a copy of the given hash.
    *
-   * @param bytes 32 or 48 bytes, a SHA-256 or SHA-384 output; the array is copied
+   * @param bytes as long as one {@link SuiteHash}'s output; the array is copied
    * @return the binding hash
-   * @throws IllegalArgumentException if the length is neither 32 nor 48
+   * @throws IllegalArgumentException if no suite hash has that output length
    */
   public static BindHash of(byte[] bytes) {
     Objects.requireNonNull(bytes, "bytes");
-    if (bytes.length != 32 && bytes.length != 48) {
-      throw new IllegalArgumentException("a bind hash must be 32 or 48 bytes");
+    if (Arrays.stream(SuiteHash.values()).noneMatch(hash -> hash.length() == bytes.length)) {
+      throw new IllegalArgumentException("a bind hash must be as long as a suite hash's output");
     }
     return new BindHash(bytes.clone());
   }

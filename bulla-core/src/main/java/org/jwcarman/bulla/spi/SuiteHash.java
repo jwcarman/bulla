@@ -26,8 +26,23 @@ package org.jwcarman.bulla.spi;
 public enum SuiteHash {
 
   /** SHA-256, 32 bytes. Every built-in cipher and key algorithm uses it. */
-  SHA_256,
+  SHA_256(32),
 
   /** SHA-384, 48 bytes. */
-  SHA_384
+  SHA_384(48);
+
+  private final int length;
+
+  SuiteHash(int length) {
+    this.length = length;
+  }
+
+  /**
+   * The output length in bytes.
+   *
+   * @return the length
+   */
+  public int length() {
+    return length;
+  }
 }
