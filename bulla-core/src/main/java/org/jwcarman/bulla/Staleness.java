@@ -67,7 +67,10 @@ public record Staleness(boolean stale, Fix fix, Set<Reason> reasons) {
     SLOT_SET,
     /** A slot is for a decrypt-only or forbidden key. */
     DECRYPT_ONLY_KEY,
-    /** The writer signature is not from the current signer. */
+    /**
+     * The writer signature is not from the current signer. Never reported where no seal signer is
+     * configured: there is no re-sign target.
+     */
     SIGNER
   }
 
