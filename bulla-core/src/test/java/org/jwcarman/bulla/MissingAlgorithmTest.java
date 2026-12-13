@@ -651,6 +651,24 @@ class MissingAlgorithmTest {
     }
 
     @Test
+    void attesting_a_trusted_signers_envelope_whose_scheme_is_gone_is_a_configuration_error() {
+      var scheme = new VanishingScheme();
+      var bulla =
+          builder()
+              .key(LOCAL)
+              .signatureScheme(scheme)
+              .signer(toySigner())
+              .sealSigner("toy")
+              .build();
+      byte[] envelope = bulla.seal(plaintext(10), CTX);
+
+      scheme.available = false;
+
+      assertConfigurationError(
+          () -> bulla.attest(envelope, CTX, "restored from backup"), PRIMITIVE_MISSING);
+    }
+
+    @Test
     void an_add_on_verifier_gone_after_startup_is_a_configuration_error() {
       var scheme = new VanishingScheme();
       var bulla =

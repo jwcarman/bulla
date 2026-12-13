@@ -164,6 +164,9 @@ by the published test vectors.
   configured, is forbidden, or whose configured scheme is not the header's `sigAlg` is refused
   before any backend call (invariant 6, §6.4), except by the attest-open of `attest` and
   `migrate`. The core now does this; it used to look the signer up only after the header MAC.
+  `attest` and `migrate` verify the existing signature of a trusted signer before replacing
+  it, and refuse with the generic error one whose header `sigAlg` or `encSigLength` is not
+  that signer's configured scheme, instead of dropping it unread as a retired signer's.
   Also spelled out: the 128 KiB header limit is the container's `bytes32` header length.
 - Format limit raised before the freeze: a slot field value may now be up to 65535 bytes,
   the `bytes16` maximum (it was 16 KiB), so a planned FrodoKEM key wrapper can store a

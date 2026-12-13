@@ -570,20 +570,21 @@ public final class Engine {
    * an open (cipher, slot unwrap, header MAC under {@code ctx}, commitment, every frame) except
    * signature policy, the thing being replaced. An existing signature is checked before it is
    * replaced when its signer is configured here and neither the signer nor its algorithm is
-   * forbidden: it must verify over the body as it stands, so a body a reader swapped in under a
-   * trusted writer's header is refused, not re-signed. A signature from a retired signer, one that
-   * is unknown here or forbidden, is dropped unread: that is the recovery path after a signer is
-   * compromised, and it means the operator vouches for such an envelope unchecked. An unsigned
-   * envelope is signed as it is. Every slot, the data section and the frames are kept byte for
-   * byte; the new signature has a fresh salt and the header MAC is recomputed. One audit record is
-   * logged, only on success.
+   * forbidden: it must name that signer's configured scheme and length and verify over the body as
+   * it stands, so a body a reader swapped in under a trusted writer's header is refused, not
+   * re-signed. A signature from a retired signer, one that is unknown here or forbidden, is dropped
+   * unread: that is the recovery path after a signer is compromised, and it means the operator
+   * vouches for such an envelope unchecked. An unsigned envelope is signed as it is. Every slot,
+   * the data section and the frames are kept byte for byte; the new signature has a fresh salt and
+   * the header MAC is recomputed. One audit record is logged, only on success.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
    * @param reason why its provenance is trusted, recorded in the audit log
    * @return the attested envelope
    * @throws EnvelopeOpenException for any malformed or unauthentic envelope, a wrong context, or a
-   *     signature from a trusted, non-forbidden signer that does not verify over the body
+   *     signature from a trusted, non-forbidden signer that is not of its configured scheme or does
+   *     not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line
    * @throws IllegalStateException if no seal signer is configured, or the audit logger does not
    *     record {@code INFO}
@@ -617,7 +618,8 @@ public final class Engine {
    * @param reason why its provenance is trusted, recorded in the audit log
    * @return the migrated envelope
    * @throws EnvelopeOpenException for any malformed or unauthentic envelope, a wrong context, or a
-   *     signature from a trusted, non-forbidden signer that does not verify over the body
+   *     signature from a trusted, non-forbidden signer that is not of its configured scheme or does
+   *     not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line, or the target is
    *     not a configured, active, non-forbidden key
    * @throws IllegalStateException if no seal signer is configured, the audit logger does not record
@@ -1327,15 +1329,18 @@ public final class Engine {
 
   /**
    * The signature an attest or migrate checks before it replaces it: one that names a trusted,
-   * non-forbidden signer of the configured scheme and length, exactly as {@link #pendingSignature}
-   * would. A signature from any other signer, unknown or forbidden or of another scheme, is a
-   * retired signer's: it is dropped unread, and the operator vouches for the envelope.
+   * non-forbidden signer, checked exactly as {@link #pendingSignature} would, so one whose header
+   * {@code sigAlg} or {@code encSigLength} is not that signer's configured scheme is refused. A
+   * signature from any other signer, unknown or forbidden, is a retired signer's: it is dropped
+   * unread, and the operator vouches for the envelope.
    */
   private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx) {
     return switch (header.signature()) {
       case SignatureSection.Absent _ -> Optional.empty();
       case SignatureSection.Present present ->
-          trustedSignerFor(present).isPresent() ? pendingSignature(header, ctx) : Optional.empty();
+          policy.trustedSigner(present.sid()).isPresent()
+              ? pendingSignature(header, ctx)
+              : Optional.empty();
     };
   }
 

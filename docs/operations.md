@@ -274,7 +274,8 @@ happens to the old signature depends on who signed it:
 
 - **A signer configured here and not forbidden** (nor its algorithm): the signature is
   verified over the body as it stands before it is replaced. A body that fails, such as one a
-  reader re-bodied under a trusted writer's header, is refused with the generic
+  reader re-bodied under a trusted writer's header, or a header whose algorithm or signature
+  length isn't that signer's configured scheme, is refused with the generic
   `EnvelopeOpenException`; attest does not launder it.
 - **A retired signer** (unknown here, or forbidden): the trailer is dropped unread. Nothing
   checks that the body is what that signer signed, so you are vouching for it unchecked.

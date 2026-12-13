@@ -39,6 +39,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
@@ -979,6 +980,47 @@ class ResignAttestMigrateTest {
       byte[] attested = bulla.attest(smallForged, CTX, REASON);
 
       assertThat(bulla.open(attested, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
+    }
+
+    @Test
+    void a_trusted_signer_named_with_another_algorithm_is_refused_not_dropped() {
+      var renamed = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-44", DSA_44);
+      var bulla =
+          builder()
+              .key(A)
+              .key(KEM)
+              .sealKeys("a")
+              .signer(renamed)
+              .signer(OTHER)
+              .sealSigner("other")
+              .build();
+
+      assertGeneric(() -> bulla.attest(envelope, CTX, REASON));
+      assertGeneric(() -> bulla.migrate(envelope, CTX, "k", REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void a_trusted_signer_whose_signature_length_differs_is_refused_not_dropped() {
+      byte[] toySigned = toySigner(64).seal(PLAINTEXT, CTX);
+      var longer = toySigner(100);
+
+      assertGeneric(() -> longer.attest(toySigned, CTX, REASON));
+      assertGeneric(() -> longer.migrate(toySigned, CTX, "k", REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    /** Seals and attests as {@code toy-sid}, a toy scheme whose signatures are {@code length}. */
+    private static Bulla toySigner(int length) {
+      byte[] key = new byte[32];
+      return builder()
+          .key(A)
+          .key(KEM)
+          .sealKeys("a")
+          .signatureScheme(new ToyScheme("TOY", length))
+          .signer(new SignerConfig("toy", "toy-sid", "TOY", key, Optional.of(key)))
+          .sealSigner("toy")
+          .build();
     }
 
     @Test
