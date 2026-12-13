@@ -408,7 +408,18 @@ final class Tampers {
                 signedEnvelope,
                 new SignatureSection.Present(
                     present.sigAlg(), "writer-sie", present.sigSalt(), present.encSig()))),
-        editedToConfiguredSid(signedEnvelope, present));
+        editedToConfiguredSid(signedEnvelope, present),
+        attached(
+            signed,
+            "tamper-enc-sig-too-long",
+            "encSig one byte longer than the ML-DSA-65 limit (maxSignatureLength + 16).",
+            Envelopes.withSignature(
+                signedEnvelope,
+                new SignatureSection.Present(
+                    present.sigAlg(),
+                    present.sid(),
+                    present.sigSalt(),
+                    Arrays.copyOf(present.encSig(), present.encSig().length + 1)))));
   }
 
   /**
@@ -702,7 +713,8 @@ final class Tampers {
         "forbidden-signer",
         "unsigned-under-required",
         "edited-sig-alg",
-        "edited-sid");
+        "edited-sid",
+        "enc-sig-too-long");
     stage(stages, "fields", "local-salt-33-bytes", "fields-unknown");
     stage(
         stages,

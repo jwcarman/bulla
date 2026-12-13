@@ -162,6 +162,7 @@ class TamperTest {
               "tamper-edited-sig-alg",
               "tamper-edited-sid",
               "tamper-edited-sid-configured",
+              "tamper-enc-sig-too-long",
               "tamper-edited-key-version",
               "tamper-slot-added",
               "tamper-slot-removed",

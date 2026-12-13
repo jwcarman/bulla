@@ -199,6 +199,7 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 | `tamper-edited-sig-alg` | `sigAlg` ML-DSA-65 → ML-DSA-44, no longer the configured signer's scheme (refused before any backend call). |
 | `tamper-edited-sid` | `sid` edited to one that is not configured (refused before any backend call). |
 | `tamper-edited-sid-configured` | `sid` edited to another configured ML-DSA-65 signer: the signer allowlist passes and the header MAC refuses it. |
+| `tamper-enc-sig-too-long` | `encSig` one byte longer than the configured scheme's limit (`maxSignatureLength + 16`; refused before any backend call). |
 | `tamper-edited-key-version` | Slot `keyVersion` absent → `1`. |
 | `tamper-slot-added` | A slot for an unconfigured key appended. |
 | `tamper-slot-removed` | Second slot removed. |
