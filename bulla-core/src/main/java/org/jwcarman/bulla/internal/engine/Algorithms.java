@@ -38,11 +38,11 @@ import org.jwcarman.bulla.internal.crypto.AesGcm256Cipher;
 import org.jwcarman.bulla.internal.crypto.ChaCha20Poly1305Cipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
+import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
+import org.jwcarman.bulla.internal.wrappers.MlKemKeyWrapper;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.SignatureScheme;
-import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
-import org.jwcarman.bulla.wrappers.MlKemKeyWrapper;
 
 /**
  * The key wrappers, data ciphers and signature schemes available to one {@code Bulla}, found by id.

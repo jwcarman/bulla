@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.wrappers;
+package org.jwcarman.bulla.internal.wrappers;
 
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.spi.KeyWrapper;

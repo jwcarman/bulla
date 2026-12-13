@@ -38,10 +38,10 @@ import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
+import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.Kwk;
-import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
 
 /**
  * Builds one {@code fail} vector per tamper class of spec section 14 from the open vectors. Most

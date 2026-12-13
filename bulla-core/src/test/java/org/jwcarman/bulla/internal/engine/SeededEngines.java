@@ -23,8 +23,8 @@ import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
+import org.jwcarman.bulla.internal.wrappers.SeededWrappers;
 import org.jwcarman.bulla.spi.SignatureScheme;
-import org.jwcarman.bulla.wrappers.SeededWrappers;
 
 /**
  * Sealing engines whose every random input comes from test entropy, for the reproducible format

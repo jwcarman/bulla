@@ -23,10 +23,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
+import org.jwcarman.bulla.internal.wrappers.MlKemKeyWrapper;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
-import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
-import org.jwcarman.bulla.wrappers.MlKemKeyWrapper;
 
 /** Builders for configuration objects used across the policy tests. */
 public final class ConfigFixtures {

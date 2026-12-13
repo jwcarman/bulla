@@ -33,10 +33,10 @@ import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
 import org.jwcarman.bulla.internal.sig.SignatureBox;
+import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.Kwk;
-import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
 
 /**
  * Envelope surgery for tests. The {@code with*} methods edit the header and keep the stored MAC, as

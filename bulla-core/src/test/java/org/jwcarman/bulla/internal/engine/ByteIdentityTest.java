@@ -47,8 +47,8 @@ import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.EntropyRandom;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
-import org.jwcarman.bulla.wrappers.MlKemKeyWrapper;
-import org.jwcarman.bulla.wrappers.SeededWrappers;
+import org.jwcarman.bulla.internal.wrappers.MlKemKeyWrapper;
+import org.jwcarman.bulla.internal.wrappers.SeededWrappers;
 
 /**
  * Proves that the algorithm SPIs changed no byte of an envelope sealed with the built-ins. The

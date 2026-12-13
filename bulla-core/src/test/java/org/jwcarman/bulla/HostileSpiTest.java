@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.jwcarman.bulla.internal.header.Header;
+import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.DataCipher;
@@ -41,7 +42,6 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SignatureScheme;
-import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
 
 /** Add-ons that misbehave after startup: core must contain every failure. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
