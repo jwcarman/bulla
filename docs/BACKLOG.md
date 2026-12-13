@@ -21,7 +21,7 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 - [ ] Approve cutting 0.1.0. Conversation
 - [x] AWS multi-Region live test: passed 2026-12-13 against a real us-east-2 primary and us-west-2 replica (3 tests, 0 skipped). Keys scheduled for deletion.
 - [ ] Schedule deletion of the test KMS key `mrk-20ed727b…` in us-east-2. Task 25 live run
-- [ ] Rule on `-Xlint:all,-processing` for the autoconfigure main compile (`bulla-autoconfigure/pom.xml:170-181`). Task 21 concerns
+- [x] `-Xlint:all,-processing` stays for the autoconfigure main compile: the Spring Boot annotation processors are worth it. James, 2026-12-13.
 - [x] SPI defaults approved by James 2026-12-13: `canOpen` true and `checkAvailable` no-op stay; `describe` defaults to empty (Task 30).
 - [ ] Scorecard process alerts CodeReview, Maintained and BranchProtection are still open. Task 23 ledger
 - [x] Docker (Testcontainers) stays required for builds: James, 2026-12-13.
