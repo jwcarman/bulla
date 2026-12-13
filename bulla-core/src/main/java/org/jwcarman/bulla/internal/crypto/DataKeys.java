@@ -22,7 +22,8 @@ import org.jwcarman.bulla.internal.format.Labels;
 
 /**
  * Keys derived from a data-encryption key (DEK). Accessors return copies, which the caller should
- * zero when done; {@link #close()} zeroes the retained material.
+ * zero when done; {@link #close()} zeroes the retained material, after which every accessor throws
+ * {@link IllegalStateException} rather than hand out zeros.
  */
 public final class DataKeys implements AutoCloseable {
 
@@ -32,6 +33,7 @@ public final class DataKeys implements AutoCloseable {
   private final byte[] encKey;
   private final byte[] commit;
   private final byte[] hdrKey;
+  private volatile boolean closed;
 
   private DataKeys(byte[] dek, byte[] encKey, byte[] commit, byte[] hdrKey) {
     this.dek = dek;
@@ -57,7 +59,14 @@ public final class DataKeys implements AutoCloseable {
     return new DataKeys(copy, encKey, commit, hdrKey);
   }
 
+  /**
+   * Returns a copy of the data cipher key.
+   *
+   * @return the key
+   * @throws IllegalStateException after {@link #close()}
+   */
   public byte[] encKey() {
+    requireOpen();
     return encKey.clone();
   }
 
@@ -68,25 +77,49 @@ public final class DataKeys implements AutoCloseable {
    * @param use what to do with the key
    * @param <T> what {@code use} returns
    * @return what {@code use} returns
+   * @throws IllegalStateException after {@link #close()}
    */
   public <T> T withEncKey(Function<byte[], T> use) {
+    requireOpen();
     return use.apply(encKey);
   }
 
+  /**
+   * Returns a copy of the key commitment.
+   *
+   * @return the commitment
+   * @throws IllegalStateException after {@link #close()}
+   */
   public byte[] commit() {
+    requireOpen();
     return commit.clone();
   }
 
+  /**
+   * Returns a copy of the header MAC key.
+   *
+   * @return the key
+   * @throws IllegalStateException after {@link #close()}
+   */
   public byte[] hdrKey() {
+    requireOpen();
     return hdrKey.clone();
   }
 
+  /** Zeroes the retained material; idempotent. Every later accessor throws. */
   @Override
   public void close() {
     Arrays.fill(dek, (byte) 0);
     Arrays.fill(encKey, (byte) 0);
     Arrays.fill(commit, (byte) 0);
     Arrays.fill(hdrKey, (byte) 0);
+    closed = true;
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException("DataKeys is closed");
+    }
   }
 
   /** Returns true when every retained key array is all zeros. */

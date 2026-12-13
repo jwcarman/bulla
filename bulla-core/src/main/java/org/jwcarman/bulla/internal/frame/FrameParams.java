@@ -25,17 +25,34 @@ import org.jwcarman.bulla.internal.format.ByteWriter;
  * Everything needed to seal or open the frames of one envelope. Holds its own copy of {@code
  * encKey}, hands it to the cipher guard without further copies (the guard copies and wipes its
  * own), and wipes it on {@link #close()}. Whoever creates one closes it; a framing stream it is
- * given to owns it from then on.
+ * given to owns it from then on. After {@code close()} every accessor and every frame operation
+ * throws {@link IllegalStateException}, so a closed instance can never seal or open under an
+ * all-zero key.
  */
-public record FrameParams(
-    CheckedCipher cipher, byte[] encKey, byte[] noncePrefix, int frameSize, byte[] dataAAD)
-    implements AutoCloseable {
+public final class FrameParams implements AutoCloseable {
 
   private static final int PREFIX_LENGTH = 7;
   private static final int BASE_NONCE_LENGTH = 12;
   private static final long MAX_FRAMES = 1L << 32;
 
-  public FrameParams {
+  private final CheckedCipher cipher;
+  private final byte[] encKey;
+  private final byte[] noncePrefix;
+  private final int frameSize;
+  private final byte[] dataAAD;
+  private volatile boolean closed;
+
+  /**
+   * Copies the key, nonce prefix and AAD.
+   *
+   * @param cipher the data cipher
+   * @param encKey the frame key, of the cipher's key length
+   * @param noncePrefix the 7-byte nonce prefix
+   * @param frameSize the plaintext size of a non-final frame, at least 1
+   * @param dataAAD the associated data of every frame
+   */
+  public FrameParams(
+      CheckedCipher cipher, byte[] encKey, byte[] noncePrefix, int frameSize, byte[] dataAAD) {
     if (encKey.length != cipher.keyLength()) {
       throw new IllegalArgumentException("encKey must be the cipher's key length");
     }
@@ -45,31 +62,79 @@ public record FrameParams(
     if (frameSize < 1) {
       throw new IllegalArgumentException("frameSize must be positive");
     }
-    encKey = encKey.clone();
-    noncePrefix = noncePrefix.clone();
-    dataAAD = dataAAD.clone();
+    this.cipher = cipher;
+    this.encKey = encKey.clone();
+    this.noncePrefix = noncePrefix.clone();
+    this.frameSize = frameSize;
+    this.dataAAD = dataAAD.clone();
   }
 
-  /** Returns a copy of the key; the caller wipes it. Framing never calls this. */
-  @Override
+  private void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException("FrameParams is closed");
+    }
+  }
+
+  /**
+   * Returns the data cipher.
+   *
+   * @return the cipher
+   * @throws IllegalStateException after {@link #close()}
+   */
+  public CheckedCipher cipher() {
+    requireOpen();
+    return cipher;
+  }
+
+  /**
+   * Returns a copy of the key; the caller wipes it. Framing never calls this.
+   *
+   * @return the key
+   * @throws IllegalStateException after {@link #close()}
+   */
   public byte[] encKey() {
+    requireOpen();
     return encKey.clone();
   }
 
-  /** Wipes the key; idempotent. Sealing or opening afterwards uses an all-zero key. */
-  @Override
-  public void close() {
-    Arrays.fill(encKey, (byte) 0);
-  }
-
-  @Override
+  /**
+   * Returns a copy of the nonce prefix.
+   *
+   * @return the prefix
+   * @throws IllegalStateException after {@link #close()}
+   */
   public byte[] noncePrefix() {
+    requireOpen();
     return noncePrefix.clone();
   }
 
-  @Override
+  /**
+   * Returns the plaintext size of a non-final frame.
+   *
+   * @return the size in bytes
+   * @throws IllegalStateException after {@link #close()}
+   */
+  public int frameSize() {
+    requireOpen();
+    return frameSize;
+  }
+
+  /**
+   * Returns a copy of the frames' associated data.
+   *
+   * @return the AAD
+   * @throws IllegalStateException after {@link #close()}
+   */
   public byte[] dataAAD() {
+    requireOpen();
     return dataAAD.clone();
+  }
+
+  /** Wipes the key; idempotent. Every later accessor and frame operation throws. */
+  @Override
+  public void close() {
+    Arrays.fill(encKey, (byte) 0);
+    closed = true;
   }
 
   @Override
@@ -107,6 +172,7 @@ public record FrameParams(
    * constant IV.
    */
   byte[] nonce(long index, boolean last) {
+    requireOpen();
     return new ByteWriter()
         .raw(noncePrefix)
         .u32(index)
@@ -117,6 +183,7 @@ public record FrameParams(
 
   /** Returns the cipher's tag length, by which a sealed frame exceeds its plaintext. */
   int tagLength() {
+    requireOpen();
     return cipher.tagLength();
   }
 
@@ -127,11 +194,13 @@ public record FrameParams(
 
   /** Seals one frame. */
   byte[] seal(long index, boolean last, byte[] plaintext) {
+    requireOpen();
     return cipher.seal(encKey, nonce(index, last), plaintext, dataAAD);
   }
 
   /** Opens one frame; any failure is the generic open failure. */
   byte[] open(long index, boolean last, byte[] frame) {
+    requireOpen();
     return cipher.open(encKey, nonce(index, last), frame, dataAAD);
   }
 

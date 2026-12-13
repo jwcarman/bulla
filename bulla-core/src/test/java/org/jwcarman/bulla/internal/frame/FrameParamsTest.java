@@ -17,13 +17,19 @@ package org.jwcarman.bulla.internal.frame;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -106,13 +112,41 @@ class FrameParamsTest {
   @Nested
   class Closing {
 
+    static Stream<Arguments> uses() {
+      return Stream.of(
+          Arguments.of("cipher", (Consumer<FrameParams>) FrameParams::cipher),
+          Arguments.of("encKey", (Consumer<FrameParams>) FrameParams::encKey),
+          Arguments.of("noncePrefix", (Consumer<FrameParams>) FrameParams::noncePrefix),
+          Arguments.of("frameSize", (Consumer<FrameParams>) FrameParams::frameSize),
+          Arguments.of("dataAAD", (Consumer<FrameParams>) FrameParams::dataAAD),
+          Arguments.of("tagLength", (Consumer<FrameParams>) FrameParams::tagLength),
+          Arguments.of("fullFrameLength", (Consumer<FrameParams>) FrameParams::fullFrameLength),
+          Arguments.of("nonce", (Consumer<FrameParams>) params -> params.nonce(0, true)),
+          Arguments.of("seal", (Consumer<FrameParams>) params -> params.seal(0, true, new byte[1])),
+          Arguments.of(
+              "open", (Consumer<FrameParams>) params -> params.open(0, true, new byte[17])));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("uses")
+    void every_use_after_close_throws_rather_than_use_a_zero_key(
+        String name, Consumer<FrameParams> use) {
+      FrameParams params = with((byte) 0x5A);
+      params.close();
+
+      assertThatThrownBy(() -> use.accept(params))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("FrameParams is closed");
+    }
+
     @Test
     void close_wipes_the_key() {
       FrameParams params = with((byte) 0x5A);
+      FrameParams wiped = with((byte) 0);
 
       params.close();
 
-      assertThat(params.encKey()).containsOnly(0);
+      assertThat(params).isEqualTo(wiped);
     }
 
     @Test
@@ -122,7 +156,7 @@ class FrameParamsTest {
 
       params.close();
 
-      assertThat(params.encKey()).containsOnly(0);
+      assertThat(params).isEqualTo(with((byte) 0));
     }
   }
 

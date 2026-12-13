@@ -16,19 +16,23 @@
 package org.jwcarman.bulla.internal.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.internal.header.SignatureSection;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SelectionTest {
@@ -60,8 +64,42 @@ class SelectionTest {
 
       selection.close();
 
-      assertThat(selection.dek()).containsOnly(0);
       assertThat(copy.dek()).containsOnly(7);
+    }
+
+    static Stream<Arguments> uses() {
+      return Stream.of(
+          Arguments.of("dek", (Consumer<Selection>) Selection::dek),
+          Arguments.of("copy", (Consumer<Selection>) Selection::copy),
+          Arguments.of("keys", (Consumer<Selection>) s -> s.keys("AES-256-GCM", 32)),
+          Arguments.of(
+              "openSignature",
+              (Consumer<Selection>)
+                  s ->
+                      s.openSignature(
+                          new SignatureSection.Present(
+                              "ML-DSA-44", "sid", new byte[32], new byte[17]))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("uses")
+    void every_use_after_close_throws_rather_than_use_a_zero_key(
+        String name, Consumer<Selection> use) {
+      var selection = selection((byte) 7);
+      selection.close();
+
+      assertThatThrownBy(() -> use.accept(selection))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("Selection is closed");
+    }
+
+    @Test
+    void the_key_and_version_stay_readable_after_close() {
+      var selection = selection((byte) 7);
+      selection.close();
+
+      assertThat(selection.key()).isEqualTo(KEY);
+      assertThat(selection.keyVersion()).contains("v1");
     }
   }
 

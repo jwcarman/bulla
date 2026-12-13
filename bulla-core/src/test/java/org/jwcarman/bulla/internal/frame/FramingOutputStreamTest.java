@@ -19,10 +19,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -35,6 +41,50 @@ class FramingOutputStreamTest {
   /** A fresh copy each time: a framing stream owns its parameters and wipes them on close. */
   private static FrameParams params() {
     return FramesTest.params(TestCiphers.AES);
+  }
+
+  @Nested
+  class Concurrent_misuse {
+
+    private static final int THREADS = 8;
+    private static final int WRITES = 20_000;
+
+    @Test
+    void writers_sharing_one_stream_never_reuse_a_frame_index() throws Exception {
+      var sink = new ByteArrayOutputStream();
+      var out = new FramingOutputStream(sink, params());
+      var start = new CountDownLatch(1);
+      try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
+        var tasks = new ArrayList<Future<?>>();
+        for (int t = 0; t < THREADS; t++) {
+          byte value = (byte) t;
+          tasks.add(
+              pool.submit(() -> {
+                start.await();
+                for (int i = 0; i < WRITES; i++) {
+                  out.write(value);
+                }
+                return null;
+              }));
+        }
+        start.countDown();
+        for (Future<?> task : tasks) {
+          task.get();
+        }
+      }
+      out.close();
+
+      byte[] plaintext;
+      try (var in =
+          new FramingInputStream(new ByteArrayInputStream(sink.toByteArray()), params())) {
+        plaintext = in.readAllBytes();
+      }
+      int[] counts = new int[THREADS];
+      for (byte b : plaintext) {
+        counts[b]++;
+      }
+      assertThat(counts).containsOnly(WRITES);
+    }
   }
 
   @Nested
@@ -77,7 +127,7 @@ class FramingOutputStreamTest {
 
       out.close();
 
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
 
     @Test
@@ -87,7 +137,7 @@ class FramingOutputStreamTest {
           new FramingOutputStream(new ByteArrayOutputStream(), params, 1L << 32);
 
       assertThatThrownBy(out::close).isInstanceOf(IOException.class);
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
   }
 
@@ -162,7 +212,7 @@ class FramingOutputStreamTest {
     void the_key_is_wiped_at_once() {
       failFirstFrame();
 
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
 
     @Test

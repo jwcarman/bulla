@@ -32,6 +32,9 @@ import java.util.Objects;
  * <p>Any failure while emitting a frame (sealing it or writing it) poisons the stream: the key is
  * wiped at once, every later {@code write} and {@code flush} throws, and {@link #close()} only
  * closes the target. A frame index is therefore never used twice, even if the caller retries.
+ *
+ * <p>A stream is meant for one writer, but {@code write}, {@code flush} and {@code close} are
+ * synchronized, so even concurrent misuse can never seal two frames under one index.
  */
 public final class FramingOutputStream extends FilterOutputStream {
 
@@ -77,12 +80,12 @@ public final class FramingOutputStream extends FilterOutputStream {
   }
 
   @Override
-  public void write(int b) throws IOException {
+  public synchronized void write(int b) throws IOException {
     write(new byte[] {(byte) b}, 0, 1);
   }
 
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public synchronized void write(byte[] b, int off, int len) throws IOException {
     requireOpen();
     Objects.checkFromIndexSize(off, len, b.length);
     int pos = off;
@@ -100,13 +103,13 @@ public final class FramingOutputStream extends FilterOutputStream {
   }
 
   @Override
-  public void flush() throws IOException {
+  public synchronized void flush() throws IOException {
     requireOpen();
     out.flush();
   }
 
   @Override
-  public void close() throws IOException {
+  public synchronized void close() throws IOException {
     if (closed) {
       return;
     }

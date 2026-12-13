@@ -38,8 +38,21 @@ class FramesTest {
   static final int FULL = FRAME + 16;
 
   static FrameParams params(CheckedCipher cipher) {
+    return params(cipher, (byte) 7);
+  }
+
+  /**
+   * Asserts that framing wiped and closed an AES {@link #params(CheckedCipher)}: it now equals the
+   * same parameters under an all-zero key, and refuses to hand out its key.
+   */
+  static void assertWiped(FrameParams params) {
+    assertThat(params).isEqualTo(params(TestCiphers.AES, (byte) 0));
+    assertThatThrownBy(params::encKey).isExactlyInstanceOf(IllegalStateException.class);
+  }
+
+  private static FrameParams params(CheckedCipher cipher, byte fill) {
     byte[] key = new byte[32];
-    Arrays.fill(key, (byte) 7);
+    Arrays.fill(key, fill);
     byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
     byte[] commit = new byte[32];
     return new FrameParams(

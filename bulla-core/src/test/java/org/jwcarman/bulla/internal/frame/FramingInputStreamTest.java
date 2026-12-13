@@ -67,7 +67,7 @@ class FramingInputStreamTest {
 
       in.close();
 
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
 
     @Test
@@ -77,7 +77,7 @@ class FramingInputStreamTest {
       FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
 
       assertThat(in.readAllBytes()).containsExactly(1, 2);
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
       assertThat(in.read()).isEqualTo(-1);
     }
 
@@ -89,7 +89,7 @@ class FramingInputStreamTest {
       FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
 
     @Test
@@ -98,7 +98,7 @@ class FramingInputStreamTest {
       FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(new byte[3]), params);
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
   }
 
@@ -127,7 +127,7 @@ class FramingInputStreamTest {
       FramingInputStream in = new FramingInputStream(failingAfter(sealed, 100), params);
 
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("stream failed");
     }
 
@@ -138,7 +138,7 @@ class FramingInputStreamTest {
       FramingInputStream in = new FramingInputStream(failingAfter(sealed, FramesTest.FULL), params);
 
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
-      assertThat(params.encKey()).containsOnly(0);
+      FramesTest.assertWiped(params);
     }
   }
 

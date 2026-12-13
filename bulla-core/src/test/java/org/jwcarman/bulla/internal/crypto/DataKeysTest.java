@@ -16,11 +16,18 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -94,6 +101,36 @@ class DataKeysTest {
       DataKeys keys = DataKeys.derive(dek, "AES-256-GCM", 32);
       assertThat(keys.zeroed()).isFalse();
       keys.close();
+      assertThat(keys.zeroed()).isTrue();
+    }
+
+    static Stream<Arguments> uses() {
+      return Stream.of(
+          Arguments.of("encKey", (Consumer<DataKeys>) DataKeys::encKey),
+          Arguments.of("commit", (Consumer<DataKeys>) DataKeys::commit),
+          Arguments.of("hdrKey", (Consumer<DataKeys>) DataKeys::hdrKey),
+          Arguments.of(
+              "withEncKey", (Consumer<DataKeys>) keys -> keys.withEncKey(Function.identity())));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("uses")
+    void every_use_after_close_throws_rather_than_hand_out_zeros(
+        String name, Consumer<DataKeys> use) {
+      DataKeys keys = DataKeys.derive(dek, "AES-256-GCM", 32);
+      keys.close();
+
+      assertThatThrownBy(() -> use.accept(keys))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("DataKeys is closed");
+    }
+
+    @Test
+    void closing_twice_is_harmless() {
+      DataKeys keys = DataKeys.derive(dek, "AES-256-GCM", 32);
+      keys.close();
+      keys.close();
+
       assertThat(keys.zeroed()).isTrue();
     }
   }

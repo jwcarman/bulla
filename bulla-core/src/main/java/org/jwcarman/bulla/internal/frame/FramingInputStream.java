@@ -32,6 +32,10 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  * plaintext is wiped when the next frame replaces it and on close. An I/O failure from the source
  * also wipes the key, and every later read throws. Callers must close it, also when they stop
  * reading early.
+ *
+ * <p>A stream is meant for one reader, but {@code read}, {@code available} and {@code close} are
+ * synchronized, so concurrent misuse can't corrupt the frame index or release unauthenticated
+ * bytes.
  */
 public final class FramingInputStream extends InputStream {
 
@@ -68,14 +72,14 @@ public final class FramingInputStream extends InputStream {
   }
 
   @Override
-  public int read() throws IOException {
+  public synchronized int read() throws IOException {
     byte[] one = new byte[1];
     int n = read(one, 0, 1);
     return n < 0 ? -1 : one[0] & 0xFF;
   }
 
   @Override
-  public int read(byte[] b, int off, int len) throws IOException {
+  public synchronized int read(byte[] b, int off, int len) throws IOException {
     Objects.checkFromIndexSize(off, len, b.length);
     if (closed) {
       throw new IOException("stream closed");
@@ -102,12 +106,12 @@ public final class FramingInputStream extends InputStream {
   }
 
   @Override
-  public int available() {
+  public synchronized int available() {
     return plain.length - pos;
   }
 
   @Override
-  public void close() throws IOException {
+  public synchronized void close() throws IOException {
     closed = true;
     Arrays.fill(plain, (byte) 0);
     try (params) {
