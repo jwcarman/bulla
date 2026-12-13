@@ -756,13 +756,15 @@ class AwsKmsKeyWrapperTest {
         assertThat(capture.messages())
             .singleElement()
             .isEqualTo(
-                "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
-                    + " frame-size 65536\n"
-                    + "  key 'prod-aws': role seal, alg AWS-KMS, signatures optional,"
-                    + " description 'region us-east-2, key mrk-1234abcd'\n"
-                    + "  key 'single': role open, alg AWS-KMS, signatures optional,"
-                    + " description 'region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab'\n"
-                    + "  forbid.keys: 1 (kids not shown)")
+                """
+                Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM, \
+                frame-size 65536
+                  key 'prod-aws': role seal, alg AWS-KMS, signatures optional, \
+                description 'region us-east-2, key mrk-1234abcd'
+                  key 'single': role open, alg AWS-KMS, signatures optional, \
+                description 'region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab'
+                  forbid.keys: 1 (kids not shown)\
+                """)
             .asString()
             .doesNotContain(ACCOUNT, "444455556666", "arn:");
         assertThat(bulla.configurationSummary().keys())
