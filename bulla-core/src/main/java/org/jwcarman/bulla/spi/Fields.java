@@ -19,7 +19,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import org.jwcarman.bulla.EnvelopeOpenException;
 
@@ -30,9 +30,9 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  */
 public final class Fields {
 
-  private final Map<String, byte[]> values;
+  private final TreeMap<String, byte[]> values;
 
-  private Fields(Map<String, byte[]> values) {
+  private Fields(TreeMap<String, byte[]> values) {
     this.values = values;
   }
 
@@ -74,8 +74,8 @@ public final class Fields {
    *
    * @return an unmodifiable sorted set
    */
-  public Set<String> names() {
-    return Collections.unmodifiableSet(values.keySet());
+  public SortedSet<String> names() {
+    return Collections.unmodifiableSortedSet(values.navigableKeySet());
   }
 
   @Override

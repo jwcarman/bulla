@@ -17,10 +17,12 @@ package org.jwcarman.bulla.spi;
 
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import org.jwcarman.bulla.BullaConfigurationException;
 
@@ -31,9 +33,9 @@ import org.jwcarman.bulla.BullaConfigurationException;
  */
 public final class KeySettings {
 
-  private final Map<String, String> values;
+  private final TreeMap<String, String> values;
 
-  private KeySettings(Map<String, String> values) {
+  private KeySettings(TreeMap<String, String> values) {
     this.values = values;
   }
 
@@ -107,6 +109,15 @@ public final class KeySettings {
         .map(String::trim)
         .filter(item -> !item.isEmpty())
         .toList();
+  }
+
+  /**
+   * The names of all settings present, so a wrapper's {@code validate} can reject unknown ones.
+   *
+   * @return an unmodifiable sorted set of names
+   */
+  public SortedSet<String> names() {
+    return Collections.unmodifiableSortedSet(values.navigableKeySet());
   }
 
   @Override

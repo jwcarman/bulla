@@ -20,10 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -164,7 +162,6 @@ class SpiValueTypesTest {
 
       assertThat(fields.require("b")).isEqualTo(filled(4, 5));
       assertThat(fields.names()).containsExactly("a", "b");
-      assertThat(fields.names()).isInstanceOf(Set.class);
       assertThat(fields)
           .isEqualTo(fields)
           .isEqualTo(Fields.of(Map.of("a", filled(2, 1), "b", filled(4, 5))))
@@ -272,7 +269,15 @@ class SpiValueTypesTest {
       assertThat(settings.list("l")).containsExactly("a", "b", "c");
       assertThat(settings.list("blank")).isEmpty();
       assertThat(settings.list("missing")).isEmpty();
-      assertThat(settings.list("l")).isInstanceOf(List.class);
+    }
+
+    @Test
+    void key_settings_names_are_sorted_and_unmodifiable() {
+      var settings = KeySettings.of(Map.of("b", "1", "a", "2"));
+      var names = settings.names();
+      assertThat(names).containsExactly("a", "b");
+      assertThatThrownBy(() -> names.add("z"))
+          .isExactlyInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test

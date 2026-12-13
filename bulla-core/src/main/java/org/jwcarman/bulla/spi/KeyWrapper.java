@@ -15,15 +15,26 @@
  */
 package org.jwcarman.bulla.spi;
 
+import java.util.ServiceLoader;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyUnusableException;
 
 /**
  * A key backend: produces and recovers the 32-byte key-wrapping key (KWK) of one envelope slot.
  *
- * <p>Implementations are discovered with {@link java.util.ServiceLoader} or registered explicitly.
- * Each handles exactly one algorithm id. A wrapper never sees the data key, the context or the
+ * <p>Implementations are discovered with {@link ServiceLoader} or registered explicitly. Each
+ * handles exactly one algorithm id. A wrapper never sees the data key, the context or the
  * plaintext: core wraps the data key itself with the KWK a wrapper returns.
+ *
+ * <p>Error contract: only {@link KeyServiceUnavailableException}, {@link KeyUnusableException} and
+ * {@link EnvelopeOpenException} may escape {@link #newKwk} and {@link #recoverKwk}; {@link
+ * #validate} may throw only {@link BullaConfigurationException} and {@link #validateFields} only
+ * {@link EnvelopeOpenException}. Do not collapse every failure into {@code EnvelopeOpenException}:
+ * core retries the next slot on {@code KeyServiceUnavailableException} and reports {@code
+ * KeyUnusableException} distinctly. Build the first two with {@code key.name()} as the key name.
+ * Messages never contain key bytes, setting values or field values.
  *
  * <p>Implementations must be thread-safe, because one instance serves every concurrent seal and
  * open.
@@ -46,6 +57,10 @@ public interface KeyWrapper {
    *     request (such as an AWS encryption context) do so, others ignore it
    * @return the fresh 32-byte KWK, the backend fields to store in the slot, and the backend's key
    *     version if it has one
+   * @throws KeyServiceUnavailableException if the backend is unreachable, throttled or otherwise
+   *     temporarily failing (retryable); built with {@code key.name()}
+   * @throws KeyUnusableException if the key is permanently unusable (disabled, deleted, access
+   *     denied, wrong type); built with {@code key.name()}
    */
   NewKwk newKwk(KeyRef key, BindHash bind);
 
@@ -58,7 +73,13 @@ public interface KeyWrapper {
    * @param bind the binding hash of the envelope being opened
    * @return the recovered KWK, the {@code kid} of the key that recovered it, and the backend's key
    *     version if it has one
-   * @throws EnvelopeOpenException if the fields are malformed or the backend rejects them
+   * @throws EnvelopeOpenException if the fields are malformed or the backend rejects them as
+   *     authentic failures of this envelope (no detail, no cause)
+   * @throws KeyServiceUnavailableException if the backend is unreachable, throttled or otherwise
+   *     temporarily failing; retryable, and core falls through to the next slot; built with {@code
+   *     key.name()}
+   * @throws KeyUnusableException if the key is permanently unusable (disabled, deleted, access
+   *     denied); built with {@code key.name()}
    */
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
 

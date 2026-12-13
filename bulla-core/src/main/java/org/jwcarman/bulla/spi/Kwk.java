@@ -31,6 +31,7 @@ public final class Kwk implements AutoCloseable {
   public static final int LENGTH = 32;
 
   private final byte[] bytes;
+  private final Object lock = new Object();
   private boolean closed;
 
   private Kwk(byte[] bytes) {
@@ -40,7 +41,7 @@ public final class Kwk implements AutoCloseable {
   /**
    * Wraps a copy of the given key bytes.
    *
-   * @param bytes exactly 32 bytes; the array is copied
+   * @param bytes exactly 32 bytes; the array is copied, so the caller should wipe its own array
    * @return the key
    * @throws IllegalArgumentException if the length is not 32
    */
@@ -58,18 +59,22 @@ public final class Kwk implements AutoCloseable {
    * @return a new 32-byte array
    * @throws IllegalStateException if the key has been closed
    */
-  public synchronized byte[] bytes() {
-    if (closed) {
-      throw new IllegalStateException("Kwk is closed");
+  public byte[] bytes() {
+    synchronized (lock) {
+      if (closed) {
+        throw new IllegalStateException("Kwk is closed");
+      }
+      return bytes.clone();
     }
-    return bytes.clone();
   }
 
   /** Wipes the key bytes. Safe to call more than once. */
   @Override
-  public synchronized void close() {
-    Arrays.fill(bytes, (byte) 0);
-    closed = true;
+  public void close() {
+    synchronized (lock) {
+      Arrays.fill(bytes, (byte) 0);
+      closed = true;
+    }
   }
 
   @Override
