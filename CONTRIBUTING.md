@@ -156,21 +156,21 @@ most of them):
 - **Actions pinned by full commit SHA**, with the version in a comment:
   `uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`. Resolve a tag
   with `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> 'refs/tags/<tag>^{}'`
-  (for an annotated tag, the `^{}` line is the commit). The one exception is
-  `slsa-framework/slsa-github-generator`, whose reusable workflow must be called by tag to
-  verify itself; the publish workflow says so where it calls it.
+  (for an annotated tag, the `^{}` line is the commit). No exceptions.
 - **Least privilege:** `permissions: contents: read` at the top level, and each job asks only
-  for what it needs, with a comment saying why (`id-token: write` for OIDC, `contents: write`
-  to upload release assets).
+  for what it needs, with a comment saying why (`id-token: write` for OIDC,
+  `attestations: write` to store a provenance attestation, `contents: write` to upload
+  release assets).
 - **No untrusted input in `run:` scripts:** pass values such as a release tag through `env:`.
 - **Only the release secrets** `GPG_SIGNING_KEY`, `GPG_SIGNING_KEY_PASSWORD`,
   `CENTRAL_TOKEN_USERNAME` and `CENTRAL_TOKEN_PASSWORD`, in the publish workflow. SonarQube
   Cloud uses OIDC, with no token.
 - **Lint** with [`actionlint`](https://github.com/rhysd/actionlint) before committing.
 
-A release is cut by creating a GitHub release from `main` whose tag is the version
-(`0.1.0`). The publish workflow sets that version, deploys to Maven Central with the
-`release` profile, and attaches the signed jars and their SLSA provenance to the release.
+A release is cut by creating a GitHub release from `main` whose tag is the version, a plain
+`MAJOR.MINOR.PATCH` such as `0.1.0` (any other tag is refused). The publish workflow sets
+that version, deploys to Maven Central with the `release` profile, attests the jars' build
+provenance, and attaches the signed jars and the provenance to the release.
 
 ## Code Style and Conventions
 

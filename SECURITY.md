@@ -10,15 +10,24 @@ review; one is planned before 1.0. Weigh that before protecting data that matter
 
 ## Verifying a release
 
-Every release is published to Maven Central with GPG signatures (`.asc`) for each artifact.
-The GitHub release carries the same jars and signatures, and a SLSA build provenance
-(`bulla.intoto.jsonl`) that records which workflow built them from which commit. Check a
-downloaded jar with [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier):
+Every artifact on Maven Central, jars and poms alike, carries a GPG signature (`.asc`). The
+GitHub release carries the jars (classes, sources and javadoc for each module), their `.asc`
+signatures, and a SLSA build provenance attestation, `bulla-<version>.intoto.jsonl`, that
+records which workflow built them from which commit. Provenance and the release assets
+cover the jars only; the poms (including `bulla-bom` and `bulla-parent`) are signed on Maven
+Central only.
+
+Check a jar's provenance with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify),
+which looks the attestation up in GitHub's attestation store:
 
 ```bash
-slsa-verifier verify-artifact bulla-core-0.1.0.jar \
-  --provenance-path bulla.intoto.jsonl \
-  --source-uri github.com/jwcarman/bulla --source-tag 0.1.0
+gh attestation verify bulla-core-0.1.0.jar --repo jwcarman/bulla
+```
+
+Check a jar's or pom's GPG signature (the output shows the signing key's fingerprint):
+
+```bash
+gpg --verify bulla-core-0.1.0.jar.asc bulla-core-0.1.0.jar
 ```
 
 ## Supported Versions
