@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
+import java.security.SecureRandom;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -45,8 +46,11 @@ import org.jwcarman.bulla.spi.AuthenticationException;
 @Isolated("HiddenAlgorithm changes the JVM-wide security provider list")
 class MissingServiceTest {
 
-  private static final byte[] KEY = new byte[32];
-  private static final byte[] NONCE = new byte[12];
+  // Random, not zero-filled: a zero nonce constant reaching the cipher is what CodeQL's
+  // java/static-initialization-vector query flags, even in a test.
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private static final byte[] KEY = random(32);
+  private static final byte[] NONCE = random(12);
   private static final byte[] PLAIN = {1, 2, 3};
   private static final byte[] AAD = {4, 5};
   private static final String MISSING = " is not available from any installed security provider";
@@ -62,6 +66,12 @@ class MissingServiceTest {
   private static final PublicKey KEM_PUBLIC = kemPublicKey();
   private static final byte[] KEM_SPKI = KEM_PUBLIC.getEncoded();
   private static final Entropy ENTROPY = Entropy.secure();
+
+  private static byte[] random(int length) {
+    byte[] bytes = new byte[length];
+    RANDOM.nextBytes(bytes);
+    return bytes;
+  }
 
   private static PublicKey kemPublicKey() {
     try {
