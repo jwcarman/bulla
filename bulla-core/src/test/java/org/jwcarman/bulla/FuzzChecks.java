@@ -61,7 +61,8 @@ final class FuzzChecks {
     STREAMED,
     TEXT,
     DETACHED_HEADER,
-    DETACHED_BODY
+    DETACHED_BODY,
+    TRAILER
   }
 
   private FuzzChecks() {}
@@ -78,7 +79,9 @@ final class FuzzChecks {
 
   /**
    * Mutates one form of a fixed signed envelope and opens it: it must fail with the generic
-   * exception, unless the edits cancel out, when it must open to the original plaintext.
+   * exception, unless the edits cancel out, when it must open to the original plaintext. The {@link
+   * Form#TRAILER} form edits only the encrypted signature after the final frame and opens the
+   * result as a stream.
    */
   static void openMutatedEnvelope(byte[] input) {
     Choices data = new Choices(input);
@@ -118,6 +121,12 @@ final class FuzzChecks {
               mutate(DETACHED.body, data),
               bytes -> DETACHED.bulla.openDetached(DETACHED.header, bytes, DETACHED.ctx).bytes(),
               DETACHED.plaintext);
+      case TRAILER ->
+          check(
+              ATTACHED.trailer,
+              mutate(ATTACHED.trailer, data),
+              trailer -> streamed(Envelopes.concat(ATTACHED.beforeTrailer, trailer)),
+              ATTACHED.plaintext);
     }
   }
 
@@ -199,6 +208,15 @@ final class FuzzChecks {
     Logger logger = Logger.getLogger("org.jwcarman.bulla.audit");
     logger.setLevel(Level.INFO);
     return logger;
+  }
+
+  /** Opens an attached envelope as a stream and reads it to the end. */
+  private static byte[] streamed(byte[] envelope) {
+    try (InputStream in = ATTACHED.bulla.opening(stream(envelope), ATTACHED.ctx)) {
+      return in.readAllBytes();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static byte[] openVerified(byte[] bytes) {
@@ -330,6 +348,8 @@ final class FuzzChecks {
     private final byte[] envelope;
     private final byte[] header;
     private final byte[] body;
+    private final byte[] beforeTrailer;
+    private final byte[] trailer;
 
     private Fixture(VectorFile vector) {
       bulla = Vectors.opener(vector);
@@ -338,6 +358,8 @@ final class FuzzChecks {
       envelope = hexOrEmpty(vector, "envelope");
       header = hexOrEmpty(vector, "header");
       body = hexOrEmpty(vector, "body");
+      trailer = envelope.length == 0 ? new byte[0] : Envelopes.trailer(envelope);
+      beforeTrailer = Arrays.copyOf(envelope, envelope.length - trailer.length);
     }
 
     private static byte[] hexOrEmpty(VectorFile vector, String key) {
