@@ -35,3 +35,10 @@
   border-color: var(--jw-cobalt-soft);
   color: var(--jw-cobalt-soft);
 }
+
+/* Logo mark beside the home page title, as on the a2ui sites. */
+.md-typeset .jw-hero h1 .bulla-hero__mark {
+  height: 1.05em;
+  margin-right: 0.18em;
+  vertical-align: -0.14em;
+}

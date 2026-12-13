@@ -6,7 +6,7 @@ hide:
 
 <div class="jw-hero" markdown>
 
-# Bulla
+# ![](assets/logo/bulla-icon.svg){ .bulla-hero__mark } Bulla
 
 <p class="jw-hero__tagline">Envelope encryption you can change.</p>
 
