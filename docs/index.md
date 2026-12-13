@@ -1,0 +1,90 @@
+---
+hide:
+  - navigation
+  - toc
+---
+
+<div class="jw-hero" markdown>
+
+# Bulla
+
+<p class="jw-hero__tagline">Envelope encryption you can change.</p>
+
+*Pronounced* **BULL-uh** (/ˈbʊl.ə/), *like "bull" with an "uh" on the end.* · Java 25+ · Spring Boot 4.x (starter only)
+
+<div class="jw-seal" role="img" aria-label="The envelope's magic bytes, 89 42 55 4C, closed by a seal"><span>89</span><span>42</span><span>55</span><span>4C</span><span></span></div>
+
+<p class="jw-hero__actions">
+  <a class="md-button md-button--primary" href="getting-started/">Get started</a>
+  <a class="md-button" href="https://github.com/jwcarman/bulla">View on GitHub</a>
+</p>
+
+</div>
+
+!!! warning "Not released"
+    Bulla is in design and early development. There is no release yet, and nothing here is
+    ready to protect real data. The design is published as the
+    [format specification](format/spec.md); pages marked **coming with v1** describe API
+    that is still being built.
+
+Bulla is a crypto-agility library for Java: algorithms, keys, KEMs and key management
+services change by configuration, and changing anything about keys never re-encrypts
+your data.
+
+## Why
+
+Cryptography around stored data changes over its lifetime: algorithms get deprecated or
+broken (post-quantum migration is the current example), keys get rotated or compromised,
+and organizations move between key management services. Bulla makes each of those a
+configuration change:
+
+- **Every envelope describes itself.** It records its data cipher, key-wrapping scheme,
+  key and signer, so old and new data live side by side and inventory needs no keys.
+  See [Envelopes](concepts/envelopes.md).
+- **Key changes are rewraps.** Moving to a new key, KEM or KMS rewrites only the small
+  key layer. A multi-gigabyte value is never re-encrypted to change keys.
+  See [Key Rotation](concepts/key-rotation.md).
+- **Policy, not code.** Configuration says what new data uses, what old data may still use
+  (and is reported stale), and what is refused. See [Configuration](configuration.md).
+- **Safe by default.** A fresh data key per value, key commitment, framed streaming with
+  truncation detection, context binding, optional writer signatures for post-quantum KEMs,
+  and one generic error for every failed check. See [Security](security.md).
+
+## What's in a name?
+
+A *bulla* (plural *bullae*) is a clay envelope from ancient Mesopotamia and Elam, used from
+around 3500 BC at sites such as Uruk and Susa. To record a transaction (say, a delivery of
+grain or sheep) people sealed small clay counting tokens inside a hollow clay ball. Before
+the clay dried, they pressed marks into the outside showing what was inside, and rolled
+their cylinder seals across it to show who had sealed it. Anyone could read the outside;
+only breaking the ball open revealed the tokens, and a broken ball couldn't be resealed
+without it showing.
+
+Many archaeologists think those marks on the outside of bullae were one of the steps toward
+writing itself: once the outside said what was inside, the tokens became optional, and the
+marks moved onto flat clay tablets.
+
+That five-thousand-year-old object is this library's design:
+
+| The clay bulla | A Bulla envelope |
+|---|---|
+| Tokens sealed inside | Your data, encrypted |
+| Marks on the outside saying what's inside | A self-describing header: cipher, key-wrapping scheme, key, version |
+| The sealer's cylinder seal rolled across it | An optional writer signature |
+| Can't be opened and resealed unnoticed | Authenticated encryption: any change is detected |
+
+The word itself is Latin for a bubble or knob. It later named the metal seals attached to
+documents, which is how papal decrees came to be called *bulls*.
+
+## Planned modules
+
+| Module | What it is |
+|---|---|
+| `bulla-core` | The envelope format, data ciphers (AES-256-GCM, ChaCha20-Poly1305), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures. No dependencies beyond the JDK. |
+| `bulla-aws-kms` | AWS KMS key wrapping. |
+| `bulla-openbao` | OpenBao Transit key wrapping. |
+| `bulla-autoconfigure`, `bulla-spring-boot-starter` | Spring Boot support: backends switch on by being on the classpath. |
+| `bulla-bom` | Version alignment. |
+
+JPA support and further key management services (GCP, Azure) are planned as add-on
+modules.

@@ -1,0 +1,89 @@
+# Writer Signatures
+
+An envelope can carry an optional **writer signature**: proof of which trusted writer
+sealed it. It is the cylinder seal rolled across the clay.
+
+## Why
+
+With a KEM such as ML-KEM, anyone holding the **public** key can seal an envelope that opens
+as genuine. That's the point of a public key, but it means a reader can't tell your service's
+data from data someone else planted. A writer signature closes that gap. Elsewhere (local
+keys, KMS keys) it is optional.
+
+Signatures use ML-DSA-65 by default, the post-quantum signature scheme in the JDK.
+
+## What is signed
+
+The signature covers the `deployment` name, the signature algorithm and signer id, the data
+section (cipher, frame size, nonce prefix, key commitment) and the [context](context.md).
+The key commitment pins the data key and the frames are authenticated under it, so the
+signature pins the data without covering the key layer.
+
+So:
+
+- **Rewraps keep signatures valid.** The data key never changes on rewrap.
+- `deployment` stops envelopes moving between environments (staging to production, say).
+- The context is signed, so a re-context must be re-signed by a trusted signer on the
+  service doing it.
+
+## Sign-then-encrypt
+
+The signature is stored **encrypted** under a key derived from the data key, as OpenPGP, CMS
+and nested JWTs do. Otherwise anyone with a stored envelope and the signer's public key
+(which is not secret) could test guesses of the context offline. Only data-key holders can
+see or check the signature, which is everyone who can open the envelope, which is who the
+signature policy is for.
+
+The signature algorithm and signer id stay in the clear for key-less inventory and are
+authenticated by the header MAC.
+
+## Signature policy
+
+Each key says whether envelopes opened through it must be signed:
+`signatures: required | optional`. ML-KEM keys default to `required`; local and KMS keys to
+`optional`.
+
+| Key setting | Unsigned | Valid trusted signature | Invalid, unknown or forbidden signer |
+|---|---|---|---|
+| `required` | refused | opens | refused |
+| `optional` | opens | opens | refused |
+
+Policy follows **the slot that opened the envelope**: if that slot's key requires
+signatures, an unsigned envelope is refused, whatever other slots say. Because the header
+MAC covers the signature section, stripping, adding or swapping a signature is detected
+even under `optional`.
+
+Opening an envelope reports its writer as either signed (with the signer id and algorithm)
+or unsigned.
+
+## Signers
+
+```yaml
+bulla:
+  deployment: prod
+  seal:
+    signer: api-svc
+  signers:
+    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
+```
+
+Like a key's `kid`, a signer's `sid` is explicit and permanent; the entry name can change.
+A reader only needs the public key.
+
+## Operations that touch signatures
+
+- [`rewrap`](../operations.md#rewrap) keeps an existing signature. Rewrapping an
+  **unsigned** envelope onto a key that requires signatures is refused.
+- [`reencrypt`](../operations.md#reencrypt) re-signs with the current signer, but only if
+  the existing signature verified under a trusted signer.
+- [`resign`](../operations.md#resign) is for planned signer or algorithm rotation.
+- [`attest`](../operations.md#attest) and [`migrate`](../operations.md#migrate) sign
+  unsigned data whose provenance you have established some other way.
+
+Bulla never signs, attests or rewraps data it has not authenticated, and no library
+automation ever attests.
+
+## Limits
+
+Signatures stop outsiders and public-key holders, not a compromised reader. See
+[accepted limits](../security.md#accepted-limits).

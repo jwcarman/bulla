@@ -1,0 +1,142 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+site_name: Bulla
+site_description: Envelope encryption you can change. A crypto-agility library for Java.
+site_url: https://jwcarman.github.io/bulla/
+repo_url: https://github.com/jwcarman/bulla
+repo_name: jwcarman/bulla
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+
+validation:
+  anchors: warn
+  links:
+    absolute_links: warn
+
+# Process artifacts (specs, plans) stay out of the site as pages. The design spec is
+# published verbatim by format/spec.md, which includes it with pymdownx.snippets.
+exclude_docs: |
+  /requirements.*
+  /superpowers/
+
+theme:
+  name: material
+  # Placeholder until the designed logo lands: replace docs/assets/logo/logo.svg.
+  logo: assets/logo/logo.svg
+  favicon: assets/logo/logo.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  font:
+    text: Source Sans 3
+    code: JetBrains Mono
+  features:
+    - navigation.tabs
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      check_paths: true
+
+extra_css:
+  - stylesheets/jwcarman.css
+  - stylesheets/bulla.css
+
+# Declaring plugins replaces MkDocs' default list, so search is named here too.
+plugins:
+  - search
+  # https://llmstxt.org: an index of the docs for coding agents at /llms.txt, every page in
+  # one file at /llms-full.txt, and a Markdown copy of each page beside its HTML.
+  - llmstxt:
+      full_output: llms-full.txt
+      markdown_description: |
+        Bulla is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs and
+        key management services (AWS KMS, OpenBao Transit) change by configuration, and key changes
+        never re-encrypt data. Maven coordinates: `org.jwcarman.bulla`. Bulla is not released yet;
+        pages marked "coming with v1" describe API that is still being built.
+      sections:
+        Start here:
+          - index.md: what Bulla is and where the name comes from
+          - getting-started.md: the Spring Boot starter and a first key
+        Concepts:
+          - concepts/index.md: crypto-agility and the two-layer envelope
+          - concepts/envelopes.md: what an envelope holds and why it describes itself
+          - concepts/slots.md: slots, multiple keys, disaster recovery
+          - concepts/context.md: binding a value to the record it belongs to
+          - concepts/key-rotation.md: rewraps, policy, stale data
+          - concepts/signatures.md: writer signatures and signature policy
+        Reference:
+          - configuration.md: every bulla.* setting
+          - backends/index.md: key backends and the KeyWrapper SPI
+          - operations.md: rewrap, re-context, reencrypt, resign, attest, migrate
+          - security.md: the security model, guarantees and accepted limits
+          - format/spec.md: the design and byte-format specification
+          - faq.md: common questions
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Concepts:
+      - concepts/index.md
+      - Envelopes: concepts/envelopes.md
+      - Slots and Multiple Keys: concepts/slots.md
+      - Context: concepts/context.md
+      - Key Rotation: concepts/key-rotation.md
+      - Writer Signatures: concepts/signatures.md
+  - Configuration: configuration.md
+  - Key Backends:
+      - backends/index.md
+      - Local Keys: backends/local.md
+      - ML-KEM: backends/ml-kem.md
+      - AWS KMS: backends/aws-kms.md
+      - OpenBao Transit: backends/openbao.md
+  - Operations: operations.md
+  - Security:
+      - Security Model and Limits: security.md
+      - Format Specification: format/spec.md
+  - FAQ: faq.md
+  - Reference:
+      - Changelog: https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md

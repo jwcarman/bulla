@@ -1,0 +1,37 @@
+/*
+ * Bulla's styles layered on the shared jwcarman theme: the seal under the home page's title.
+ * The format's magic bytes (89 42 55 4C) sit in a row like the marks pressed into a clay
+ * bulla, closed by a round cylinder-seal impression in the Signal colour.
+ */
+
+.jw-seal {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 1.1rem 0 1.4rem;
+  font-family: var(--md-code-font-family);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.jw-seal span {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--jw-cobalt);
+  color: var(--jw-cobalt);
+}
+
+.jw-seal span:last-child {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background-color: var(--jw-signal);
+}
+
+[data-md-color-scheme="slate"] .jw-seal span:not(:last-child) {
+  border-color: var(--jw-cobalt-soft);
+  color: var(--jw-cobalt-soft);
+}

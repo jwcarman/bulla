@@ -1,0 +1,71 @@
+# Key Backends
+
+A key backend supplies the **key-wrapping key** (KWK) for a [slot](../concepts/slots.md).
+Bulla's core does everything else: it derives the wrap key from the KWK, wraps the data
+key, binds the slot to its envelope, and verifies the header.
+
+| Backend | `alg` | Module | Fields stored in the slot |
+|---|---|---|---|
+| [Local keys](local.md) | `LOCAL-HKDF-SHA256` | `bulla-core` | `salt` (32 B) |
+| [ML-KEM](ml-kem.md) | `ML-KEM-768`, `ML-KEM-1024` | `bulla-core` | `kemct` (1088 / 1568 B) |
+| [AWS KMS](aws-kms.md) | `AWS-KMS` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
+| [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
+
+Backends activate by being on the classpath: through Spring Boot auto-configuration, or
+`ServiceLoader` without Spring.
+
+## What backends see
+
+Backends never see the data key, the context or plaintext. Every rewrap, including a move
+between backends, is done by core: recover the old KWK, unwrap the data key, check the key
+commitment, get a new KWK from the target, wrap again.
+
+Each wrap gets a **fresh** KWK. As defence in depth against a backend that repeats one (a
+bug, a cache, a test hook in production), the wrap key is derived from the KWK *and* the
+slot's identity, which includes values unique to the envelope, so a repeated KWK still never
+repeats a (key, nonce) pair.
+
+## The binding hash
+
+Backends receive a per-envelope **binding hash**: a SHA-256 over the slot's identity.
+Backends that can bind data to a ciphertext (AWS encryption context, OpenBao associated
+data where supported) do, so the KMS itself also refuses a slot moved to another envelope.
+Backends that can't, ignore it; core binds every slot regardless. The value differs for
+every envelope, so it links nothing in an audit log, and nothing about the context reaches
+a KMS.
+
+## Backends are called with configuration, not header text
+
+The header's `kid` only selects a configured entry. Backends are always called with the
+*configured* key identifier (for AWS, the `call-as` ARN), never text read from the header.
+A header can therefore only steer failures toward keys that are in your configuration: an
+attacker with write access can cause noisy failures for those keys, but never a decrypt
+under an unconfigured key.
+
+## Failures
+
+| Exception | Meaning |
+|---|---|
+| `EnvelopeOpenException` | Generic: tampering, wrong context, wrong key and many more. One message; nothing says which check failed. |
+| `KeyServiceUnavailableException` | Retryable: throttling, timeouts, network errors. On open, Bulla falls through to the next usable slot. |
+| `KeyUnusableException` | A configured key is disabled, pending deletion or missing. |
+| `BullaConfigurationException` | Missing backend or invalid configuration, at startup. |
+
+Each KMS backend's page lists exactly how its errors map onto these.
+
+## The `KeyWrapper` SPI
+
+!!! note "Coming with v1"
+    The SPI is being built. Its shape from the design:
+
+```java
+public interface KeyWrapper {
+  String alg();                                          // exactly one alg id
+  NewKwk newKwk(KeyRef key, BindHash bind);              // fresh 32-byte KWK + backend fields
+  RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
+}
+```
+
+Third parties can add key backends through this SPI (GCP KMS and Azure Key Vault are
+planned this way). Data ciphers are deliberately **not** pluggable: that list is closed, so
+every cipher id means one thing forever.

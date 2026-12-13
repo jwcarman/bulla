@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="t">
+  <title id="t">Bulla: envelope encryption you can change</title>
+  <!-- GitHub social preview. The tagline is live text; render it to PNG to publish. -->
+  <defs>
+    <clipPath id="ball"><circle cx="32" cy="32" r="29"/></clipPath>
+  </defs>
+  <rect width="1280" height="640" fill="#1c1714"/>
+  <!-- the cylinder seal, rolled along the foot of the card -->
+  <rect y="584" width="1280" height="56" fill="#6e3318"/>
+  <path d="M0 626l20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28 20-28 20 28" fill="none" stroke="#f3e6d3" stroke-width="5" stroke-linejoin="round" opacity="0.85"/>
+  <g transform="translate(150 132) scale(5)">
+    <g clip-path="url(#ball)">
+      <rect width="64" height="64" fill="#b4623a"/>
+      <circle cx="29" cy="29" r="30" fill="#d88050"/>
+      <rect y="27" width="64" height="11" fill="#6e3318"/>
+      <path d="M0 35.5l4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6" fill="none" stroke="#f3e6d3" stroke-width="1.8" stroke-linejoin="round"/>
+    </g>
+    <g fill="#6e3318">
+      <circle cx="18.5" cy="20" r="2.9"/>
+      <circle cx="26" cy="14.8" r="2.9"/>
+      <path d="M33.5 10.6l7.4 1.4-5.8 5z"/>
+      <path d="M42.6 14.4l6.6 3.4-7 3z"/>
+    </g>
+  </g>
+  <g transform="translate(560 150) scale(3.4)" fill="none" stroke="#f3e6d3" stroke-width="7">
+    <path d="M18 24H4V4h14a10 10 0 0 1 0 20h2a10 10 0 0 1 0 20H4V24" stroke-linejoin="miter"/>
+    <path d="M45 16v17.5a10.5 10.5 0 0 0 21 0M66 16v28"/>
+    <path d="M81 4v40M96 4v40"/>
+    <circle cx="121.5" cy="30" r="10.5"/>
+    <path d="M132 16v28"/>
+  </g>
+  <text x="570" y="388" fill="#e0b48f" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="40" font-weight="500">Envelope encryption you can change.</text>
+  <text x="570" y="440" fill="#a8968a" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28">Crypto-agility for Java</text>
+</svg>

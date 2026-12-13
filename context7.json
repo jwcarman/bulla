@@ -1,0 +1,21 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "url": "https://context7.com/jwcarman/bulla",
+  "projectTitle": "Bulla (envelope encryption you can change, for Java)",
+  "description": "Bulla (org.jwcarman.bulla) is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs (ML-KEM) and key management services (AWS KMS, OpenBao Transit) change by configuration, and key changes are rewraps that never re-encrypt data. Self-describing envelopes, multiple key slots, context binding, ML-DSA writer signatures and Spring Boot auto-configuration.",
+  "folders": [
+    "docs"
+  ],
+  "excludeFolders": [
+    "docs/superpowers/plans",
+    "docs/stylesheets",
+    "docs/assets"
+  ],
+  "rules": [
+    "Bulla is not released yet: pages marked 'coming with v1' describe API that is still being built; check https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md for what a version contains.",
+    "In Spring Boot add bulla-spring-boot-starter, plus bulla-aws-kms or bulla-openbao only when using that key management service; configure keys under bulla.keys and inject Bulla.",
+    "Every key needs an explicit, permanent kid; never change a kid once data is sealed with it. AWS KMS kids are key ARNs, never aliases.",
+    "Pass the same Context (e.g. Context.of(\"table\", \"patients\", \"id\", id)) to seal and open; use Context.none() only when envelopes may be interchangeable between records.",
+    "Change keys with rewrap (data untouched); only a data-cipher change needs reencrypt. Retire keys through state: decrypt-only before forbidding them."
+  ]
+}
