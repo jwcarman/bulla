@@ -11,6 +11,8 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
+**📖 Documentation: [jwcarman.github.io/bulla](https://jwcarman.github.io/bulla/)**
+
 **Envelope encryption you can change.** Bulla is a crypto-agility library for Java:
 algorithms, keys, KEMs and key management services change by configuration, and changing
 anything about keys never re-encrypts your data.
