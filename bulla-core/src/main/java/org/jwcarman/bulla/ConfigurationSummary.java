@@ -33,8 +33,10 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  *
  * <p>Every string is held raw, as configured or as the wrapper reported it. A view escapes it for
  * its own medium: the startup summary escapes control, format and separator characters and quotes
- * free text, and JSON serialization does its own escaping. Build it once and share it: the
- * configuration it describes never changes.
+ * free text, and JSON serialization does its own escaping. The {@code toString()} of this record
+ * and of its nested records is raw too, so never log it as is: a configured name or a wrapper's
+ * description could then start a line or forge a field. Log the startup summary, or serialize to
+ * JSON. Build it once and share it: the configuration it describes never changes.
  *
  * @param header the deployment, the mode and the seal settings
  * @param keys one entry per configured key, in configuration order
