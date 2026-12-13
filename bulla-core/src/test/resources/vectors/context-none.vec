@@ -1,0 +1,22 @@
+# Bulla format test vector (headerVersion 1, dataVersion 1).
+# File format: docs/format/vectors.md. Generated; do not edit.
+name = context-none
+description = Context.none(): ctxBytes 01 00 00.
+expect = open
+reproduce = true
+deployment = test
+enc = AES-256-GCM
+frame-size = 4096
+key.1.name = local
+key.1.alg = LOCAL-HKDF-SHA256
+key.1.kid = local-kid
+key.1.state = active
+key.1.signatures = optional
+key.1.secret = 33186e24db51bffaf1f87e763c0f4b9cb0fa4651c1d04683d7e046a57bf4f749
+seal.keys = local
+context = 010000
+plaintext = 0726456483a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8
+dek = c55ce9a46c8dfd0149d5bf8b9876b6a92b9ff0a2510341c1cbc2a74557b9e35a
+nonce-prefix = a982d64da9db8f
+salt.1 = 0623f85e2a282909cffc3acd9d0ba10a8832c674e281e5d48464c059e5a7289d
+envelope = 8942554c0100000000d0010b4145532d3235362d47434d00001000a982d64da9db8fa738c331dc18f260c0cee21cc74502aa09f53e1abe8ed716f71a5472984b8c1801114c4f43414c2d484b44462d53484132353600096c6f63616c2d6b696400010473616c7400200623f85e2a282909cffc3acd9d0ba10a8832c674e281e5d48464c059e5a7289de484bbcceffe69d9b89dc369340a7f3ce3f6ddde8a63ffc6ae8bb1567406486fe1413708eedfb684a65cefb6812979a6006c730ff9cb112682e88eb5151490c032684cbd74b80e1ac2f4845efde9461a5aebfd3a3b8ec9bc52fe3bc7a46a23b9068d44c73d06d9ed0d403c3f6c1c469688285659955aba64ab06376c1220b22f37

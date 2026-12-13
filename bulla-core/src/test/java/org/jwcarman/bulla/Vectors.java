@@ -1,0 +1,251 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import org.jwcarman.bulla.internal.engine.Engine;
+import org.jwcarman.bulla.internal.engine.SeededEngines;
+import org.jwcarman.bulla.spi.KeySettings;
+
+/**
+ * Interprets a {@link VectorFile}: builds the configuration it describes, opens its envelope, and
+ * re-seals a reproducible vector from its recorded random values.
+ */
+final class Vectors {
+
+  static final String LOCAL = "LOCAL-HKDF-SHA256";
+  static final String KEM_768 = "ML-KEM-768";
+  static final String KEM_1024 = "ML-KEM-1024";
+
+  /** The JDK's seed-only PKCS#8 prefix for an ML-KEM private key; the 64-byte seed follows. */
+  private static final Map<String, String> KEM_PKCS8_PREFIX =
+      Map.of(
+          KEM_768, "3054020100300b060960864801650304040204428040",
+          KEM_1024, "3054020100300b060960864801650304040304428040");
+
+  private static final HexFormat HEX = HexFormat.of();
+  private static final int CTX_VERSION = 1;
+
+  private Vectors() {}
+
+  /** The configuration the vector describes, as a reader would build it. */
+  static Bulla opener(VectorFile v) {
+    var builder =
+        Bulla.builder()
+            .deployment(v.get("deployment"))
+            .sealCipher(v.get("enc"))
+            .frameSize(Integer.parseInt(v.get("frame-size")));
+    keys(v).forEach(builder::key);
+    signers(v).forEach(builder::signer);
+    builder.sealKeys(v.list("seal.keys").toArray(String[]::new));
+    v.optional("seal.signer").ifPresent(builder::sealSigner);
+    v.list("forbid.kids").forEach(builder::forbidKid);
+    v.list("forbid.algs").forEach(builder::forbidAlg);
+    v.list("forbid.ciphers").forEach(builder::forbidCipher);
+    v.list("forbid.sids").forEach(builder::forbidSid);
+    return builder.build();
+  }
+
+  /** Opens the vector's envelope, whichever form it is in. */
+  static Opened open(VectorFile v) {
+    Bulla bulla = opener(v);
+    Context ctx = context(v);
+    if (v.has("text")) {
+      return bulla.open(Envelope.fromText(v.get("text")), ctx);
+    }
+    if (v.has("header")) {
+      return bulla.openDetached(v.hex("header"), v.hex("body"), ctx);
+    }
+    return bulla.open(v.hex("envelope"), ctx);
+  }
+
+  /** Re-seals a reproducible vector as an attached envelope. */
+  static byte[] resealAttached(VectorFile v) {
+    Reseal reseal = new Reseal(v);
+    return reseal.check(reseal.engine.seal(v.hex("plaintext"), context(v)));
+  }
+
+  /** Re-seals a reproducible vector as a detached header and body. */
+  static Detached resealDetached(VectorFile v) {
+    Reseal reseal = new Reseal(v);
+    return reseal.check(reseal.engine.sealDetached(v.hex("plaintext"), context(v)));
+  }
+
+  /**
+   * Decodes {@code ctxBytes} (spec section 6.3) and rebuilds the context through the public API.
+   *
+   * @throws IllegalArgumentException if the bytes are malformed or not what the API encodes
+   */
+  static Context context(VectorFile v) {
+    byte[] bytes = v.hex("context");
+    ByteBuffer in = ByteBuffer.wrap(bytes);
+    if (in.get() != CTX_VERSION) {
+      throw new IllegalArgumentException("unknown ctxVersion");
+    }
+    int count = Short.toUnsignedInt(in.getShort());
+    var entries = new LinkedHashMap<String, String>();
+    for (int i = 0; i < count; i++) {
+      entries.put(str16(in), str16(in));
+    }
+    Context ctx = entries.isEmpty() ? Context.none() : Context.of(entries);
+    if (in.hasRemaining() || !Arrays.equals(ctx.encoded(), bytes)) {
+      throw new IllegalArgumentException("context is not canonical");
+    }
+    return ctx;
+  }
+
+  private static String str16(ByteBuffer in) {
+    byte[] utf8 = new byte[Short.toUnsignedInt(in.getShort())];
+    in.get(utf8);
+    try {
+      CharBuffer chars =
+          StandardCharsets.UTF_8
+              .newDecoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .decode(ByteBuffer.wrap(utf8));
+      return chars.toString();
+    } catch (CharacterCodingException e) {
+      throw new IllegalArgumentException("context is not UTF-8", e);
+    }
+  }
+
+  static List<KeyConfig> keys(VectorFile v) {
+    var keys = new ArrayList<KeyConfig>();
+    for (int n = 1; n <= v.count("key"); n++) {
+      keys.add(key(v, "key." + n + "."));
+    }
+    return keys;
+  }
+
+  private static KeyConfig key(VectorFile v, String prefix) {
+    String alg = v.get(prefix + "alg");
+    Map<String, String> settings =
+        alg.equals(LOCAL)
+            ? Map.of("secret", base64(v.hex(prefix + "secret")))
+            : Map.of(
+                "public-key",
+                base64(v.hex(prefix + "public-key")),
+                "private-key",
+                base64(kemPkcs8(alg, v.hex(prefix + "private-key"))));
+    return new KeyConfig(
+        v.get(prefix + "name"),
+        alg,
+        v.get(prefix + "kid"),
+        KeyState.valueOf(enumName(v.get(prefix + "state"))),
+        Optional.of(SignaturePolicy.valueOf(enumName(v.get(prefix + "signatures")))),
+        List.of(),
+        KeySettings.of(settings));
+  }
+
+  static List<SignerConfig> signers(VectorFile v) {
+    var signers = new ArrayList<SignerConfig>();
+    for (int n = 1; n <= v.count("signer"); n++) {
+      String prefix = "signer." + n + ".";
+      signers.add(
+          new SignerConfig(
+              v.get(prefix + "name"),
+              v.get(prefix + "sid"),
+              v.get(prefix + "alg"),
+              v.hex(prefix + "public-key"),
+              v.optional(prefix + "private-key").map(HEX::parseHex)));
+    }
+    return signers;
+  }
+
+  private static byte[] kemPkcs8(String alg, byte[] seed) {
+    byte[] prefix = HEX.parseHex(KEM_PKCS8_PREFIX.get(alg));
+    byte[] pkcs8 = Arrays.copyOf(prefix, prefix.length + seed.length);
+    System.arraycopy(seed, 0, pkcs8, prefix.length, seed.length);
+    return pkcs8;
+  }
+
+  private static String base64(byte[] bytes) {
+    return Base64.getEncoder().encodeToString(bytes);
+  }
+
+  private static String enumName(String value) {
+    return value.toUpperCase(Locale.ROOT).replace('-', '_');
+  }
+
+  /** A seeded engine scripted with exactly the vector's random values. */
+  private static final class Reseal {
+
+    private final ScriptedEntropy engineEntropy;
+    private final ScriptedEntropy wrapperEntropy;
+    private final ScriptedEntropy signingEntropy;
+    private final Engine engine;
+
+    Reseal(VectorFile v) {
+      if (!v.reproducible()) {
+        throw new IllegalArgumentException(v.name() + " is not reproducible");
+      }
+      var all = keys(v);
+      List<KeyConfig> sealKeys =
+          v.list("seal.keys").stream()
+              .map(
+                  name -> all.stream().filter(k -> k.name().equals(name)).findFirst().orElseThrow())
+              .toList();
+      Optional<SignerConfig> signer =
+          v.optional("seal.signer")
+              .map(name ->
+                  signers(v).stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow());
+      var engineValues = new ArrayList<>(List.of(v.hex("dek"), v.hex("nonce-prefix")));
+      var signingValues = new ArrayList<byte[]>();
+      if (signer.isPresent()) {
+        engineValues.add(v.hex("sig-salt"));
+        signingValues.add(v.hex("sig-rnd"));
+      }
+      var wrapperValues = new ArrayList<byte[]>();
+      for (int slot = 1; slot <= sealKeys.size(); slot++) {
+        String field = sealKeys.get(slot - 1).alg().equals(LOCAL) ? "salt." : "kem-m.";
+        wrapperValues.add(v.hex(field + slot));
+      }
+      engineEntropy = new ScriptedEntropy(engineValues);
+      wrapperEntropy = new ScriptedEntropy(wrapperValues);
+      signingEntropy = new ScriptedEntropy(signingValues);
+      engine =
+          SeededEngines.engine(
+              new SeededEngines.Sealing(
+                  v.get("deployment"),
+                  v.get("enc"),
+                  Integer.parseInt(v.get("frame-size")),
+                  sealKeys,
+                  signer),
+              new SeededEngines.Seeds(engineEntropy, wrapperEntropy, signingEntropy));
+    }
+
+    <T> T check(T sealed) {
+      engineEntropy.requireExhausted();
+      wrapperEntropy.requireExhausted();
+      signingEntropy.requireExhausted();
+      return sealed;
+    }
+  }
+}

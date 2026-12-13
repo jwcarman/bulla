@@ -1,0 +1,316 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.spec.NamedParameterSpec;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.jwcarman.bulla.internal.crypto.EntropyRandom;
+import org.jwcarman.bulla.internal.crypto.Sha256;
+import org.jwcarman.bulla.internal.format.ByteWriter;
+
+/**
+ * Every published format test vector, built deterministically: fixed keys, and every random input
+ * of sealing derived from the vector's name. {@link #openVectors()} must open; {@link
+ * #failVectors()} has one vector per tamper class of spec section 14 (built by {@link Tampers}) and
+ * must fail with the generic exception.
+ */
+final class VectorCatalog {
+
+  static final String DEPLOYMENT = "test";
+  static final String AES = Ciphers.AES_256_GCM;
+  static final String CHACHA = Ciphers.CHACHA20_POLY1305;
+  static final int FRAME_SIZE = 4096;
+  static final int DEFAULT_SIZE = 5000;
+  static final Context CTX = Context.of("table", "patients", "id", "42");
+  static final Context OTHER_CTX = Context.of("table", "patients", "id", "43");
+  static final String SIGNER_NAME = "writer";
+  static final String SIGNER_SID = "writer-sid";
+
+  static final String LOCAL_KEY = "local";
+  static final String SPARE_KEY = "spare";
+  static final String KEM_768_KEY = "kem768";
+  static final String KEM_1024_KEY = "kem1024";
+
+  private static final int SEED_PREFIX = 22;
+  private static final int RANDOM_LENGTH = 32;
+  private static final int NONCE_PREFIX_LENGTH = 7;
+  private static final String LABEL = "bulla-test-vectors/";
+
+  private static final KeyPair KEM_768 = pair(Vectors.KEM_768);
+  private static final KeyPair KEM_1024 = pair(Vectors.KEM_1024);
+  private static final Map<String, KeyPair> DSA =
+      List.of("ML-DSA-44", "ML-DSA-65", "ML-DSA-87").stream()
+          .collect(Collectors.toMap(Function.identity(), VectorCatalog::pair));
+
+  private VectorCatalog() {}
+
+  /** Every vector: the open vectors, then the fail vectors. */
+  static List<VectorFile> all() {
+    var all = new ArrayList<>(openVectors());
+    all.addAll(failVectors());
+    return all;
+  }
+
+  /** The vectors that open, every one reproducible. */
+  static List<VectorFile> openVectors() {
+    var vectors = new ArrayList<VectorFile>();
+    for (String enc : List.of(AES, CHACHA)) {
+      for (String key : List.of(LOCAL_KEY, KEM_768_KEY, KEM_1024_KEY)) {
+        for (boolean signed : List.of(false, true)) {
+          for (boolean detached : List.of(false, true)) {
+            vectors.add(matrix(enc, key, signed, detached).seal());
+          }
+        }
+      }
+    }
+    vectors.add(
+        new Spec("empty-plaintext", "Empty plaintext: exactly one empty final frame; signed.")
+            .signer("ML-DSA-44")
+            .size(0)
+            .seal());
+    vectors.add(
+        new Spec(
+                "exact-multiple-of-frame-size",
+                "8192 bytes in 4096-byte frames: two full frames, the second final.")
+            .size(2 * FRAME_SIZE)
+            .seal());
+    vectors.add(
+        new Spec("context-none", "Context.none(): ctxBytes 01 00 00.")
+            .size(32)
+            .context(Context.none())
+            .seal());
+    vectors.add(
+        new Spec(
+                "context-utf8-sort",
+                "Keys where UTF-16 and UTF-8 order differ (U+FF61 sorts before U+1F600 by"
+                    + " UTF-8 bytes), and a key that is a prefix of another.")
+            .size(32)
+            .context(
+                Context.of(
+                    "\uD83D\uDE00",
+                    "grinning face",
+                    "\uFF61",
+                    "halfwidth full stop",
+                    "ab",
+                    "2",
+                    "a",
+                    "1"))
+            .seal());
+    vectors.add(
+        new Spec(
+                "two-slot-local-mlkem768",
+                "Two slots wrapping one DEK: LOCAL-HKDF-SHA256 then ML-KEM-768; signed.")
+            .keys(LOCAL_KEY, KEM_768_KEY)
+            .signer("ML-DSA-87")
+            .seal());
+    return vectors;
+  }
+
+  /** One fail vector per tamper class. */
+  static List<VectorFile> failVectors() {
+    return new Tampers(openVectors()).all();
+  }
+
+  private static Spec matrix(String enc, String key, boolean signed, boolean detached) {
+    String encSlug = enc.equals(AES) ? "aes256gcm" : "chacha20poly1305";
+    String keySlug = key.equals(LOCAL_KEY) ? "local" : "mlkem" + key.substring(3);
+    String name =
+        String.join(
+            "-",
+            encSlug,
+            keySlug,
+            signed ? "signed" : "unsigned",
+            detached ? "detached" : "attached");
+    String description =
+        enc
+            + ", one "
+            + algOf(key)
+            + " slot, "
+            + (signed ? "signed by ML-DSA-65" : "unsigned")
+            + ", "
+            + (detached ? "detached" : "attached")
+            + "; 5000 bytes in 4096-byte frames.";
+    var spec = new Spec(name, description).enc(enc).keys(key).detached(detached);
+    return signed ? spec.signer("ML-DSA-65") : spec;
+  }
+
+  static String algOf(String key) {
+    return switch (key) {
+      case KEM_768_KEY -> Vectors.KEM_768;
+      case KEM_1024_KEY -> Vectors.KEM_1024;
+      default -> Vectors.LOCAL;
+    };
+  }
+
+  /** Writes key {@code n}'s configuration: one of the fixed keys. */
+  static void putKey(VectorFile v, int n, String key, String signatures) {
+    String prefix = "key." + n + ".";
+    String alg = algOf(key);
+    v.put(prefix + "name", key)
+        .put(prefix + "alg", alg)
+        .put(prefix + "kid", key + "-kid")
+        .put(prefix + "state", "active")
+        .put(prefix + "signatures", signatures);
+    if (alg.equals(Vectors.LOCAL)) {
+      v.putHex(prefix + "secret", derive(key + "/secret", RANDOM_LENGTH));
+    } else {
+      KeyPair pair = key.equals(KEM_768_KEY) ? KEM_768 : KEM_1024;
+      v.putHex(prefix + "public-key", tail(pair.getPublic().getEncoded()))
+          .putHex(prefix + "private-key", tail(pair.getPrivate().getEncoded()));
+    }
+  }
+
+  /** Writes signer {@code n}: the writer, with a fixed key pair of {@code alg}. */
+  static void putSigner(VectorFile v, int n, String alg) {
+    String prefix = "signer." + n + ".";
+    KeyPair pair = DSA.get(alg);
+    v.put(prefix + "name", SIGNER_NAME)
+        .put(prefix + "sid", SIGNER_SID)
+        .put(prefix + "alg", alg)
+        .putHex(prefix + "public-key", tail(pair.getPublic().getEncoded()))
+        .putHex(prefix + "private-key", tail(pair.getPrivate().getEncoded()));
+  }
+
+  /** The raw key after the JDK's fixed 22-byte X.509 or seed-only PKCS#8 prefix. */
+  private static byte[] tail(byte[] encoded) {
+    return Arrays.copyOfRange(encoded, SEED_PREFIX, encoded.length);
+  }
+
+  /** {@code length} bytes from SHA-256 in counter mode over a label: fixed, distinct values. */
+  static byte[] derive(String label, int length) {
+    var out = new ByteWriter();
+    for (int block = 0; block * RANDOM_LENGTH < length; block++) {
+      out.raw(Sha256.digest((LABEL + label + "/" + block).getBytes(StandardCharsets.US_ASCII)));
+    }
+    return Arrays.copyOf(out.toByteArray(), length);
+  }
+
+  /** A key pair generated from a seed derived from {@code alg}. */
+  private static KeyPair pair(String alg) {
+    try {
+      var generator = KeyPairGenerator.getInstance(alg);
+      generator.initialize(
+          new NamedParameterSpec(alg),
+          new EntropyRandom(
+              out -> System.arraycopy(derive(alg + "/seed", out.length), 0, out, 0, out.length)));
+      return generator.generateKeyPair();
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** What one reproducible vector seals; every random input is derived from its name. */
+  static final class Spec {
+
+    private final String name;
+    private final String description;
+    private String deployment = DEPLOYMENT;
+    private String enc = AES;
+    private List<String> keys = List.of(LOCAL_KEY);
+    private Optional<String> signer = Optional.empty();
+    private boolean detached;
+    private int size = DEFAULT_SIZE;
+    private Context ctx = CTX;
+
+    Spec(String name, String description) {
+      this.name = name;
+      this.description = description;
+    }
+
+    Spec deployment(String value) {
+      deployment = value;
+      return this;
+    }
+
+    Spec enc(String value) {
+      enc = value;
+      return this;
+    }
+
+    Spec keys(String... value) {
+      keys = List.of(value);
+      return this;
+    }
+
+    Spec signer(String alg) {
+      signer = Optional.of(alg);
+      return this;
+    }
+
+    Spec detached(boolean value) {
+      detached = value;
+      return this;
+    }
+
+    Spec size(int value) {
+      size = value;
+      return this;
+    }
+
+    Spec context(Context value) {
+      ctx = value;
+      return this;
+    }
+
+    VectorFile seal() {
+      var v =
+          new VectorFile()
+              .put("name", name)
+              .put("description", description)
+              .put("expect", "open")
+              .put("reproduce", "true")
+              .put("deployment", deployment)
+              .put("enc", enc)
+              .put("frame-size", Integer.toString(FRAME_SIZE));
+      String signatures = signer.isPresent() ? "required" : "optional";
+      for (int n = 1; n <= keys.size(); n++) {
+        putKey(v, n, keys.get(n - 1), signatures);
+      }
+      signer.ifPresent(alg -> putSigner(v, 1, alg));
+      v.put("seal.keys", String.join(", ", keys));
+      signer.ifPresent(_ -> v.put("seal.signer", SIGNER_NAME));
+      v.putHex("context", ctx.encoded())
+          .putHex("plaintext", EngineFixtures.plaintext(size))
+          .putHex("dek", derive(name + "/dek", RANDOM_LENGTH))
+          .putHex("nonce-prefix", derive(name + "/nonce-prefix", NONCE_PREFIX_LENGTH));
+      signer.ifPresent(_ ->
+          v.putHex("sig-salt", derive(name + "/sig-salt", RANDOM_LENGTH))
+              .putHex("sig-rnd", new byte[RANDOM_LENGTH]));
+      for (int slot = 1; slot <= keys.size(); slot++) {
+        boolean local = algOf(keys.get(slot - 1)).equals(Vectors.LOCAL);
+        String field = (local ? "salt." : "kem-m.") + slot;
+        v.putHex(field, derive(name + "/" + field, RANDOM_LENGTH));
+      }
+      if (detached) {
+        Detached sealed = Vectors.resealDetached(v);
+        v.putHex("header", sealed.header()).putHex("body", sealed.body());
+      } else {
+        v.putHex("envelope", Vectors.resealAttached(v));
+      }
+      return v;
+    }
+  }
+}

@@ -33,6 +33,9 @@
 
     <properties>
         <module.name>org.jwcarman.bulla.core</module.name>
+        <!-- Surefire reads this property: the vector generator (tag "generate") runs only on
+             request, with -Dgroups=generate -DexcludedGroups= -->
+        <excludedGroups>generate</excludedGroups>
     </properties>
 
     <dependencies>

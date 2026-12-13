@@ -26,4 +26,14 @@ public final class SeededWrappers {
   public static KeyWrapper local(Entropy entropy) {
     return new LocalHkdfKeyWrapper(entropy);
   }
+
+  /** {@code ML-KEM-768}, drawing each encapsulation's 32 random bytes from {@code entropy}. */
+  public static KeyWrapper kem768(Entropy entropy) {
+    return new MlKemKeyWrapper.Kem768(entropy);
+  }
+
+  /** {@code ML-KEM-1024}, drawing each encapsulation's 32 random bytes from {@code entropy}. */
+  public static KeyWrapper kem1024(Entropy entropy) {
+    return new MlKemKeyWrapper.Kem1024(entropy);
+  }
 }

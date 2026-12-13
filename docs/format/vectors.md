@@ -1,0 +1,212 @@
+# Test vectors
+
+Bulla's byte format ([specification](spec.md), §6) is frozen by a set of published test
+vectors. They live in
+[`bulla-core/src/test/resources/vectors/`](https://github.com/jwcarman/bulla/tree/main/bulla-core/src/test/resources/vectors),
+one `.vec` file per vector, and are part of the format contract: any implementation of
+`headerVersion` 1 / `dataVersion` 1 must open every `open` vector to its plaintext and refuse
+every `fail` vector. The Java build runs all of them on every build (`VectorTest`), and checks
+that the committed files are exactly what the generator writes.
+
+This page describes the file format precisely enough to write a reader in any language.
+
+## File syntax
+
+- A file is UTF-8 text; in practice every byte is printable ASCII. Lines end with `\n`.
+- A line starting with `#` is a comment. Blank lines are ignored.
+- Every other line is `key = value`: split at the **first** `=`, then strip spaces from both
+  sides of the key and of the value. A value may be empty (`plaintext =`).
+- Keys match `[a-z0-9][a-z0-9.-]*` and appear at most once per file. Field order carries no
+  meaning.
+
+Value types used below:
+
+| Type | Rules |
+|---|---|
+| hex | Lowercase `0-9a-f`, an even number of digits, no separators, no `0x`. May be empty (zero bytes). |
+| text | Printable ASCII. |
+| int | Decimal. |
+| list | Comma-separated text; spaces around each comma are ignored. Absent = empty list. |
+
+## Fields
+
+### Vector
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | The vector's name; also the file name without `.vec`. |
+| `description` | text | What the vector exercises (informational). |
+| `expect` | `open` or `fail` | `open`: must open to `plaintext`. `fail`: must be refused. |
+| `reproduce` | `true` or `false` | `true`: sealing with the recorded random values ([below](#reproducible-vectors)) gives exactly the stored bytes. |
+| `plaintext` | hex | For `open`, the exact plaintext. For `fail`, the plaintext of the envelope the tampering started from (informational). |
+| `context` | hex | `ctxBytes` (§6.3) to open with, exactly as encoded. A decoder can use these bytes directly; it never needs to build them. |
+
+### The envelope
+
+Exactly one of these forms is present:
+
+| Fields | Form |
+|---|---|
+| `envelope` (hex) | An attached envelope (§6.1, form 0). |
+| `header` and `body` (hex) | A detached header (form 1) and its detached body (form 2), each a complete container including magic, version and form bytes. Open them together. |
+| `text` (text) | The text form (`bulla1.` + base64url, §6.1) of an attached envelope. Decode it strictly, then open it. |
+
+### Configuration
+
+The configuration a reader opens with. For `fail` vectors this is part of the test: several
+classes fail only because of it (a forbidden key, a wrong deployment, a key that requires
+signatures).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `deployment` | text | The deployment name used in the signature input (§9). |
+| `enc` | text | The configuration's sealing data cipher. For reproducible vectors it is the envelope's `enc`; otherwise it only makes a valid Java configuration (a decoder reads `enc` from the header). |
+| `frame-size` | int | The configuration's sealing frame size; same note as `enc`. |
+| `key.N.*` | | Configured key `N`; `N` counts from 1 with no gaps. See [Keys](#keys). |
+| `signer.N.*` | | Trusted signer `N`; `N` counts from 1. See [Signers](#signers). |
+| `seal.keys` | list | Key names (`key.N.name`) that seal, in slot order. For reproducible vectors, these are exactly the envelope's slots. |
+| `seal.signer` | text | Signer name (`signer.N.name`) that signs on seal; absent = unsigned. In an `open` vector it is present exactly when the envelope is signed, by that signer. |
+| `forbid.kids` | list | Forbidden key ids (§8). |
+| `forbid.algs` | list | Forbidden key algorithm ids. |
+| `forbid.ciphers` | list | Forbidden data cipher ids. |
+| `forbid.sids` | list | Forbidden signer ids. |
+
+`seal.keys`, `seal.signer`, `enc` and `frame-size` matter to a decoder only for reproducing a
+vector; for opening, ignore them.
+
+### Keys
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key.N.name` | text | Configuration name. |
+| `key.N.alg` | text | `LOCAL-HKDF-SHA256`, `ML-KEM-768` or `ML-KEM-1024`. |
+| `key.N.kid` | text | The configured `kid`; a slot is for this key when its `alg` and `kid` equal these bytes. |
+| `key.N.state` | `active` or `decrypt-only` | Whether the key may seal (all vectors use `active`). |
+| `key.N.signatures` | `required` or `optional` | The key's signature policy (§9): an envelope opened through this key's slot must be signed when `required`. |
+| `key.N.secret` | hex | `LOCAL-HKDF-SHA256` only: the 32-byte master key. |
+| `key.N.public-key` | hex | ML-KEM only: the raw FIPS 203 encapsulation key `ek` (1184 bytes for 768, 1568 for 1024), the bytes hashed into the KWK derivation (§7.3). |
+| `key.N.private-key` | hex | ML-KEM only: the 64-byte seed `d ‖ z` of FIPS 203 `ML-KEM.KeyGen_internal(d, z)` (the seed form of the IETF LAMPS ML-KEM private key). Expanding it must give `public-key`. |
+
+### Signers
+
+| Field | Type | Meaning |
+|---|---|---|
+| `signer.N.name` | text | Configuration name. |
+| `signer.N.sid` | text | The signer id written in the header. |
+| `signer.N.alg` | text | `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (pure ML-DSA, empty context string). |
+| `signer.N.public-key` | hex | The raw FIPS 204 public key (1312, 1952 or 2592 bytes). |
+| `signer.N.private-key` | hex | The 32-byte FIPS 204 key-generation seed `ξ`. Needed only to reproduce a signature. |
+
+## Opening a vector
+
+1. Take the envelope from `envelope`, `header` + `body`, or `text`.
+2. Configure the keys `key.N.*`, the trusted signers `signer.N.*`, the deployment and any
+   `forbid.*` lists.
+3. Open with `context` as `ctxBytes`, following the open order of §6.4: parse with limits,
+   allowlist, select a slot, recover the KWK, unwrap the DEK, verify the header MAC, check
+   `commit`, decrypt and verify the signature and apply signature policy, then the frames.
+4. For `expect = open`: the result must equal `plaintext`, and the writer must be the signer
+   named by `seal.signer` (or unsigned when it is absent).
+   For `expect = fail`: the open must be refused. The Java implementation refuses every `fail`
+   vector with the same generic `EnvelopeOpenException("envelope could not be opened")` and no
+   cause; another implementation should likewise not reveal which check failed.
+
+## Reproducible vectors
+
+Every `open` vector has `reproduce = true` and records each random value that sealing drew.
+Sealing `plaintext` under `context` with the configuration (`seal.keys`, `seal.signer`, `enc`,
+`frame-size`, `deployment`) and these values must reproduce the stored bytes exactly. No `fail`
+vector is reproducible: they are edits of sealed envelopes.
+
+| Field | Length | Used as |
+|---|---|---|
+| `dek` | 32 | The data-encryption key. |
+| `nonce-prefix` | 7 | `noncePrefix`. |
+| `sig-salt` | 32 | `sigSalt` (§9); present when signed. |
+| `sig-rnd` | 32 | The ML-DSA signing randomness `rnd` of FIPS 204 `ML-DSA.Sign_internal`; present when signed. All vectors use all zeros, which is FIPS 204's deterministic variant, so a "deterministic ML-DSA" API reproduces the signatures. |
+| `salt.N` | 32 | Slot `N`'s LOCAL `salt` field (`N` counts slots from 1 in header order). |
+| `kem-m.N` | 32 | Slot `N`'s ML-KEM encapsulation randomness `m` of FIPS 203 `ML-KEM.Encaps_internal(ek, m)`; the slot's `kemct` and shared secret follow from it. |
+
+Signature verification never needs `sig-rnd`: a reader that cannot sign deterministically can
+still open every signed vector.
+
+## The vectors
+
+### `open`
+
+| Vectors | What they cover |
+|---|---|
+| `{aes256gcm,chacha20poly1305}-{local,mlkem768,mlkem1024}-{unsigned,signed}-{attached,detached}` (24) | Every built-in `enc` × every core key algorithm × signed (ML-DSA-65, key `required`) or unsigned (key `optional`) × attached or detached. 5000 bytes in 4096-byte frames: one full frame and a final frame of 904 bytes. |
+| `empty-plaintext` | Exactly one empty final frame; signed with ML-DSA-44. |
+| `exact-multiple-of-frame-size` | 8192 bytes in 4096-byte frames: the final frame is full. |
+| `context-none` | `Context.none()`, `ctxBytes = 01 00 00`. |
+| `context-utf8-sort` | Context keys U+1F600, U+FF61, `a` and `ab`: sorted by unsigned UTF-8 bytes (U+FF61 before U+1F600, unlike UTF-16 order), a prefix before its extension. |
+| `two-slot-local-mlkem768` | One DEK wrapped by two slots, LOCAL then ML-KEM-768; signed with ML-DSA-87. |
+
+### `fail`
+
+One vector per tamper class of §14. Unless noted, the edit keeps the stored header MAC, as an
+attacker without the DEK would. Cases marked *forged* are built by a reader who knows the LOCAL
+key: every slot tag and the header MAC are valid, so only the named check can refuse them.
+
+| Vector | Class |
+|---|---|
+| `tamper-header-frame-size` | Header byte: `frameSize` 4096 → 4097. |
+| `tamper-header-nonce-prefix` | Header byte: one bit of `noncePrefix`. |
+| `tamper-header-kid` | Header byte: the second slot's `kid` (the first slot still unwraps). |
+| `tamper-header-field` | Header byte: one bit of the second slot's `kemct`. |
+| `tamper-header-present` | Header byte: `present` 1 → 0 (no longer parses). |
+| `tamper-frame-reorder` | Frames 0 and 1 swapped. |
+| `tamper-frame-drop` | Frame 0 dropped. |
+| `tamper-frame-duplicate` | Frame 0 repeated. |
+| `tamper-frame-truncate` | Final frame removed. |
+| `tamper-frame-bit-flip` | One bit of a frame's ciphertext. |
+| `tamper-frame-trailing-bytes` | One byte after the final frame. |
+| `tamper-frame-zero-frames` | Empty body. |
+| `tamper-frame-short-tail` | Final frame cut to 10 bytes (shorter than a tag). |
+| `tamper-frame-empty-final-after-frame-0` | *Forged* frames: two full non-final frames, then an empty final frame 2. |
+| `tamper-wrong-context` | Opened with another context. |
+| `tamper-detached-splice` | Detached header with another envelope's body. |
+| `tamper-detached-body-data-version` | Detached body's `dataVersion` 1 → 2. |
+| `tamper-text-form-non-canonical` | Text form whose last character has a non-zero padding bit. |
+| `tamper-unconfigured-kid` | The configured key has a different `kid`. |
+| `tamper-forbidden-key` | The envelope's `kid` is forbidden. |
+| `tamper-forbidden-alg` | The envelope's key algorithm is forbidden. |
+| `tamper-forbidden-cipher` | The envelope's `enc` is forbidden. |
+| `tamper-forbidden-signer` | The envelope's `sid` is forbidden. |
+| `tamper-unsigned-under-required` | Unsigned envelope, key requires signatures. |
+| `tamper-signature-stripped` | Signature section removed, key `optional`. |
+| `tamper-signature-added` | Another envelope's signature section added to an unsigned one, key `optional`. |
+| `tamper-signature-swapped` | Signature section replaced by another envelope's, key `optional`. |
+| `tamper-signature-other-deployment` | Sealed in deployment `other`, opened in `test`: the MAC verifies, the signature does not. |
+| `tamper-edited-sig-alg` | `sigAlg` ML-DSA-65 → ML-DSA-44. |
+| `tamper-edited-sid` | `sid` edited. |
+| `tamper-edited-key-version` | Slot `keyVersion` absent → `1`. |
+| `tamper-slot-added` | A slot for an unconfigured key appended. |
+| `tamper-slot-removed` | Second slot removed. |
+| `tamper-slot-reordered` | Slots swapped. |
+| `tamper-slot-duplicated` | A slot repeated (same `alg`, `kid`). |
+| `tamper-slot-count-zero` | `slotCount` 0. |
+| `tamper-slot-count-nine` | `slotCount` 9. |
+| `tamper-garbage-slot-configured-key` | The configured key's slot with a garbage `ek`. |
+| `tamper-slot-from-other-envelope` | A valid slot for the same key copied from another envelope. |
+| `tamper-commitment-two-headers-one-body` | *Forged* header under another DEK over this body and its `commit`: only the commitment check refuses it. |
+| `tamper-local-salt-33-bytes` | *Forged* LOCAL `salt` of 33 bytes (`salt ‖ 00`, which HKDF maps to the same KWK). |
+| `tamper-fields-unsorted` | *Forged* slot fields `salt`, `aaa` (not sorted). |
+| `tamper-fields-duplicate` | *Forged* slot field `salt` twice. |
+| `tamper-fields-unknown` | *Forged* slot fields `extra`, `salt` (unknown field). |
+
+In `fail` vectors, signer private keys and `seal.*` settings are present only so the Java test
+can build a valid configuration; a decoder can ignore them.
+
+## Regenerating
+
+The vectors are generated, never edited by hand. Every random input is derived from the
+vector's name and every key from a fixed seed, so generation is deterministic:
+
+```shell
+./mvnw -pl bulla-core test -Dgroups=generate -DexcludedGroups=
+```
+
+The `generate` tag is excluded from normal builds. Regenerating must produce no diff unless
+the vector set itself changed; a change to an existing `open` vector's bytes is a format change.

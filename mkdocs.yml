@@ -114,6 +114,7 @@ plugins:
           - operations.md: rewrap, re-context, reencrypt, resign, attest, migrate
           - security.md: the security model, guarantees and accepted limits
           - format/spec.md: the design and byte-format specification
+          - format/vectors.md: the published test vectors and their file format
           - faq.md: common questions
 
 nav:
@@ -137,6 +138,7 @@ nav:
   - Security:
       - Security Model and Limits: security.md
       - Format Specification: format/spec.md
+      - Test Vectors: format/vectors.md
   - FAQ: faq.md
   - Reference:
       - Changelog: https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md
