@@ -12,11 +12,11 @@ correct when written; search for the name if the code has moved.
 
 Release blockers, and anything that is costly to change once 0.1.0 is out.
 
-- [ ] Watch the first run of the release workflow; it has never run (`.github/workflows/maven-publish.yml`). Task 23b concerns
+- [x] Watch the first run of the release workflow: 0.1.0 published 2026-12-13. Central has all 7 artifacts and no example module; the GitHub release has 27 files (jars, `.asc` signatures, provenance), and `gh attestation verify` passes.
 
 ## Decisions for James
 
-- [ ] Approve cutting 0.1.0. Conversation
+- [x] Approve cutting 0.1.0: James, 2026-12-13.
 - [x] AWS multi-Region live test: passed 2026-12-13 against a real us-east-2 primary and us-west-2 replica (3 tests, 0 skipped). Keys scheduled for deletion.
 - [ ] Schedule deletion of the test KMS key `mrk-20ed727b…` in us-east-2. Task 25 live run
 - [x] `-Xlint:all,-processing` stays for the autoconfigure main compile: the Spring Boot annotation processors are worth it. James, 2026-12-13.
