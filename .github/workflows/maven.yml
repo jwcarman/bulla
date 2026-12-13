@@ -1,0 +1,52 @@
+name: CI with Maven
+
+on:
+  # Keeps the SonarCloud token alive. A token is "never expires, if used", so a project that goes
+  # quiet for a month loses it and every build after that fails on a credential nobody revoked.
+  # Twice a month leaves plenty of margin against that.
+  schedule:
+    - cron: '0 9 1,15 * *'
+  push:
+    branches: [ "main" ]
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Set up JDK 25
+      uses: actions/setup-java@v6
+      with:
+        java-version: '25'
+        distribution: 'liberica'
+        cache: maven
+
+    - name: Build with Maven
+      run: mvn -Pci -B verify
+
+    # Fork and Dependabot pull requests receive no secrets; skip the analysis rather than fail.
+    # The token is scoped to the two steps that need it, not the whole job.
+    - name: Check for the SonarCloud token
+      id: sonar
+      env:
+        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      run: echo "available=${SONAR_TOKEN:+true}" >> "$GITHUB_OUTPUT"
+
+    - name: Analyze with SonarCloud
+      if: steps.sonar.outputs.available == 'true'
+      env:
+        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      run: mvn -Pci -B sonar:sonar
