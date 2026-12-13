@@ -82,7 +82,7 @@ jobs:
       - name: Build the aggregated Javadoc
         working-directory: source
         run: |
-          mvn -B -q versions:set -DnewVersion="$RELEASE_TAG" -DprocessAllModules=true
+          mvn -B -q versions:set -DnewVersion="$RELEASE_TAG"
           mvn -B -DskipTests compile javadoc:aggregate
           APIDOCS=$(find . -type d -name apidocs -path '*/target/*' | head -1)
           test -n "$APIDOCS" || { echo "no apidocs directory produced"; exit 1; }
