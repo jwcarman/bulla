@@ -15,7 +15,10 @@
  */
 package org.jwcarman.bulla.internal.sig;
 
+import java.nio.ByteBuffer;
 import java.security.MessageDigest;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -31,7 +34,9 @@ public final class BodyHash {
   /** The length of a body hash in bytes. */
   public static final int LENGTH = 32;
 
-  private final MessageDigest digest;
+  // The digest stays confined to this hash: only these two views of it are kept.
+  private final Consumer<ByteBuffer> feed;
+  private final Supplier<byte[]> finish;
 
   /**
    * Starts a hash with the label fed in.
@@ -39,18 +44,20 @@ public final class BodyHash {
    * @throws BullaConfigurationException if no provider offers SHA-256
    */
   public BodyHash() {
-    this.digest = Sha256.newDigest();
+    MessageDigest digest = Sha256.newDigest();
     digest.update(Labels.label("sig1/body"));
+    this.feed = digest::update;
+    this.finish = digest::digest;
   }
 
   /** Feeds frame bytes, as stored. */
   public void update(byte[] bytes, int offset, int length) {
-    digest.update(bytes, offset, length);
+    feed.accept(ByteBuffer.wrap(bytes, offset, length));
   }
 
   /** Returns the hash of everything fed; the hash starts over afterwards, without the label. */
   public byte[] digest() {
-    return digest.digest();
+    return finish.get();
   }
 
   /** Returns the body hash of {@code frames}, all of a body's frames as stored. */
