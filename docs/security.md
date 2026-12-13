@@ -65,10 +65,13 @@ envelope.
 `toString`, logs or exception messages. A `KeyUnusableException` carries the key service's
 own exception as its cause; what that says is up to the key service.
 
-**Fixed primitives in the key layer.** HKDF-SHA256, HMAC-SHA256, SHA-256 and AES-256-GCM
-(for wrapping data keys) are fixed by the format version and are not configurable. Only the
-data cipher, the key-wrapping algorithm and the signature scheme are chosen by
-configuration; a different key-layer primitive would be a new format version.
+**Each algorithm id names its whole suite.** A slot's algorithm id names the key layer's
+suite, its KDF and hash included; the data cipher id names the data layer's, including the
+hash used for every derivation from the data key, the header MAC and the signature's body
+hash (SHA-256 for every built-in). Only the framing and the labels are fixed per format
+version. Configuration chooses only ids (the data cipher, each key's algorithm, each
+signer's scheme), never a hash or KDF on its own, so a stronger suite is a new id, not a new
+format version.
 
 **No automation launders data.** The library never signs or attests data it has not
 authenticated, header and body. A rewrap authenticates the header and carries an existing

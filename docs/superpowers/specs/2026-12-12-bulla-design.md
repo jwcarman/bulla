@@ -134,12 +134,12 @@ backend (KeyWrapper)                          core
 --------------------                          ----
 protects/derives KWK  ──KWK──▶  wrapKey ‖ wrapNonce = HKDF(KWK, label(key1/wrap) ‖ SHA-256(slotId))
   (one per slot)                ek      = AES-256-GCM(wrapKey, wrapNonce, DEK, slotAAD)
-                                hdrMac  = HMAC(HKDF(DEK, label(key1/header)),
-                                               whole header ‖ context)
-                                encKey  = HKDF(DEK, label(data1/enc)    ‖ enc)
-                                commit  = HKDF(DEK, label(data1/commit) ‖ enc)
+                                hdrMac  = HMAC-H(HKDF-H(DEK, label(key1/header)),
+                                                 whole header ‖ context)
+                                encKey  = HKDF-H(DEK, label(data1/enc)    ‖ enc)
+                                commit  = HKDF-H(DEK, label(data1/commit) ‖ enc)
                                 frames  = STREAM(encKey, noncePrefix, dataAAD)
-                                bodyHash = SHA-256(label(sig1/body) ‖ every frame as stored)
+                                bodyHash = H(label(sig1/body) ‖ every frame as stored)
                                 sig     = Sign(signer, sigInput)   (optional, §9; sigInput ends in bodyHash)
                                 encSig  = AES-256-GCM(sigKey, sigNonce, sigPlain)  (sign-then-encrypt;
                                           the trailer after the final frame)
@@ -187,6 +187,11 @@ Invariants (enforced by the API, tested):
 8. **Key-layer changes never touch the data layer.** The data layer has its own version
    (`dataVersion`); only it appears in `dataAAD` and the data derivations. Header layout
    and key-layer changes bump `headerVersion` and never require re-encryption.
+9. **Each layer's algorithm id names its whole suite.** A slot's `alg` names the key
+   layer's suite, its KDF and hash included (§7.3); the data cipher id `enc` names the data
+   layer's, including the hash H used for every derivation from the DEK, the header MAC and
+   the body hash (§6.4, §6.6). Only the framing and the labels are fixed per format version,
+   so a stronger suite (say SHA-384, for CNSA 2.0) is a new id, not a new format version.
 
 ## 6. Byte format (normative)
 
@@ -248,7 +253,7 @@ data section
   enc            str8            data cipher id (§6.6), e.g. "AES-256-GCM"
   frameSize      u32             in [4096, 4194304]; Bulla seals with 65536
   noncePrefix    7 bytes         random per value
-  commit         32 bytes
+  commit         |H| bytes       |H| = the output length of the suite's hash (§6.4): 32 for SHA-256
 key section
   slotCount      u8              1..8
   slot (repeated; no two slots with the same (alg, kid)):
@@ -267,7 +272,7 @@ signature section
          encSigLength u16      length of encSig, the trailer after the final frame (§6.1, §9):
                                2 + maxSignatureLength + 16 for the configured scheme
 header MAC
-  hdrMac         32 bytes        §6.4; always the last 32 bytes of the header
+  hdrMac         |H| bytes       §6.4; always the last |H| bytes of the header
 ```
 
 - **Multiple slots** are a common pattern (LUKS key slots, CMS `RecipientInfos`, OpenPGP
@@ -297,7 +302,9 @@ header MAC
   `encSigLength` ≤ 65535, the `u16` maximum, so a scheme's `maxSignatureLength` is at most
   65517 bytes (2 + 65517 + 16 = 65535; room for SLH-DSA, whose largest signature is 49,856
   bytes; JDK 25 does not yet provide it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
-  `sigAlg` parses, and is refused (generically) by policy on open.
+  `sigAlg` parses, and is refused (generically) by policy on open. `enc` is read before
+  `commit`, and the hash it names (§6.6) gives the length of `commit` and `hdrMac`, so the
+  parser needs no registry for that either.
 - Decoders refuse invalid UTF-8, and non-ASCII bytes in identifiers (`enc`, `alg`, field
   names, `sigAlg`). Comparisons are bytewise and case-sensitive.
 
@@ -321,22 +328,28 @@ entry    = str16(key) ‖ str16(value)
 - Technique lifted from the demo's `Envelope.encryptionContext` (version byte, every value
   length-prefixed); the sorting rule is new.
 
-### 6.4 Derivations (HKDF-SHA256; no salt unless stated)
+### 6.4 Derivations (no salt unless stated)
+
+H is the data cipher suite's hash, named by `enc` (§6.6): SHA-256 for every id but those
+ending in `-SHA384`, which are SHA-384. `HKDF-H` and `HMAC-H` are HKDF (RFC 5869) and HMAC
+over H, and |H| is its output length. The key layer's `wrapKey` and `bindHash` are not
+data-layer values: every slot suite of `headerVersion` 1 uses HKDF-SHA256 and SHA-256 for
+them (§7.3).
 
 ```
-encKey    = HKDF(DEK, info = label(data1/enc)    ‖ str8(enc), L = keyLength(enc))
-commit    = HKDF(DEK, info = label(data1/commit) ‖ str8(enc), L = 32)
+encKey    = HKDF-H(DEK, info = label(data1/enc)    ‖ str8(enc), L = keyLength(enc))
+commit    = HKDF-H(DEK, info = label(data1/commit) ‖ str8(enc), L = |H|)
 dataAAD   = label(data1/frame) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit
 dataSection = u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit   (as stored)
 slotId    = label(key1/slot) ‖ u8 headerVersion ‖ dataSection ‖ str8(alg) ‖ str16(kid)
 fieldBytes = u8 fieldCount ‖ (str8(name) ‖ bytes16(value))*        (as stored)
 slotAAD   = slotId ‖ str8(keyVersion) ‖ fieldBytes
-wrapKey ‖ wrapNonce = HKDF(KWK, no salt, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)
+wrapKey ‖ wrapNonce = HKDF-SHA256(KWK, no salt, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)
                       (wrapKey = first 32 bytes, wrapNonce = last 12 bytes)
 ek        = AES-256-GCM(wrapKey, nonce = wrapNonce, plaintext = DEK, aad = slotAAD)
 bindHash  = SHA-256(label(key1/bind) ‖ slotId)          (sent to backends, §7.2)
-hdrKey    = HKDF(DEK, info = label(key1/header), L = 32)
-hdrMac    = HMAC-SHA256(hdrKey, label(key1/header) ‖ u8 headerVersion
+hdrKey    = HKDF-H(DEK, info = label(key1/header), L = |H|)
+hdrMac    = HMAC-H(hdrKey, label(key1/header) ‖ u8 headerVersion
                         ‖ headerBytesBeforeMac ‖ bytes16(ctxBytes))
 ```
 
@@ -352,7 +365,9 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   depend on the data cipher registry: forbidding the data cipher `AES-256-GCM` changes
   neither `ek` nor `encSig` (the signature box is AES-256-GCM too, §9).
 - `encKey` is as long as the data cipher's key (32 bytes for both built-ins). Its `info`
-  contains `enc`, so keys for different cipher ids are independent.
+  contains `enc`, so keys for different cipher ids are independent. Changing `enc` changes
+  H as well as the `info`, so a swapped `enc` fails the header MAC (or `commit`) like any
+  other edit.
 - `commit` in `dataAAD` is redundant with the commitment check but harmless; kept so frames
   are self-contained.
 - HKDF without salt is used only on uniform inputs: the DEK, the KWK and the ML-KEM shared
@@ -426,7 +441,9 @@ tag, the AAD, the first nonce byte or the last nonce byte must each make `open` 
 authentication. A failure, or any exception, refuses the configuration.
 
 **An id permanently fixes the algorithm, its parameter set and all of its lengths**; it is
-never reused. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
+never reused. A data cipher id also names the data layer's hash H (§6.4): an id ending in
+`-SHA384` is a SHA-384 suite (48-byte `commit` and `hdrMac`), any other id a SHA-256 suite
+(32 bytes). The hash is never configured or negotiated apart from the id. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
 ciphers and signature schemes, and an id differing only by case from another is refused.
 An add-on may not use a built-in id. Reserved:
 
@@ -669,7 +686,7 @@ bulla:
 - **Startup validation:** every algorithm present in the runtime's security providers,
   checked by lookup only (`getInstance`, no key material, no I/O), each once and before
   anything uses it: the format's own (HKDF-SHA256 `KDF`, `HmacSHA256`, SHA-256 and the key
-  layer's AES-256-GCM), every enabled, non-forbidden data cipher, every configured key's
+  layer's AES-256-GCM), every enabled, non-forbidden data cipher and its suite's hash H, every configured key's
   alg and every configured signer's scheme, the last three through the SPIs'
   `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its
   own, and the default accepts); a missing one is a `BullaConfigurationException` naming
@@ -737,7 +754,7 @@ an empty context string; other schemes plug in through the `SignatureScheme` SPI
 `maxSignatureLength` must be at most 65517 so `encSigLength` fits a `u16`):
 
 ```
-bodyHash = SHA-256(label(sig1/body) ‖ frame_0 ‖ frame_1 ‖ … ‖ frame_last)
+bodyHash = H(label(sig1/body) ‖ frame_0 ‖ frame_1 ‖ … ‖ frame_last)     (H: §6.4)
            (each frame exactly as stored: ciphertext ‖ tag, in order)
 sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
          ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)
@@ -750,7 +767,7 @@ sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
 - `commit`, `noncePrefix` and the ciphertext together fix the plaintext. `frameSize` is
   signed and the exact body bytes are hashed, so the frame count and every frame boundary are
   fixed without fields of their own.
-- The hash is plain SHA-256: a key derived from the DEK adds nothing against a DEK holder;
+- The hash is the plain suite hash H: a key derived from the DEK adds nothing against a DEK holder;
   what is needed is second-preimage resistance.
 - The key slots are not signed, so `rewrap` keeps the signature valid.
 
@@ -760,7 +777,7 @@ a stored envelope and the signer's public key (which is not secret) could test g
 the context offline, one verification per guess.
 
 ```
-sigKey ‖ sigNonce = HKDF(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)
+sigKey ‖ sigNonce = HKDF-H(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)
                     (sigKey = first 32 bytes, sigNonce = last 12 bytes)
 sigPlain = u16 sigLength ‖ sig ‖ zero padding up to maxSignatureLength
            (2 + maxSignatureLength bytes)

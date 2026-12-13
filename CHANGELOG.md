@@ -24,6 +24,12 @@ releases until 1.0. The design and the code have not been independently audited.
   `KeyConfig.local`, `KeyConfig.mlKem` and `KeyConfig.mlKemWriterOnly` build the common keys
   in one line (`withState`, `withSignatures` adjust them), and `KeyAlgs` holds the key
   algorithm ids beside `Ciphers` and `SignatureSchemes`.
+- **Suites named by id:** each layer's algorithm id names its whole suite. A data cipher id
+  also names the data layer's hash, used for every derivation from the data key, the header
+  MAC and the signature's body hash, and sets the length of the header's `commit` and
+  `hdrMac`: an id ending in `-SHA384` is a SHA-384 suite (48-byte fields), any other a
+  SHA-256 suite (32-byte fields). The built-ins are SHA-256 suites; SHA-384 suites, which
+  CNSA 2.0 needs, are planned for 0.2.0 and need no new format version.
 - **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024, including writer-only
   keys.
 - **Writer signatures:** ML-DSA-44/65/87 over the header and every frame of the body,

@@ -73,6 +73,10 @@ so it would cap every envelope sealed to it at category 1, beside 256-bit data c
 (AES-256-GCM, ChaCha20-Poly1305). `ML-KEM-768` is category 3, the default choice.
 `ML-KEM-1024` is category 5, which matches the 256-bit ciphers.
 
+CNSA 2.0 needs more than ML-KEM-1024: it also needs ML-DSA-87 signatures and a data cipher
+suite whose hash is SHA-384 or stronger. The built-in data ciphers use SHA-256, and SHA-384
+data suites are planned for 0.2.0; until then Bulla is not a CNSA 2.0 configuration.
+
 ## Signatures are required by default
 
 Anyone holding the public key can seal an envelope that opens as genuine, so ML-KEM keys
