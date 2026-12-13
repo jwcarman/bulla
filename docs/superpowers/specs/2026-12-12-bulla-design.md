@@ -139,7 +139,7 @@ protects/derives KWK  ──KWK──▶  wrapKey ‖ wrapNonce = HKDF(KWK, labe
                                 commit  = HKDF(DEK, label(data1/commit) ‖ enc)
                                 frames  = STREAM(encKey, noncePrefix, dataAAD)
                                 bodyHash = SHA-256(label(sig1/body) ‖ every frame as stored)
-                                sig     = Sign(signer, sigInput ‖ bodyHash)   (optional, §9)
+                                sig     = Sign(signer, sigInput)   (optional, §9; sigInput ends in bodyHash)
                                 encSig  = AES-256-GCM(sigKey, sigNonce, sigPlain)  (sign-then-encrypt;
                                           the trailer after the final frame)
 ```
@@ -175,7 +175,8 @@ Invariants (enforced by the API, tested):
    and an envelope with no usable slot, or (outside `attest`/`migrate`, §9) one signed by a
    signer that is not configured, is forbidden, or whose configured scheme is not the
    header's `sigAlg` or does not give the header's `encSigLength`, is refused before any
-   backend call. The signature itself is verified only after the last frame (§6.4). Backends are always called with
+   backend call. (`attest` and `migrate` drop such a retired signer's signature unread, §9;
+   a signer that passes the allowlist is verified there too.) The signature itself is verified only after the last frame (§6.4). Backends are always called with
    the *configured* key identifier, never the header's text (§8).
 7. **Decisions use recovered values, never header values.** Stale status, `Opened`'s
    reported key and key version, and any automation use what was authenticated on open
@@ -378,9 +379,9 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   forbidden; and, if a signature is present, its `sid` is a configured, non-forbidden signer
   whose configured `alg` equals `sigAlg` and is not forbidden, and `encSigLength` is exactly
   that scheme's `2 + maxSignatureLength + 16` (§9). The signer part does not
-  apply to the attest-open of `attest` and `migrate` (§9), which skip signature policy
-  because replacing such a signature is their purpose; they still apply the rest of the
-  allowlist. Signature *policy* (an
+  refuse the attest-open of `attest` and `migrate` (§9): an unknown or forbidden signer is a
+  retired one, and replacing its signature is their purpose; they still apply the rest of the
+  allowlist, and verify a signature from a signer that does pass it. Signature *policy* (an
   unsigned envelope under a key that requires signatures) depends on the slot that opened;
   an unsigned envelope under such a key is refused right after `commit`, before any frame.
   Before `recoverKwk`, the selected slot's fields are checked against its `alg`'s exact
@@ -856,17 +857,29 @@ the rest (local and KMS).
   re-sign the attacker's forgeries too).
 - Signer compromise: forbid the signer (its envelopes stop opening), then `attest` the
   envelopes whose provenance is re-established out of band.
-- `attest(env, ctx, reason)` signs a previously unsigned (or forbidden-signer) envelope. It
+- `attest(env, ctx, reason)` signs a previously unsigned (or retired-signer) envelope. It
   asserts provenance established out of band. It runs an **attest-open**: every check of a
   normal open (cipher and key allowlist, unwrap, header MAC, commitment, every frame)
-  *except* the signer allowlist and signature policy, which are the thing being replaced: an
-  unknown or forbidden signer does not stop an attest-open (inv. 6). The frames are the body
-  minus the old trailer (by the header's `encSigLength`); they are kept byte for byte, and
-  the new signature covers them. It logs signer, `sid`, reason and a header digest (never
-  content or context).
+  *except* signature policy, which is the thing being replaced. The existing signature is
+  treated by who signed it:
+  - **A signer configured here and not forbidden (nor its `sigAlg`):** the signature is
+    verified over the body as it stands, exactly as an open would, before it is replaced. A
+    body that fails (for example one a reader re-bodied under the writer's header) is refused
+    with the generic open failure, so `attest` never launders a forgery under a trusted
+    writer.
+  - **A signer that is unknown here or forbidden (a retired signer):** the old trailer is
+    dropped unread (an unknown or forbidden signer does not stop an attest-open, inv. 6).
+    This is the signer-compromise recovery path, and it means the operator **vouches for such
+    envelopes unchecked**: nothing proves the body is what that signer signed.
+  - **No signature:** the envelope is signed as it is.
+
+  The frames are the body minus the old trailer (by the header's `encSigLength`); they are
+  kept byte for byte, and the new signature covers them. It logs signer, `sid`, reason and a
+  header digest (never content or context).
 - `migrate(env, ctx, targetKey, reason)` is `attest` plus `rewrap` in one step, for moving
   unsigned legacy data onto a key that requires signatures (the main post-quantum
-  migration). It may be run in bulk, but only by an operator-invoked tool that records the
+  migration). It treats an existing signature exactly as `attest` does: verified when its
+  signer is configured and allowed, dropped unread (vouched for unchecked) when it is not. It may be run in bulk, but only by an operator-invoked tool that records the
   reason; it is never invoked by library automation (stale handling on read, add-on
   modules' implicit paths).
 
@@ -915,8 +928,8 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
   detached multi-GB body is never read to change keys; the body, and the signature over it,
   are checked on every open. `rewrap(…, Verify.BODY)` also reads and authenticates the body
   and verifies the signature, for migrations that want proof before retiring a key.
-  `resign`, the re-context of a signed envelope, `reencrypt` and `attest` always read the
-  whole body.
+  `resign`, the re-context of a signed envelope, `reencrypt`, `attest` and `migrate` always read
+  the whole body.
 - **Streaming caveat:** `opening()` releases plaintext frame by frame; truncation, and in a
   signed envelope the writer signature, are only checked at the end. The final frame and the
   end of the stream are released only after both pass. Callers must not act on partial

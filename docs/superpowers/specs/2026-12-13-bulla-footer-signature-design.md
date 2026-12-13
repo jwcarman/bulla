@@ -127,8 +127,15 @@ already covers this. One-shot `open` and `openVerified` are unaffected.
   This launders nothing, because the signature is carried, not recreated.
 - **`resign`** and **`recontext`**: they read the body, verify the old signature over the
   real `bodyHash`, and then re-sign. A forged body is refused.
-- **`attest`**, **`migrate`** and **`reencrypt`**: they already open the envelope fully. They
-  now also refuse a body that fails the signature, where one is present and checked.
+- **`reencrypt`**: it already opens the envelope fully, and now also refuses a body that fails
+  the signature.
+- **`attest`** and **`migrate`** (owner ruling after the Task 29 review): before they replace an
+  existing signature they verify it over the real body, when its signer (`sid`) is configured
+  and neither the signer nor its algorithm is forbidden. A body that fails, such as a reader's
+  re-bodied forgery under a trusted writer's header, is refused with the generic failure, so
+  neither launders it. A signature from a signer that is unknown here or forbidden (a retired
+  signer, the signer-compromise recovery path) is dropped unread, as before: the operator
+  vouches for those envelopes unchecked. An unsigned envelope is signed as it is.
 
 ## Tests (each must fail on today's code where that applies)
 
