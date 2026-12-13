@@ -51,19 +51,15 @@ public record Header(
 
   @Override
   public boolean equals(Object other) {
-    return other
-            instanceof
-            Header(
-                var otherVersion,
-                var otherData,
-                var otherSlots,
-                var otherSignature,
-                var otherMac)
-        && headerVersion == otherVersion
-        && data.equals(otherData)
-        && slots.equals(otherSlots)
-        && signature.equals(otherSignature)
-        && Arrays.equals(hdrMac, otherMac);
+    return other instanceof Header that && sameAs(that);
+  }
+
+  private boolean sameAs(Header that) {
+    return headerVersion == that.headerVersion
+        && data.equals(that.data)
+        && slots.equals(that.slots)
+        && signature.equals(that.signature)
+        && Arrays.equals(hdrMac, that.hdrMac);
   }
 
   @Override

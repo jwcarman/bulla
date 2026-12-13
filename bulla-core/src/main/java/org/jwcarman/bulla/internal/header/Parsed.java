@@ -42,19 +42,15 @@ public record Parsed(
 
   @Override
   public boolean equals(Object other) {
-    return other
-            instanceof
-            Parsed(
-                var otherForm,
-                var otherHeader,
-                var otherDataVersion,
-                var otherHeaderBytes,
-                var otherBodyOffset)
-        && form == otherForm
-        && Objects.equals(header, otherHeader)
-        && dataVersion == otherDataVersion
-        && Arrays.equals(headerBytes, otherHeaderBytes)
-        && bodyOffset == otherBodyOffset;
+    return other instanceof Parsed that && sameAs(that);
+  }
+
+  private boolean sameAs(Parsed that) {
+    return form == that.form
+        && Objects.equals(header, that.header)
+        && dataVersion == that.dataVersion
+        && Arrays.equals(headerBytes, that.headerBytes)
+        && bodyOffset == that.bodyOffset;
   }
 
   @Override

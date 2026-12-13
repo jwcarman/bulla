@@ -61,19 +61,15 @@ public record FrameParams(
 
   @Override
   public boolean equals(Object o) {
-    return o
-            instanceof
-            FrameParams(
-                var otherCipher,
-                var otherKey,
-                var otherPrefix,
-                var otherFrameSize,
-                var otherAad)
-        && cipher == otherCipher
-        && frameSize == otherFrameSize
-        && ConstantTime.equals(encKey, otherKey)
-        && Arrays.equals(noncePrefix, otherPrefix)
-        && Arrays.equals(dataAAD, otherAad);
+    return o instanceof FrameParams that && sameAs(that);
+  }
+
+  private boolean sameAs(FrameParams that) {
+    return cipher == that.cipher
+        && frameSize == that.frameSize
+        && ConstantTime.equals(encKey, that.encKey)
+        && Arrays.equals(noncePrefix, that.noncePrefix)
+        && Arrays.equals(dataAAD, that.dataAAD);
   }
 
   @Override
