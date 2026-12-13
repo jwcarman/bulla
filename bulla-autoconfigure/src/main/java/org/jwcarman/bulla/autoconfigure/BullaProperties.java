@@ -158,7 +158,8 @@ public record BullaProperties(
    *     OPENBAO-TRANSIT or an add-on's id. The module that provides it must be present.
    * @param kid The key id stored in every envelope this key seals. Required, explicit and
    *     permanent: never change it.
-   * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale).
+   * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale in a
+   *     sealing configuration).
    * @param signatures required or optional: whether envelopes opened by this key must be signed.
    *     Defaults to required for ML-KEM keys (and any wrapper that seals with a public key) and
    *     optional for the rest.

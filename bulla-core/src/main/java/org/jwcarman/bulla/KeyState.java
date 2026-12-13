@@ -19,6 +19,9 @@ package org.jwcarman.bulla;
 public enum KeyState {
   /** The key opens envelopes and may be listed as a sealing key. */
   ACTIVE,
-  /** The key opens envelopes but never seals; data under it is always reported stale. */
+  /**
+   * The key opens envelopes but never seals; data under it is always reported stale in a sealing
+   * configuration.
+   */
   DECRYPT_ONLY
 }

@@ -9,7 +9,7 @@ natural choice for:
 - **post-quantum migration** of data that must stay confidential for decades,
 - **writer-only services** that seal data they never need to read (configure only the
   public key),
-- **offline disaster-recovery keys** whose private key is kept off every server.
+- **offline disaster-recovery keys** whose private key is kept off every server,
 - **read-only services** that open data a separate writer sealed and signed (configure the
   private key and run [open-only](#reading-without-sealing)).
 

@@ -149,7 +149,8 @@ Least privilege, on the key ARNs this service calls (its `call-as` keys):
 | `kms:DescribeKey` | only if `call-as` is an alias (resolved at startup) |
 
 Bulla never uses `kms:Encrypt` or `kms:ReEncrypt*`; don't grant them. A writer-only service
-needs only `GenerateDataKey`; a read-only service only `Decrypt`.
+needs only `GenerateDataKey`; a read-only service (run
+[open-only](../configuration.md#open-only-services)) only `Decrypt`.
 
 ```json
 {

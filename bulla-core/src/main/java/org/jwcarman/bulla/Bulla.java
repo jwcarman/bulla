@@ -27,6 +27,10 @@ import org.jwcarman.bulla.internal.engine.Policy;
 /**
  * Envelope encryption under a configured policy. Create one with {@link #builder()}; an instance is
  * immutable and safe to share between threads.
+ *
+ * <p>An instance built {@linkplain BullaBuilder#openOnly() open-only} opens envelopes and never
+ * produces one: every seal and maintenance operation throws {@link IllegalStateException}, and so
+ * does {@link Opened#staleness()} on what it opens.
  */
 public final class Bulla {
 
@@ -62,6 +66,7 @@ public final class Bulla {
    * @return the envelope
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
    * @throws KeyUnusableException if a sealing key cannot be used
+   * @throws IllegalStateException if this instance is open-only
    */
   public byte[] seal(byte[] plaintext, Context ctx) {
     Objects.requireNonNull(plaintext, "plaintext");
@@ -98,6 +103,7 @@ public final class Bulla {
    * @return the detached header and body
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
    * @throws KeyUnusableException if a sealing key cannot be used
+   * @throws IllegalStateException if this instance is open-only
    */
   public Detached sealDetached(byte[] plaintext, Context ctx) {
     Objects.requireNonNull(plaintext, "plaintext");
@@ -127,6 +133,7 @@ public final class Bulla {
    * @return the stream to write the value to
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
    * @throws KeyUnusableException if a sealing key cannot be used
+   * @throws IllegalStateException if this instance is open-only
    */
   public OutputStream sealing(OutputStream target, Context ctx) {
     Objects.requireNonNull(target, "target");
@@ -145,6 +152,7 @@ public final class Bulla {
    * @return the header and the body stream
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
    * @throws KeyUnusableException if a sealing key cannot be used
+   * @throws IllegalStateException if this instance is open-only
    */
   public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx) {
     Objects.requireNonNull(bodyTarget, "bodyTarget");
@@ -271,8 +279,8 @@ public final class Bulla {
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException if the envelope is unsigned and a sealing key requires
-   *     signatures, or the result would have more than 8 slots
+   * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned and a
+   *     sealing key requires signatures, or the result would have more than 8 slots
    */
   public byte[] rewrap(byte[] envelope, Context ctx) {
     return rewrap(envelope, ctx, Set.of());
@@ -299,8 +307,9 @@ public final class Bulla {
    *     wrong context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException if the envelope is unsigned and a sealing key requires signatures
-   *     (use attest or migrate), or the result would have more than 8 slots
+   * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned and a
+   *     sealing key requires signatures (use attest or migrate), or the result would have more than
+   *     8 slots
    */
   public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -319,7 +328,8 @@ public final class Bulla {
    * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
+   *     open-only instance
    */
   public byte[] rewrapHeader(byte[] header, Context ctx) {
     return rewrapHeader(header, ctx, Set.of());
@@ -335,7 +345,8 @@ public final class Bulla {
    * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
+   *     open-only instance
    */
   public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
     Objects.requireNonNull(header, HEADER);
@@ -359,7 +370,8 @@ public final class Bulla {
    *     does not belong to the header
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
+   *     open-only instance
    * @throws UncheckedIOException if reading the body fails
    */
   public byte[] rewrapHeader(
@@ -388,7 +400,8 @@ public final class Bulla {
    *     {@code oldCtx}; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
-   * @throws IllegalStateException if the envelope is signed and no seal signer is configured
+   * @throws IllegalStateException if this instance is open-only; if the envelope is signed and no
+   *     seal signer is configured
    */
   public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -408,7 +421,8 @@ public final class Bulla {
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #reencrypt(byte[], Context, Set)}
+   * @throws IllegalStateException as for {@link #reencrypt(byte[], Context, Set)}, including on an
+   *     open-only instance
    */
   public byte[] reencrypt(byte[] envelope, Context ctx) {
     return reencrypt(envelope, ctx, Set.of());
@@ -434,9 +448,9 @@ public final class Bulla {
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException if the envelope has foreign slots and {@link Slots#DROP_FOREIGN}
-   *     is not given, if it is unsigned and a sealing key requires signatures (use attest or
-   *     migrate), or if it is signed and no seal signer is configured
+   * @throws IllegalStateException if this instance is open-only; if the envelope has foreign slots
+   *     and {@link Slots#DROP_FOREIGN} is not given, if it is unsigned and a sealing key requires
+   *     signatures (use attest or migrate), or if it is signed and no seal signer is configured
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -462,8 +476,8 @@ public final class Bulla {
    *     untrusted, forbidden or invalid signature, or a wrong context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
-   * @throws IllegalStateException if the envelope is unsigned (use attest or migrate), or no seal
-   *     signer is configured
+   * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned (use
+   *     attest or migrate), or no seal signer is configured
    */
   public byte[] resign(byte[] envelope, Context ctx) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -507,8 +521,8 @@ public final class Bulla {
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalArgumentException if {@code reason} is blank or holds a control, format, line
    *     separator or paragraph separator character
-   * @throws IllegalStateException if no seal signer is configured, or the audit logger does not
-   *     record {@code INFO}
+   * @throws IllegalStateException if this instance is open-only; if no seal signer is configured,
+   *     or the audit logger does not record {@code INFO}
    */
   public byte[] attest(byte[] envelope, Context ctx, String reason) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -548,9 +562,9 @@ public final class Bulla {
    * @throws IllegalArgumentException if {@code reason} is blank or holds a control, format, line
    *     separator or paragraph separator character, or {@code targetKeyName} is not a configured,
    *     active, non-forbidden key
-   * @throws IllegalStateException if no seal signer is configured, the audit logger does not record
-   *     {@code INFO}, or the result would have more than 8 slots (attest, then rewrap with {@link
-   *     Slots#DROP_FOREIGN})
+   * @throws IllegalStateException if this instance is open-only; if no seal signer is configured,
+   *     the audit logger does not record {@code INFO}, or the result would have more than 8 slots
+   *     (attest, then rewrap with {@link Slots#DROP_FOREIGN})
    */
   public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
     Objects.requireNonNull(envelope, ENVELOPE);
