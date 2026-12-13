@@ -153,10 +153,15 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     return true;
   }
 
-  /** Looks up the JDK's ML-KEM key factory and {@link KEM} for this parameter set. */
+  /**
+   * Looks up everything this wrapper uses itself: the JDK's ML-KEM key factory and {@link KEM} for
+   * this parameter set, and the SHA-256 and HKDF-SHA256 of the KWK derivation.
+   */
   @Override
   public final void checkAvailable() {
     MlKem.checkAvailable(alg);
+    Sha256.checkAvailable();
+    Hkdf.checkAvailable();
   }
 
   @Override

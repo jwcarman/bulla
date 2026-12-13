@@ -29,6 +29,7 @@ import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
+import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
@@ -128,13 +129,17 @@ final class SlotSelector {
     /**
      * Calls the wrapper. A configuration error it throws, having read attacker-supplied fields,
      * escapes only as the report of its own argument-free {@code checkAvailable()}, and only when
-     * that check fails too; otherwise it is the generic failure.
+     * that check fails too; otherwise it is the generic failure. Only wrapper code runs inside the
+     * try: core's own crypto (the bind hash) runs before it, so a missing algorithm of core's
+     * surfaces directly instead of being judged by the wrapper's check.
      */
     private RecoveredKwk recover(byte[] slotId) {
+      BindHash bind = SlotCrypto.bindHash(slotId);
+      Fields fields = fields(slot);
+      KeyRef ref = keyRef(key);
       try {
-        Fields fields = fields(slot);
         wrapper.validateFields(fields);
-        return wrapper.recoverKwk(keyRef(key), fields, SlotCrypto.bindHash(slotId));
+        return wrapper.recoverKwk(ref, fields, bind);
       } catch (BullaConfigurationException _) {
         throw AddOns.confirmedUnavailable(wrapper::checkAvailable)
             .<BullaException>map(Function.identity())

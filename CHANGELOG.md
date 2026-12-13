@@ -110,7 +110,8 @@ by the published test vectors.
   tampering (found by a BC-FIPS spike: a provider without ChaCha20-Poly1305 used to make
   every ChaCha20 envelope look forged). A real authentication failure is still the generic
   error. An add-on's `BullaConfigurationException` on open reaches the caller only when its
-  argument-free `checkAvailable()` confirms it; otherwise it is still the generic error. A
+  argument-free `checkAvailable()` confirms it (so a stateless add-on cannot make an envelope
+  produce one); otherwise it is still the generic error. A
   stream from `opening()` that hits one rethrows it on every later read.
 - `bulla.forbid.algs` and `bulla.forbid.ciphers` entries (`forbidAlg`, `forbidCipher`) must
   have the form of an algorithm id, 1 to 64 characters of `[A-Za-z0-9._+-]`; startup refuses

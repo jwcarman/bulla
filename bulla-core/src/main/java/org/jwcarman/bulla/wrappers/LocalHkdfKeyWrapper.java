@@ -68,7 +68,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     return ALG;
   }
 
-  /** Looks up the JDK's HKDF-SHA256. */
+  /** Looks up the JDK's HKDF-SHA256, the only algorithm this wrapper uses itself. */
   @Override
   public void checkAvailable() {
     Hkdf.checkAvailable();

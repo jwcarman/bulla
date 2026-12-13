@@ -861,11 +861,12 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
     `BullaConfigurationException` from an add-on (cipher `open`, scheme `verify`, wrapper
     `recoverKwk` or `validateFields`) reaches the caller only if the algorithm's own
     argument-free `checkAvailable()` also throws one; what then reaches the caller is that
-    check's report, which cannot see the envelope; otherwise it is the generic failure.
+    check's report, which is given no envelope data; otherwise it is the generic failure.
     This matters most for key wrappers, which run before the header MAC and read
-    attacker-chosen fields (§7.1); ciphers and schemes run only after it. So no add-on can
-    turn an envelope into a distinguishable error. A tag mismatch stays the generic
-    failure. A stream from `opening()` that hits one is poisoned: every later read throws
+    attacker-chosen fields (§7.1); ciphers and schemes run only after it. So a stateless
+    add-on, as the SPIs require, cannot turn an envelope into a distinguishable error (a
+    stateful one that stashed envelope data and threw it from its check could, against its
+    contract). A tag mismatch stays the generic failure. A stream from `opening()` that hits one is poisoned: every later read throws
     the same exception, and the frame key is wiped.
 - **Open-only refusal:** on an open-only instance (§8) every operation that produces an
   envelope (`seal`, `sealDetached`, `sealing`, `sealingDetached`, `rewrap`, `rewrapHeader`,

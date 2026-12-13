@@ -46,8 +46,9 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       {@link #checkAvailable} it refuses startup. From {@link #seal} it reaches the caller
  *       unchanged. From {@link #open} it reaches the caller only if {@link #checkAvailable}, which
  *       takes no arguments, also throws one, and then as that report; otherwise it is the generic
- *       open failure, so nothing an envelope makes {@code open} do can become a distinguishable
- *       error. The startup self-test refuses a cipher that throws, naming only its id.
+ *       open failure. A stateless cipher therefore cannot make an envelope a distinguishable error:
+ *       the check that decides is given no envelope data. The startup self-test refuses a cipher
+ *       that throws, naming only its id.
  *   <li>Stateless and thread-safe; never retains or logs its arguments and never mutates them.
  *   <li>Never registers JCE providers globally ({@code Security.addProvider} or {@code
  *       insertProviderAt}), anywhere; use a provider instance or a non-JCE API.

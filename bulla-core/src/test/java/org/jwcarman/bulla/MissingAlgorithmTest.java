@@ -466,6 +466,40 @@ class MissingAlgorithmTest {
       assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(100));
     }
 
+    private static Bulla opener(String setup) {
+      return switch (setup) {
+        case "LOCAL" -> builder().key(LOCAL).build();
+        case "LOCAL-signed" -> builder().key(LOCAL).signer(writer()).sealSigner("writer").build();
+        default -> builder().key(KEM).build();
+      };
+    }
+
+    // Every algorithm a built-in wrapper and core use on open, hidden after startup: each is the
+    // configuration error naming it, never the generic failure. (Hiding HmacSHA256 alone makes
+    // the JDK's HKDF fail inside deriveData, before any lookup, so it is not in the matrix.)
+    @ParameterizedTest(name = "{0} without {1} {2}")
+    @CsvSource({
+      "LOCAL, KDF, HKDF-SHA256",
+      "LOCAL, MessageDigest, SHA-256",
+      "LOCAL, Cipher, AES/GCM/NoPadding",
+      "LOCAL-signed, MessageDigest, SHA-256",
+      "LOCAL-signed, Signature, ML-DSA-65",
+      "ML-KEM, KDF, HKDF-SHA256",
+      "ML-KEM, MessageDigest, SHA-256",
+      "ML-KEM, Cipher, AES/GCM/NoPadding",
+      "ML-KEM, KEM, ML-KEM-768",
+      "ML-KEM, KeyFactory, ML-KEM-768"
+    })
+    void an_algorithm_gone_after_startup_is_a_configuration_error_on_open(
+        String setup, String type, String algorithm) {
+      var bulla = opener(setup);
+      byte[] envelope = bulla.seal(plaintext(10), CTX);
+
+      try (var _ = HiddenAlgorithm.hide(type, algorithm)) {
+        assertConfigurationError(() -> bulla.open(envelope, CTX), type + " " + algorithm + MISSING);
+      }
+    }
+
     @Test
     void a_real_tag_mismatch_is_still_the_generic_failure() {
       var bulla = builder().key(LOCAL).sealCipher(CHACHA).build();

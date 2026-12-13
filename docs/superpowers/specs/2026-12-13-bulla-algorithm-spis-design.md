@@ -155,8 +155,9 @@ Normative contract:
   BC-FIPS spike, and its follow-up:)* the one exception is a `BullaConfigurationException`
   reporting an algorithm missing from the runtime (a provider without it). It reaches the
   caller only if the add-on's argument-free `checkAvailable()` also throws one, and then as
-  that report; otherwise it is the generic failure. The confirmation is what makes this
-  safe, not the open order: ciphers and schemes run after the header MAC, but key wrappers
+  that report; otherwise it is the generic failure. The confirmation, together with the
+  SPIs' statelessness rule (a stateful add-on could stash envelope data and throw it from
+  its check), is what makes this safe, not the open order: ciphers and schemes run after the header MAC, but key wrappers
   run before it and read attacker-chosen fields (main spec §7.1).
 - **Startup availability check** (Task 26f): `checkAvailable()` is called once per enabled,
   non-forbidden cipher, before its self-test, and once per scheme a configured signer
