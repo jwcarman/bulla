@@ -32,6 +32,7 @@ import org.jwcarman.bulla.spi.Kwk;
 public final class SlotCrypto {
 
   private static final int DEK_LENGTH = 32;
+  private static final int WRAP_KEY_LENGTH = 32;
   private static final int EK_LENGTH = 48;
   private static final byte[] ZERO_NONCE = new byte[12];
 
@@ -64,7 +65,7 @@ public final class SlotCrypto {
     try {
       byte[] info =
           new ByteWriter().raw(Labels.label("key1/wrap")).raw(Sha256.digest(slotId)).toByteArray();
-      return Hkdf.derive(kwkBytes, null, info, DEK_LENGTH);
+      return Hkdf.derive(kwkBytes, null, info, WRAP_KEY_LENGTH);
     } finally {
       Arrays.fill(kwkBytes, (byte) 0);
     }

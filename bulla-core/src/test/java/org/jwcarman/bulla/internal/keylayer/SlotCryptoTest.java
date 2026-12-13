@@ -18,16 +18,20 @@ package org.jwcarman.bulla.internal.keylayer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -81,6 +85,13 @@ class SlotCryptoTest {
   private final byte[] slotId = SlotCrypto.slotId(1, fixedData(), "LOCAL", "key-0");
   private final byte[] fieldBytes = fieldBytes();
   private final byte[] aad = SlotCrypto.slotAad(slotId, Optional.of("v1"), fieldBytes);
+
+  private static void assertOpenFails(Kwk key, byte[] id, byte[] slotAad, byte[] ek) {
+    assertThatThrownBy(() -> SlotCrypto.unwrap(key, id, slotAad, ek))
+        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .hasMessage("envelope could not be opened")
+        .hasNoCause();
+  }
 
   @Nested
   class Known_answers {
@@ -146,24 +157,20 @@ class SlotCryptoTest {
     void unwrap_fails_for_another_kwk() {
       byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
       Kwk other = Kwk.of(filled(32, 9));
-      assertThatThrownBy(() -> SlotCrypto.unwrap(other, slotId, aad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertOpenFails(other, slotId, aad, ek);
     }
 
     @Test
     void unwrap_fails_when_the_ek_is_tampered_with() {
       byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
       ek[5] ^= 1;
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, slotId, aad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertOpenFails(kwk, slotId, aad, ek);
     }
 
     @ParameterizedTest
     @ValueSource(ints = {0, 16, 47, 49, 64})
     void unwrap_fails_when_the_ek_is_not_48_bytes(int length) {
-      byte[] ek = new byte[length];
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, slotId, aad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertOpenFails(kwk, slotId, aad, new byte[length]);
     }
 
     @Test
@@ -178,87 +185,54 @@ class SlotCryptoTest {
   @Nested
   class Binding {
 
-    @Test
-    void unwrap_fails_when_the_kid_changes() {
+    static Stream<Arguments> slot_identity_changes() {
+      return Stream.of(
+          argumentSet("kid", 1, fixedData(), "LOCAL", "key-1"),
+          argumentSet("alg", 1, fixedData(), "OTHER", "key-0"),
+          argumentSet("header version", 2, fixedData(), "LOCAL", "key-0"),
+          argumentSet("commit", 1, data(filled(7, 0x11), filled(32, 0x23)), "LOCAL", "key-0"),
+          argumentSet(
+              "nonce prefix", 1, data(filled(7, 0x12), filled(32, 0x22)), "LOCAL", "key-0"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("slot_identity_changes")
+    void unwrap_fails_when_any_part_of_the_slot_id_changes(
+        int headerVersion, DataSection data, String alg, String kid) {
       byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherId = SlotCrypto.slotId(1, fixedData(), "LOCAL", "key-1");
+      byte[] otherId = SlotCrypto.slotId(headerVersion, data, alg, kid);
       byte[] otherAad = SlotCrypto.slotAad(otherId, Optional.of("v1"), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, otherId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertOpenFails(kwk, otherId, otherAad, ek);
     }
 
-    @Test
-    void unwrap_fails_when_the_alg_changes() {
+    static Stream<Arguments> slot_aad_changes() {
+      return Stream.of(
+          argumentSet("key version changed", Optional.of("v2"), changedFieldBytes(0x03)),
+          argumentSet("key version removed", Optional.empty(), changedFieldBytes(0x03)),
+          argumentSet("field changed", Optional.of("v1"), changedFieldBytes(0x04)));
+    }
+
+    private static byte[] changedFieldBytes(int last) {
+      return new Slot(
+              "LOCAL",
+              "key-0",
+              Optional.empty(),
+              List.of(new Field("a", new byte[] {1, 2, (byte) last})),
+              new byte[48])
+          .fieldBytes();
+    }
+
+    @ParameterizedTest
+    @MethodSource("slot_aad_changes")
+    void unwrap_fails_when_the_key_version_or_fields_change(
+        Optional<String> keyVersion, byte[] otherFields) {
       byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherId = SlotCrypto.slotId(1, fixedData(), "OTHER", "key-0");
-      byte[] otherAad = SlotCrypto.slotAad(otherId, Optional.of("v1"), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, otherId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      byte[] otherAad = SlotCrypto.slotAad(slotId, keyVersion, otherFields);
+      assertOpenFails(kwk, slotId, otherAad, ek);
     }
 
     @Test
-    void unwrap_fails_when_the_header_version_changes() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherId = SlotCrypto.slotId(2, fixedData(), "LOCAL", "key-0");
-      byte[] otherAad = SlotCrypto.slotAad(otherId, Optional.of("v1"), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, otherId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void unwrap_fails_when_the_key_version_changes() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherAad = SlotCrypto.slotAad(slotId, Optional.of("v2"), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, slotId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void unwrap_fails_when_the_key_version_is_removed() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherAad = SlotCrypto.slotAad(slotId, Optional.empty(), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, slotId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void unwrap_fails_when_a_field_changes() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherFields =
-          new Slot(
-                  "LOCAL",
-                  "key-0",
-                  Optional.empty(),
-                  List.of(new Field("a", new byte[] {1, 2, 4})),
-                  new byte[48])
-              .fieldBytes();
-      byte[] otherAad = SlotCrypto.slotAad(slotId, Optional.of("v1"), otherFields);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, slotId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void unwrap_fails_when_the_commit_changes() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherId =
-          SlotCrypto.slotId(1, data(filled(7, 0x11), filled(32, 0x23)), "LOCAL", "key-0");
-      byte[] otherAad = SlotCrypto.slotAad(otherId, Optional.of("v1"), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, otherId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void unwrap_fails_when_the_nonce_prefix_changes() {
-      byte[] ek = SlotCrypto.wrap(kwk, slotId, aad, dek);
-      byte[] otherId =
-          SlotCrypto.slotId(1, data(filled(7, 0x12), filled(32, 0x22)), "LOCAL", "key-0");
-      byte[] otherAad = SlotCrypto.slotAad(otherId, Optional.of("v1"), fieldBytes);
-      assertThatThrownBy(() -> SlotCrypto.unwrap(kwk, otherId, otherAad, ek))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void bind_hash_differs_per_envelope_and_never_contains_the_context() {
+    void bind_hash_differs_per_envelope_and_is_stable_for_one_slot_id() {
       byte[] otherId =
           SlotCrypto.slotId(1, data(filled(7, 0x12), filled(32, 0x22)), "LOCAL", "key-0");
       BindHash first = SlotCrypto.bindHash(slotId);
