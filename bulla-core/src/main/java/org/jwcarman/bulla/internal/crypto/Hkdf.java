@@ -19,19 +19,14 @@ import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 
-/** HKDF (RFC 5869) via the JDK: HKDF-SHA256 unless a {@link JcaHash} is given. */
+/**
+ * HKDF (RFC 5869) via the JDK, over the {@link JcaHash} every caller passes: the data or slot
+ * suite's declared hash, or the hash a wrapper's id names for its own KWK derivation. There is no
+ * default hash.
+ */
 public final class Hkdf {
 
   private Hkdf() {}
-
-  /**
-   * Looks up the JDK's HKDF-SHA256, and nothing more: a startup check.
-   *
-   * @throws BullaConfigurationException if no provider offers it
-   */
-  public static void checkAvailable() {
-    checkAvailable(JcaHash.SHA_256);
-  }
 
   /**
    * Looks up the JDK's HKDF over {@code hash}, and nothing more: a startup check.
@@ -43,17 +38,9 @@ public final class Hkdf {
   }
 
   /**
-   * Derives {@code length} bytes. A {@code null} salt means no salt, which RFC 5869 defines as
-   * HashLen zero bytes; the JDK applies exactly that when no salt is supplied.
-   *
-   * @throws BullaConfigurationException if no provider offers HKDF-SHA256
-   */
-  public static byte[] derive(byte[] ikm, byte[] salt, byte[] info, int length) {
-    return derive(JcaHash.SHA_256, ikm, salt, info, length);
-  }
-
-  /**
-   * As {@link #derive(byte[], byte[], byte[], int)}, with HKDF over {@code hash}.
+   * Derives {@code length} bytes with HKDF over {@code hash}. A {@code null} salt means no salt,
+   * which RFC 5869 defines as HashLen zero bytes; the JDK applies exactly that when no salt is
+   * supplied.
    *
    * @throws BullaConfigurationException if no provider offers it
    */

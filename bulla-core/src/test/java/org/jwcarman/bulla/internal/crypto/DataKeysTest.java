@@ -48,11 +48,14 @@ class DataKeysTest {
       byte[] enc = new ByteWriter().str8("AES-256-GCM-SHA256").toByteArray();
       try (DataKeys keys = DataKeys.derive(dek, JcaHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
         assertThat(keys.encKey())
-            .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/enc"), enc), 32));
+            .isEqualTo(
+                Hkdf.derive(JcaHash.SHA_256, dek, null, cat(Labels.label("data1/enc"), enc), 32));
         assertThat(keys.commit())
-            .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/commit"), enc), 32));
+            .isEqualTo(
+                Hkdf.derive(
+                    JcaHash.SHA_256, dek, null, cat(Labels.label("data1/commit"), enc), 32));
         assertThat(keys.hdrKey())
-            .isEqualTo(Hkdf.derive(dek, null, Labels.label("key1/header"), 32));
+            .isEqualTo(Hkdf.derive(JcaHash.SHA_256, dek, null, Labels.label("key1/header"), 32));
       }
     }
 

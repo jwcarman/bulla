@@ -86,7 +86,7 @@ class SignatureBoxTest {
     @Test
     void sig_key_and_nonce_are_bytes_0_to_32_and_32_to_44_of_one_44_byte_hkdf_output() {
       byte[] info = new ByteWriter().raw(Labels.label("sig1/enc")).raw(salt).toByteArray();
-      byte[] okm = Hkdf.derive(dek, null, info, 44);
+      byte[] okm = Hkdf.derive(JcaHash.SHA_256, dek, null, info, 44);
 
       assertThat(SignatureBox.sigKey(JcaHash.SHA_256, dek, salt))
           .isEqualTo(Arrays.copyOfRange(okm, 0, 32));

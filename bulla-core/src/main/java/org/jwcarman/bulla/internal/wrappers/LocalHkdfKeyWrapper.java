@@ -23,6 +23,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -45,6 +46,9 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * <p>Instances are stateless and thread-safe.
  */
 public final class LocalHkdfKeyWrapper implements KeyWrapper {
+
+  /** The hash of this suite's own KWK derivation, HKDF-SHA256, as the id's -SHA256 names it. */
+  private static final JcaHash KWK_KDF_HASH = JcaHash.SHA_256;
 
   private static final String ALG = "LOCAL-HKDF-SHA256";
   private static final String SECRET = "secret";
@@ -83,7 +87,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
   /** Looks up the JDK's HKDF-SHA256, the only algorithm this wrapper uses itself. */
   @Override
   public void checkAvailable() {
-    Hkdf.checkAvailable();
+    Hkdf.checkAvailable(KWK_KDF_HASH);
   }
 
   @Override
@@ -130,7 +134,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
   private static Kwk derive(KeyRef key, byte[] salt) {
     var secret = decodeSecret(key);
     try {
-      var derived = Hkdf.derive(secret, salt, INFO, Kwk.LENGTH);
+      var derived = Hkdf.derive(KWK_KDF_HASH, secret, salt, INFO, Kwk.LENGTH);
       try {
         return Kwk.of(derived);
       } finally {

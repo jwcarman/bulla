@@ -125,7 +125,7 @@ class SlotCryptoTest {
     void wrap_key_and_nonce_are_bytes_0_to_32_and_32_to_44_of_one_44_byte_hkdf_output() {
       byte[] info =
           new ByteWriter().raw(Labels.label("key1/wrap")).raw(Sha256.digest(slotId)).toByteArray();
-      byte[] okm = Hkdf.derive(kwk.bytes(), null, info, 44);
+      byte[] okm = Hkdf.derive(JcaHash.SHA_256, kwk.bytes(), null, info, 44);
 
       assertThat(SlotCrypto.wrapKey(JcaHash.SHA_256, kwk, slotId))
           .isEqualTo(Arrays.copyOfRange(okm, 0, 32));

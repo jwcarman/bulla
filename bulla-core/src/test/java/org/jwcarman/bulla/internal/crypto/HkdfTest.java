@@ -34,7 +34,7 @@ class HkdfTest {
       byte[] ikm = Hex.decode("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b");
       byte[] salt = Hex.decode("000102030405060708090a0b0c");
       byte[] info = Hex.decode("f0f1f2f3f4f5f6f7f8f9");
-      assertThat(Hex.encode(Hkdf.derive(ikm, salt, info, 42)))
+      assertThat(Hex.encode(Hkdf.derive(JcaHash.SHA_256, ikm, salt, info, 42)))
           .isEqualTo(
               "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865");
     }
@@ -42,7 +42,7 @@ class HkdfTest {
     @Test
     void test_case_3_with_no_salt_matches() {
       byte[] ikm = Hex.decode("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b");
-      assertThat(Hex.encode(Hkdf.derive(ikm, null, new byte[0], 42)))
+      assertThat(Hex.encode(Hkdf.derive(JcaHash.SHA_256, ikm, null, new byte[0], 42)))
           .isEqualTo(
               "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8");
     }
@@ -55,8 +55,8 @@ class HkdfTest {
     void no_salt_equals_32_zero_bytes() {
       byte[] ikm = new byte[32];
       byte[] info = {1, 2, 3};
-      assertThat(Hkdf.derive(ikm, null, info, 32))
-          .isEqualTo(Hkdf.derive(ikm, new byte[32], info, 32));
+      assertThat(Hkdf.derive(JcaHash.SHA_256, ikm, null, info, 32))
+          .isEqualTo(Hkdf.derive(JcaHash.SHA_256, ikm, new byte[32], info, 32));
     }
 
     @Test
@@ -67,7 +67,8 @@ class HkdfTest {
       s32[0] = 7;
       byte[] s33 = new byte[33];
       s33[0] = 7;
-      assertThat(Hkdf.derive(ikm, s32, info, 32)).isEqualTo(Hkdf.derive(ikm, s33, info, 32));
+      assertThat(Hkdf.derive(JcaHash.SHA_256, ikm, s32, info, 32))
+          .isEqualTo(Hkdf.derive(JcaHash.SHA_256, ikm, s33, info, 32));
     }
   }
 }

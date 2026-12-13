@@ -33,6 +33,7 @@ import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Fingerprint;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.MlKem;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.ByteWriter;
@@ -69,6 +70,9 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * <p>Instances are stateless and thread-safe.
  */
 public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
+
+  /** The hash of this suite's own KWK derivation, HKDF-SHA256, as the id's -SHA256 names it. */
+  private static final JcaHash KWK_KDF_HASH = JcaHash.SHA_256;
 
   // JDK 25 probe findings (spec section 16), pinned by MlKemEncodingProbeTest:
   //  - PublicKey.getEncoded() is X.509 SubjectPublicKeyInfo: 1206 bytes for 768, 1590 for 1024.
@@ -183,7 +187,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   public final void checkAvailable() {
     MlKem.checkAvailable(parameterSet);
     Sha256.checkAvailable();
-    Hkdf.checkAvailable();
+    Hkdf.checkAvailable(KWK_KDF_HASH);
   }
 
   @Override
@@ -283,7 +287,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   static Kwk deriveKwk(String alg, byte[] sharedSecret, byte[] ekRaw, byte[] kemct) {
     var info =
         new ByteWriter().raw(INFO).str8(alg).raw(Sha256.digest(ekRaw)).bytes16(kemct).toByteArray();
-    var derived = Hkdf.derive(sharedSecret, null, info, Kwk.LENGTH);
+    var derived = Hkdf.derive(KWK_KDF_HASH, sharedSecret, null, info, Kwk.LENGTH);
     try {
       return Kwk.of(derived);
     } finally {
