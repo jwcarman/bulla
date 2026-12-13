@@ -103,6 +103,46 @@ class FramingInputStreamTest {
   }
 
   @Nested
+  class A_failing_source {
+
+    /** Hands out {@code good} bytes, then fails every read. */
+    private static InputStream failingAfter(byte[] bytes, int good) {
+      return new InputStream() {
+        private int pos;
+
+        @Override
+        public int read() throws IOException {
+          if (pos >= good) {
+            throw new IOException("disk on fire");
+          }
+          return bytes[pos++] & 0xFF;
+        }
+      };
+    }
+
+    @Test
+    void poisons_the_stream_and_wipes_the_key() {
+      FrameParams params = params();
+      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME));
+      FramingInputStream in = new FramingInputStream(failingAfter(sealed, 100), params);
+
+      assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
+      assertThat(params.encKey()).containsOnly(0);
+      assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("stream failed");
+    }
+
+    @Test
+    void a_failing_look_ahead_also_poisons_the_stream() {
+      FrameParams params = params();
+      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME));
+      FramingInputStream in = new FramingInputStream(failingAfter(sealed, FramesTest.FULL), params);
+
+      assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
+      assertThat(params.encKey()).containsOnly(0);
+    }
+  }
+
+  @Nested
   class Reading {
 
     @Test

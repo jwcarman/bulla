@@ -165,37 +165,44 @@ public final class Engine {
    * call happens here) and written just before the first frame; the returned stream owns the frame
    * key and wipes it on close.
    *
-   * @param target where the envelope goes; closed when the returned stream is closed
+   * @param target where the envelope goes; closed when the returned stream is closed, or at once if
+   *     this throws
    * @param ctx the context to bind
    * @return the stream to write the value to
    * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public OutputStream sealing(OutputStream target, Context ctx) {
-    return sealWith(
-        ctx,
-        (headerBytes, params) ->
-            new FramingOutputStream(target, params, Containers.attached(headerBytes, NO_BYTES)));
+    return Handoff.closingOnFailure(
+        target,
+        () ->
+            sealWith(
+                ctx,
+                (headerBytes, params) ->
+                    framing(target, params, Containers.attached(headerBytes, NO_BYTES))));
   }
 
   /**
    * Starts sealing a detached envelope: the header is returned at once, the body is streamed to
    * {@code bodyTarget}.
    *
-   * @param bodyTarget where the detached body goes; closed when the body stream is closed
+   * @param bodyTarget where the detached body goes; closed when the body stream is closed, or at
+   *     once if this throws
    * @param ctx the context to bind
    * @return the header and the stream to write the value to
    * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx) {
-    return sealWith(
-        ctx,
-        (headerBytes, params) ->
-            new DetachedSealing(
-                Containers.detachedHeader(headerBytes),
-                new FramingOutputStream(
-                    bodyTarget, params, Containers.detachedBodyPrefix(DATA_VERSION))));
+    return Handoff.closingOnFailure(
+        bodyTarget,
+        () ->
+            sealWith(
+                ctx,
+                (headerBytes, params) ->
+                    new DetachedSealing(
+                        Containers.detachedHeader(headerBytes),
+                        framing(bodyTarget, params, Containers.detachedBodyPrefix(DATA_VERSION)))));
   }
 
   /**
@@ -241,39 +248,60 @@ public final class Engine {
    * stream of its plaintext, released frame by frame. Nothing is returned unless the header
    * authenticates; truncation and trailing bytes surface from the last read.
    *
-   * @param source the envelope; closed when the returned stream is closed
+   * @param source the envelope; closed when the returned stream is closed, or at once if this
+   *     throws
    * @param ctx the context it was sealed with
    * @return the plaintext stream, which owns the frame key and wipes it on close
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused header
    * @throws UncheckedIOException if reading the header fails
    */
   public InputStream opening(InputStream source, Context ctx) {
-    Parsed parsed = Containers.parseHeaderPrefix(source);
-    require(parsed, Form.ATTACHED);
-    return new FramingInputStream(source, frameParams(parsed, ctx));
+    return Handoff.closingOnFailure(
+        source,
+        () -> {
+          Parsed parsed = Containers.parseHeaderPrefix(source);
+          require(parsed, Form.ATTACHED);
+          return framing(source, frameParams(parsed, ctx));
+        });
   }
 
   /**
    * As {@link #opening}, for a detached header and a streamed detached body.
    *
    * @param header the detached header
-   * @param body the detached body; closed when the returned stream is closed
+   * @param body the detached body; closed when the returned stream is closed, or at once if this
+   *     throws
    * @param ctx the context it was sealed with
    * @return the plaintext stream, which owns the frame key and wipes it on close
    * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope
    * @throws UncheckedIOException if reading the body's prefix fails
    */
   public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
-    Parsed parsedHeader = Containers.parse(header);
-    require(parsedHeader, Form.DETACHED_HEADER);
-    requireBodyOf(parsedHeader, Containers.parseHeaderPrefix(body));
-    return new FramingInputStream(body, frameParams(parsedHeader, ctx));
+    return Handoff.closingOnFailure(
+        body,
+        () -> {
+          Parsed parsedHeader = Containers.parse(header);
+          require(parsedHeader, Form.DETACHED_HEADER);
+          requireBodyOf(parsedHeader, Containers.parseHeaderPrefix(body));
+          return framing(body, frameParams(parsedHeader, ctx));
+        });
+  }
+
+  /** Builds an opening stream that owns {@code params}, wiping them if it cannot be built. */
+  private static InputStream framing(InputStream source, FrameParams params) {
+    return Handoff.closingOnFailure(params, () -> new FramingInputStream(source, params));
+  }
+
+  /** Builds a sealing stream that owns {@code params}, wiping them if it cannot be built. */
+  private static OutputStream framing(OutputStream target, FrameParams params, byte[] preamble) {
+    return Handoff.closingOnFailure(
+        params, () -> new FramingOutputStream(target, params, preamble));
   }
 
   /**
    * Reads a whole attached envelope from {@code source}, verifies all of it and only then returns
-   * the plaintext. Reading stops as soon as the body is certainly too long. {@code source} is read
-   * to its end but not closed.
+   * the plaintext. {@code source} is read up to the end of the envelope, or less: reading stops as
+   * soon as the body is certainly too long or a read fails. It is never closed.
    *
    * @param source the envelope
    * @param ctx the context it was sealed with

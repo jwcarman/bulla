@@ -282,18 +282,49 @@ class DetachedTest {
 
     @Test
     void closing_the_body_stream_closes_the_target() throws IOException {
-      boolean[] closed = {false};
-      OutputStream target =
-          new ByteArrayOutputStream() {
-            @Override
-            public void close() {
-              closed[0] = true;
-            }
-          };
+      var target = new ClosableSink();
 
       bulla.sealingDetached(target, CTX).body().close();
 
-      assertThat(closed[0]).isTrue();
+      assertThat(target.closed()).isTrue();
+    }
+
+    @Test
+    void closing_the_sealing_finishes_the_body() throws IOException {
+      var target = new ClosableSink();
+      byte[] header;
+      try (DetachedSealing sealing = bulla.sealingDetached(target, CTX)) {
+        header = sealing.header();
+        sealing.body().write(plaintext(10));
+      }
+
+      assertThat(target.closed()).isTrue();
+      assertThat(bulla.openDetached(header, target.toByteArray(), CTX).bytes())
+          .isEqualTo(plaintext(10));
+    }
+
+    @Test
+    void the_body_source_is_closed_when_the_header_is_refused() {
+      Detached detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = detached.header();
+      var body = new OneByteInputStream(detached.body());
+
+      assertGeneric(() -> bulla.openingDetached(header, body, OTHER_CTX));
+      assertThat(body.closed()).isTrue();
+    }
+
+    @Test
+    void the_body_target_is_closed_when_a_key_service_fails_on_seal() {
+      var failing =
+          builder()
+              .key(ScriptedKeyWrapper.key("s"))
+              .keyWrapper(new ScriptedKeyWrapper().unavailableOnSeal())
+              .build();
+      var target = new ClosableSink();
+
+      assertThatThrownBy(() -> failing.sealingDetached(target, CTX))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+      assertThat(target.closed()).isTrue();
     }
   }
 

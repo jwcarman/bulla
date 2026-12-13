@@ -107,7 +107,8 @@ public final class Bulla {
    *
    * <p>The returned stream holds the frame key and <strong>must be closed</strong>, even when
    * sealing is abandoned: closing writes the final frame, closes {@code target} and wipes the key.
-   * An envelope whose stream was never closed has no final frame and will not open.
+   * An envelope whose stream was never closed has no final frame and will not open, and an
+   * abandoned stream keeps the key in memory until it is garbage collected.
    *
    * <pre>{@code
    * try (OutputStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
@@ -115,7 +116,8 @@ public final class Bulla {
    * }
    * }</pre>
    *
-   * @param target where the envelope goes
+   * @param target where the envelope goes; this method takes it over: it is closed when the
+   *     returned stream is closed, or at once if this method throws
    * @param ctx what the value belongs to; it must be supplied again to open the envelope
    * @return the stream to write the value to
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
@@ -132,7 +134,8 @@ public final class Bulla {
    * is written to {@code bodyTarget} as the value is written. The body stream must be closed; see
    * {@link DetachedSealing}.
    *
-   * @param bodyTarget where the detached body goes
+   * @param bodyTarget where the detached body goes; this method takes it over: it is closed when
+   *     the body stream is closed, or at once if this method throws
    * @param ctx what the value belongs to; it must be supplied again to open the envelope
    * @return the header and the body stream
    * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
@@ -176,7 +179,8 @@ public final class Bulla {
    * #openVerified} for anything that fits in memory.
    *
    * <p>The returned stream holds the frame key and <strong>must be closed</strong>, also when
-   * reading stops early; closing wipes the key and closes {@code source}.
+   * reading stops early; closing wipes the key and closes {@code source}. An abandoned stream keeps
+   * the key in memory until it is garbage collected.
    *
    * <pre>{@code
    * try (InputStream in = bulla.opening(Files.newInputStream(path), ctx)) {
@@ -184,7 +188,8 @@ public final class Bulla {
    * }
    * }</pre>
    *
-   * @param source the envelope
+   * @param source the envelope; this method takes it over: it is closed when the returned stream is
+   *     closed, or at once if this method throws (for example on a refused header)
    * @param ctx the context it was sealed with
    * @return the plaintext stream
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused header, or a wrong
@@ -202,10 +207,11 @@ public final class Bulla {
 
   /**
    * As {@link #opening}, for a detached header and a detached body read as a stream. The body must
-   * belong to the header. The returned stream must be closed; closing it closes {@code body}.
+   * belong to the header. The returned stream must be closed.
    *
    * @param header the detached header
-   * @param body the detached body
+   * @param body the detached body; this method takes it over: it is closed when the returned stream
+   *     is closed, or at once if this method throws
    * @param ctx the context it was sealed with
    * @return the plaintext stream
    * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope,
@@ -224,7 +230,8 @@ public final class Bulla {
   /**
    * Reads an envelope from a stream, verifies all of it, and only then returns the plaintext: the
    * safe default for anything that fits in memory. Reading stops as soon as the envelope is
-   * certainly larger than {@code maxBytes}. {@code source} is read to its end and left open.
+   * certainly larger than {@code maxBytes}, or a read fails; otherwise it is read to the end of the
+   * envelope. {@code source} is never closed: the caller owns it.
    *
    * @param source the envelope
    * @param ctx the context it was sealed with

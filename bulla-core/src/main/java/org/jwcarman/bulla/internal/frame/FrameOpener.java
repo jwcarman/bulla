@@ -46,6 +46,7 @@ public final class FrameOpener {
       throw new IllegalStateException("envelope exceeds maxBytes");
     }
     byte[] out = new byte[(int) plaintextLength];
+    boolean complete = false;
     try {
       for (long i = 0; i < frames; i++) {
         boolean last = i == frames - 1;
@@ -56,11 +57,13 @@ public final class FrameOpener {
         System.arraycopy(plain, 0, out, (int) (i * p.frameSize()), plain.length);
         Arrays.fill(plain, (byte) 0);
       }
-    } catch (EnvelopeOpenException e) {
-      Arrays.fill(out, (byte) 0);
-      throw e;
+      complete = true;
+      return out;
+    } finally {
+      if (!complete) {
+        Arrays.fill(out, (byte) 0);
+      }
     }
-    return out;
   }
 
   /**

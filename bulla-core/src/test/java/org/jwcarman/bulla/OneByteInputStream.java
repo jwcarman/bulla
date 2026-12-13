@@ -19,12 +19,12 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 
 /** A source that hands out at most one byte per read, and records whether it was closed. */
-final class OneByteInputStream extends InputStream {
+public final class OneByteInputStream extends InputStream {
 
   private final ByteArrayInputStream in;
   private boolean closed;
 
-  OneByteInputStream(byte[] data) {
+  public OneByteInputStream(byte[] data) {
     in = new ByteArrayInputStream(data);
   }
 
@@ -43,12 +43,12 @@ final class OneByteInputStream extends InputStream {
     closed = true;
   }
 
-  boolean closed() {
+  public boolean closed() {
     return closed;
   }
 
   /** Returns how many bytes have not been read yet. */
-  int remaining() {
+  public int remaining() {
     return in.available();
   }
 }

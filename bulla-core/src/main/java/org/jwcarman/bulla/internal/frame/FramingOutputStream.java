@@ -28,6 +28,10 @@ import java.util.Objects;
  * {@link #close()} emits the final frame (the empty frame 0 if nothing was written), is idempotent,
  * closes the target stream and wipes the frame parameters, which this stream owns. Plaintext held
  * back is wiped once sealed.
+ *
+ * <p>Any failure while emitting a frame (sealing it or writing it) poisons the stream: the key is
+ * wiped at once, every later {@code write} and {@code flush} throws, and {@link #close()} only
+ * closes the target. A frame index is therefore never used twice, even if the caller retries.
  */
 public final class FramingOutputStream extends FilterOutputStream {
 
@@ -39,6 +43,7 @@ public final class FramingOutputStream extends FilterOutputStream {
   private int filled;
   private long nextIndex;
   private boolean closed;
+  private boolean failed;
 
   /**
    * Seals frames to {@code target} with nothing before them.
@@ -108,28 +113,43 @@ public final class FramingOutputStream extends FilterOutputStream {
     closed = true;
     try (params;
         OutputStream target = out) {
-      emit(target, true);
+      if (!failed) {
+        emit(target, true);
+      }
     }
   }
 
+  /**
+   * Seals and writes the held-back frame. The index advances before anything is written, and any
+   * exception poisons the stream, so no (key, nonce) pair can be used twice.
+   */
   private void emit(OutputStream target, boolean last) throws IOException {
-    if (!FrameParams.indexInRange(nextIndex) || (!last && nextIndex == 0xFFFFFFFFL)) {
-      throw new IOException("too many frames");
+    try {
+      if (!FrameParams.indexInRange(nextIndex) || (!last && nextIndex == 0xFFFFFFFFL)) {
+        throw new IOException("too many frames");
+      }
+      byte[] frame = FrameSealer.sealFrame(params, nextIndex, last, buffer, 0, filled);
+      nextIndex++;
+      Arrays.fill(buffer, 0, filled, (byte) 0);
+      filled = 0;
+      if (preamble.length > 0) {
+        target.write(preamble);
+        preamble = NONE;
+      }
+      target.write(frame);
+    } catch (IOException | RuntimeException e) {
+      failed = true;
+      params.close();
+      throw e;
     }
-    byte[] frame = FrameSealer.sealFrame(params, nextIndex, last, buffer, 0, filled);
-    Arrays.fill(buffer, 0, filled, (byte) 0);
-    if (preamble.length > 0) {
-      target.write(preamble);
-      preamble = NONE;
-    }
-    target.write(frame);
-    nextIndex++;
-    filled = 0;
   }
 
   private void requireOpen() throws IOException {
     if (closed) {
       throw new IOException("stream closed");
+    }
+    if (failed) {
+      throw new IOException("stream failed");
     }
   }
 }

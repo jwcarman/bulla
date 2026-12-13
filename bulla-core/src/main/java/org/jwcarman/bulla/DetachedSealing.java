@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.Objects;
@@ -25,20 +26,21 @@ import java.util.Objects;
  * the detached body to the target it was opened on.
  *
  * <p>The body stream holds the frame key and must be closed, even when sealing is abandoned:
- * closing writes the final frame, closes the target and wipes the key. Use try-with-resources:
+ * closing writes the final frame, closes the target and wipes the key. Closing this closes the body
+ * stream, so use try-with-resources on it. An abandoned body stream keeps the key in memory until
+ * it is garbage collected.
  *
  * <pre>{@code
- * DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx);
- * headers.save(id, sealing.header());
- * try (OutputStream body = sealing.body()) {
- *   value.transferTo(body);
+ * try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
+ *   headers.save(id, sealing.header());
+ *   value.transferTo(sealing.body());
  * }
  * }</pre>
  *
  * @param header the detached header container; copied in and out
  * @param body the stream to write the value to
  */
-public record DetachedSealing(byte[] header, OutputStream body) {
+public record DetachedSealing(byte[] header, OutputStream body) implements AutoCloseable {
 
   /** Rejects nulls and copies the header. */
   public DetachedSealing {
@@ -54,6 +56,17 @@ public record DetachedSealing(byte[] header, OutputStream body) {
   @Override
   public byte[] header() {
     return header.clone();
+  }
+
+  /**
+   * Closes the body stream: writes the final frame, closes the target and wipes the frame key.
+   * Idempotent.
+   *
+   * @throws IOException if the final frame cannot be written or the target cannot be closed
+   */
+  @Override
+  public void close() throws IOException {
+    body.close();
   }
 
   /** Equal when the headers have the same content and the bodies are equal streams. */

@@ -29,8 +29,9 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  *
  * <p>This stream owns its frame parameters and wipes them as soon as they are no longer needed:
  * when the final frame has been opened, when a frame fails, and on {@link #close()}. Each frame's
- * plaintext is wiped when the next frame replaces it and on close. Callers must close it, also when
- * they stop reading early.
+ * plaintext is wiped when the next frame replaces it and on close. An I/O failure from the source
+ * also wipes the key, and every later read throws. Callers must close it, also when they stop
+ * reading early.
  */
 public final class FramingInputStream extends InputStream {
 
@@ -45,6 +46,7 @@ public final class FramingInputStream extends InputStream {
   private int lookahead = NO_LOOKAHEAD;
   private boolean sawFinal;
   private boolean failed;
+  private boolean ioFailed;
   private boolean closed;
 
   /**
@@ -77,6 +79,9 @@ public final class FramingInputStream extends InputStream {
     Objects.checkFromIndexSize(off, len, b.length);
     if (closed) {
       throw new IOException("stream closed");
+    }
+    if (ioFailed) {
+      throw new IOException("stream failed");
     }
     if (failed) {
       throw new EnvelopeOpenException();
@@ -111,18 +116,8 @@ public final class FramingInputStream extends InputStream {
   }
 
   private void loadFrame() throws IOException {
-    int have = 0;
-    if (lookahead != NO_LOOKAHEAD) {
-      raw[0] = (byte) lookahead;
-      have = 1;
-      lookahead = NO_LOOKAHEAD;
-    }
-    have += source.readNBytes(raw, have, raw.length - have);
-    boolean last = true;
-    if (have == raw.length) {
-      lookahead = source.read();
-      last = lookahead == NO_LOOKAHEAD;
-    }
+    int have = readFrame();
+    boolean last = lookahead == NO_LOOKAHEAD;
     long index = nextIndex;
     int tag = params.tagLength();
     if (have < tag || (last && index > 0 && have == tag) || !FrameParams.indexInRange(index)) {
@@ -143,6 +138,31 @@ public final class FramingInputStream extends InputStream {
     if (last) {
       params.close();
     }
+  }
+
+  /**
+   * Reads one frame's bytes into {@code raw}, plus one byte of look-ahead when the frame is full;
+   * returns how many frame bytes were read. The frame is final when no look-ahead byte is left. An
+   * I/O failure poisons the stream: the key is wiped and every later read throws.
+   */
+  private int readFrame() throws IOException {
+    int have = 0;
+    if (lookahead != NO_LOOKAHEAD) {
+      raw[0] = (byte) lookahead;
+      have = 1;
+      lookahead = NO_LOOKAHEAD;
+    }
+    try {
+      have += source.readNBytes(raw, have, raw.length - have);
+      if (have == raw.length) {
+        lookahead = source.read();
+      }
+    } catch (IOException e) {
+      ioFailed = true;
+      params.close();
+      throw e;
+    }
+    return have;
   }
 
   /** Marks the stream failed and wipes the key: no later read can release anything. */

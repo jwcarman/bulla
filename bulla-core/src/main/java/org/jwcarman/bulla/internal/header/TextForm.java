@@ -36,7 +36,7 @@ public final class TextForm {
    * @throws EnvelopeOpenException if the text is not the canonical text form of some bytes
    */
   public static byte[] decode(String text) {
-    if (text == null || !text.startsWith(PREFIX)) {
+    if (!text.startsWith(PREFIX)) {
       throw new EnvelopeOpenException();
     }
     byte[] decoded;

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.OneByteInputStream;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
@@ -52,24 +53,6 @@ class FramingStreamsTest {
       }
     }
     return sink.toByteArray();
-  }
-
-  static final class OneByteInputStream extends InputStream {
-    private final ByteArrayInputStream in;
-
-    OneByteInputStream(byte[] data) {
-      in = new ByteArrayInputStream(data);
-    }
-
-    @Override
-    public int read() {
-      return in.read();
-    }
-
-    @Override
-    public int read(byte[] b, int off, int len) {
-      return len == 0 ? 0 : in.read(b, off, 1);
-    }
   }
 
   @Nested
@@ -190,37 +173,39 @@ class FramingStreamsTest {
       assertThat(closed[0]).isTrue();
     }
 
-    private void assertRefusedOnRead(byte[] body) {
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), params());
-      assertThatThrownBy(in::readAllBytes).isExactlyInstanceOf(EnvelopeOpenException.class);
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+    private void assertRefusedOnRead(byte[] body) throws IOException {
+      try (FramingInputStream in =
+          new FramingInputStream(new ByteArrayInputStream(body), params())) {
+        assertThatThrownBy(in::readAllBytes).isExactlyInstanceOf(EnvelopeOpenException.class);
+        assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      }
     }
 
     @Test
-    void zero_frame_body_is_refused() {
+    void zero_frame_body_is_refused() throws IOException {
       assertRefusedOnRead(new byte[0]);
     }
 
     @Test
-    void dropped_final_frame_is_refused() {
+    void dropped_final_frame_is_refused() throws IOException {
       byte[] body = FrameSealer.sealAll(params(), bytes(2 * 4096 + 5));
       assertRefusedOnRead(Arrays.copyOf(body, 2 * FramesTest.FULL));
     }
 
     @Test
-    void tail_shorter_than_16_is_refused() {
+    void tail_shorter_than_16_is_refused() throws IOException {
       byte[] body = FrameSealer.sealAll(params(), bytes(4096 + 100));
       assertRefusedOnRead(Arrays.copyOf(body, FramesTest.FULL + 10));
     }
 
     @Test
-    void trailing_bytes_are_refused() {
+    void trailing_bytes_are_refused() throws IOException {
       byte[] body = FrameSealer.sealAll(params(), bytes(100));
       assertRefusedOnRead(Arrays.copyOf(body, body.length + 1));
     }
 
     @Test
-    void bit_flip_is_refused() {
+    void bit_flip_is_refused() throws IOException {
       byte[] body = FrameSealer.sealAll(params(), bytes(5000));
       body[100] ^= 1;
       assertRefusedOnRead(body);

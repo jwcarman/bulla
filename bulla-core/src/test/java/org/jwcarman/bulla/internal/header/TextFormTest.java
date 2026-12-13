@@ -88,11 +88,6 @@ class TextFormTest {
   }
 
   @Test
-  void null_refused() {
-    assertRefused(null);
-  }
-
-  @Test
   void non_ascii_refused() {
     assertRefused("bulla1.éé");
   }

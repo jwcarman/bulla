@@ -60,6 +60,7 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   private final AtomicInteger newKwkCalls = new AtomicInteger();
   private volatile Optional<String> sealVersion = Optional.empty();
   private volatile Optional<String> recoverVersion = Optional.empty();
+  private volatile boolean unavailableOnSeal;
 
   /** A configured key named {@code name} with kid {@code name-kid}. */
   public static KeyConfig key(String name) {
@@ -86,6 +87,12 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
     return this;
   }
 
+  /** Makes every {@link #newKwk} call fail as unavailable. */
+  public ScriptedKeyWrapper unavailableOnSeal() {
+    unavailableOnSeal = true;
+    return this;
+  }
+
   /** The names of the keys recovery was attempted with, in call order. */
   public List<String> recoveries() {
     return List.copyOf(recoveries);
@@ -104,6 +111,9 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   @Override
   public NewKwk newKwk(KeyRef key, BindHash bind) {
     newKwkCalls.incrementAndGet();
+    if (unavailableOnSeal) {
+      throw new KeyServiceUnavailableException(key.name(), new IllegalStateException("x"));
+    }
     return new NewKwk(kwkFor(key), Fields.of(Map.of(FIELD, FIELD_VALUE)), sealVersion);
   }
 

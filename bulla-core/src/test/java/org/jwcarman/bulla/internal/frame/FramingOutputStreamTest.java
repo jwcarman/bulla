@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.internal.frame;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
@@ -87,6 +88,89 @@ class FramingOutputStreamTest {
 
       assertThatThrownBy(out::close).isInstanceOf(IOException.class);
       assertThat(params.encKey()).containsOnly(0);
+    }
+  }
+
+  /** A target whose first write fails; later writes are recorded. */
+  private static final class FailingOnce extends OutputStream {
+    private final ByteArrayOutputStream received = new ByteArrayOutputStream();
+    private boolean failedOnce;
+    private boolean closed;
+
+    @Override
+    public void write(int b) throws IOException {
+      write(new byte[] {(byte) b}, 0, 1);
+    }
+
+    @Override
+    public void write(byte[] b, int off, int len) throws IOException {
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new IOException("disk full");
+      }
+      received.write(b, off, len);
+    }
+
+    @Override
+    public void close() {
+      closed = true;
+    }
+  }
+
+  @Nested
+  class A_failed_frame_poisons_the_stream {
+
+    private final FailingOnce target = new FailingOnce();
+    private final FrameParams params = params();
+    private final FramingOutputStream out = new FramingOutputStream(target, params);
+    private final byte[] moreThanAFrame = new byte[FramesTest.FRAME + 1];
+
+    private void failFirstFrame() {
+      assertThatThrownBy(() -> out.write(moreThanAFrame))
+          .isInstanceOf(IOException.class)
+          .hasMessage("disk full");
+    }
+
+    @Test
+    void a_later_write_throws_and_seals_nothing() {
+      failFirstFrame();
+
+      assertThatThrownBy(() -> out.write(1))
+          .isInstanceOf(IOException.class)
+          .hasMessage("stream failed");
+      assertThat(target.received.size()).isZero();
+    }
+
+    @Test
+    void a_later_flush_throws() {
+      failFirstFrame();
+
+      assertThatThrownBy(out::flush).isInstanceOf(IOException.class).hasMessage("stream failed");
+    }
+
+    @Test
+    void close_emits_no_frame_but_closes_the_target() throws IOException {
+      failFirstFrame();
+
+      out.close();
+
+      assertThat(target.received.size()).isZero();
+      assertThat(target.closed).isTrue();
+    }
+
+    @Test
+    void the_key_is_wiped_at_once() {
+      failFirstFrame();
+
+      assertThat(params.encKey()).containsOnly(0);
+    }
+
+    @Test
+    void a_failed_final_frame_is_not_retried_by_a_second_close() {
+      FramingOutputStream fresh = new FramingOutputStream(new FailingOnce(), params());
+      assertThatThrownBy(fresh::close).isInstanceOf(IOException.class).hasMessage("disk full");
+
+      assertThatCode(fresh::close).doesNotThrowAnyException();
     }
   }
 

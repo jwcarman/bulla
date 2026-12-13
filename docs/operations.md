@@ -43,7 +43,12 @@ Opened opened   = bulla.open(envelope, ctx);
 
 `sealing` and `opening` wrap streams, for values of any size. Both streams hold the frame key
 and **must be closed**, also when you stop early: closing writes the final frame (sealing),
-wipes the key and closes the underlying stream. Always use try-with-resources.
+wipes the key and closes the underlying stream. A stream that is abandoned without being
+closed keeps the key in memory until it is garbage collected. Always use try-with-resources.
+
+The streaming methods take over the stream you give them: it is closed when the returned
+stream is closed, or at once if the call itself throws (a refused header, an unavailable key
+service), so the idiom below never leaks a file handle.
 
 ```java
 try (OutputStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
@@ -70,7 +75,8 @@ frame is released once it authenticates.
     buffers, verifies and then returns: it is the default for anything that fits in memory.
 
 `openVerified` stops reading as soon as the envelope is certainly larger than `maxBytes` and
-throws `IllegalStateException`; it reads the source to its end and leaves it open.
+throws `IllegalStateException`. Otherwise it reads up to the end of the envelope. It never
+closes the source: you own it.
 
 ### Detached envelopes
 
@@ -82,10 +88,9 @@ another envelope fails the key commitment, and a body with another `dataVersion`
 Detached detached = bulla.sealDetached(bytes, ctx);
 Opened opened     = bulla.openDetached(detached.header(), detached.body(), ctx);
 
-DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx);
-rows.saveHeader(id, sealing.header());                          // ready before any body byte
-try (OutputStream body = sealing.body()) {
-  value.transferTo(body);
+try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
+  rows.saveHeader(id, sealing.header());                        // ready before any body byte
+  value.transferTo(sealing.body());
 }
 
 try (InputStream in = bulla.openingDetached(header, objectStoreIn, ctx)) {
