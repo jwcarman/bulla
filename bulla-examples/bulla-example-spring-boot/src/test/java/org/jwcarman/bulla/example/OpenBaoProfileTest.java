@@ -15,12 +15,15 @@
  */
 package org.jwcarman.bulla.example;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -63,7 +66,7 @@ class OpenBaoProfileTest {
 
   @BeforeAll
   static void createTheTransitKey() {
-    OPENBAO.withTransitKey("bulla-example");
+    OPENBAO.createTransitKey("bulla-example");
   }
 
   @DynamicPropertySource
@@ -118,6 +121,13 @@ class OpenBaoProfileTest {
     assertThat(Envelope.header(Envelope.fromText(stored)).slots())
         .extracting(SlotView::alg, SlotView::kid)
         .containsExactly(tuple("OPENBAO-TRANSIT", "bao-example-2026"));
+  }
+
+  @Test
+  void runs_the_image_compose_yaml_runs() throws IOException {
+    var compose = Files.readString(Path.of("compose.yaml"), UTF_8);
+
+    assertThat(compose).contains("image: " + OpenBaoContainer.IMAGE);
   }
 
   @Test

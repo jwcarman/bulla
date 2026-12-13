@@ -212,17 +212,24 @@ OpenBao can play two different parts, and this application has a profile for eac
   them into the application at startup, through `spring.config.import`. After that the keys
   live in the application's memory and OpenBao is not called again.
 
+Prefer Transit when the key can stay in OpenBao. Use KV for keys that must be in the
+process: local keys, and ML-KEM and ML-DSA keys, which OpenBao Transit can't use for Bulla.
+
 Both run against the dev server in `compose.yaml`. The dev server keeps everything in
 memory, is unsealed, and has a fixed root token: **DEV ONLY**, never run it this way
 anywhere else. Its init step enables Transit and creates the Transit key, and stores freshly
-generated keys for the `vault` profile in KV (a throwaway JDK container generates them, so
-they never touch your disk). From this directory
+generated keys for the `vault` profile in KV. A throwaway JDK container generates them into
+a Docker volume, not a file in your working tree; they stay in that volume until
+`docker compose down -v` removes it. From this directory
 (`bulla-examples/bulla-example-spring-boot`):
 
 ```bash
 export VAULT_TOKEN=bulla-example-dev-root   # DEV ONLY: the dev server's fixed root token
-docker compose up -d --wait
+docker compose up -d && docker compose wait openbao-init
 ```
+
+`docker compose wait` returns once the init step has finished, and prints
+`... exited with status code 0`.
 
 The application reads `VAULT_TOKEN` from the environment in both profiles; no token is
 written into its configuration. Run it from the repository root in the same terminal, so it
@@ -236,8 +243,9 @@ sees the variable.
 
 The same `curl` commands work. Stop the server (`docker compose stop openbao`) and opening a
 token fails with `KeyServiceUnavailableException`. The dev server keeps its keys in memory, so
-starting it again (`docker compose up -d --wait`) creates a new Transit key that can't open
-tokens sealed before: restart the application too, which starts with an empty database.
+starting it again (`docker compose up -d && docker compose wait openbao-init`) creates a new
+Transit key that can't open tokens sealed before: restart the application too, which starts
+with an empty database.
 
 See [OpenBao Transit](../../docs/backends/openbao.md) for AppRole and Kubernetes auth, which
 a real deployment uses instead of a token.

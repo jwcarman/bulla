@@ -23,7 +23,10 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-/** An OpenBao dev server: the image compose.yaml runs, pinned to the same digest. */
+/**
+ * An OpenBao dev server: the image compose.yaml runs, pinned to the same digest (OpenBaoProfileTest
+ * checks that the two agree, so a Dependabot bump can't drift).
+ */
 final class OpenBaoContainer extends GenericContainer<OpenBaoContainer> {
 
   static final String IMAGE =
@@ -48,18 +51,16 @@ final class OpenBaoContainer extends GenericContainer<OpenBaoContainer> {
   }
 
   /** What openbao-init.sh does for the openbao profile: Transit and its key. */
-  OpenBaoContainer withTransitKey(String name) {
+  void createTransitKey(String name) {
     bao("secrets", "enable", "transit");
     bao("write", "-f", "transit/keys/" + name, "type=aes256-gcm96");
-    return this;
   }
 
   /** What openbao-init.sh does for the vault profile: a KV v2 secret on the dev server's mount. */
-  OpenBaoContainer withKvSecret(String path, Map<String, String> values) {
+  void putKvSecret(String path, Map<String, String> values) {
     List<String> command = new ArrayList<>(List.of("kv", "put", "-mount=secret", path));
     values.forEach((name, value) -> command.add(name + "=" + value));
     bao(command.toArray(String[]::new));
-    return this;
   }
 
   private void bao(String... args) {

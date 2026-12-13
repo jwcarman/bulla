@@ -95,10 +95,10 @@ class VaultProfileTest {
     } finally {
       Files.delete(file);
     }
-    OPENBAO.withKvSecret(APPLICATION, secrets);
+    OPENBAO.putKvSecret(APPLICATION, secrets);
     var incomplete = new HashMap<>(secrets);
     incomplete.remove(MAIN_SECRET);
-    OPENBAO.withKvSecret("bulla-example-incomplete", incomplete);
+    OPENBAO.putKvSecret("bulla-example-incomplete", incomplete);
     app = start(APPLICATION);
   }
 

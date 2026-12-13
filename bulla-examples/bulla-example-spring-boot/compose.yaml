@@ -15,9 +15,9 @@
 #
 
 # A local OpenBao dev server for the openbao and vault profiles: export VAULT_TOKEN (below),
-# docker compose up -d, then run the application with -Dspring-boot.run.profiles=openbao or
-# vault. DEV ONLY: the dev server keeps everything in memory, is unsealed, and its root token
-# is the fixed value below.
+# run docker compose up -d && docker compose wait openbao-init, then run the application with
+# -Dspring-boot.run.profiles=openbao or vault. DEV ONLY: the dev server keeps everything in
+# memory, is unsealed, and its root token is the fixed value below.
 services:
   openbao:
     image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
@@ -34,8 +34,9 @@ services:
       timeout: 2s
       retries: 15
 
-  # Generates the vault profile's keys with the JDK (ML-KEM and ML-DSA need it), into a volume
-  # that only openbao-init reads; then exits. The keys never touch the host.
+  # Generates the vault profile's keys with the JDK (ML-KEM and ML-DSA need it), into the keys
+  # volume that only openbao-init reads; then exits. The keys are not written to the working
+  # tree, but stay in the volume until docker compose down -v removes it.
   keygen:
     image: eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
     volumes:
