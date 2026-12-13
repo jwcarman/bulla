@@ -1,0 +1,946 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.jwcarman.bulla.ConfigFixtures.key;
+import static org.jwcarman.bulla.ConfigFixtures.local;
+import static org.jwcarman.bulla.ConfigFixtures.pair;
+import static org.jwcarman.bulla.ConfigFixtures.signer;
+import static org.jwcarman.bulla.ConfigFixtures.verifyOnly;
+
+import java.security.KeyPair;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.ResourceBundle;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.spi.KeySettings;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class BullaBuilderTest {
+
+  private static KeyPair dsa44;
+  private static KeyPair dsa65;
+  private static KeyPair dsa65Other;
+  private static KeyPair dsa87;
+
+  @BeforeAll
+  static void generateKeyPairs() {
+    dsa44 = pair("ML-DSA-44");
+    dsa65 = pair("ML-DSA-65");
+    dsa65Other = pair("ML-DSA-65");
+    dsa87 = pair("ML-DSA-87");
+  }
+
+  private static SignerConfig api() {
+    return signer("api", "api-sid", "ML-DSA-65", dsa65);
+  }
+
+  private static KeyConfig required(String name) {
+    return key(
+        name,
+        ConfigFixtures.LOCAL_ALG,
+        name + "-kid",
+        KeyState.ACTIVE,
+        Optional.of(SignaturePolicy.REQUIRED));
+  }
+
+  private static KeyConfig decryptOnly(String name) {
+    return key(
+        name, ConfigFixtures.LOCAL_ALG, name + "-kid", KeyState.DECRYPT_ONLY, Optional.empty());
+  }
+
+  private static void assertRefused(BullaBuilder builder, String... fragments) {
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessageContainingAll(fragments);
+  }
+
+  @Nested
+  class Defaults {
+
+    @Test
+    void single_local_key_is_the_default_seal_key() {
+      var local = local("a");
+      var bulla = Bulla.builder().key(local).build();
+
+      assertThat(bulla.policy().sealKeys()).containsExactly(local);
+    }
+
+    @Test
+    void cipher_frame_size_and_deployment_default_safely() {
+      var policy = Bulla.builder().key(local("a")).build().policy();
+
+      assertThat(policy.sealCipher()).isEqualTo(Cipher.AES_256_GCM);
+      assertThat(policy.frameSize()).isEqualTo(65_536);
+      assertThat(policy.deployment()).isEmpty();
+      assertThat(policy.sealSigner()).isEmpty();
+    }
+
+    @Test
+    void settings_are_carried_into_the_policy() {
+      var signer = api();
+      var bulla =
+          Bulla.builder()
+              .deployment("prod")
+              .sealCipher(Cipher.CHACHA20_POLY1305)
+              .frameSize(4096)
+              .key(local("a"))
+              .signer(signer)
+              .sealSigner("api")
+              .build();
+      var policy = bulla.policy();
+
+      assertThat(policy.deployment()).isEqualTo("prod");
+      assertThat(policy.sealCipher()).isEqualTo(Cipher.CHACHA20_POLY1305);
+      assertThat(policy.frameSize()).isEqualTo(4096);
+      assertThat(policy.sealSigner()).containsSame(signer);
+      assertThat(policy.trustedSigner("api-sid")).containsSame(signer);
+    }
+
+    @Test
+    void the_built_instance_has_the_service_loaded_wrappers() {
+      var bulla = Bulla.builder().key(local("a")).build();
+
+      assertThat(bulla.registry().forAlg("LOCAL-HKDF-SHA256")).isPresent();
+      assertThat(bulla.registry().forAlg("ML-KEM-768")).isPresent();
+      assertThat(bulla.registry().forAlg("ML-KEM-1024")).isPresent();
+    }
+  }
+
+  @Nested
+  class Null_arguments {
+
+    @Test
+    void a_null_deployment_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.deployment(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("deployment");
+    }
+
+    @Test
+    void a_null_key_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.key(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("key");
+    }
+
+    @Test
+    void a_null_signer_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.signer(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("signer");
+    }
+
+    @Test
+    void a_null_seal_signer_name_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.sealSigner(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("name");
+    }
+
+    @Test
+    void a_null_seal_cipher_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.sealCipher(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("cipher");
+    }
+
+    @Test
+    void a_null_key_wrapper_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.keyWrapper(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("wrapper");
+    }
+
+    @Test
+    void a_null_forbidden_kid_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.forbidKid(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("kid");
+    }
+
+    @Test
+    void a_null_forbidden_alg_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.forbidAlg(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("alg");
+    }
+
+    @Test
+    void a_null_forbidden_cipher_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.forbidCipher(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("cipher");
+    }
+
+    @Test
+    void a_null_forbidden_sid_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.forbidSid(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("sid");
+    }
+  }
+
+  @Nested
+  class Keys {
+
+    @Test
+    void no_keys_refused() {
+      assertRefused(Bulla.builder(), "at least one key");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AWS-KMS,bulla-aws-kms", "OPENBAO-TRANSIT,bulla-openbao"})
+    void unknown_alg_names_missing_module(String alg, String module) {
+      var builder =
+          Bulla.builder().key(key("cloud", alg, "cloud-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "key 'cloud'", "alg " + alg, "module " + module);
+    }
+
+    @Test
+    void an_alg_nobody_provides_is_called_unknown() {
+      var builder =
+          Bulla.builder().key(key("odd", "ROT13", "odd-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "key 'odd'", "alg ROT13 is unknown");
+    }
+
+    @Test
+    void an_explicit_wrapper_supplies_a_missing_module() {
+      var stub = new StubKeyWrapper("AWS-KMS");
+      var builder =
+          Bulla.builder()
+              .keyWrapper(stub)
+              .key(key("cloud", "AWS-KMS", "cloud-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void an_explicit_wrapper_replaces_the_discovered_one() {
+      var stub = new StubKeyWrapper(ConfigFixtures.LOCAL_ALG);
+      var bulla = Bulla.builder().keyWrapper(stub).key(local("a")).build();
+
+      assertThat(bulla.registry().forAlg(ConfigFixtures.LOCAL_ALG)).containsSame(stub);
+    }
+
+    @Test
+    void duplicate_names_refused() {
+      var builder =
+          Bulla.builder()
+              .key(local("a"))
+              .key(
+                  key(
+                      "a",
+                      ConfigFixtures.LOCAL_ALG,
+                      "other-kid",
+                      KeyState.ACTIVE,
+                      Optional.empty()));
+
+      assertRefused(builder, "key 'a'", "name is used twice");
+    }
+
+    @Test
+    void duplicate_kid_refused() {
+      var builder =
+          Bulla.builder()
+              .key(local("a"))
+              .key(key("b", ConfigFixtures.LOCAL_ALG, "a-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "key 'b'", "kid is used twice");
+    }
+
+    @Test
+    void a_kid_of_2048_bytes_is_accepted() {
+      var kid = "k".repeat(2048);
+      var builder =
+          Bulla.builder()
+              .key(key("a", ConfigFixtures.LOCAL_ALG, kid, KeyState.ACTIVE, Optional.empty()));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_kid_of_2049_bytes_is_refused() {
+      var kid = "k".repeat(2049);
+      var builder =
+          Bulla.builder()
+              .key(key("a", ConfigFixtures.LOCAL_ALG, kid, KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "key 'a'", "kid is longer than 2048 bytes");
+    }
+
+    @Test
+    void kid_length_counts_utf8_bytes_not_characters() {
+      var kid = "é".repeat(1025);
+      var builder =
+          Bulla.builder()
+              .key(key("a", ConfigFixtures.LOCAL_ALG, kid, KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "key 'a'", "kid is longer than 2048 bytes");
+    }
+
+    @Test
+    void equivalents_on_local_key_refused() {
+      var builder =
+          Bulla.builder()
+              .key(ConfigFixtures.withEquivalents("a", ConfigFixtures.LOCAL_ALG, List.of("x")));
+
+      assertRefused(builder, "key 'a'", "equivalents", "AWS-KMS");
+    }
+
+    @Test
+    void equivalents_on_an_aws_key_are_accepted() {
+      var builder =
+          Bulla.builder()
+              .keyWrapper(new StubKeyWrapper("AWS-KMS"))
+              .key(ConfigFixtures.withEquivalents("a", "AWS-KMS", List.of("x")));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void every_key_is_validated_by_its_wrapper_at_startup() {
+      var stub = new StubKeyWrapper("STUB");
+      var builder =
+          Bulla.builder()
+              .keyWrapper(stub)
+              .key(key("a", "STUB", "a-kid", KeyState.ACTIVE, Optional.empty()))
+              .key(key("b", "STUB", "b-kid", KeyState.DECRYPT_ONLY, Optional.empty()))
+              .sealKeys("a");
+      builder.build();
+
+      assertThat(stub.validated())
+          .extracting(ref -> ref.name() + "/" + ref.kid())
+          .containsExactly("a/a-kid", "b/b-kid");
+    }
+
+    @Test
+    void a_wrapper_refusal_is_reported_with_the_entry_name() {
+      var bad =
+          new KeyConfig(
+              "bad",
+              ConfigFixtures.LOCAL_ALG,
+              "bad-kid",
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              KeySettings.of(Map.of()));
+      var builder = Bulla.builder().key(bad);
+
+      assertRefused(builder, "key 'bad'", "missing required key setting: secret");
+    }
+  }
+
+  @Nested
+  class Seal_keys {
+
+    @Test
+    void two_active_keys_without_seal_keys_refused() {
+      var builder = Bulla.builder().key(local("a")).key(local("b"));
+
+      assertRefused(builder, "seal-keys", "exactly one key is ACTIVE");
+    }
+
+    @Test
+    void no_active_key_without_seal_keys_refused() {
+      var builder = Bulla.builder().key(decryptOnly("a"));
+
+      assertRefused(builder, "seal-keys", "exactly one key is ACTIVE");
+    }
+
+    @Test
+    void the_only_active_key_is_chosen_beside_decrypt_only_keys() {
+      var active = local("a");
+      var bulla = Bulla.builder().key(decryptOnly("old")).key(active).build();
+
+      assertThat(bulla.policy().sealKeys()).containsExactly(active);
+    }
+
+    @Test
+    void seal_keys_keep_the_listed_order() {
+      var bulla = Bulla.builder().key(local("a")).key(local("b")).sealKeys("b", "a").build();
+
+      assertThat(bulla.policy().sealKeys()).extracting(KeyConfig::name).containsExactly("b", "a");
+    }
+
+    @Test
+    void eight_seal_keys_accepted() {
+      var builder = Bulla.builder();
+      var names = new ArrayList<String>();
+      for (int i = 0; i < 8; i++) {
+        names.add("k" + i);
+        builder.key(local("k" + i));
+      }
+      builder.sealKeys(names.toArray(String[]::new));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void nine_seal_keys_refused() {
+      var builder = Bulla.builder();
+      var names = new ArrayList<String>();
+      for (int i = 0; i < 9; i++) {
+        names.add("k" + i);
+        builder.key(local("k" + i));
+      }
+      builder.sealKeys(names.toArray(String[]::new));
+
+      assertRefused(builder, "seal-keys", "more than 8");
+    }
+
+    @Test
+    void an_unknown_seal_key_is_refused() {
+      var builder = Bulla.builder().key(local("a")).sealKeys("ghost");
+
+      assertRefused(builder, "seal-keys", "key 'ghost'", "not a configured key");
+    }
+
+    @Test
+    void a_seal_key_listed_twice_is_refused() {
+      var builder = Bulla.builder().key(local("a")).sealKeys("a", "a");
+
+      assertRefused(builder, "seal-keys", "key 'a'", "listed twice");
+    }
+
+    @Test
+    void decrypt_only_key_cannot_be_sealing_key() {
+      var builder = Bulla.builder().key(local("a")).key(decryptOnly("old")).sealKeys("a", "old");
+
+      assertRefused(builder, "seal-keys", "key 'old'", "DECRYPT_ONLY");
+    }
+
+    @Test
+    void a_seal_key_with_a_forbidden_kid_is_refused() {
+      var builder =
+          Bulla.builder().key(local("a")).key(local("b")).sealKeys("a").forbidKid("a-kid");
+
+      assertRefused(builder, "seal-keys", "key 'a'", "forbidden");
+    }
+
+    @Test
+    void the_only_active_key_being_forbidden_is_refused() {
+      var builder = Bulla.builder().key(local("a")).forbidKid("a-kid");
+
+      assertRefused(builder, "seal-keys", "key 'a'", "forbidden");
+    }
+
+    @Test
+    void a_seal_key_with_a_forbidden_alg_is_refused() {
+      var builder = Bulla.builder().key(local("a")).forbidAlg(ConfigFixtures.LOCAL_ALG);
+
+      assertRefused(builder, "seal-keys", "key 'a'", "forbidden");
+    }
+
+    @Test
+    void a_forbidden_key_that_is_not_sealing_is_accepted() {
+      var builder =
+          Bulla.builder()
+              .key(local("a"))
+              .key(decryptOnly("old"))
+              .forbidKid("old-kid")
+              .sealKeys("a");
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+  }
+
+  @Nested
+  class Seal_settings {
+
+    @Test
+    void the_seal_cipher_may_not_be_forbidden() {
+      var builder = Bulla.builder().key(local("a")).forbidCipher(Cipher.AES_256_GCM);
+
+      assertRefused(builder, "seal cipher", "forbidden");
+    }
+
+    @Test
+    void another_forbidden_cipher_does_not_affect_sealing() {
+      var builder = Bulla.builder().key(local("a")).forbidCipher(Cipher.CHACHA20_POLY1305);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {4096, 65536, 4_194_304})
+    void frame_sizes_in_range_accepted(int size) {
+      var builder = Bulla.builder().key(local("a")).frameSize(size);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 4095, 4_194_305})
+    void frame_sizes_out_of_range_refused(int size) {
+      var builder = Bulla.builder().key(local("a")).frameSize(size);
+
+      assertRefused(builder, "frame-size", "4096", "4194304");
+    }
+  }
+
+  @Nested
+  class Signatures {
+
+    @Test
+    void required_seal_key_without_signer_refused() {
+      var builder = Bulla.builder().key(required("a"));
+
+      assertRefused(builder, "seal-signer", "key 'a'", "requires signatures");
+    }
+
+    @Test
+    void mlkem_defaults_to_required() {
+      var builder =
+          Bulla.builder()
+              .keyWrapper(new StubKeyWrapper("ML-KEM-768"))
+              .key(key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "seal-signer", "key 'kem'", "requires signatures");
+    }
+
+    @Test
+    void mlkem_default_is_visible_in_the_policy() {
+      var kem = key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.empty());
+      var policy =
+          Bulla.builder()
+              .keyWrapper(new StubKeyWrapper("ML-KEM-768"))
+              .deployment("prod")
+              .key(kem)
+              .signer(api())
+              .sealSigner("api")
+              .build()
+              .policy();
+
+      assertThat(policy.signaturesFor(kem)).isEqualTo(SignaturePolicy.REQUIRED);
+    }
+
+    @Test
+    void a_local_key_defaults_to_optional_and_needs_no_signer() {
+      var local = local("a");
+      var policy = Bulla.builder().key(local).build().policy();
+
+      assertThat(policy.signaturesFor(local)).isEqualTo(SignaturePolicy.OPTIONAL);
+    }
+
+    @Test
+    void a_required_key_that_is_not_sealing_needs_no_signer() {
+      var builder = Bulla.builder().key(local("a")).key(required("strict")).sealKeys("a");
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void an_unknown_seal_signer_is_refused() {
+      var builder = Bulla.builder().key(local("a")).sealSigner("ghost");
+
+      assertRefused(builder, "seal-signer", "'ghost'", "not a configured signer");
+    }
+
+    @Test
+    void a_seal_signer_without_a_private_key_is_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65))
+              .sealSigner("reader");
+
+      assertRefused(builder, "seal-signer", "'reader'", "no private-key");
+    }
+
+    @Test
+    void a_seal_signer_with_a_forbidden_sid_is_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .sealSigner("api")
+              .forbidSid("api-sid");
+
+      assertRefused(builder, "seal-signer", "'api'", "forbidden");
+    }
+
+    @Test
+    void a_signed_deployment_builds_with_a_required_key() {
+      var builder =
+          Bulla.builder().deployment("prod").key(required("a")).signer(api()).sealSigner("api");
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+  }
+
+  @Nested
+  class Signers {
+
+    @Test
+    void deployment_required_when_signers_present() {
+      var builder = Bulla.builder().key(local("a")).signer(api());
+
+      assertRefused(builder, "deployment", "signers");
+    }
+
+    @Test
+    void a_blank_deployment_counts_as_missing() {
+      var builder = Bulla.builder().key(local("a")).signer(api()).deployment("  ");
+
+      assertRefused(builder, "deployment", "signers");
+    }
+
+    @Test
+    void a_deployment_of_255_bytes_is_accepted() {
+      var builder = Bulla.builder().key(local("a")).deployment("d".repeat(255));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_deployment_of_256_bytes_is_refused() {
+      var builder = Bulla.builder().key(local("a")).deployment("d".repeat(256));
+
+      assertRefused(builder, "deployment", "255 bytes");
+    }
+
+    @Test
+    void a_sid_of_255_bytes_is_accepted() {
+      var signer = signer("api", "s".repeat(255), "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_sid_of_256_bytes_is_refused() {
+      var signer = signer("api", "s".repeat(256), "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
+
+      assertRefused(builder, "signer 'api'", "sid is longer than 255 bytes");
+    }
+
+    @Test
+    void sid_length_counts_utf8_bytes_not_characters() {
+      var signer = signer("api", "é".repeat(128), "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
+
+      assertRefused(builder, "signer 'api'", "sid is longer than 255 bytes");
+    }
+
+    @Test
+    void a_signer_name_of_255_bytes_is_accepted() {
+      var signer = signer("n".repeat(255), "api-sid", "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_signer_name_of_256_bytes_is_refused() {
+      var signer = signer("n".repeat(256), "api-sid", "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
+
+      assertRefused(builder, "signer name is longer than 255 bytes");
+    }
+
+    @Test
+    void duplicate_signer_names_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .signer(signer("api", "other-sid", "ML-DSA-65", dsa65));
+
+      assertRefused(builder, "signer 'api'", "name is used twice");
+    }
+
+    @Test
+    void duplicate_sid_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .signer(signer("other", "api-sid", "ML-DSA-65", dsa65));
+
+      assertRefused(builder, "signer 'other'", "sid is used twice");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"})
+    void keys_of_each_parameter_set_are_accepted_for_that_set(String alg) {
+      var pair = pair(alg);
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(signer("api", "api-sid", alg, pair));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_verify_only_signer_is_accepted() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_public_key_of_another_parameter_set_is_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(verifyOnly("reader", "reader-sid", "ML-DSA-87", dsa44));
+
+      assertRefused(builder, "signer 'reader'", "public-key", "ML-DSA-87");
+    }
+
+    @Test
+    void a_private_key_of_another_parameter_set_is_refused() {
+      var mixed =
+          new SignerConfig(
+              "api", "api-sid", "ML-DSA-65", dsa65.getPublic(), Optional.of(dsa87.getPrivate()));
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(mixed);
+
+      assertRefused(builder, "signer 'api'", "private-key does not belong", "ML-DSA-65");
+    }
+
+    @Test
+    void a_private_key_from_another_pair_is_refused() {
+      var mismatched =
+          new SignerConfig(
+              "api",
+              "api-sid",
+              "ML-DSA-65",
+              dsa65.getPublic(),
+              Optional.of(dsa65Other.getPrivate()));
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(mismatched);
+
+      assertRefused(builder, "signer 'api'", "private-key does not match public-key");
+    }
+  }
+
+  @Nested
+  class Warnings {
+
+    private final List<String> warnings = new ArrayList<>();
+
+    private final System.Logger logger =
+        new System.Logger() {
+          @Override
+          public String getName() {
+            return "capture";
+          }
+
+          @Override
+          public boolean isLoggable(Level level) {
+            return true;
+          }
+
+          @Override
+          public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
+            warnings.add(level + " " + msg);
+          }
+
+          @Override
+          public void log(Level level, ResourceBundle bundle, String format, Object... params) {
+            warnings.add(level + " " + format);
+          }
+        };
+
+    private BullaBuilder builder() {
+      return new BullaBuilder(logger).keyWrapper(new StubKeyWrapper("ML-KEM-768"));
+    }
+
+    @Test
+    void mlkem_set_to_optional_logs_a_warning_naming_the_key() {
+      builder()
+          .key(
+              key(
+                  "kem",
+                  "ML-KEM-768",
+                  "kem-kid",
+                  KeyState.ACTIVE,
+                  Optional.of(SignaturePolicy.OPTIONAL)))
+          .build();
+
+      assertThat(warnings)
+          .singleElement()
+          .asString()
+          .startsWith("WARNING ")
+          .contains("key 'kem'", "OPTIONAL", "plant data");
+    }
+
+    @Test
+    void mlkem_left_at_its_required_default_logs_nothing() {
+      builder()
+          .deployment("prod")
+          .key(key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.empty()))
+          .signer(api())
+          .sealSigner("api")
+          .build();
+
+      assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void a_non_mlkem_key_at_optional_logs_nothing() {
+      builder().key(local("a")).build();
+
+      assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void the_public_builder_uses_the_system_logger() {
+      assertThatCode(() -> Bulla.builder().key(local("a")).build()).doesNotThrowAnyException();
+    }
+  }
+
+  @Nested
+  class Messages {
+
+    private static final String SECRET = "TOPSECRETVALUE";
+
+    private BullaBuilder withSecretLocalKey() {
+      var secretKey =
+          new KeyConfig(
+              "leaky",
+              ConfigFixtures.LOCAL_ALG,
+              "kid-" + SECRET,
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              KeySettings.of(
+                  Map.of(
+                      "secret",
+                      SECRET,
+                      "extra",
+                      Base64.getEncoder().encodeToString(SECRET.getBytes()))));
+      return Bulla.builder().key(secretKey);
+    }
+
+    private BullaBuilder withSecretKidTooLong() {
+      var kid = SECRET.repeat(200);
+      return Bulla.builder()
+          .key(key("a", ConfigFixtures.LOCAL_ALG, kid, KeyState.ACTIVE, Optional.empty()));
+    }
+
+    private BullaBuilder withSecretDuplicateKid() {
+      return Bulla.builder()
+          .key(
+              key(
+                  "a",
+                  ConfigFixtures.LOCAL_ALG,
+                  "kid-" + SECRET,
+                  KeyState.ACTIVE,
+                  Optional.empty()))
+          .key(
+              key(
+                  "b",
+                  ConfigFixtures.LOCAL_ALG,
+                  "kid-" + SECRET,
+                  KeyState.ACTIVE,
+                  Optional.empty()));
+    }
+
+    private BullaBuilder withSecretSid() {
+      return Bulla.builder()
+          .deployment("prod")
+          .key(local("a"))
+          .signer(signer("api", SECRET.repeat(100), "ML-DSA-65", dsa65));
+    }
+
+    private BullaBuilder withSecretEquivalent() {
+      return Bulla.builder()
+          .key(
+              new KeyConfig(
+                  "a",
+                  ConfigFixtures.LOCAL_ALG,
+                  "a-kid",
+                  KeyState.ACTIVE,
+                  Optional.empty(),
+                  List.of("arn-" + SECRET),
+                  KeySettings.of(Map.of("secret", ConfigFixtures.secret()))));
+    }
+
+    private BullaBuilder withSecretDeployment() {
+      return Bulla.builder().key(local("a")).deployment(SECRET.repeat(100));
+    }
+
+    @Test
+    void error_messages_name_the_setting_and_not_values() {
+      var builders =
+          List.of(
+              withSecretLocalKey(),
+              withSecretKidTooLong(),
+              withSecretDuplicateKid(),
+              withSecretSid(),
+              withSecretEquivalent(),
+              withSecretDeployment());
+      var messages = new ArrayList<String>();
+      for (BullaBuilder builder : builders) {
+        var thrown = catchThrowable(builder::build);
+        assertThat(thrown).isExactlyInstanceOf(BullaConfigurationException.class);
+        messages.add(thrown.getMessage());
+      }
+
+      assertThat(messages).hasSize(builders.size()).noneMatch(m -> m.contains(SECRET));
+      assertThat(messages.getFirst()).contains("key 'leaky'");
+    }
+  }
+}

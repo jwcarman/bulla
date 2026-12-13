@@ -1,0 +1,177 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.engine;
+
+import java.util.List;
+import java.util.Optional;
+import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.SignerConfig;
+
+/**
+ * The validated, immutable policy of one {@code Bulla}: what new data uses, what old data may still
+ * use and what is refused. The builder validates before it constructs one.
+ */
+public final class Policy {
+
+  private static final String AWS_ALG = "AWS-KMS";
+  private static final String ML_KEM_PREFIX = "ML-KEM-";
+
+  private final String deployment;
+  private final List<KeyConfig> keys;
+  private final List<SignerConfig> signers;
+  private final Seal seal;
+  private final Forbidden forbidden;
+
+  /**
+   * Creates a policy from already validated parts.
+   *
+   * @param deployment the deployment name, empty when none is configured
+   * @param keys the key allowlist
+   * @param signers the trusted signers
+   * @param seal what new envelopes use
+   * @param forbidden the forbid lists
+   */
+  public Policy(
+      String deployment,
+      List<KeyConfig> keys,
+      List<SignerConfig> signers,
+      Seal seal,
+      Forbidden forbidden) {
+    this.deployment = deployment;
+    this.keys = List.copyOf(keys);
+    this.signers = List.copyOf(signers);
+    this.seal = seal;
+    this.forbidden = forbidden;
+  }
+
+  /**
+   * Finds the configured key a slot refers to: the entry with that algorithm id whose {@code kid}
+   * equals the slot's, or for {@code AWS-KMS} only, lists it as an equivalent. A forbidden
+   * algorithm or {@code kid} never matches.
+   *
+   * @param alg the slot's algorithm id
+   * @param kid the slot's key id
+   * @return the matching entry, if any
+   */
+  public Optional<KeyConfig> matchSlot(String alg, String kid) {
+    if (forbidden.algs().contains(alg) || forbidden.kids().contains(kid)) {
+      return Optional.empty();
+    }
+    return keys.stream()
+        .filter(key -> key.alg().equals(alg) && selectedBy(key, kid))
+        .filter(key -> !forbidden.kids().contains(key.kid()))
+        .findFirst();
+  }
+
+  private static boolean selectedBy(KeyConfig key, String kid) {
+    return key.kid().equals(kid) || (AWS_ALG.equals(key.alg()) && key.equivalents().contains(kid));
+  }
+
+  /**
+   * Returns the keys every new envelope gets a slot for.
+   *
+   * @return the keys in slot order
+   */
+  public List<KeyConfig> sealKeys() {
+    return seal.keys();
+  }
+
+  /**
+   * Returns the cipher for new envelopes.
+   *
+   * @return the cipher
+   */
+  public Cipher sealCipher() {
+    return seal.cipher();
+  }
+
+  /**
+   * Returns the frame size for new envelopes.
+   *
+   * @return the size in bytes
+   */
+  public int frameSize() {
+    return seal.frameSize();
+  }
+
+  /**
+   * Returns the signer for new envelopes.
+   *
+   * @return the signer, or empty when new envelopes are unsigned
+   */
+  public Optional<SignerConfig> sealSigner() {
+    return seal.signer();
+  }
+
+  /**
+   * Returns the trusted signer with a signer id, unless it is forbidden.
+   *
+   * @param sid the signer id from an envelope
+   * @return the signer
+   */
+  public Optional<SignerConfig> trustedSigner(String sid) {
+    if (forbidden.sids().contains(sid)) {
+      return Optional.empty();
+    }
+    return signers.stream().filter(signer -> signer.sid().equals(sid)).findFirst();
+  }
+
+  /**
+   * Returns whether envelopes may use a cipher.
+   *
+   * @param cipher the cipher
+   * @return false if it is forbidden
+   */
+  public boolean cipherAllowed(Cipher cipher) {
+    return !forbidden.ciphers().contains(cipher);
+  }
+
+  /**
+   * Returns the deployment name bound into signatures.
+   *
+   * @return the name, empty when none is configured
+   */
+  public String deployment() {
+    return deployment;
+  }
+
+  /**
+   * Returns whether envelopes opened by a key must be signed: the key's own setting, else {@code
+   * REQUIRED} for ML-KEM keys and {@code OPTIONAL} for the rest.
+   *
+   * @param key a configured key
+   * @return the signature policy
+   */
+  public SignaturePolicy signaturesFor(KeyConfig key) {
+    return signaturesOf(key);
+  }
+
+  /**
+   * The signature policy a key has, explicit or default.
+   *
+   * @param key a configured key
+   * @return the signature policy
+   */
+  public static SignaturePolicy signaturesOf(KeyConfig key) {
+    return key.signatures().orElseGet(() -> defaultFor(key.alg()));
+  }
+
+  private static SignaturePolicy defaultFor(String alg) {
+    return alg.startsWith(ML_KEM_PREFIX) ? SignaturePolicy.REQUIRED : SignaturePolicy.OPTIONAL;
+  }
+}

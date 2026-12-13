@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.internal.sig;
 
 import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
@@ -43,6 +44,41 @@ public final class MlDsa {
    */
   public static boolean isSupported(String alg) {
     return ALGORITHMS.contains(alg);
+  }
+
+  /**
+   * Returns whether {@code key} is a public key of parameter set {@code alg}. The JDK reports every
+   * ML-DSA key as algorithm {@code ML-DSA} whatever its parameter set, so the name cannot tell them
+   * apart; the per-set {@link Signature} refuses a key of another set, and that refusal is the
+   * answer.
+   */
+  public static boolean acceptsPublicKey(String alg, PublicKey key) {
+    return Jce.call(
+        "ML-DSA signature unavailable",
+        () -> {
+          var signature = Signature.getInstance(alg);
+          try {
+            signature.initVerify(key);
+            return true;
+          } catch (InvalidKeyException _) {
+            return false;
+          }
+        });
+  }
+
+  /** Returns whether {@code key} is a private key of parameter set {@code alg}. */
+  public static boolean acceptsPrivateKey(String alg, PrivateKey key) {
+    return Jce.call(
+        "ML-DSA signature unavailable",
+        () -> {
+          var signature = Signature.getInstance(alg);
+          try {
+            signature.initSign(key);
+            return true;
+          } catch (InvalidKeyException _) {
+            return false;
+          }
+        });
   }
 
   /**

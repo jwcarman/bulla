@@ -1,0 +1,261 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.engine;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.jwcarman.bulla.ConfigFixtures.key;
+import static org.jwcarman.bulla.ConfigFixtures.local;
+import static org.jwcarman.bulla.ConfigFixtures.pair;
+import static org.jwcarman.bulla.ConfigFixtures.signer;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.SignerConfig;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class PolicyTest {
+
+  private static final Forbidden NOTHING = new Forbidden(Set.of(), Set.of(), Set.of(), Set.of());
+
+  private static Policy policy(List<KeyConfig> keys, Forbidden forbidden) {
+    return new Policy(
+        "prod",
+        keys,
+        List.of(),
+        new Seal(Cipher.AES_256_GCM, 65_536, keys.subList(0, 1), Optional.empty()),
+        forbidden);
+  }
+
+  private static KeyConfig aws(String name, String kid, List<String> equivalents) {
+    return new KeyConfig(
+        name,
+        "AWS-KMS",
+        kid,
+        KeyState.ACTIVE,
+        Optional.empty(),
+        equivalents,
+        local(name).settings());
+  }
+
+  @Nested
+  class Matching_slots {
+
+    @Test
+    void a_slot_matches_on_alg_and_kid() {
+      var a = local("a");
+      var b = local("b");
+      var policy = policy(List.of(a, b), NOTHING);
+
+      assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "b-kid")).containsSame(b);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LOCAL-HKDF-SHA256,other-kid", "ML-KEM-768,a-kid", "AWS-KMS,a-kid"})
+    void a_slot_with_another_alg_or_kid_never_matches(String alg, String kid) {
+      var policy = policy(List.of(local("a")), NOTHING);
+
+      assertThat(policy.matchSlot(alg, kid)).isEmpty();
+    }
+
+    @Test
+    void aws_equivalent_matches() {
+      var key = aws("prod", "arn:east", List.of("arn:west"));
+      var policy = policy(List.of(key), NOTHING);
+
+      assertThat(policy.matchSlot("AWS-KMS", "arn:west")).containsSame(key);
+      assertThat(policy.matchSlot("AWS-KMS", "arn:east")).containsSame(key);
+    }
+
+    @Test
+    void an_unlisted_aws_kid_does_not_match() {
+      var policy = policy(List.of(aws("prod", "arn:east", List.of("arn:west"))), NOTHING);
+
+      assertThat(policy.matchSlot("AWS-KMS", "arn:north")).isEmpty();
+    }
+
+    @Test
+    void equivalents_of_a_non_aws_key_never_match() {
+      var key = ConfigFixtures.withEquivalents("a", ConfigFixtures.LOCAL_ALG, List.of("x"));
+      var policy = policy(List.of(key), NOTHING);
+
+      assertThat(policy.matchSlot(ConfigFixtures.LOCAL_ALG, "x")).isEmpty();
+    }
+
+    @Test
+    void forbidden_kid_never_matches() {
+      var policy =
+          policy(
+              List.of(local("a"), local("b")),
+              new Forbidden(Set.of("a-kid"), Set.of(), Set.of(), Set.of()));
+
+      assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "a-kid")).isEmpty();
+      assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "b-kid")).isPresent();
+    }
+
+    @Test
+    void a_forbidden_equivalent_kid_never_matches() {
+      var policy =
+          policy(
+              List.of(aws("prod", "arn:east", List.of("arn:west"))),
+              new Forbidden(Set.of("arn:west"), Set.of(), Set.of(), Set.of()));
+
+      assertThat(policy.matchSlot("AWS-KMS", "arn:west")).isEmpty();
+      assertThat(policy.matchSlot("AWS-KMS", "arn:east")).isPresent();
+    }
+
+    @Test
+    void forbidding_the_primary_kid_blocks_its_equivalents_too() {
+      var policy =
+          policy(
+              List.of(aws("prod", "arn:east", List.of("arn:west"))),
+              new Forbidden(Set.of("arn:east"), Set.of(), Set.of(), Set.of()));
+
+      assertThat(policy.matchSlot("AWS-KMS", "arn:west")).isEmpty();
+    }
+
+    @Test
+    void forbidden_alg_never_matches() {
+      var policy =
+          policy(
+              List.of(local("a")),
+              new Forbidden(Set.of(), Set.of("LOCAL-HKDF-SHA256"), Set.of(), Set.of()));
+
+      assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "a-kid")).isEmpty();
+    }
+  }
+
+  @Nested
+  class Signers_and_ciphers {
+
+    private final SignerConfig api = signer("api", "api-sid", "ML-DSA-65", pair("ML-DSA-65"));
+
+    private Policy withSigner(Forbidden forbidden) {
+      var keys = List.of(local("a"));
+      return new Policy(
+          "prod",
+          keys,
+          List.of(api),
+          new Seal(Cipher.AES_256_GCM, 65_536, keys, Optional.of(api)),
+          forbidden);
+    }
+
+    @Test
+    void a_configured_signer_is_trusted_by_sid() {
+      assertThat(withSigner(NOTHING).trustedSigner("api-sid")).containsSame(api);
+    }
+
+    @Test
+    void an_unknown_sid_is_not_trusted() {
+      assertThat(withSigner(NOTHING).trustedSigner("stranger")).isEmpty();
+    }
+
+    @Test
+    void forbidden_sid_is_not_trusted() {
+      var policy = withSigner(new Forbidden(Set.of(), Set.of(), Set.of(), Set.of("api-sid")));
+
+      assertThat(policy.trustedSigner("api-sid")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Cipher.class)
+    void every_cipher_is_allowed_unless_forbidden(Cipher cipher) {
+      assertThat(withSigner(NOTHING).cipherAllowed(cipher)).isTrue();
+    }
+
+    @Test
+    void a_forbidden_cipher_is_not_allowed() {
+      var policy =
+          withSigner(new Forbidden(Set.of(), Set.of(), Set.of(Cipher.CHACHA20_POLY1305), Set.of()));
+
+      assertThat(policy.cipherAllowed(Cipher.CHACHA20_POLY1305)).isFalse();
+      assertThat(policy.cipherAllowed(Cipher.AES_256_GCM)).isTrue();
+    }
+  }
+
+  @Nested
+  class Accessors {
+
+    @Test
+    void the_seal_settings_are_exposed() {
+      var a = local("a");
+      var signer = signer("api", "api-sid", "ML-DSA-44", pair("ML-DSA-44"));
+      var policy =
+          new Policy(
+              "prod",
+              List.of(a),
+              List.of(signer),
+              new Seal(Cipher.CHACHA20_POLY1305, 8192, List.of(a), Optional.of(signer)),
+              NOTHING);
+
+      assertThat(policy.deployment()).isEqualTo("prod");
+      assertThat(policy.sealCipher()).isEqualTo(Cipher.CHACHA20_POLY1305);
+      assertThat(policy.frameSize()).isEqualTo(8192);
+      assertThat(policy.sealKeys()).containsExactly(a);
+      assertThat(policy.sealSigner()).containsSame(signer);
+    }
+
+    @Test
+    void the_policy_does_not_change_when_the_caller_lists_do() {
+      var keys = new ArrayList<>(List.of(local("a")));
+      var policy = policy(keys, NOTHING);
+      keys.clear();
+
+      assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "a-kid")).isPresent();
+    }
+  }
+
+  @Nested
+  class Signature_policy {
+
+    @Test
+    void mlkem_keys_default_to_required() {
+      var key = key("kem", "ML-KEM-1024", "kem-kid", KeyState.ACTIVE, Optional.empty());
+
+      assertThat(policy(List.of(key), NOTHING).signaturesFor(key))
+          .isEqualTo(SignaturePolicy.REQUIRED);
+    }
+
+    @Test
+    void other_keys_default_to_optional() {
+      var key = aws("prod", "arn", List.of());
+
+      assertThat(policy(List.of(key), NOTHING).signaturesFor(key))
+          .isEqualTo(SignaturePolicy.OPTIONAL);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SignaturePolicy.class)
+    void an_explicit_setting_wins_over_the_default(SignaturePolicy explicit) {
+      var key = key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.of(explicit));
+
+      assertThat(policy(List.of(key), NOTHING).signaturesFor(key)).isEqualTo(explicit);
+    }
+  }
+}

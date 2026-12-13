@@ -204,6 +204,34 @@ class MlDsaTest {
   }
 
   @Nested
+  class Key_fit {
+
+    @ParameterizedTest
+    @CsvSource({
+      "ML-DSA-44,ML-DSA-44,true",
+      "ML-DSA-65,ML-DSA-65,true",
+      "ML-DSA-87,ML-DSA-87,true",
+      "ML-DSA-65,ML-DSA-44,false",
+      "ML-DSA-44,ML-DSA-87,false"
+    })
+    void a_public_key_fits_only_its_own_parameter_set(String keyAlg, String alg, boolean fits) {
+      assertThat(MlDsa.acceptsPublicKey(alg, pair(keyAlg).getPublic())).isEqualTo(fits);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "ML-DSA-44,ML-DSA-44,true",
+      "ML-DSA-65,ML-DSA-65,true",
+      "ML-DSA-87,ML-DSA-87,true",
+      "ML-DSA-65,ML-DSA-44,false",
+      "ML-DSA-44,ML-DSA-87,false"
+    })
+    void a_private_key_fits_only_its_own_parameter_set(String keyAlg, String alg, boolean fits) {
+      assertThat(MlDsa.acceptsPrivateKey(alg, pair(keyAlg).getPrivate())).isEqualTo(fits);
+    }
+  }
+
+  @Nested
   class Supported_algorithms {
 
     @ParameterizedTest
