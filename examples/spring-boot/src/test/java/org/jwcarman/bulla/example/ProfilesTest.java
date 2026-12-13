@@ -33,7 +33,6 @@ import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
@@ -175,11 +174,11 @@ class ProfilesTest {
     void listens_on_the_loopback_address_only() {
       try (var app = Apps.start("demo-loopback", DEMO)) {
         assertThat(app.getEnvironment().getProperty("server.address")).isEqualTo("127.0.0.1");
-        var server = ((WebServerApplicationContext) app).getWebServer();
+        var port = app.getEnvironment().getProperty("local.server.port");
 
         http(app)
             .get()
-            .uri("http://127.0.0.1:" + server.getPort() + "/explorer/features")
+            .uri("http://127.0.0.1:" + port + "/explorer/features")
             .exchange()
             .expectStatus()
             .isOk();
