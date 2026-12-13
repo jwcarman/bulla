@@ -108,13 +108,13 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * anything: no backend is asked for a new key-wrapping key, and nothing is signed, until the header
  * MAC, commitment and signature policy have passed. Re-signing (resign, the re-context of a signed
  * envelope) and reencrypt also verify the existing signature over the body first; rewrap carries it
- * over unread unless asked to verify the body. Attest and migrate run an attest-open instead: every
- * check of an open, every frame included, except signature policy, which they replace. Their own
- * refusals (an operator error, not an open failure) are {@link IllegalStateException}s, raised only
- * after authentication when they depend on the envelope. Attest and migrate also refuse bad
- * arguments (a blank or multi-line reason, a migration target that is unknown, decrypt-only or
- * forbidden) with {@link IllegalArgumentException}s, before anything is parsed or any backend is
- * called.
+ * over unread unless asked to verify the body, or unless the opening key requires signatures and a
+ * sealing key does not. Attest and migrate run an attest-open instead: every check of an open,
+ * every frame included, except signature policy, which they replace. Their own refusals (an
+ * operator error, not an open failure) are {@link IllegalStateException}s, raised only after
+ * authentication when they depend on the envelope. Attest and migrate also refuse bad arguments (a
+ * blank or multi-line reason, a migration target that is unknown, decrypt-only or forbidden) with
+ * {@link IllegalArgumentException}s, before anything is parsed or any backend is called.
  *
  * <p>Under an open-only policy every operation that produces an envelope (seal in each form,
  * rewrap, re-context, reencrypt, resign, attest and migrate) refuses with an {@link
@@ -413,7 +413,8 @@ public final class Engine {
   }
 
   /**
-   * As {@link #rewrap}, for a detached header; the body is not read.
+   * As {@link #rewrap}, for a detached header; the body is not read, so an envelope whose signature
+   * must be verified is refused.
    *
    * @param header the detached header
    * @param ctx the context it was sealed with
@@ -421,7 +422,15 @@ public final class Engine {
    * @return the rewrapped detached header
    */
   public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
-    return rewrapHeader(header, InputStream.nullInputStream(), ctx, options);
+    return rewrapDetached(
+        header,
+        ctx,
+        Choices.of(options),
+        (_, _) -> {
+          throw new IllegalStateException(
+              "the envelope's key requires signatures and a sealing key does not, so its signature"
+                  + " must be verified over the body first; pass the body to rewrapHeader");
+        });
   }
 
   /**
@@ -438,12 +447,20 @@ public final class Engine {
    */
   public byte[] rewrapHeader(
       byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
+    return rewrapDetached(
+        header,
+        ctx,
+        Choices.of(options),
+        (parsed, unwrapped) -> verifyBody(parsed, body, unwrapped));
+  }
+
+  private byte[] rewrapDetached(
+      byte[] header, Context ctx, Choices choices, BiConsumer<Parsed, Unwrapped> bodyCheck) {
     policy.requireSealing();
     Parsed parsed = Containers.parse(header);
     require(parsed, Form.DETACHED_HEADER);
     return Containers.detachedHeader(
-        rewrapped(
-            parsed, ctx, Choices.of(options), unwrapped -> verifyBody(parsed, body, unwrapped)));
+        rewrapped(parsed, ctx, choices, unwrapped -> bodyCheck.accept(parsed, unwrapped)));
   }
 
   /**
@@ -776,7 +793,7 @@ public final class Engine {
       Parsed parsed, Context ctx, Choices choices, Consumer<Unwrapped> bodyCheck) {
     byte[] ctxBytes = ctx.encoded();
     try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      if (choices.verifyBody()) {
+      if (choices.verifyBody() || mustVerifyBody(unwrapped)) {
         bodyCheck.accept(unwrapped);
       }
       Header header = unwrapped.header();
@@ -797,6 +814,20 @@ public final class Engine {
                   header.signature(),
                   ctxBytes));
     }
+  }
+
+  /**
+   * Whether a rewrap must verify the signature over the body before it wraps: the envelope is
+   * signed, the key that opened it requires signatures, and a sealing key does not. Anyone who can
+   * make a slot for the opening key (any holder of an ML-KEM public key) can fake a signature; once
+   * the slot is moved onto a key that accepts unsigned envelopes, they could strip that signature
+   * and the forgery would open as unsigned.
+   */
+  private boolean mustVerifyBody(Unwrapped unwrapped) {
+    return unwrapped.signature().isPresent()
+        && policy.signaturesFor(unwrapped.openedWith()) == SignaturePolicy.REQUIRED
+        && policy.sealKeys().stream()
+            .anyMatch(key -> policy.signaturesFor(key) == SignaturePolicy.OPTIONAL);
   }
 
   /** Refuses a rebuilt key section of more than eight slots, with a hint at the way out. */

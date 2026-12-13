@@ -191,14 +191,18 @@ final class Envelopes {
     return new Slot(slot.alg(), slot.kid(), slot.keyVersion(), fields, slot.ek());
   }
 
-  /** Recovers the DEK through the first slot, which must be for {@code localKey}. */
-  static byte[] dek(byte[] envelope, KeyConfig localKey) {
+  /**
+   * Recovers the DEK through the first slot, which must be for {@code key}: a LOCAL key, or an
+   * ML-KEM key with its private key.
+   */
+  static byte[] dek(byte[] envelope, KeyConfig key) {
     Header h = header(envelope);
     Slot slot = h.slots().getFirst();
     byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, h.data(), slot.alg(), slot.kid());
     var recovered =
-        new LocalHkdfKeyWrapper()
-            .recoverKwk(ref(localKey), fields(slot), SlotCrypto.bindHash(slotId));
+        ConfigFixtures.wrapper(key.alg())
+            .orElseThrow()
+            .recoverKwk(ref(key), fields(slot), SlotCrypto.bindHash(slotId));
     try (Kwk kwk = recovered.kwk()) {
       byte[] aad = SlotCrypto.slotAad(slotId, slot.keyVersion(), slot.fieldBytes());
       return SlotCrypto.unwrap(kwk, slotId, aad, slot.ek());
@@ -237,6 +241,24 @@ final class Envelopes {
           HeaderMac.compute(
               keys.hdrKey(), HEADER_VERSION, unsigned.bytesBeforeMac(), ctx.encoded());
       return withHeader(envelope, new Header(HEADER_VERSION, data, List.of(slot), signature, mac));
+    }
+  }
+
+  /**
+   * Strips the signature as anyone who knows the data key can: the signature section becomes
+   * absent, the trailer is cut off the frames, and the header MAC is recomputed for {@code ctx}
+   * under {@code dek}. The slots and the frames are kept as they are.
+   */
+  static byte[] stripped(byte[] envelope, Context ctx, byte[] dek) {
+    Header h = header(envelope);
+    var absent = new SignatureSection.Absent();
+    Header draft = new Header(HEADER_VERSION, h.data(), h.slots(), absent, new byte[MAC_LENGTH]);
+    try (DataKeys keys = DataKeys.derive(dek, h.data().enc(), 32)) {
+      byte[] mac =
+          HeaderMac.compute(keys.hdrKey(), HEADER_VERSION, draft.bytesBeforeMac(), ctx.encoded());
+      byte[] headerBytes =
+          HeaderCodec.encode(new Header(HEADER_VERSION, h.data(), h.slots(), absent, mac));
+      return Containers.attached(headerBytes, frames(envelope));
     }
   }
 

@@ -834,12 +834,16 @@ the rest (local and KMS).
 `Opened.writer()` is a sealed type, `Signed(sid, sigAlg)` or `Unsigned`.
 
 **Operations:**
-- `rewrap` keeps an existing signature (only the header MAC is recomputed). It stays
-  header-only: it checks that the signer is configured and allowed and carries the signature
-  section and the trailer over unchanged, without verifying the signature, which needs the
-  body; `Verify.BODY` reads the body and verifies the frames and the signature. This
-  launders nothing: the signature is carried, not recreated, so a forged body still fails
-  wherever it is opened. Rewrapping an
+- `rewrap` keeps an existing signature (only the header MAC is recomputed). It checks that
+  the signer is configured and allowed and carries the signature section and the trailer
+  over unchanged; `Verify.BODY` reads the body and verifies the frames and the signature.
+  It must verify the signature anyway when the key whose slot opened the envelope is
+  `required` and any sealing key is `optional`: a holder of an ML-KEM public key can fake a
+  signature, and once the slot is moved onto an `optional` key they could strip it and the
+  forgery would open as unsigned. `rewrapHeader` without the body refuses that case with an
+  `IllegalStateException`. Otherwise the signature is carried, not recreated, so a forged
+  body still fails under a `required` key and gains nothing under an `optional` one, which
+  already accepted unsigned envelopes. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is **refused** (it would be
   unopenable, and auto-signing would launder it); the error points to `attest` and
   `migrate`.

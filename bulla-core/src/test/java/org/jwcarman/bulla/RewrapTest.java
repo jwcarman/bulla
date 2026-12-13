@@ -27,6 +27,7 @@ import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
 import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.kem;
+import static org.jwcarman.bulla.EngineFixtures.kemWriterOnly;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.withState;
@@ -664,6 +665,101 @@ class RewrapTest {
           .isInstanceOf(NullPointerException.class);
       assertThatThrownBy(() -> bulla.rewrapHeader(envelope, null, CTX, none))
           .isInstanceOf(NullPointerException.class);
+    }
+  }
+
+  @Nested
+  class A_forgery_under_a_key_that_requires_signatures {
+
+    private static final byte[] EVIL = plaintext(100);
+    private final KeyConfig intake = kem("intake", "ML-KEM-768", KEM_768);
+    private final Bulla service =
+        builder().key(A).key(intake).sealKeys("a").signer(writer()).build();
+
+    /** Someone who holds only intake's public key and fakes the writer's signature. */
+    private Bulla forger() {
+      var impostor = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
+      return builder()
+          .key(kemWriterOnly("intake", "ML-KEM-768", KEM_768))
+          .signer(impostor)
+          .sealSigner("writer")
+          .build();
+    }
+
+    /**
+     * The review's attack: the service rewraps the forgery onto a key that accepts unsigned
+     * envelopes, then the forger strips the signature and recomputes the MAC under the data key
+     * they chose (read back here through intake's private key only for brevity).
+     */
+    private Opened laundered(byte[] forged) {
+      byte[] dek = Envelopes.dek(forged, intake);
+      byte[] rewrapped = service.rewrap(forged, CTX);
+      return service.open(Envelopes.stripped(rewrapped, CTX, dek), CTX);
+    }
+
+    @Test
+    void is_never_moved_onto_a_key_that_accepts_unsigned_envelopes() {
+      byte[] forged = forger().seal(EVIL, CTX);
+
+      assertGeneric(() -> laundered(forged));
+    }
+
+    private Bulla writerToIntake() {
+      return builder()
+          .key(kemWriterOnly("intake", "ML-KEM-768", KEM_768))
+          .signer(writer())
+          .sealSigner("writer")
+          .build();
+    }
+
+    @Test
+    void a_genuine_envelope_is_verified_and_moved() {
+      byte[] genuine = writerToIntake().seal(EVIL, CTX);
+
+      byte[] rewrapped = service.rewrap(genuine, CTX);
+
+      assertThat(kids(rewrapped)).containsExactly("a-kid");
+      assertThat(service.open(rewrapped, CTX).writer())
+          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+    }
+
+    @Test
+    void a_detached_header_alone_is_refused_because_the_signature_needs_the_body() {
+      byte[] header = writerToIntake().sealDetached(EVIL, CTX).header();
+
+      assertThatThrownBy(() -> service.rewrapHeader(header, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "the envelope's key requires signatures and a sealing key does not, so its"
+                  + " signature must be verified over the body first; pass the body to"
+                  + " rewrapHeader")
+          .hasNoCause();
+    }
+
+    @Test
+    void a_detached_header_with_its_body_is_verified_and_moved() {
+      Detached genuine = writerToIntake().sealDetached(EVIL, CTX);
+      Detached forged = forger().sealDetached(EVIL, CTX);
+      var genuineBody = new ByteArrayInputStream(genuine.body());
+      var forgedBody = new ByteArrayInputStream(forged.body());
+      byte[] forgedHeader = forged.header();
+
+      byte[] rewrapped = service.rewrapHeader(genuine.header(), genuineBody, CTX, Set.of());
+
+      assertThat(service.openDetached(rewrapped, genuine.body(), CTX).writer())
+          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+      assertGeneric(() -> service.rewrapHeader(forgedHeader, forgedBody, CTX, Set.of()));
+    }
+
+    @Test
+    void the_body_is_not_read_when_every_sealing_key_requires_signatures() {
+      var strict =
+          builder().key(intake).sealKeys("intake").signer(writer()).sealSigner("writer").build();
+      byte[] header = forger().sealDetached(EVIL, CTX).header();
+      var body = new UntouchableStream();
+
+      assertThat(strict.rewrapHeader(header, body, CTX, Set.of())).isNotEmpty();
+      assertThat(body.touched).isFalse();
     }
   }
 }

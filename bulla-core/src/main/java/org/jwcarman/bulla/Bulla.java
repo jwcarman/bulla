@@ -297,7 +297,7 @@ public final class Bulla {
 
   /**
    * Moves an envelope onto the current sealing keys without touching the data; see {@link
-   * #rewrap(byte[], Context, Set)}. Foreign slots are kept and the body is not read.
+   * #rewrap(byte[], Context, Set)}. Foreign slots are kept.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
@@ -324,10 +324,13 @@ public final class Bulla {
    * byte, so a signature, which covers the body but not the slots, stays valid; only the header MAC
    * is recomputed.
    *
-   * <p>The body is not read unless {@link Verify#BODY} is given, in which case every frame, and the
-   * signature over them, is verified before anything is rewrapped. Without it a signature is
-   * carried over without being verified; it is never recreated, so a body it does not cover still
-   * fails wherever the result is opened.
+   * <p>With {@link Verify#BODY}, every frame, and the signature over them, is verified before
+   * anything is rewrapped. The signature is also verified, whatever the options, when the key whose
+   * slot opened the envelope requires signatures and a sealing key does not: a holder of an ML-KEM
+   * public key could otherwise fake one, have it moved onto that key, then strip it and open the
+   * forgery as unsigned. In every other case the body is not read and a signature is carried over
+   * unverified; it is never recreated, so a body it does not cover still fails under a key that
+   * requires signatures, and gains nothing under one that already accepts unsigned envelopes.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
@@ -350,7 +353,8 @@ public final class Bulla {
 
   /**
    * As {@link #rewrap(byte[], Context)}, for a detached header: only the header changes, and the
-   * body, which this never reads, stays valid with the new header.
+   * body, which this never reads, stays valid with the new header. See {@link #rewrapHeader(byte[],
+   * Context, Set)} for when that is refused.
    *
    * @param header the detached header
    * @param ctx the context it was sealed with
@@ -366,7 +370,8 @@ public final class Bulla {
   }
 
   /**
-   * As {@link #rewrap(byte[], Context, Set)}, for a detached header, without reading the body.
+   * As {@link #rewrap(byte[], Context, Set)}, for a detached header, without reading the body. So
+   * it refuses an envelope whose signature a rewrap must verify (see there): pass the body instead.
    *
    * @param header the detached header
    * @param ctx the context it was sealed with
@@ -376,7 +381,7 @@ public final class Bulla {
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
-   *     open-only instance
+   *     open-only instance; if the signature must be verified over the body
    */
   public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
     Objects.requireNonNull(header, HEADER);
@@ -387,9 +392,9 @@ public final class Bulla {
 
   /**
    * As {@link #rewrap(byte[], Context, Set)}, for a detached header whose body is available as a
-   * stream. The body is read only when {@link Verify#BODY} is given: then it is read to the end and
-   * every frame is authenticated, frame by frame and never buffered whole, before anything is
-   * rewrapped. It must belong to the header.
+   * stream. The body is read only when {@link Verify#BODY} is given or the signature must be
+   * verified (see there): then it is read to the end and every frame is authenticated, frame by
+   * frame and never buffered whole, before anything is rewrapped. It must belong to the header.
    *
    * @param header the detached header
    * @param body the detached body; never closed: the caller owns it

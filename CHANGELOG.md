@@ -122,6 +122,18 @@ by the published test vectors.
   specification alone.
 - **Fuzzing** of the parsers and open paths with Jazzer and ClusterFuzzLite.
 
+### Security
+
+- **`rewrap` no longer moves a public-key holder's forgery onto a key that accepts unsigned
+  envelopes.** A holder of only an ML-KEM public key could seal a value with a fake signature
+  naming a trusted signer. A rewrap carried the signature over unverified, so the service
+  wrapped the forger's data key for its own `signatures: optional` key (local or KMS); the
+  forger could then strip the signature, recompute the header MAC and have the value open as
+  `Unsigned`. Now, when the key that opened a signed envelope requires signatures and a
+  sealing key does not, `rewrap` and the `rewrapHeader` that takes the body verify the
+  signature over the body first, and a forgery fails with the generic error. The header-only
+  `rewrapHeader` refuses that case with `IllegalStateException`. No format change.
+
 ### Changed
 
 - **Format change before the freeze (`headerVersion` 1 / `dataVersion` 1, redefined): the

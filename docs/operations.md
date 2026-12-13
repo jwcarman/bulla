@@ -164,12 +164,19 @@ byte[] header3 = bulla.rewrapHeader(header, bodyIn, ctx, Set.of(Verify.BODY));
 
 Rewrap authenticates the whole header first (it unwraps the data key, verifies the header
 MAC under the given context, checks the key commitment and checks any signer against the
-allowlist and signature policy), before any key service is asked for a new key. It doesn't
-read the body, so a detached multi-gigabyte body is never read to change keys, and it can't
-verify the signature, which covers the body; the body and the signature are still checked on
-every open. With `Verify.BODY` every frame and the signature are verified too, for
-migrations that want proof before retiring a key. `rewrapHeader` then streams the body frame by frame and never
-buffers it; it reads the stream you pass to the end but never closes it.
+allowlist and signature policy), before any key service is asked for a new key. It usually
+doesn't read the body, so a detached multi-gigabyte body is never read to change keys, and it
+then can't verify the signature, which covers the body; the body and the signature are still
+checked on every open. With `Verify.BODY` every frame and the signature are verified too, for
+migrations that want proof before retiring a key. `rewrapHeader` then streams the body frame
+by frame and never buffers it; it reads the stream you pass to the end but never closes it.
+
+One case always verifies the signature: a signed envelope whose opening key requires
+signatures, rewrapped onto a set of sealing keys that includes one that does not. A holder of
+an ML-KEM public key can fake a signature; carried onto a key that accepts unsigned
+envelopes, it could be stripped and the forgery would open as unsigned. So `rewrap` verifies
+it first, the `rewrapHeader` that takes the body reads it, and the header-only
+`rewrapHeader` refuses with `IllegalStateException`: pass the body.
 
 Rewrap keeps an existing signature, which stays valid because the signature covers the data
 section, the context and the body, not the slots; the body and the signature after it are

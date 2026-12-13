@@ -64,8 +64,14 @@ envelope.
 
 **No automation launders data.** The library never signs or attests data it has not
 authenticated, header and body. A rewrap authenticates the header and carries an existing
-signature over unchanged without reading the body; it never creates one, so a forged body
-still fails wherever it is opened (`Verify.BODY` checks it during the rewrap). `attest` and
+signature over unchanged; it never creates one. When the key that opened the envelope
+requires signatures and a sealing key does not, the rewrap first verifies the signature over
+the body, and a header-only rewrap of a detached envelope refuses: otherwise anyone who can
+make a slot for the first key (any holder of an ML-KEM public key) could fake a signature,
+have it moved onto the second key, strip it, and open the result as unsigned. In every other
+case the body is read only when asked (`Verify.BODY`), and a forged body that is carried
+over gains nothing: it still fails under a key that requires signatures, and a key that does
+not already accepted unsigned envelopes. `attest` and
 `migrate`, which are operator-run, verify an existing signature over the body before they
 replace it when its signer is configured and not forbidden, so a reader's re-bodied forgery
 under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
