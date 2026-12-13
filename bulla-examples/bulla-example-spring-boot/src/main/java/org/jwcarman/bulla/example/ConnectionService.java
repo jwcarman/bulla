@@ -17,11 +17,12 @@ package org.jwcarman.bulla.example;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Staleness.Fix;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -35,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class ConnectionService {
+
+  private static final Refreshed UNCHANGED = new Refreshed(Fix.NONE, false);
 
   private final JdbcClient jdbc;
   private final Bulla bulla;
@@ -58,9 +61,12 @@ public class ConnectionService {
     KeyHolder keys = new GeneratedKeyHolder();
     jdbc.sql("insert into connection (provider) values (:provider)")
         .param("provider", provider)
-        .update(keys);
+        .update(keys, "id");
     long id = keys.getKeyAs(Long.class);
-    store(id, bulla.seal(accessToken.getBytes(UTF_8), context(id)));
+    jdbc.sql("update connection set access_token = :token where id = :id")
+        .param("token", Envelope.toText(bulla.seal(accessToken.getBytes(UTF_8), context(id))))
+        .param("id", id)
+        .update();
     return id;
   }
 
@@ -75,30 +81,66 @@ public class ConnectionService {
   }
 
   /**
-   * Moves every token whose staleness report asks for a rewrap onto the current sealing keys. Only
-   * the key layer changes: the sealed token itself is not re-encrypted.
+   * Brings every stale token up to date with the fix its staleness report names. Run it after a
+   * configuration change (a new key, a decrypt-only key, a new cipher or signer) until it reports
+   * nothing changed and nothing still stale; only then is an old key no longer needed.
    */
-  public RewrapReport rewrapStale() {
+  public RefreshReport refreshStale() {
     var rows = jdbc.sql("select id, access_token from connection").query(Row.class).list();
-    int rewrapped = 0;
+    Map<Fix, Integer> applied = new EnumMap<>(Fix.class);
+    int stillStale = 0;
     for (Row row : rows) {
-      byte[] envelope = Envelope.fromText(row.accessToken());
-      Context ctx = context(row.id());
-      Opened opened = bulla.open(envelope, ctx);
-      if (opened.staleness().fix() == Fix.REWRAP) {
-        store(row.id(), bulla.rewrap(envelope, ctx));
-        rewrapped++;
+      Refreshed refreshed = refresh(row);
+      applied.merge(refreshed.fix(), 1, Integer::sum);
+      if (refreshed.stillStale()) {
+        stillStale++;
       }
     }
-    return new RewrapReport(rows.size(), rewrapped);
+    return new RefreshReport(
+        rows.size(),
+        applied.getOrDefault(Fix.REWRAP, 0),
+        applied.getOrDefault(Fix.REENCRYPT, 0),
+        applied.getOrDefault(Fix.RESIGN, 0),
+        stillStale);
   }
 
-  private void store(long id, byte[] envelope) {
-    jdbc.sql("update connection set access_token = :token where id = :id")
-        .param("token", Envelope.toText(envelope))
-        .param("id", id)
-        .update();
+  /** Applies the fix one row's staleness report names, and opens the result to see what is left. */
+  Refreshed refresh(Row row) {
+    byte[] envelope = Envelope.fromText(row.accessToken());
+    Context ctx = context(row.id());
+    Fix fix = bulla.open(envelope, ctx).staleness().fix();
+    byte[] updated =
+        switch (fix) {
+          case NONE -> envelope;
+          case REWRAP -> bulla.rewrap(envelope, ctx);
+          case REENCRYPT -> bulla.reencrypt(envelope, ctx);
+          case RESIGN -> bulla.resign(envelope, ctx);
+        };
+    if (fix == Fix.NONE || !replace(row, updated)) {
+      return UNCHANGED;
+    }
+    return new Refreshed(fix, bulla.open(updated, ctx).staleness().stale());
   }
 
-  private record Row(long id, String accessToken) {}
+  /**
+   * Stores the refreshed token only if the row still holds the one that was read. A token refreshed
+   * with its provider meanwhile (a new token, sealed fresh) must not be overwritten with the old
+   * one.
+   */
+  private boolean replace(Row row, byte[] envelope) {
+    return jdbc.sql(
+                "update connection set access_token = :token"
+                    + " where id = :id and access_token = :old")
+            .param("token", Envelope.toText(envelope))
+            .param("id", row.id())
+            .param("old", row.accessToken())
+            .update()
+        == 1;
+  }
+
+  /** A connection row as read for a refresh. */
+  record Row(long id, String accessToken) {}
+
+  /** What refreshing one row did. */
+  record Refreshed(Fix fix, boolean stillStale) {}
 }

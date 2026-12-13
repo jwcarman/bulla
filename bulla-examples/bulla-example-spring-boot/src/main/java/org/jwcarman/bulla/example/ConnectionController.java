@@ -17,12 +17,14 @@ package org.jwcarman.bulla.example;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class ConnectionController {
@@ -42,6 +44,11 @@ class ConnectionController {
   @PostMapping("/connections")
   @ResponseStatus(HttpStatus.CREATED)
   ConnectionCreated create(@RequestBody NewConnection connection) {
+    if (!StringUtils.hasText(connection.provider())
+        || !StringUtils.hasText(connection.accessToken())) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "provider and accessToken are required");
+    }
     return new ConnectionCreated(
         connections.create(connection.provider(), connection.accessToken()));
   }
@@ -55,8 +62,8 @@ class ConnectionController {
     return ResponseEntity.of(connections.accessToken(id).map(AccessToken::new));
   }
 
-  @PostMapping("/maintenance/rewrap")
-  RewrapReport rewrap() {
-    return connections.rewrapStale();
+  @PostMapping("/maintenance/refresh")
+  RefreshReport refresh() {
+    return connections.refreshStale();
   }
 }

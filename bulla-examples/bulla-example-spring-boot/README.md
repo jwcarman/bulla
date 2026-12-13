@@ -5,8 +5,8 @@ A small Spring Boot application that stores access tokens for third-party APIs
 
 - a sealed column bound to its row with a [context](../../docs/concepts/context.md), so a
   token copied onto another row doesn't open;
-- key rotation driven by Bulla's staleness report, with a rewrap that never re-encrypts the
-  token;
+- key, cipher and signer rotation driven by Bulla's staleness report: a key change is a
+  rewrap that never re-encrypts the token;
 - the same application against a real key service, OpenBao Transit, by changing
   configuration only.
 
@@ -21,20 +21,25 @@ so its id exists, then seals the token under `Context.of("connection", id)` and 
 
 | Endpoint | What it does |
 |---|---|
-| `POST /connections` | Creates a connection: `{"provider": "github", "accessToken": "gho_…"}` → `{"id": 1}` |
+| `POST /connections` | Creates a connection: `{"provider": "github", "accessToken": "gho_…"}` → `{"id": 1}`; 400 if either is missing or blank |
 | `GET /connections/{id}/token` | Opens the token: `{"accessToken": "gho_…"}`, or 404 |
-| `POST /maintenance/rewrap` | Rewraps every token whose staleness report asks for it: `{"checked": 1, "rewrapped": 1}` |
+| `POST /maintenance/refresh` | Brings every stale token up to date: `{"checked": 1, "rewrapped": 1, "reencrypted": 0, "resigned": 0, "stillStale": 0}` |
 
 `GET /connections/{id}/token` exists only to show opening. A real application uses the
 token to call the provider and never returns it to anyone.
 
-`POST /maintenance/rewrap` opens each token and, when `Opened.staleness()` reports
-`Fix.REWRAP`, stores `bulla.rewrap(envelope, ctx)` in its place. It loads every row at once,
+`POST /maintenance/refresh` opens each token and applies the fix `Opened.staleness()` names:
+`bulla.rewrap` for `Fix.REWRAP`, `bulla.reencrypt` for `Fix.REENCRYPT` and `bulla.resign` for
+`Fix.RESIGN`. It then opens the result again, because one fix can leave another to do (a
+rewrap keeps the old signature, for example); such rows are counted in `stillStale`, and the
+next refresh takes them further. It stores a result only if the row still holds the token it
+read, so a token that was replaced meanwhile is not overwritten. It loads every row at once,
 which suits a demo; a real job pages through the table and runs where your batch work runs.
 
 ## Running it
 
-You need Java 25. From the repository root, build the Bulla modules once:
+You need Java 25. From the repository root, build the Bulla modules once, and again whenever
+Bulla's code changes:
 
 ```bash
 ./mvnw -B install -DskipTests
@@ -72,9 +77,9 @@ export BULLA_MAIN_SECRET=$(openssl rand -base64 32)
 
 The database is then in memory and starts empty on every run.
 
-## Rotating the key
+## Rotating the key and the cipher
 
-Rotation is a configuration change followed by a rewrap. This walkthrough starts from an
+Rotation is a configuration change followed by a refresh. This walkthrough starts from an
 empty demo database.
 
 **1. Seal a token with the current key.** Stop the application if it is running (Ctrl-C),
@@ -91,8 +96,8 @@ curl -s -X POST localhost:8080/connections \
   -d '{"provider": "github", "accessToken": "gho_example"}'
 # {"id":1}
 
-curl -s -X POST localhost:8080/maintenance/rewrap
-# {"checked":1,"rewrapped":0}
+curl -s -X POST localhost:8080/maintenance/refresh
+# {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
 ```
 
 The token is sealed with `main`, the only key, so nothing is stale.
@@ -127,23 +132,49 @@ curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example"}
 ```
 
-**3. Rewrap.** The token is now stale (its only slot is for a decrypt-only key), and the
-rewrap moves it onto `next`:
+**3. Refresh.** The token is now stale (its only slot is for a decrypt-only key), and the
+staleness report asks for a rewrap, which moves it onto `next`:
 
 ```bash
-curl -s -X POST localhost:8080/maintenance/rewrap
-# {"checked":1,"rewrapped":1}
+curl -s -X POST localhost:8080/maintenance/refresh
+# {"checked":1,"rewrapped":1,"reencrypted":0,"resigned":0,"stillStale":0}
 
-curl -s -X POST localhost:8080/maintenance/rewrap
-# {"checked":1,"rewrapped":0}
+curl -s -X POST localhost:8080/maintenance/refresh
+# {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
 
 curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example"}
 ```
 
-Only the key layer changed: the token was not re-encrypted. Once a rewrap reports nothing
-left to move, nothing needs `main`, and you can remove it or add its `kid` to
-`bulla.forbid.keys`. `KeyRotationTest` runs these same steps.
+Only the key layer changed: the token was not re-encrypted.
+
+**4. Change the cipher.** A new data cipher is a change a rewrap can't make: the staleness
+report asks for a re-encrypt instead. The `demo-cipher` profile sets
+`bulla.seal.cipher: ChaCha20-Poly1305`. Stop the application (Ctrl-C) and start it with all
+three profiles:
+
+```bash
+./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo,demo-rotated,demo-cipher
+```
+
+```bash
+curl -s -X POST localhost:8080/maintenance/refresh
+# {"checked":1,"rewrapped":0,"reencrypted":1,"resigned":0,"stillStale":0}
+
+curl -s -X POST localhost:8080/maintenance/refresh
+# {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
+
+curl -s localhost:8080/connections/1/token
+# {"accessToken":"gho_example"}
+```
+
+**5. Retire the old key.** Retire `main` only once nothing is stale: a refresh that changes
+nothing and reports `"stillStale":0`, as the last one above. Then nothing needs `main`, and
+you can remove it or add its `kid` to `bulla.forbid.keys`. Retiring it any earlier strands
+the tokens still sealed with it: they no longer open.
+
+`KeyRotationTest` runs these steps, and also a signer change, where a refresh rewraps first
+and resigns on the next pass.
 
 ## OpenBao Transit
 
@@ -164,7 +195,10 @@ From the repository root:
 
 The same `curl` commands work. Every seal asks OpenBao for a data key and every open asks it
 to decrypt one: stop the server (`docker compose stop openbao`) and opening a token fails
-with `KeyServiceUnavailableException`. When you are done:
+with `KeyServiceUnavailableException`. The dev server keeps its keys in memory, so starting
+it again (`docker compose up -d`) creates a new Transit key that can't open tokens sealed
+before: restart the application too, which starts with an empty database. When you are
+done:
 
 ```bash
 docker compose down
@@ -179,10 +213,11 @@ a real deployment uses instead of a token.
 ./mvnw -pl bulla-examples/bulla-example-spring-boot verify
 ```
 
-`ConnectionsTest` covers the round trip over HTTP and shows that a token copied onto
-another row fails with `EnvelopeOpenException`. `KeyRotationTest` runs the rotation above
-and checks that the `openbao` profile's configuration is valid; the OpenBao round trip
-itself needs the server, so it is run by hand as above.
+`ConnectionsTest` covers the round trip over HTTP, refuses incomplete requests, and shows
+that a token copied onto another row fails with `EnvelopeOpenException`. `KeyRotationTest`
+runs the rotations above, a signer change, and a token replaced during a refresh.
+`OpenBaoProfileTest` checks that the `openbao` profile's configuration is valid; the OpenBao
+round trip itself needs the server, so it is run by hand as above.
 
 This module is part of Bulla's build so that it always compiles against the current code,
 but it is never published.

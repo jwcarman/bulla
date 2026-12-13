@@ -16,9 +16,14 @@
 package org.jwcarman.bulla.example;
 
 /**
- * What a rewrap pass did.
+ * What a refresh pass did.
  *
  * @param checked the connections whose tokens were opened and checked
- * @param rewrapped the ones moved onto the current sealing keys
+ * @param rewrapped the ones moved onto the current sealing keys ({@code Fix.REWRAP})
+ * @param reencrypted the ones re-encrypted under the current cipher ({@code Fix.REENCRYPT})
+ * @param resigned the ones re-signed by the current signer ({@code Fix.RESIGN})
+ * @param stillStale the ones that are stale even after their fix, and need another pass: a rewrap
+ *     keeps the old signature, for example, so it can leave a resign to do
  */
-public record RewrapReport(int checked, int rewrapped) {}
+public record RefreshReport(
+    int checked, int rewrapped, int reencrypted, int resigned, int stillStale) {}

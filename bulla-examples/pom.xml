@@ -33,12 +33,13 @@
     <description>Runnable applications that show Bulla in use; never published</description>
 
     <!-- The examples build in the reactor so CI, Sonar and versions:set cover them, but they are
-         never published: the release profile's central-publishing configuration in the root pom
-         excludes them from the bundle, and these properties keep every example out of the
-         install, deploy, sources, javadoc and signing steps too. -->
+         never published. What keeps them off Central is the excludeArtifacts list in the root
+         pom's release profile, which must name every example module; the publish workflow
+         checks the staged bundle for them too. The central-publishing plugin ignores
+         maven.deploy.skip, so it is not set here. These properties only save the release build
+         from making sources and javadoc jars, and signatures, for artifacts that are never
+         published. -->
     <properties>
-        <maven.install.skip>true</maven.install.skip>
-        <maven.deploy.skip>true</maven.deploy.skip>
         <maven.source.skip>true</maven.source.skip>
         <maven.javadoc.skip>true</maven.javadoc.skip>
         <gpg.skip>true</gpg.skip>

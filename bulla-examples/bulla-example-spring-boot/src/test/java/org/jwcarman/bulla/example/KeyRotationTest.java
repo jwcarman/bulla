@@ -17,73 +17,200 @@ package org.jwcarman.bulla.example;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SlotView;
-import org.springframework.boot.SpringApplication;
+import org.jwcarman.bulla.Staleness.Fix;
+import org.jwcarman.bulla.example.ConnectionService.Refreshed;
+import org.jwcarman.bulla.example.ConnectionService.Row;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Key rotation as the README walks through it: the application runs with the demo profile, then
- * again with the demo-rotated profile added, against the same database.
+ * again with more profiles added, against the same database.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class KeyRotationTest {
 
+  private static final String DEMO = "demo";
+  private static final String ROTATED = "demo,demo-rotated";
+  private static final String GITHUB_TOKEN = "gho_token";
+  private static final String SLACK_TOKEN = "xoxb-token";
   private static final List<String> MAIN = List.of("main-2026");
   private static final List<String> NEXT = List.of("next-2026");
 
-  private static ConfigurableApplicationContext start(String database, String profiles) {
-    return SpringApplication.from(ExampleApplication::main)
-        .run(
-            "--server.port=0",
-            "--spring.datasource.url=jdbc:h2:mem:" + database,
-            "--spring.profiles.active=" + profiles)
-        .getApplicationContext();
+  private static List<HeaderView> headers(ConfigurableApplicationContext app) {
+    return Apps.storedTokens(app).stream()
+        .map(text -> Envelope.header(Envelope.fromText(text)))
+        .toList();
   }
 
   /** The kid of every slot, row by row. */
   private static List<List<String>> kids(ConfigurableApplicationContext app) {
-    return app
-        .getBean(JdbcClient.class)
-        .sql("select access_token from connection order by id")
-        .query(String.class)
-        .stream()
-        .map(text -> Envelope.header(Envelope.fromText(text)).slots())
-        .map(slots -> slots.stream().map(SlotView::kid).toList())
+    return headers(app).stream()
+        .map(header -> header.slots().stream().map(SlotView::kid).toList())
         .toList();
   }
 
-  @Test
-  void rewrap_moves_every_row_onto_the_new_key() {
-    try (var before = start("rotation", "demo")) {
-      var connections = before.getBean(ConnectionService.class);
-      long github = connections.create("github", "gho_token");
-      long slack = connections.create("slack", "xoxb-token");
+  private static ConnectionService connections(ConfigurableApplicationContext app) {
+    return app.getBean(ConnectionService.class);
+  }
 
-      try (var after = start("rotation", "demo,demo-rotated")) {
-        var rotated = after.getBean(ConnectionService.class);
-        assertThat(kids(after)).containsExactly(MAIN, MAIN);
+  @Nested
+  class A_new_key {
 
-        assertThat(rotated.rewrapStale()).isEqualTo(new RewrapReport(2, 2));
+    @Test
+    void is_reached_by_a_rewrap_that_keeps_every_token() {
+      try (var before = Apps.start("new-key", DEMO)) {
+        long github = connections(before).create("github", GITHUB_TOKEN);
+        long slack = connections(before).create("slack", SLACK_TOKEN);
 
-        assertThat(kids(after)).containsExactly(NEXT, NEXT);
-        assertThat(rotated.accessToken(github)).contains("gho_token");
-        assertThat(rotated.accessToken(slack)).contains("xoxb-token");
-        assertThat(rotated.rewrapStale()).isEqualTo(new RewrapReport(2, 0));
+        try (var after = Apps.start("new-key", ROTATED)) {
+          var rotated = connections(after);
+          assertThat(kids(after)).containsExactly(MAIN, MAIN);
+
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(2, 2, 0, 0, 0));
+
+          assertThat(kids(after)).containsExactly(NEXT, NEXT);
+          assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
+          assertThat(rotated.accessToken(slack)).contains(SLACK_TOKEN);
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(2, 0, 0, 0, 0));
+        }
       }
     }
   }
 
-  @Test
-  void the_openbao_profile_starts_without_calling_openbao() {
-    try (var app = start("openbao", "openbao")) {
-      assertThat(app.getBean(Bulla.class)).isNotNull();
+  @Nested
+  class A_new_cipher {
+
+    @Test
+    void is_reached_by_a_reencrypt_which_a_rewrap_could_not_do() {
+      try (var before = Apps.start("new-cipher", DEMO)) {
+        long github = connections(before).create("github", GITHUB_TOKEN);
+
+        try (var after = Apps.start("new-cipher", ROTATED + ",demo-cipher")) {
+          var rotated = connections(after);
+
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 1, 0, 0));
+
+          assertThat(headers(after))
+              .singleElement()
+              .returns("ChaCha20-Poly1305", HeaderView::cipher);
+          assertThat(kids(after)).containsExactly(NEXT);
+          assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+        }
+      }
+    }
+  }
+
+  @Nested
+  class A_new_key_and_a_new_signer {
+
+    /** The JDK's X.509 prefix for an ML-DSA public key. */
+    private static final int SPKI_PREFIX = 22;
+
+    /** The seed is the tail of the JDK's seed-only PKCS#8 encoding. */
+    private static final int SEED_LENGTH = 32;
+
+    private static final KeyPair SIGNER_A = mlDsa();
+    private static final KeyPair SIGNER_B = mlDsa();
+
+    private static KeyPair mlDsa() {
+      try {
+        return KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
+      } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+
+    private static String encode(byte[] bytes) {
+      return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    /** One signer's settings: the raw FIPS 204 public key and the 32-byte seed. */
+    private static List<String> signer(String name, KeyPair pair) {
+      byte[] spki = pair.getPublic().getEncoded();
+      byte[] pkcs8 = pair.getPrivate().getEncoded();
+      String prefix = "--bulla.signers." + name + ".";
+      return List.of(
+          prefix + "sid=signer-" + name,
+          prefix + "alg=ML-DSA-65",
+          prefix + "public-key=" + encode(Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length)),
+          prefix
+              + "private-key="
+              + encode(Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length)));
+    }
+
+    /**
+     * Signing settings. Tests pass them as arguments; an application keeps them in application.yml,
+     * where Bulla checks every property name.
+     */
+    private static String[] signing(String sealSigner, List<List<String>> signers) {
+      List<String> args = new ArrayList<>();
+      args.add("--bulla.deployment=demo");
+      args.add("--bulla.seal.signer=" + sealSigner);
+      signers.forEach(args::addAll);
+      return args.toArray(String[]::new);
+    }
+
+    @Test
+    void takes_a_rewrap_then_a_resign() {
+      var signerA = signer("a", SIGNER_A);
+      var signerB = signer("b", SIGNER_B);
+      try (var before = Apps.start("signer", DEMO, signing("a", List.of(signerA)))) {
+        long github = connections(before).create("github", GITHUB_TOKEN);
+
+        try (var after = Apps.start("signer", ROTATED, signing("b", List.of(signerA, signerB)))) {
+          var rotated = connections(after);
+
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 1, 0, 0, 1));
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 1, 0));
+          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+
+          assertThat(headers(after).getFirst().signer())
+              .hasValueSatisfying(view -> assertThat(view.sid()).isEqualTo("signer-b"));
+          assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
+        }
+      }
+    }
+  }
+
+  @Nested
+  class A_token_changed_during_a_refresh {
+
+    @Test
+    void is_not_overwritten() {
+      try (var before = Apps.start("changed", DEMO)) {
+        long github = connections(before).create("github", GITHUB_TOKEN);
+        connections(before).create("slack", SLACK_TOKEN);
+
+        try (var after = Apps.start("changed", ROTATED)) {
+          var read = new Row(github, Apps.storedTokens(after).getFirst());
+          String newer = Apps.storedTokens(after).getLast();
+          after
+              .getBean(JdbcClient.class)
+              .sql("update connection set access_token = :token where id = :id")
+              .param("token", newer)
+              .param("id", github)
+              .update();
+
+          assertThat(connections(after).refresh(read)).isEqualTo(new Refreshed(Fix.NONE, false));
+          assertThat(Apps.storedTokens(after).getFirst()).isEqualTo(newer);
+        }
+      }
     }
   }
 }

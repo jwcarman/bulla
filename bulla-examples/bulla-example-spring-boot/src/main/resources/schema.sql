@@ -17,5 +17,8 @@
 create table if not exists connection (
     id           bigint auto_increment primary key,
     provider     varchar(100) not null,
-    access_token varchar(4000)          -- Bulla text form, bound to the row's id
+    -- Bulla text form, bound to the row's id. It is about 4/3 of the envelope: the token plus a
+    -- header that grows with every slot (a few dozen bytes for a local key, a few hundred for a
+    -- KMS key), so it is unbounded text rather than a sized varchar.
+    access_token text
 );

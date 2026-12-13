@@ -18,11 +18,14 @@ package org.jwcarman.bulla.example;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.example.ConnectionController.AccessToken;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
@@ -129,7 +132,7 @@ class ConnectionsTest {
   }
 
   @Nested
-  class Rewrap {
+  class Refresh {
 
     @Test
     void leaves_current_rows_alone() {
@@ -138,15 +141,41 @@ class ConnectionsTest {
 
       var report =
           http.post()
-              .uri("/maintenance/rewrap")
+              .uri("/maintenance/refresh")
               .exchange()
               .expectStatus()
               .isOk()
-              .returnResult(RewrapReport.class)
+              .returnResult(RefreshReport.class)
               .getResponseBody();
 
-      assertThat(report).isEqualTo(new RewrapReport(1, 0));
+      assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
       assertThat(storedToken(id)).isEqualTo(before);
+    }
+  }
+
+  @Nested
+  class Invalid_requests {
+
+    static Stream<NewConnection> incomplete() {
+      return Stream.of(
+          new NewConnection(null, GITHUB_TOKEN),
+          new NewConnection(" ", GITHUB_TOKEN),
+          new NewConnection(GITHUB, null),
+          new NewConnection(GITHUB, ""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("incomplete")
+    void are_refused_with_bad_request(NewConnection connection) {
+      http.post()
+          .uri("/connections")
+          .contentType(MediaType.APPLICATION_JSON)
+          .body(connection)
+          .exchange()
+          .expectStatus()
+          .isBadRequest();
+
+      assertThat(jdbc.sql("select count(*) from connection").query(Long.class).single()).isZero();
     }
   }
 }

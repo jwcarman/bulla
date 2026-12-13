@@ -18,14 +18,15 @@ spring:
   application:
     name: bulla-example
 
-# One local key. Its master key comes from the environment: export BULLA_MAIN_SECRET with
-# 32 random bytes in base64 (openssl rand -base64 32), kept in your secret store.
-# The openbao profile replaces it with a key in OpenBao Transit.
 ---
 spring:
   config:
     activate:
       on-profile: "!openbao"
+
+# One local key. Its master key comes from the environment: export BULLA_MAIN_SECRET with
+# 32 random bytes in base64 (openssl rand -base64 32), kept in your secret store.
+# The openbao profile replaces it with a key in OpenBao Transit.
 bulla:
   keys:
     main:
