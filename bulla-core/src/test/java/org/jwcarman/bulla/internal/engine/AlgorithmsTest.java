@@ -85,6 +85,21 @@ class AlgorithmsTest {
 
     private final Algorithms algorithms = Algorithms.load(NONE, NAMED_NOTHING);
 
+    /** Core never parses an id; this keeps the names honest about the hash each declares. */
+    @Test
+    void every_built_in_id_ends_in_the_hash_it_declares() {
+      var builtins = Algorithms.builtins();
+
+      assertThat(builtins.wrappers())
+          .allSatisfy(wrapper -> assertThat(wrapper.alg()).endsWith(suffix(wrapper.hash())));
+      assertThat(builtins.ciphers())
+          .allSatisfy(cipher -> assertThat(cipher.id()).endsWith(suffix(cipher.hash())));
+    }
+
+    private static String suffix(SuiteHash hash) {
+      return "-" + hash.name().replace("_", "");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-KEM-768-SHA256", "ML-KEM-1024-SHA256"})
     void key_wrappers_are_constructed_by_core(String alg) {

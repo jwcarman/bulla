@@ -49,6 +49,7 @@ import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.SuiteHash;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.kms.KmsClient;
@@ -169,6 +170,12 @@ class AwsKmsKeyWrapperTest {
     @Test
     void alg_id_satisfies_the_registry_rules() {
       assertThat(wrapper.alg()).matches("[A-Za-z0-9._+-]{1,64}");
+    }
+
+    @Test
+    void alg_id_ends_in_the_sha256_it_declares() {
+      assertThat(wrapper.hash()).isEqualTo(SuiteHash.SHA_256);
+      assertThat(wrapper.alg()).endsWith("-SHA256");
     }
 
     @Test

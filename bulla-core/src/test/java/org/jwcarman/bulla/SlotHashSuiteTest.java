@@ -45,6 +45,7 @@ import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.Kwk;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
  * The key layer's hash belongs to the slot suite: a test-only SHA-384 slot suite, registered
@@ -73,6 +74,14 @@ class SlotHashSuiteTest {
   private static byte[] slotId(Header header) {
     Slot slot = header.slots().getFirst();
     return SlotCrypto.slotId(header.headerVersion(), header.data(), slot.alg(), slot.kid());
+  }
+
+  @Test
+  void the_test_only_suites_end_in_the_hash_they_declare() {
+    assertThat(new Sha384KeyWrapper().hash()).isEqualTo(SuiteHash.SHA_384);
+    assertThat(Sha384KeyWrapper.ALG).endsWith("-SHA384");
+    assertThat(new Sha384Cipher().hash()).isEqualTo(SuiteHash.SHA_384);
+    assertThat(Sha384Cipher.ID).endsWith("-SHA384");
   }
 
   @Nested
