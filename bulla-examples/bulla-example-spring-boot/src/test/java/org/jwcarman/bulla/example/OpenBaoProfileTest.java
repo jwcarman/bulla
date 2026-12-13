@@ -16,23 +16,126 @@
 package org.jwcarman.bulla.example;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
+import java.io.IOException;
+import java.net.ServerSocket;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.example.ConnectionController.AccessToken;
+import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
+import org.jwcarman.bulla.example.ConnectionController.NewConnection;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
-/**
- * The openbao profile's configuration is valid. Bulla checks it at startup without calling OpenBao;
- * the round trip itself needs the dev server from compose.yaml and is run by hand.
- */
+/** The openbao profile end to end: OpenBao Transit as the key service, in a real OpenBao. */
+@SpringBootTest
+@ActiveProfiles("openbao")
+@Testcontainers
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoProfileTest {
 
+  private static final String TOKEN = "gho_example-token";
+
+  @Container static final OpenBaoContainer OPENBAO = new OpenBaoContainer();
+
+  @Autowired private WebApplicationContext context;
+  @Autowired private JdbcClient jdbc;
+
+  private RestTestClient http;
+
+  @BeforeAll
+  static void createTheTransitKey() {
+    OPENBAO.withTransitKey("bulla-example");
+  }
+
+  @DynamicPropertySource
+  static void openBao(DynamicPropertyRegistry registry) {
+    registry.add("bulla.keys.bao.address", OPENBAO::address);
+    registry.add("VAULT_TOKEN", () -> OpenBaoContainer.ROOT_TOKEN);
+  }
+
+  @BeforeEach
+  void setUp() {
+    http = RestTestClient.bindToApplicationContext(context).build();
+  }
+
   @Test
-  void starts_without_calling_openbao() {
-    try (var app = Apps.start("openbao", "openbao")) {
-      assertThat(app.getBean(Bulla.class)).isNotNull();
+  void creates_reads_and_refreshes_a_connection() {
+    var created =
+        http.post()
+            .uri("/connections")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(new NewConnection("github", TOKEN))
+            .exchange()
+            .expectStatus()
+            .isEqualTo(HttpStatus.CREATED)
+            .returnResult(ConnectionCreated.class)
+            .getResponseBody();
+    assertThat(created).isNotNull();
+
+    var token =
+        http.get()
+            .uri("/connections/{id}/token", created.id())
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .returnResult(AccessToken.class)
+            .getResponseBody();
+    var report =
+        http.post()
+            .uri("/maintenance/refresh")
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .returnResult(RefreshReport.class)
+            .getResponseBody();
+    var stored =
+        jdbc.sql("select access_token from connection where id = :id")
+            .param("id", created.id())
+            .query(String.class)
+            .single();
+
+    assertThat(token).isEqualTo(new AccessToken(TOKEN));
+    assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+    assertThat(Envelope.header(Envelope.fromText(stored)).slots())
+        .extracting(SlotView::alg, SlotView::kid)
+        .containsExactly(tuple("OPENBAO-TRANSIT", "bao-example-2026"));
+  }
+
+  @Test
+  void an_unreachable_openbao_is_key_service_unavailable() throws IOException {
+    int closedPort;
+    try (var socket = new ServerSocket(0)) {
+      closedPort = socket.getLocalPort();
+    }
+    try (var app =
+        Apps.start(
+            "openbao-unreachable",
+            "--spring.profiles.active=openbao",
+            "--VAULT_TOKEN=" + OpenBaoContainer.ROOT_TOKEN,
+            "--bulla.keys.bao.address=http://127.0.0.1:" + closedPort)) {
+      var connections = app.getBean(ConnectionService.class);
+
+      assertThatThrownBy(() -> connections.create("github", TOKEN))
+          .isInstanceOf(KeyServiceUnavailableException.class);
     }
   }
 }

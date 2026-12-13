@@ -28,13 +28,13 @@ final class Apps {
 
   /**
    * Starts the application on any free port against an in-memory database. Two applications started
-   * with one database name share it while either is running.
+   * with one database name share it while either is running. Arguments set properties, such as the
+   * profiles or the {@code BULLA_MAIN_SECRET} a deployment takes from its environment.
    */
-  static ConfigurableApplicationContext start(String database, String profiles, String... more) {
+  static ConfigurableApplicationContext start(String database, String... more) {
     List<String> args = new ArrayList<>();
     args.add("--server.port=0");
     args.add("--spring.datasource.url=jdbc:h2:mem:" + database);
-    args.add("--spring.profiles.active=" + profiles);
     args.addAll(List.of(more));
     return SpringApplication.from(ExampleApplication::main)
         .run(args.toArray(String[]::new))

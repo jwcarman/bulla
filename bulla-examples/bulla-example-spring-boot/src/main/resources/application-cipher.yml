@@ -13,9 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Step 4 of the key rotation walkthrough in README.md, used together with the demo and
-# demo-rotated profiles: a new data cipher. Envelopes under the old cipher are reported stale
-# with Fix.REENCRYPT, which a rewrap can't fix.
+# Step 4 of the key rotation walkthrough in README.md, used together with the rotated profile:
+# a new data cipher. Envelopes under the old cipher are reported stale with Fix.REENCRYPT, which
+# a rewrap can't fix.
 bulla:
   seal:
     cipher: ChaCha20-Poly1305

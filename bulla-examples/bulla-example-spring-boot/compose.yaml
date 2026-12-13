@@ -14,15 +14,17 @@
 # limitations under the License.
 #
 
-# A local OpenBao dev server for the openbao profile: docker compose up -d, then run the
-# application with -Dspring-boot.run.profiles=openbao. DEV ONLY: the dev server keeps
-# everything in memory, is unsealed, and its root token is the fixed value below.
+# A local OpenBao dev server for the openbao and vault profiles: export VAULT_TOKEN (below),
+# docker compose up -d, then run the application with -Dspring-boot.run.profiles=openbao or
+# vault. DEV ONLY: the dev server keeps everything in memory, is unsealed, and its root token
+# is the fixed value below.
 services:
   openbao:
     image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     command: server -dev -dev-listen-address=0.0.0.0:8200
     environment:
       BAO_DEV_ROOT_TOKEN_ID: bulla-example-dev-root   # DEV ONLY
+      BAO_ADDR: http://127.0.0.1:8200                 # for docker compose exec openbao bao ...
     cap_add: [ IPC_LOCK ]
     ports:
       - "127.0.0.1:8200:8200"
@@ -32,15 +34,30 @@ services:
       timeout: 2s
       retries: 15
 
-  # Enables Transit and creates the key, then exits.
+  # Generates the vault profile's keys with the JDK (ML-KEM and ML-DSA need it), into a volume
+  # that only openbao-init reads; then exits. The keys never touch the host.
+  keygen:
+    image: eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
+    volumes:
+      - ./GenerateVaultSecrets.java:/GenerateVaultSecrets.java:ro
+      - keys:/keys
+    command: [ "java", "/GenerateVaultSecrets.java", "/keys/secrets.json" ]
+
+  # Enables Transit and creates its key, stores the generated keys in KV, then exits.
   openbao-init:
     image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     depends_on:
       openbao:
         condition: service_healthy
+      keygen:
+        condition: service_completed_successfully
     environment:
       BAO_ADDR: http://openbao:8200
       BAO_TOKEN: bulla-example-dev-root               # DEV ONLY
     volumes:
       - ./openbao-init.sh:/openbao-init.sh:ro
+      - keys:/keys:ro
     entrypoint: [ "/bin/sh", "/openbao-init.sh" ]
+
+volumes:
+  keys:

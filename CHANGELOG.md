@@ -46,8 +46,17 @@ by the published test vectors.
   misspelled properties, audit logging. `bulla-bom` for version alignment.
 - **A runnable Spring Boot example** (`bulla-examples/bulla-example-spring-boot`, never
   published): access tokens sealed in a database column and bound to their row, key, cipher
-  and signer rotation driven by the staleness report, and an OpenBao Transit profile with a
-  Docker Compose dev server.
+  and signer rotation driven by the staleness report, and two OpenBao profiles on a Docker
+  Compose dev server: Transit as a key service, and KV as a secrets manager through Spring
+  Cloud Vault. No profile has a key in its configuration. Both OpenBao profiles are tested end
+  to end against a real OpenBao with Testcontainers.
+- **Where secrets live** (`docs/secrets.md`): keeping secrets and private keys out of
+  configuration with Spring Cloud Vault (OpenBao or Vault KV), Spring Cloud AWS, `configtree:`
+  mounted secrets or environment variables, with tested examples. No documentation example
+  holds key material any more.
+- `OpenBaoLiveTest` runs in every build against an OpenBao container (Testcontainers, test
+  scope only), instead of only when `BULLA_OPENBAO_LIVE` is set; `BAO_ADDR` still points it
+  at a server of your own. The build now needs Docker.
 - **Test vectors** for every cipher, key scheme and form, signed and unsigned, with tamper
   vectors, published as the format contract.
 - **An independent Python decoder** (`tools/bulla-py`) that opens every vector from the

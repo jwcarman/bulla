@@ -14,8 +14,8 @@
 # limitations under the License.
 #
 
-# The openbao profile: a key in OpenBao Transit, served by the dev server in compose.yaml
-# (docker compose up -d first).
+# The openbao profile: OpenBao as a key service. The key stays in OpenBao Transit, which wraps
+# and unwraps data keys for Bulla; served by the dev server in compose.yaml.
 bulla:
   keys:
     bao:
@@ -24,4 +24,4 @@ bulla:
       address: http://127.0.0.1:8200    # plain http is allowed for loopback only
       key: bulla-example                # the Transit key's name, created by openbao-init.sh
       auth: token
-      token: bulla-example-dev-root     # DEV ONLY: the dev server's fixed root token
+      token: ${VAULT_TOKEN}             # from the environment; production uses AppRole or Kubernetes

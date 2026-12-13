@@ -13,20 +13,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
 spring:
   application:
     name: bulla-example
+  config:
+    # A mounted secret (Docker or Kubernetes) is a file named after the property it fills, such
+    # as /run/secrets/BULLA_MAIN_SECRET; an environment variable of that name works as well.
+    import: "optional:configtree:/run/secrets/"
+  cloud:
+    vault:
+      enabled: false                    # on in the vault profile only
 
 ---
 spring:
   config:
     activate:
-      on-profile: "!openbao"
+      on-profile: "!demo & !openbao & !vault"
 
-# One local key. Its master key comes from the environment: export BULLA_MAIN_SECRET with
-# 32 random bytes in base64 (openssl rand -base64 32), kept in your secret store.
-# The openbao profile replaces it with a key in OpenBao Transit.
+# One local key. Its master key is never in this file: it comes from the environment variable,
+# or the mounted secret, BULLA_MAIN_SECRET: 32 random bytes in base64 (openssl rand -base64 32),
+# kept in your secrets manager. See docs/secrets.md.
 bulla:
   keys:
     main:

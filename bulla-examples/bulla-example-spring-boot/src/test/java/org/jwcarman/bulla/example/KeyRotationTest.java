@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -38,19 +39,29 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Key rotation as the README walks through it: the application runs with the demo profile, then
- * again with more profiles added, against the same database.
+ * Key rotation as the README walks through it: the application runs with its default profile and
+ * its master key from the environment, then again with more profiles added, against the same
+ * database.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class KeyRotationTest {
 
-  private static final String DEMO = "demo";
-  private static final String ROTATED = "demo,demo-rotated";
+  private static final String MAIN_SECRET = "--BULLA_MAIN_SECRET=" + secret();
+  private static final String NEXT_SECRET = "--BULLA_NEXT_SECRET=" + secret();
+  private static final String ROTATED = "--spring.profiles.active=rotated";
+  private static final String ROTATED_AND_CIPHER = "--spring.profiles.active=rotated,cipher";
   private static final String GITHUB = "github";
   private static final String GITHUB_TOKEN = "gho_token";
   private static final String SLACK_TOKEN = "xoxb-token";
   private static final List<String> MAIN = List.of("main-2026");
   private static final List<String> NEXT = List.of("next-2026");
+
+  /** A fresh master key, as a deployment's environment supplies it. */
+  private static String secret() {
+    byte[] bytes = new byte[32];
+    new SecureRandom().nextBytes(bytes);
+    return Base64.getEncoder().encodeToString(bytes);
+  }
 
   private static List<HeaderView> headers(ConfigurableApplicationContext app) {
     return Apps.storedTokens(app).stream()
@@ -74,11 +85,11 @@ class KeyRotationTest {
 
     @Test
     void is_reached_by_a_rewrap_that_keeps_every_token() {
-      try (var before = Apps.start("new-key", DEMO)) {
+      try (var before = Apps.start("new-key", MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         long slack = connections(before).create("slack", SLACK_TOKEN);
 
-        try (var after = Apps.start("new-key", ROTATED)) {
+        try (var after = Apps.start("new-key", ROTATED, MAIN_SECRET, NEXT_SECRET)) {
           var rotated = connections(after);
           assertThat(kids(after)).containsExactly(MAIN, MAIN);
 
@@ -98,10 +109,10 @@ class KeyRotationTest {
 
     @Test
     void is_reached_by_a_reencrypt_which_a_rewrap_could_not_do() {
-      try (var before = Apps.start("new-cipher", DEMO)) {
+      try (var before = Apps.start("new-cipher", MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
-        try (var after = Apps.start("new-cipher", ROTATED + ",demo-cipher")) {
+        try (var after = Apps.start("new-cipher", ROTATED_AND_CIPHER, MAIN_SECRET, NEXT_SECRET)) {
           var rotated = connections(after);
 
           assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 1, 0, 0));
@@ -159,8 +170,9 @@ class KeyRotationTest {
      * Signing settings. Tests pass them as arguments; an application keeps them in application.yml,
      * where Bulla checks every property name.
      */
-    private static String[] signing(String sealSigner, List<List<String>> signers) {
-      List<String> args = new ArrayList<>();
+    private static String[] signing(
+        List<String> base, String sealSigner, List<List<String>> signers) {
+      List<String> args = new ArrayList<>(base);
       args.add("--bulla.deployment=demo");
       args.add("--bulla.seal.signer=" + sealSigner);
       signers.forEach(args::addAll);
@@ -171,10 +183,15 @@ class KeyRotationTest {
     void takes_a_rewrap_then_a_resign() {
       var signerA = signer("a", SIGNER_A);
       var signerB = signer("b", SIGNER_B);
-      try (var before = Apps.start("signer", DEMO, signing("a", List.of(signerA)))) {
+      try (var before =
+          Apps.start("signer", signing(List.of(MAIN_SECRET), "a", List.of(signerA)))) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
-        try (var after = Apps.start("signer", ROTATED, signing("b", List.of(signerA, signerB)))) {
+        try (var after =
+            Apps.start(
+                "signer",
+                signing(
+                    List.of(ROTATED, MAIN_SECRET, NEXT_SECRET), "b", List.of(signerA, signerB)))) {
           var rotated = connections(after);
 
           assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 1, 0, 0, 1));
@@ -194,11 +211,11 @@ class KeyRotationTest {
 
     @Test
     void is_not_overwritten_and_is_counted_as_still_stale() {
-      try (var before = Apps.start("changed", DEMO)) {
+      try (var before = Apps.start("changed", MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         connections(before).create("slack", SLACK_TOKEN);
 
-        try (var after = Apps.start("changed", ROTATED)) {
+        try (var after = Apps.start("changed", ROTATED, MAIN_SECRET, NEXT_SECRET)) {
           var read = new Row(github, Apps.storedTokens(after).getFirst());
           String newer = Apps.storedTokens(after).getLast();
           after

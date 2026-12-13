@@ -13,22 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
-# The demo profile: runs with zero setup.
-#
-#   DEMO ONLY, never use in production. These secrets are published in a public repository,
-#   so anything sealed with them is readable by anyone.
-#
-# The database is a file under target/ so that data survives a restart, which the key
-# rotation walkthrough in README.md needs.
-spring:
-  datasource:
-    url: jdbc:h2:file:./target/demo-db/connections
-  sql:
-    init:
-      mode: always
-
-bulla:
-  keys:
-    main:
-      secret: 4GZNTpv8hVoSc0goYkAijfk3CV9OGnkC10TF5U09TFs=   # DEMO ONLY, never use in production
+# The demo profile: runs with zero setup. DemoKeys generates a fresh random key at every start,
+# so no key is written anywhere, and the database is in memory, so nothing outlives the process
+# either. The key rotation walkthrough in README.md uses the default profile instead, whose keys
+# survive a restart.

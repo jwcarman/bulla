@@ -33,7 +33,30 @@
 
     <properties>
         <module.name>org.jwcarman.bulla.example</module.name>
+        <!-- The release train for Spring Boot 4.2.x (start.spring.io: 2026.0.x is
+             Spring Boot >=4.2.0-M1 and <4.3.0-M1). Only this example uses Spring Cloud. -->
+        <spring-cloud.version>2026.0.0</spring-cloud.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- spring-cloud-vault-config 5.1.0 declares jackson-annotations 2.23; Spring Boot
+                 4.2.0 manages it at 2.21. Take the newer one (annotations only, additive), so
+                 nothing on the classpath is older than it was built against. -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-annotations</artifactId>
+                <version>2.23</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <!-- Built against the reactor's own version. In your application, import bulla-bom in
          dependencyManagement instead and leave the Bulla versions out (see docs/spring-boot.md). -->
@@ -49,6 +72,11 @@
             <artifactId>bulla-openbao</artifactId>
             <version>${project.version}</version>
             <scope>runtime</scope>
+        </dependency>
+        <!-- Only for the vault profile: loads secrets from OpenBao KV (spring.config.import). -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-vault-config</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -67,6 +95,17 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- End-to-end tests of the openbao and vault profiles against a real OpenBao. -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -111,12 +150,14 @@
                                         <ignoredUsedUndeclaredDependency>org.springframework:*</ignoredUsedUndeclaredDependency>
                                         <ignoredUsedUndeclaredDependency>org.springframework.boot:*</ignoredUsedUndeclaredDependency>
                                         <ignoredUsedUndeclaredDependency>org.jwcarman.bulla:bulla-core</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.jwcarman.bulla:bulla-autoconfigure</ignoredUsedUndeclaredDependency>
                                         <ignoredUsedUndeclaredDependency>org.assertj:assertj-core</ignoredUsedUndeclaredDependency>
                                         <ignoredUsedUndeclaredDependency>org.junit.jupiter:junit-jupiter-params</ignoredUsedUndeclaredDependency>
                                     </ignoredUsedUndeclaredDependencies>
                                     <ignoredUnusedDeclaredDependencies combine.children="append">
                                         <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-*</ignoredUnusedDeclaredDependency>
                                         <ignoredUnusedDeclaredDependency>org.jwcarman.bulla:bulla-spring-boot-starter</ignoredUnusedDeclaredDependency>
+                                        <ignoredUnusedDeclaredDependency>org.springframework.cloud:spring-cloud-starter-vault-config</ignoredUnusedDeclaredDependency>
                                     </ignoredUnusedDeclaredDependencies>
                                     <ignoredNonTestScopedDependencies>
                                         <ignoredNonTestScopedDependency>org.springframework:*</ignoredNonTestScopedDependency>

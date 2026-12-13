@@ -13,9 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
-# Step 2 of the key rotation walkthrough in README.md, used together with the demo profile
-# (demo,demo-rotated). In your application you would make these changes in application.yml.
+# Step 2 of the key rotation walkthrough in README.md. In your application you would make these
+# changes in application.yml.
 bulla:
   seal:
     keys: [ next ]                      # new envelopes are sealed with the new key
@@ -25,4 +24,4 @@ bulla:
     next:
       alg: LOCAL-HKDF-SHA256
       kid: next-2026
-      secret: Dp7vNezq+ItcVKpf06/M1N1J35bqrEl0k4ri3AUn1tg=   # DEMO ONLY, never use in production
+      secret: ${BULLA_NEXT_SECRET}      # from the environment or a mounted secret, like main's

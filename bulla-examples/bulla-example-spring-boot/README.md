@@ -8,7 +8,9 @@ A small Spring Boot application that stores access tokens for third-party APIs
 - key, cipher and signer rotation driven by Bulla's staleness report: a key change is a
   rewrap that never re-encrypts the token;
 - the same application against a real key service, OpenBao Transit, by changing
-  configuration only.
+  configuration only;
+- keys kept out of configuration: generated, from the environment, or from OpenBao KV
+  through Spring Cloud Vault.
 
 The code is in `src/main/java`: `ConnectionService` is where Bulla is used, and
 `ConnectionController` exposes it over HTTP. Configuration is in `src/main/resources`.
@@ -48,11 +50,18 @@ Bulla's code changes:
 ./mvnw -B install -DskipTests
 ```
 
-The `demo` profile runs with zero setup. Its master keys are fixed values in
-`application-demo.yml` and `application-demo-rotated.yml`, **DEMO ONLY, never use in
-production**: they are published in this repository, so anything sealed with them is
-readable by anyone. Its database is a file
-under `target/demo-db`, so data survives a restart.
+No key is ever written into this application's configuration: each profile takes its keys
+from somewhere else.
+
+| Profile | Keys come from | Needs |
+|---|---|---|
+| `demo` | generated at random on every start (`DemoKeys`) | nothing |
+| none (the default) | `BULLA_MAIN_SECRET`, from the environment or a mounted secret | a master key |
+| `openbao` | OpenBao Transit: the key never leaves OpenBao | Docker |
+| `vault` | OpenBao KV, loaded by Spring Cloud Vault | Docker |
+
+The `demo` profile runs with zero setup. Its key is new on every start and its database is
+in memory, so nothing outlives the process:
 
 ```bash
 ./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
@@ -71,27 +80,33 @@ curl -s localhost:8080/connections/1/token
 ```
 
 Without a profile, the application takes its master key from the environment, as a real
-deployment would:
+deployment would (a file `/run/secrets/BULLA_MAIN_SECRET` works too, through Spring Boot's
+`configtree:` import):
 
 ```bash
 export BULLA_MAIN_SECRET=$(openssl rand -base64 32)
 ./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run
 ```
 
-The database is then in memory and starts empty on every run.
-
 ## Rotating the key and the cipher
 
-Rotation is a configuration change followed by a refresh. This walkthrough starts from an
-empty demo database.
+Rotation is a configuration change followed by a refresh. This walkthrough uses the default
+profile, with its keys in the environment and its database in a file, so both survive a
+restart. Use one terminal for the application and run every `export` in it.
 
-**1. Seal a token with the current key.** Stop the application if it is running (Ctrl-C),
-clear the demo database, and start it again:
+**1. Seal a token with the current key.** Stop the application if it is running (Ctrl-C).
+From the repository root, generate a master key, point the database at a fresh file, and
+start:
 
 ```bash
-rm -rf bulla-examples/bulla-example-spring-boot/target/demo-db
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
+export BULLA_MAIN_SECRET=$(openssl rand -base64 32)
+export SPRING_DATASOURCE_URL=jdbc:h2:file:./target/walkthrough-db/connections
+export SPRING_SQL_INIT_MODE=always
+rm -rf bulla-examples/bulla-example-spring-boot/target/walkthrough-db
+./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run
 ```
+
+In another terminal:
 
 ```bash
 curl -s -X POST localhost:8080/connections \
@@ -105,9 +120,10 @@ curl -s -X POST localhost:8080/maintenance/refresh
 
 The token is sealed with `main`, the only key, so nothing is stale.
 
-**2. Add a new key and flip the states.** The `demo-rotated` profile makes the change you
-would make in `application.yml`: it adds the key `next`, makes it the sealing key, and
-marks `main` decrypt-only, so `main` still opens existing tokens but never seals new ones.
+**2. Add a new key and flip the states.** The `rotated` profile (`application-rotated.yml`)
+makes the change you would make in `application.yml`: it adds the key `next`, makes it the
+sealing key, and marks `main` decrypt-only, so `main` still opens existing tokens but never
+seals new ones. Like `main`'s, `next`'s master key comes from the environment:
 
 ```yaml
 bulla:
@@ -119,13 +135,14 @@ bulla:
     next:
       alg: LOCAL-HKDF-SHA256
       kid: next-2026
-      secret: …
+      secret: ${BULLA_NEXT_SECRET}
 ```
 
-Stop the application (Ctrl-C) and start it with both profiles:
+Stop the application (Ctrl-C), generate the new key, and start it with the profile:
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo,demo-rotated
+export BULLA_NEXT_SECRET=$(openssl rand -base64 32)
+./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=rotated
 ```
 
 The existing token still opens, through `main`:
@@ -152,12 +169,12 @@ curl -s localhost:8080/connections/1/token
 Only the key layer changed: the token was not re-encrypted.
 
 **4. Change the cipher.** A new data cipher is a change a rewrap can't make: the staleness
-report asks for a re-encrypt instead. The `demo-cipher` profile sets
-`bulla.seal.cipher: ChaCha20-Poly1305`. Stop the application (Ctrl-C) and start it with all
-three profiles:
+report asks for a re-encrypt instead. The `cipher` profile sets
+`bulla.seal.cipher: ChaCha20-Poly1305`. Stop the application (Ctrl-C) and start it with both
+profiles:
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo,demo-rotated,demo-cipher
+./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=rotated,cipher
 ```
 
 ```bash
@@ -176,39 +193,116 @@ nothing and reports `"stillStale":0`, as the last one above. Then nothing needs 
 you can remove it or add its `kid` to `bulla.forbid.keys`. Retiring it any earlier strands
 the tokens still sealed with it: they no longer open.
 
+When you are done, stop the application and clear the walkthrough's environment:
+
+```bash
+unset BULLA_MAIN_SECRET BULLA_NEXT_SECRET SPRING_DATASOURCE_URL SPRING_SQL_INIT_MODE
+```
+
 `KeyRotationTest` runs these steps, and also a signer change, where a refresh rewraps first
 and resigns on the next pass.
 
-## OpenBao Transit
+## OpenBao: a key service, or a secrets manager
 
-The `openbao` profile seals with a key in OpenBao Transit instead of a local key.
-`compose.yaml` runs an OpenBao dev server, and `openbao-init.sh` enables Transit and
-creates the key. The dev server keeps everything in memory, and its root token is a fixed
-dev-only value; never run it this way anywhere else. From this directory:
+OpenBao can play two different parts, and this application has a profile for each:
+
+- **`openbao`: a key service (Transit).** The key never leaves OpenBao. Every seal asks it for
+  a data key and every open asks it to decrypt one; Bulla only needs OpenBao credentials.
+- **`vault`: a secrets manager (KV).** OpenBao stores the keys, and Spring Cloud Vault loads
+  them into the application at startup, through `spring.config.import`. After that the keys
+  live in the application's memory and OpenBao is not called again.
+
+Both run against the dev server in `compose.yaml`. The dev server keeps everything in
+memory, is unsealed, and has a fixed root token: **DEV ONLY**, never run it this way
+anywhere else. Its init step enables Transit and creates the Transit key, and stores freshly
+generated keys for the `vault` profile in KV (a throwaway JDK container generates them, so
+they never touch your disk). From this directory
+(`bulla-examples/bulla-example-spring-boot`):
 
 ```bash
-docker compose up -d
+export VAULT_TOKEN=bulla-example-dev-root   # DEV ONLY: the dev server's fixed root token
+docker compose up -d --wait
 ```
 
-From the repository root:
+The application reads `VAULT_TOKEN` from the environment in both profiles; no token is
+written into its configuration. Run it from the repository root in the same terminal, so it
+sees the variable.
+
+### The `openbao` profile (Transit)
 
 ```bash
 ./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=openbao
 ```
 
-The same `curl` commands work. Every seal asks OpenBao for a data key and every open asks it
-to decrypt one: stop the server (`docker compose stop openbao`) and opening a token fails
-with `KeyServiceUnavailableException`. The dev server keeps its keys in memory, so starting
-it again (`docker compose up -d`) creates a new Transit key that can't open tokens sealed
-before: restart the application too, which starts with an empty database. When you are
-done:
-
-```bash
-docker compose down
-```
+The same `curl` commands work. Stop the server (`docker compose stop openbao`) and opening a
+token fails with `KeyServiceUnavailableException`. The dev server keeps its keys in memory, so
+starting it again (`docker compose up -d --wait`) creates a new Transit key that can't open
+tokens sealed before: restart the application too, which starts with an empty database.
 
 See [OpenBao Transit](../../docs/backends/openbao.md) for AppRole and Kubernetes auth, which
 a real deployment uses instead of a token.
+
+### The `vault` profile (KV)
+
+```bash
+./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=vault
+```
+
+`application-vault.yml` holds no key material. It imports the KV secret
+`secret/bulla-example` (named after the application), which holds the local master secret,
+an ML-KEM-768 key pair and an ML-DSA-65 signer, all under their `bulla.*` property names.
+To see one of them (a public key, so not secret), from this directory:
+
+```bash
+docker compose exec openbao bao kv get -mount=secret -field=bulla.keys.kem.public-key bulla-example
+```
+
+Every token is sealed to both keys, `main` (local) and `kem` (ML-KEM-768), and signed by the
+`app` signer; either key alone opens it. The same `curl` commands work.
+
+A service that only writes tokens and never reads them holds far less: the ML-KEM
+**public** key, which is not secret, and the signer it signs with. It has no `main` secret
+and no ML-KEM private key, so nothing it holds can open a token:
+
+```yaml
+bulla:
+  deployment: example
+  seal:
+    keys: [ kem ]
+    signer: app                                 # ML-KEM keys require writer signatures
+  keys:
+    kem:
+      alg: ML-KEM-768
+      kid: vault-kem-2026
+      public-key: ${BULLA_KEM_PUBLIC_KEY}       # not secret; no private-key: it never opens
+  signers:
+    app:
+      sid: example-app-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: the writer signs what it seals
+```
+
+Spring Cloud Vault needs credentials of its own to read KV, and those are a secret too. This
+profile uses the dev server's token; a real deployment uses AppRole or Kubernetes auth, as
+[Where secrets live](../../docs/secrets.md) shows, so no Vault token sits in configuration
+either.
+
+When you are done, from this directory:
+
+```bash
+docker compose down -v
+```
+
+`-v` also removes the volume holding the generated keys.
+
+## Secrets in production
+
+Every profile here keeps keys out of its configuration, and a real deployment should too.
+[Where secrets live](../../docs/secrets.md) covers OpenBao or Vault KV through Spring Cloud
+Vault, AWS Secrets Manager and Parameter Store through Spring Cloud AWS, mounted secrets
+through `configtree:`, and environment variables, and what each still leaves in the
+process's memory.
 
 ## Tests
 
@@ -219,8 +313,15 @@ a real deployment uses instead of a token.
 `ConnectionsTest` covers the round trip over HTTP, refuses incomplete requests, and shows
 that a token copied onto another row fails with `EnvelopeOpenException`. `KeyRotationTest`
 runs the rotations above, a signer change, and a token replaced during a refresh.
-`OpenBaoProfileTest` checks that the `openbao` profile's configuration is valid; the OpenBao
-round trip itself needs the server, so it is run by hand as above.
+
+`OpenBaoProfileTest` and `VaultProfileTest` run the two OpenBao profiles end to end against a
+real OpenBao in a container ([Testcontainers](https://testcontainers.com/)), set up as
+`compose.yaml` sets it up, so **the tests need Docker**. `OpenBaoProfileTest` creates,
+reads and refreshes a connection through Transit, and shows an unreachable OpenBao failing
+with `KeyServiceUnavailableException`. `VaultProfileTest` stores keys made by the same
+`GenerateVaultSecrets.java` in KV, starts the application, seals to both keys with a
+signature, opens with either key alone, and shows a KV secret missing a key failing startup
+with an error that names the setting.
 
 This module is part of Bulla's build so that it always compiles against the current code,
 but it is never published.

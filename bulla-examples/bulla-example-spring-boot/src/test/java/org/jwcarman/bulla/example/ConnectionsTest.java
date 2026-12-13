@@ -26,7 +26,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.example.ConnectionController.AccessToken;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
@@ -39,7 +41,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.web.context.WebApplicationContext;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:connections")
+@SpringBootTest
 @ActiveProfiles("demo")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ConnectionsTest {
@@ -106,6 +108,15 @@ class ConnectionsTest {
       long id = create(GITHUB, GITHUB_TOKEN);
 
       assertThat(storedToken(id)).startsWith("bulla1.").doesNotContain(GITHUB_TOKEN);
+    }
+
+    @Test
+    void seals_with_the_key_the_demo_profile_generates() {
+      long id = create(GITHUB, GITHUB_TOKEN);
+
+      var slots = Envelope.header(Envelope.fromText(storedToken(id))).slots();
+
+      assertThat(slots).extracting(SlotView::kid).containsExactly("demo-main");
     }
 
     @Test
