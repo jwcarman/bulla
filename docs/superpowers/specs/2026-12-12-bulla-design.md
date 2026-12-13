@@ -61,7 +61,7 @@ KMS audit logs. The library owns all of them so applications don't.
 - General-purpose signing, TLS, password hashing, tokenization. (Envelopes carry an
   optional *writer signature*, §9.)
 - A read cache of unwrapped keys (it would bypass KMS authorization, revocation and audit).
-- JPA, GCP KMS, Azure Key Vault, Vault Transit, a bulk rewrap job: add-on modules after the
+- JPA, GCP KMS, Azure Key Vault, OpenBao Transit, a bulk rewrap job: add-on modules after the
   core settles (§12). They use only the public API and SPI.
 - Hybrid KEMs (X-Wing): the id is reserved; not in v1 (§7.3).
 
@@ -409,7 +409,9 @@ Backends receive `bindHash` (§6.4), unique per envelope because it covers `comm
 | `bulla-aws-kms` | `AWS-KMS` | `blob`: 1..6144 B (opaque; bound by `slotAAD` and by KMS) | `GenerateDataKey(KeyId = configured ARN, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` always passing the configured `KeyId`. Symmetric keys only. |
 
 Reserved, not in v1: `X-Wing` (JDK 25 lacks arbitrary-length SHAKE256; the spec is an
-individual IETF draft). Later modules: `GCP-KMS`, `AZURE-KV`, `VAULT-TRANSIT`.
+individual IETF draft). Later modules: `GCP-KMS`, `AZURE-KV`, `OPENBAO-TRANSIT` (OpenBao, the open-source fork of
+HashiCorp Vault; its Transit API is shared with Vault, so the module may also work against
+Vault, but OpenBao is the supported and tested target).
 
 **AWS error mapping** (permanent):
 
@@ -698,7 +700,7 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
     can't see other entity fields). Context from **explicit logical names** in the
     annotation, never table/column names. Decide then whether stale data is rewrapped on
     save (reads would cause writes). Requires ids before first save.
-  - GCP KMS, Azure Key Vault, Vault Transit backends (verify each one's binding semantics;
+  - GCP KMS, Azure Key Vault, OpenBao Transit backends (verify each one's binding semantics;
     those without binding support ignore `bindHash`).
   - Bulk rewrap/re-encrypt job (never attests; uses recovered values, not headers).
 - **Later, maybe:** a same-backend move (needs its own design),
@@ -749,7 +751,7 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   error in the §7.3 mapping table.
 - **Live KMS tests** are opt-in (off unless an environment variable is set): real AWS for
   multi-Region equivalents, `KeyMaterialId` and the real error behaviour. Later backends
-  (Vault Transit, GCP, Azure) follow the same pattern.
+  (OpenBao Transit, GCP, Azure) follow the same pattern.
 - **Independent decoder:** a small second implementation in another language (Python with
   `cryptography`), written from this spec alone, must open every test vector. Any
   disagreement is a spec bug.
