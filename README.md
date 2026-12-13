@@ -12,6 +12,7 @@
 [![CI](https://github.com/jwcarman/bulla/actions/workflows/maven.yml/badge.svg)](https://github.com/jwcarman/bulla/actions/workflows/maven.yml)
 [![CodeQL](https://github.com/jwcarman/bulla/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/jwcarman/bulla/actions/workflows/github-code-scanning/codeql)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jwcarman/bulla/badge)](https://scorecard.dev/viewer/?uri=github.com/jwcarman/bulla)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18085/badge)](https://www.bestpractices.dev/projects/18085)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Java](https://img.shields.io/badge/dynamic/xml?url=https://raw.githubusercontent.com/jwcarman/bulla/main/pom.xml&query=//*[local-name()='maven.compiler.release']/text()&label=Java&color=orange)](https://openjdk.org/)
 
