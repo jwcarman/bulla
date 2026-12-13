@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.KeyConfig;
@@ -35,8 +36,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * The {@code bulla.*} properties: the whole of a {@code Bulla} configuration. Each setting maps
- * onto one {@link BullaBuilder} call, and the builder validates all of it at startup. {@code
- * toString} never shows a key, secret or token.
+ * onto one {@link BullaBuilder} call, and the builder validates all of it at startup. A property
+ * under {@code bulla.*} that none of these records names fails startup, so a misspelled setting is
+ * never silently ignored ({@code extra} maps accept any name). {@code toString} never shows a key,
+ * secret or token.
  *
  * @param deployment The deployment name (such as prod) bound into every writer signature, so a
  *     signed envelope cannot move between deployments. Required when signers are configured.
@@ -47,7 +50,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param allow Add-on algorithms to enable.
  * @param forbid Ids that are refused whatever else is configured. Forbidding strands data.
  */
-@ConfigurationProperties("bulla")
+@ConfigurationProperties(prefix = "bulla", ignoreUnknownFields = false)
 public record BullaProperties(
     String deployment,
     @DefaultValue Seal seal,
@@ -155,7 +158,8 @@ public record BullaProperties(
    * @param authMount OPENBAO-TRANSIT approle and kubernetes auth: the auth mount path. Defaults to
    *     approle or kubernetes.
    * @param extra Settings for an add-on backend, passed to it by name as written. Use the bracket
-   *     form for names with dots or capitals, such as extra[my.setting].
+   *     form for names with dots or capitals, such as extra[my.setting]. A list is passed as one
+   *     comma-separated setting, so its elements may not contain commas.
    */
   public record Key(
       String alg,
@@ -182,6 +186,15 @@ public record BullaProperties(
       String authMount,
       @DefaultValue Map<String, String> extra) {
 
+    /** A list element as Spring binds it into a map: the list's name, a dot and the index. */
+    private static final Pattern ELEMENT = Pattern.compile("(.+)\\.(\\d{1,9})");
+
+    /** Copies the equivalents and the extra settings; absent ones are empty. */
+    public Key {
+      equivalents = equivalents == null ? List.of() : List.copyOf(equivalents);
+      extra = extra == null ? Map.of() : Map.copyOf(extra);
+    }
+
     /**
      * The key as the builder takes it.
      *
@@ -204,10 +217,41 @@ public record BullaProperties(
 
     private Map<String, String> settings(String label) {
       var settings = direct();
+      folded(label)
+          .forEach((setting, value) -> {
+            if (settings.putIfAbsent(setting, value) != null) {
+              throw new BullaConfigurationException(
+                  label + "setting " + setting + " is set both directly and under extra");
+            }
+          });
+      return settings;
+    }
+
+    /**
+     * The extra settings, with each list (bound as {@code name.0}, {@code name.1}, ...) folded into
+     * one comma-separated setting in index order, as {@code KeySettings.list} reads it.
+     */
+    private Map<String, String> folded(String label) {
+      var settings = new TreeMap<String, String>();
+      var lists = new TreeMap<String, TreeMap<Integer, String>>();
       extra.forEach((setting, value) -> {
-        if (settings.putIfAbsent(setting, value) != null) {
+        var element = ELEMENT.matcher(setting);
+        if (element.matches()) {
+          lists
+              .computeIfAbsent(element.group(1), _ -> new TreeMap<>())
+              .put(Integer.parseInt(element.group(2)), value);
+        } else {
+          settings.put(setting, value);
+        }
+      });
+      lists.forEach((setting, elements) -> {
+        if (elements.values().stream().anyMatch(value -> value.contains(","))) {
           throw new BullaConfigurationException(
-              label + "setting " + setting + " is set both directly and under extra");
+              label + "extra setting " + setting + " has a list element that contains a comma");
+        }
+        if (settings.putIfAbsent(setting, String.join(",", elements.values())) != null) {
+          throw new BullaConfigurationException(
+              label + "extra setting " + setting + " is set both as a value and as a list");
         }
       });
       return settings;

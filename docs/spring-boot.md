@@ -145,18 +145,24 @@ envelope from `staging` doesn't open in `prod`.
   one more reason to keep the keys in `application.yml` and only the secret values in the
   environment, as the examples do.
 - Settings for an add-on key wrapper go under `extra`, by the names its documentation
-  gives. `extra` is a plain map, so its names are passed as written. Use the bracket form
-  for a name with a dot or a capital letter:
+  gives. `extra` is a plain map that accepts any name, and passes names as written. Use
+  the bracket form for a name with a dot or a capital letter. A list is passed as one
+  comma-separated setting, so its elements may not contain commas (startup fails if one
+  does), and a name ending in a dot and digits (`name.0`) is read as a list element:
 
   ```yaml
-  bulla:
-    keys:
-      vault-key:
-        alg: EXAMPLE-KMS                # an add-on wrapper's id
-        kid: example-2026
-        extra:
-          region-name: north            # passed as region-name
-          "[endpoint.url]": https://kms.internal   # passed as endpoint.url
+  --8<-- "bulla-autoconfigure/src/test/resources/examples/extra.yml"
+  ```
+- **A misspelled property fails startup.** Every property under `bulla.*` must be one
+  Bulla knows (anything goes under `extra`). A typo such as `signature:` for
+  `signatures:` or `forbid.kids` for `forbid.keys` would otherwise be ignored and leave a
+  policy you didn't intend, so Bulla refuses it and names it, with where it was set, but
+  never its value:
+
+  ```text
+  Description:
+
+  Bulla does not know these properties: bulla.keys.main.signature (class path resource [application.yml] - 7:18)
   ```
 
 ## Startup failures
@@ -192,6 +198,11 @@ expected to configure a key, or to define its own `Bulla` bean.
   through `ServiceLoader`, so a bean never conflicts with the module's own service entry.
   Registering an add-on doesn't enable it: a key, a signer or `allow.ciphers` still has to
   name it. Two beans with one id are refused, and a bean may not reuse a built-in id.
+- **Declare a replacement backend wrapper with its concrete type**, such as
+  `AwsKmsKeyWrapper` or `OpenBaoTransitKeyWrapper`. The default is skipped only when a bean
+  of that type exists. A bean declared as `KeyWrapper` (or as a wrapper class of your own
+  that handles `AWS-KMS`) leaves the default in place, and the two then clash as two beans
+  with one id.
 - **A different AWS client setup** (credentials, HTTP client, endpoint): define your own
   `AwsKmsKeyWrapper` bean and it replaces the default. A KMS client serves one Region and
   each key's `call-as` picks its own, so give the wrapper a function from Region to client:
@@ -224,17 +235,18 @@ expected to configure a key, or to define its own `Bulla` bean.
 `attest` and `migrate` refuse to run unless the `org.jwcarman.bulla.audit` logger records
 `INFO` (see [Attest](operations.md#attest)). Bulla logs through `System.Logger`, which
 Spring Boot's default Logback setup receives through its `java.util.logging` bridge, and
-Spring Boot passes the level you set on to that bridge:
+Spring Boot passes the level you set on to that bridge. Bulla's tests check that, with
+this configuration, an audit record reaches a Logback appender while the rest of the log
+stays at `warn`:
 
 ```yaml
-logging:
-  level:
-    org.jwcarman.bulla.audit: info
+--8<-- "bulla-autoconfigure/src/test/resources/examples/audit-logging.yml"
 ```
 
-That is the default, but set it explicitly if your root level is `warn` or higher. Then
-send the logger to durable storage, separate from the application log, for example with a
-`logback-spring.xml`:
+`info` is the default, but set it explicitly if your root level is `warn` or higher. Then
+send the logger to durable storage, separate from the application log. For example, a
+`logback-spring.xml` along these lines (a sketch to adapt; the file location and pattern
+are yours to choose):
 
 ```xml
 <configuration>
@@ -259,10 +271,8 @@ Bulla can only check that `INFO` is enabled, not that a handler keeps the record
   in startup failures, not in logs.
 - Spring Boot itself never echoes them either: Bulla's secret settings are plain strings,
   so binding them can't fail with a conversion error that shows the value. A misspelled
-  setting is ignored rather than reported, because Spring Boot's report of unknown
-  properties would print the value. A misspelled required setting then fails startup as
-  missing; a misspelled optional one (`mount`, say) leaves its default in force, so check
-  the names against this page.
+  property fails startup, and Bulla's report of it runs ahead of Spring Boot's own (which
+  would print the value) and names the property only.
 - The actuator's `configprops` and `env` endpoints mask every value unless you set
   `show-values`. Leave it unset, or at `never`, in production.
 - Secrets bound from properties, such as a local master key or a signer's private seed,

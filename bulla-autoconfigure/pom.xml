@@ -57,6 +57,10 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-beans</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+        </dependency>
         <!-- Backends switch on by being on the application's classpath; each has its own
              @ConditionalOnClass auto-configuration, so neither is pulled in from here. -->
         <dependency>
@@ -90,6 +94,28 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Logback with Spring Boot's JUL bridge, as an application has it: the audit logger test
+             shows records from System.Logger reaching a Logback appender. -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>jul-to-slf4j</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Spring Boot's YAML loader needs it; the examples in the docs are real YAML files. -->
@@ -162,10 +188,12 @@
                             <execution>
                                 <id>analyze-dependencies</id>
                                 <configuration>
-                                    <!-- Loaded reflectively by Spring Boot's YAML property source
-                                         loader; no test bytecode names it. -->
+                                    <!-- Loaded reflectively, by Spring Boot's YAML property source
+                                         loader and its Logback logging system; no test bytecode
+                                         names them. -->
                                     <usedDependencies>
                                         <usedDependency>org.yaml:snakeyaml</usedDependency>
+                                        <usedDependency>org.slf4j:jul-to-slf4j</usedDependency>
                                     </usedDependencies>
                                 </configuration>
                             </execution>

@@ -1,0 +1,7 @@
+bulla:
+  keys:
+    main:
+      alg: LOCAL-HKDF-SHA256
+      kid: main-2026
+      secret: ${BULLA_LOCAL_KEY}
+      signature: required

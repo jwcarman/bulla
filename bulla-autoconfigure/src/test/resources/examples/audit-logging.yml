@@ -1,0 +1,4 @@
+logging:
+  level:
+    root: warn                          # however quiet the rest of the log is,
+    org.jwcarman.bulla.audit: info      # attest and migrate need this one at info

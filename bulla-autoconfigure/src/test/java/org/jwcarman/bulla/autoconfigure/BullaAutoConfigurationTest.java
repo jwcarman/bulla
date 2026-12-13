@@ -23,6 +23,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
@@ -47,14 +49,9 @@ import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
 import org.jwcarman.bulla.openbao.HttpTransport;
 import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
-import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.DataCipher;
-import org.jwcarman.bulla.spi.Fields;
-import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
-import org.jwcarman.bulla.spi.NewKwk;
-import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -360,21 +357,103 @@ class BullaAutoConfigurationTest {
 
     @Test
     void a_key_wrapper_bean_gets_its_extra_settings() {
-      var wrapper = new SettingsWrapper();
+      var wrapper = new RecordingWrapper("Test-Wrap");
       runner
           .withBean(KeyWrapper.class, () -> wrapper)
           .withPropertyValues(
-              localKey(
-                  "bulla.keys.addon.alg=Test-Wrap",
-                  "bulla.keys.addon.kid=addon-2026",
-                  "bulla.keys.addon.state=decrypt-only",
+              addOnKey(
                   "bulla.keys.addon.extra.region-name=north",
-                  "bulla.keys.addon.extra[dotted.name]=x"))
+                  "bulla.keys.addon.extra[dotted.name]=x",
+                  "bulla.keys.addon.extra.Any_Name-at.all=y"))
           .run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(wrapper.validated)
+            assertThat(wrapper.validated())
                 .containsExactly(
-                    KeySettings.of(Map.of("region-name", "north", "dotted.name", "x")));
+                    KeySettings.of(
+                        Map.of(
+                            "region-name", "north", "dotted.name", "x", "Any_Name-at.all", "y")));
+          });
+    }
+
+    @Test
+    void an_extra_list_is_folded_into_one_setting_in_index_order_across_gaps() {
+      var wrapper = new RecordingWrapper("Test-Wrap");
+      runner
+          .withBean(KeyWrapper.class, () -> wrapper)
+          .withPropertyValues(
+              addOnKey(
+                  "bulla.keys.addon.extra.regions[10]=c",
+                  "bulla.keys.addon.extra.regions[2]=b",
+                  "bulla.keys.addon.extra.regions[0]=a"))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(wrapper.validated())
+                .containsExactly(KeySettings.of(Map.of("regions", "a,b,c")));
+            assertThat(wrapper.validated().getFirst().list("regions"))
+                .containsExactly("a", "b", "c");
+          });
+    }
+
+    static Stream<Arguments> bad_extra_lists() {
+      return Stream.of(
+          Arguments.of(
+              addOnKey(
+                  "bulla.keys.addon.extra.regions[0]=a",
+                  "bulla.keys.addon.extra.regions[1]=planted,value"),
+              "key 'addon': extra setting regions has a list element that contains a comma"),
+          Arguments.of(
+              addOnKey(
+                  "bulla.keys.addon.extra.regions=planted", "bulla.keys.addon.extra.regions[0]=a"),
+              "key 'addon': extra setting regions is set both as a value and as a list"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("bad_extra_lists")
+    void a_bad_extra_list_fails_startup_without_its_values(String[] properties, String message) {
+      runner
+          .withBean(KeyWrapper.class, () -> new RecordingWrapper("Test-Wrap"))
+          .withPropertyValues(properties)
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootCause(context)).hasMessage(message);
+          });
+    }
+  }
+
+  /** An add-on key, decrypt-only beside the drop-in local key, with the given extra settings. */
+  private static String[] addOnKey(String... extra) {
+    var values =
+        new ArrayList<>(
+            List.of(
+                "bulla.keys.addon.alg=Test-Wrap",
+                "bulla.keys.addon.kid=addon-2026",
+                "bulla.keys.addon.state=decrypt-only"));
+    values.addAll(List.of(extra));
+    return localKey(values.toArray(String[]::new));
+  }
+
+  @Nested
+  class Misspellings {
+
+    private static final String PLANTED = "planted-secret-value";
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "bulla.keys.main.signature",
+          "bulla.keys.main.stat",
+          "bulla.forbid.kids",
+          "bulla.seal.key",
+          "bulla.keys.main.secrt"
+        })
+    void a_misspelled_property_fails_startup_naming_it_without_its_value(String property) {
+      runner
+          .withPropertyValues(localKey(property + "=" + PLANTED))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            var analysis = Analyzers.analyze(context.getStartupFailure());
+            assertThat(analysis.analyzer()).isInstanceOf(BullaConfigurationFailureAnalyzer.class);
+            assertThat(analysis.text()).contains(property).doesNotContain(PLANTED);
           });
     }
   }
@@ -494,6 +573,47 @@ class BullaAutoConfigurationTest {
     }
 
     @Test
+    void a_key_copies_its_collections_and_treats_absent_ones_as_empty() {
+      var equivalents = new ArrayList<>(List.of("a"));
+      var extra = new HashMap<>(Map.of("x", "1"));
+      var copied = key(equivalents, extra);
+      equivalents.add("b");
+      extra.put("y", "2");
+      assertThat(copied.equivalents()).containsExactly("a");
+      assertThat(copied.extra()).containsExactly(Map.entry("x", "1"));
+      var empty = key(null, null);
+      assertThat(empty.equivalents()).isEmpty();
+      assertThat(empty.extra()).isEmpty();
+    }
+
+    private static BullaProperties.Key key(List<String> equivalents, Map<String, String> extra) {
+      return new BullaProperties.Key(
+          "X",
+          "k",
+          KeyState.ACTIVE,
+          null,
+          equivalents,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          extra);
+    }
+
+    @Test
     void the_configuration_metadata_describes_the_properties() throws IOException {
       try (var in =
           getClass()
@@ -511,32 +631,6 @@ class BullaAutoConfigurationTest {
                 "\"bulla.deployment\"",
                 "The data cipher for new envelopes");
       }
-    }
-  }
-
-  /** An add-on key wrapper that records the settings it is asked to validate. */
-  private static final class SettingsWrapper implements KeyWrapper {
-
-    private final List<KeySettings> validated = new ArrayList<>();
-
-    @Override
-    public String alg() {
-      return "Test-Wrap";
-    }
-
-    @Override
-    public NewKwk newKwk(KeyRef key, BindHash bind) {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void validate(KeyRef key) {
-      validated.add(key.settings());
     }
   }
 

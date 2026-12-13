@@ -1,0 +1,9 @@
+bulla:
+  keys:
+    vault-key:
+      alg: EXAMPLE-KMS                  # an add-on wrapper's id
+      kid: example-2026
+      extra:
+        region-name: north              # passed as region-name
+        "[endpoint.url]": https://kms.internal  # passed as endpoint.url
+        regions: [ us-north, us-south ] # passed as regions=us-north,us-south

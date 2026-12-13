@@ -29,7 +29,7 @@ algorithms, keys, KEMs and key management services change by configuration, and 
 anything about keys never re-encrypts your data.
 
 > [!WARNING]
-> Bulla is in design. There is no release and no code yet, and nothing here is ready to
+> Bulla is in development. There is no release yet, and nothing here is ready to
 > protect real data. The design is in
 > [docs/superpowers/specs/2026-12-12-bulla-design.md](docs/superpowers/specs/2026-12-12-bulla-design.md).
 
@@ -75,6 +75,37 @@ That five-thousand-year-old object is this library's design:
 
 The word itself is Latin for a bubble or knob. It later named the metal seals attached to
 documents, which is how papal decrees came to be called *bulls*.
+
+## Quick start (Spring Boot)
+
+Add the starter (with the `bulla-bom` imported for the version):
+
+```xml
+<dependency>
+  <groupId>org.jwcarman.bulla</groupId>
+  <artifactId>bulla-spring-boot-starter</artifactId>
+</dependency>
+```
+
+Configure one key, with its master key from the environment (`openssl rand -base64 32`):
+
+```yaml
+bulla:
+  keys:
+    main:
+      alg: LOCAL-HKDF-SHA256
+      kid: main-2026                    # stored in every envelope; never change it
+      secret: ${BULLA_LOCAL_KEY}        # 32 random bytes, base64, from the environment
+```
+
+Inject `Bulla`, and name the record each value belongs to:
+
+```java
+byte[] env = bulla.seal(record, Context.of("table", "patients", "id", id));
+byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
+```
+
+See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.
 
 ## Planned modules
 

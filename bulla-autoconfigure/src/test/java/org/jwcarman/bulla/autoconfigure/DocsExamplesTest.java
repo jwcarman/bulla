@@ -19,6 +19,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +46,7 @@ import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeySettings;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.Banner;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -61,6 +65,7 @@ class DocsExamplesTest {
 
   private static final Path EXAMPLES = Path.of("src/test/resources/examples");
   private static final Path DOCS = Path.of("../docs");
+  private static final String AUDIT = "org.jwcarman.bulla.audit";
   private static final String INCLUDE = "--8<-- \"bulla-autoconfigure/src/test/resources/examples/";
   private static final Context CTX = Context.of("table", "patients", "id", "42");
   private static final byte[] RECORD = "a record".getBytes(UTF_8);
@@ -69,6 +74,15 @@ class DocsExamplesTest {
   @Configuration(proxyBeanMethods = false)
   @EnableAutoConfiguration
   static class App {}
+
+  /** Stands in for the add-on key wrapper the extra example names. */
+  @Configuration(proxyBeanMethods = false)
+  static class AddOnWrapper {
+    @Bean
+    RecordingWrapper exampleKms() {
+      return new RecordingWrapper("EXAMPLE-KMS");
+    }
+  }
 
   /** Stands in for an add-on cipher module that provides {@code AES-256-GCM-SIV}. */
   @Configuration(proxyBeanMethods = false)
@@ -86,7 +100,11 @@ class DocsExamplesTest {
         .bannerMode(Banner.Mode.OFF)
         .logStartupInfo(false)
         .properties(environment)
-        .run("--spring.config.location=classpath:examples/" + example);
+        .run(
+            "--spring.config.location="
+                + Stream.of(example.split(","))
+                    .map(name -> "classpath:examples/" + name)
+                    .collect(Collectors.joining(",")));
   }
 
   /** Starts an application that is expected to fail, closing it should it start after all. */
@@ -197,6 +215,77 @@ class DocsExamplesTest {
   }
 
   @Nested
+  class Inline_examples {
+
+    @Test
+    void the_extra_example_passes_dotted_names_and_lists_through_from_real_yaml() {
+      try (var context = start("extra.yml", Map.of(), App.class, AddOnWrapper.class)) {
+        assertThat(context.getBean(RecordingWrapper.class).validated())
+            .containsExactly(
+                KeySettings.of(
+                    Map.of(
+                        "region-name", "north",
+                        "endpoint.url", "https://kms.internal",
+                        "regions", "us-north,us-south")));
+      }
+    }
+
+    @Test
+    void the_audit_logging_example_routes_audit_records_to_logback_however_quiet_the_root() {
+      var environment = Map.<String, Object>of("BULLA_LOCAL_KEY", TestKeys.localSecret());
+      try (var context = start("drop-in.yml,audit-logging.yml", environment, App.class)) {
+        assertThat(context.getBean(Bulla.class)).isNotNull();
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        var audit = (Logger) LoggerFactory.getLogger(AUDIT);
+        audit.addAppender(appender);
+        try {
+          var platform = System.getLogger(AUDIT);
+          assertThat(platform.isLoggable(System.Logger.Level.INFO)).isTrue();
+          assertThat(
+                  System.getLogger("org.jwcarman.bulla.other").isLoggable(System.Logger.Level.INFO))
+              .isFalse();
+          platform.log(System.Logger.Level.INFO, "attest sid=api-2026");
+          assertThat(appender.list)
+              .extracting(ILoggingEvent::getFormattedMessage)
+              .containsExactly("attest sid=api-2026");
+        } finally {
+          audit.detachAppender(appender);
+        }
+      }
+    }
+  }
+
+  @Nested
+  class Misspellings {
+
+    @Test
+    void a_misspelled_property_in_yaml_is_named_with_its_origin_and_without_its_value() {
+      var environment = Map.<String, Object>of("BULLA_LOCAL_KEY", TestKeys.localSecret());
+      var failure = catchThrowable(() -> startAndClose("misspelled.yml", environment, App.class));
+
+      var reported = Analyzers.analyze(failure);
+
+      assertThat(reported.analyzer()).isInstanceOf(BullaConfigurationFailureAnalyzer.class);
+      assertThat(reported.analysis().getDescription())
+          .isEqualTo(
+              "Bulla does not know these properties: bulla.keys.main.signature"
+                  + " (class path resource [examples/misspelled.yml] - 7:18)");
+      assertThat(reported.text()).doesNotContain("required");
+    }
+  }
+
+  @Nested
+  class The_readme {
+
+    @Test
+    void quick_start_shows_the_drop_in_example_verbatim() throws IOException {
+      var readme = Files.readString(Path.of("../README.md"), UTF_8);
+      assertThat(readme).contains(Files.readString(EXAMPLES.resolve("drop-in.yml"), UTF_8));
+    }
+  }
+
+  @Nested
   class The_docs {
 
     @ParameterizedTest
@@ -206,7 +295,9 @@ class DocsExamplesTest {
           "aws-kms.yml",
           "openbao-approle.yml",
           "signing.yml",
-          "policy.yml"
+          "policy.yml",
+          "extra.yml",
+          "audit-logging.yml"
         })
     void include_each_example_verbatim(String example) throws IOException {
       assertThat(Files.exists(EXAMPLES.resolve(example))).isTrue();
