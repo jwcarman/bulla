@@ -1,0 +1,71 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# The intake: write-only. Spring Cloud Vault imports its KV secret, secret/pq-intake/intake, with
+# the intake's own token, which can read nothing else. That secret holds the ML-KEM-768 public key
+# and the intake's ML-DSA-65 signer (both halves), under the bulla.* names below. There is no
+# ML-KEM private key anywhere in this application, so it can seal but never open. This file holds
+# no key material.
+server:
+  # Accepts submissions without any authentication: loopback only. To reach it from another
+  # machine anyway, override it deliberately: -Dspring-boot.run.arguments=--server.address=0.0.0.0
+  address: 127.0.0.1
+  port: 8081
+
+spring:
+  application:
+    name: pq-intake
+  config:
+    import: "vault://secret/pq-intake/intake"
+  cloud:
+    vault:
+      uri: http://127.0.0.1:8200
+      # Fails startup with Spring Cloud Vault's own error when OpenBao is unreachable or refuses
+      # the token, instead of skipping the import silently. It does not catch a running OpenBao
+      # that was never initialised: a missing secret is still skipped, and startup then fails on
+      # the first key setting Bulla misses (README.md, "If it doesn't work").
+      fail-fast: true
+      # The intake's own credential, from the environment. Production uses AppRole or Kubernetes
+      # auth instead of a token: see docs/secrets.md.
+      token: ${VAULT_TOKEN}
+
+pq-intake:
+  store: target/submissions             # relative to the working directory: examples/pq-intake
+
+bulla:
+  deployment: pq-intake                 # bound into every signature
+  seal:
+    signer: intake                      # signs every envelope; the reader requires it
+  keys:
+    submissions:                        # public key only: a writer-only key, it seals and never opens
+      alg: ML-KEM-768
+      kid: submissions-2026
+      signatures: required
+  signers:
+    intake:
+      sid: intake-2026
+      alg: ML-DSA-65
+
+# DEV ONLY: the read-only bulla actuator endpoint (GET /actuator/bulla) shows what Bulla uses,
+# redacted: never a secret. It is off by default and takes both of these opt-ins. In production
+# keep it on the management port (management.server.port) or behind Spring Security.
+management:
+  endpoint:
+    bulla:
+      access: read-only
+  endpoints:
+    web:
+      exposure:
+        include: health, bulla

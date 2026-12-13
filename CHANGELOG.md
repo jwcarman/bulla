@@ -93,6 +93,12 @@ by the published test vectors.
   (envelope inspection, context binding, tampering, restart), and an explorer page that
   draws each envelope's header, slots, signature and frames. The production-shaped
   configuration is the explicit `env` profile.
+- **A post-quantum intake example** (`examples/pq-intake`, never published): a write-only
+  intake that seals submissions to an ML-KEM-768 public key and signs them with ML-DSA-65,
+  and cannot open any of them, and an open-only reader that requires signatures and opens
+  only what the intake signed. Each loads its keys from its own OpenBao KV secret through
+  Spring Cloud Vault, with a token that can read nothing else. Tested end to end against a
+  real OpenBao with Testcontainers, forgers included.
 - **Where secrets live** (`docs/secrets.md`): keeping secrets and private keys out of
   configuration with Spring Cloud Vault (OpenBao or Vault KV), Spring Cloud AWS, `configtree:`
   mounted secrets or environment variables, with tested examples. No documentation example

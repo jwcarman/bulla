@@ -342,6 +342,7 @@ limitations under the License.]]></inlineHeader>
                                 <excludeArtifact>bulla-examples</excludeArtifact>
                                 <excludeArtifact>bulla-example-spring-boot</excludeArtifact>
                                 <excludeArtifact>bulla-example-cli</excludeArtifact>
+                                <excludeArtifact>bulla-example-pq-intake</excludeArtifact>
                             </excludeArtifacts>
                         </configuration>
                     </plugin>

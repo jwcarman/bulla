@@ -47,6 +47,39 @@ Then follow the README's 60-second walkthrough, or open <http://localhost:8080/>
 also has the rotation walkthrough and numbered steps for both OpenBao profiles. The example is part of Bulla's build, so it always compiles and its tests run against
 the current code, but it is never published.
 
+## Post-quantum intake: write-only, signed
+
+[`examples/pq-intake`](https://github.com/jwcarman/bulla/tree/main/examples/pq-intake) is
+two Spring Boot applications that share a store of sealed submissions:
+
+- **The intake** seals every submission to an [ML-KEM-768](backends/ml-kem.md) public key
+  and signs it with its own ML-DSA-65 key. It holds no key that opens anything, so breaking
+  into it exposes nothing already stored, not even what it wrote.
+- **The reader** holds the ML-KEM-768 private key and only the intake signer's public key. It
+  runs [open-only](configuration.md#open-only-services) with `signatures: required`, so it
+  opens only what the intake signed and can neither seal nor sign. It refuses an unsigned
+  envelope sealed with the public key, which anyone could make, an envelope from any other
+  signer, and an envelope copied onto another record.
+
+Each application loads its keys from its own OpenBao KV secret through Spring Cloud Vault,
+with its own token and policy: the intake's token can't read the reader's secret. Neither
+configuration holds key material. Its README explains why ML-KEM (write-only services, and
+data recorded now to be decrypted by a future quantum computer) and why public-key wrapping
+needs [writer signatures](concepts/signatures.md), then walks through both applications on
+a Docker Compose OpenBao dev server:
+
+```bash
+./mvnw -B install -DskipTests
+docker compose -f examples/pq-intake/compose.yaml up -d
+docker compose -f examples/pq-intake/compose.yaml wait openbao-init
+VAULT_TOKEN=pq-intake-dev-token ./mvnw -pl examples/pq-intake spring-boot:run -Pintake
+VAULT_TOKEN=pq-reader-dev-token ./mvnw -pl examples/pq-intake spring-boot:run -Preader
+```
+
+(the last two in terminals of their own; the README has every step, and the cleanup). Its
+tests run both applications end to end against a real OpenBao with Testcontainers. Like the
+other examples, it is built and tested with Bulla but never published.
+
 ## Command line: crypto agility
 
 [`examples/cli`](https://github.com/jwcarman/bulla/tree/main/examples/cli) is an interactive

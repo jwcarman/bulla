@@ -1,0 +1,65 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# The reader: open-only. Spring Cloud Vault imports its KV secret, secret/pq-intake/reader, with
+# the reader's own token, which can read nothing else. That secret holds the ML-KEM-768 key pair
+# and only the public key of the intake's signer, under the bulla.* names below. The reader has no
+# signing key, so it can neither seal nor sign; it opens only envelopes the intake signed. This
+# file holds no key material.
+server:
+  # Serves plaintext submissions without any authentication: loopback only. To reach it from
+  # another machine anyway, override it deliberately:
+  # -Dspring-boot.run.arguments=--server.address=0.0.0.0
+  address: 127.0.0.1
+  port: 8082
+
+spring:
+  application:
+    name: pq-reader
+  config:
+    import: "vault://secret/pq-intake/reader"
+  cloud:
+    vault:
+      uri: http://127.0.0.1:8200
+      fail-fast: true                   # as in intake.yml
+      token: ${VAULT_TOKEN}             # the reader's own credential, from the environment
+
+pq-intake:
+  store: target/submissions             # the intake's store, read only
+
+bulla:
+  deployment: pq-intake                 # the intake's deployment: it is bound into signatures
+  open-only: true                       # opens envelopes, never seals one: no seal.* settings
+  keys:
+    submissions:
+      alg: ML-KEM-768
+      kid: submissions-2026             # the intake's kid
+      signatures: required              # the default for ML-KEM, written out: anyone can seal
+                                        # with the public key, so only a signature tells the
+                                        # intake's envelopes from a forger's
+  signers:
+    intake:                             # the only writer the reader trusts; public key only
+      sid: intake-2026
+      alg: ML-DSA-65
+
+# DEV ONLY, as in intake.yml.
+management:
+  endpoint:
+    bulla:
+      access: read-only
+  endpoints:
+    web:
+      exposure:
+        include: health, bulla

@@ -174,6 +174,11 @@ nothing else, it is a post-quantum demo you can try in 60 seconds:
 Then follow [Try it in 60 seconds](examples/spring-boot/README.md#try-it-in-60-seconds), or
 open <http://localhost:8080/> to explore the envelopes.
 
+For the post-quantum headline, the [post-quantum intake example](examples/pq-intake/README.md)
+runs a write-only intake that seals and signs submissions with ML-KEM-768 and ML-DSA-65 and
+can't read any of them back, and an open-only reader that opens only what the intake signed,
+each with its own keys in OpenBao KV (it needs Docker).
+
 To see crypto agility from a prompt instead, the [CLI example](examples/cli/README.md)
 moves a store of records from a local key to ML-KEM-768 and ML-DSA-65, changes the data
 cipher, refreshes and retires the old key without stranding a record, and writes a
