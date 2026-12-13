@@ -32,10 +32,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
-import org.jwcarman.bulla.internal.crypto.Hkdf;
-import org.jwcarman.bulla.internal.crypto.Hmac;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
-import org.jwcarman.bulla.internal.crypto.Sha256;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.CipherSelfTest;
 import org.jwcarman.bulla.internal.engine.Forbidden;
@@ -688,6 +686,7 @@ public final class BullaBuilder {
             cipher.id(),
             "add it to forbid.ciphers to run without it",
             cipher.cipher()::checkAvailable);
+        SuiteHash.of(cipher.id()).checkAvailable();
         selfTestAddOn(algorithms, cipher);
       }
     }
@@ -703,12 +702,10 @@ public final class BullaBuilder {
   /**
    * The algorithms of the format itself, used by every envelope whatever is configured:
    * HKDF-SHA256, HMAC-SHA256, SHA-256 and the key layer's AES-256-GCM. Each is looked up, nothing
-   * more.
+   * more. A data cipher suite's own hash is checked with the cipher.
    */
   private static void checkFormatAlgorithms() {
-    Hkdf.checkAvailable();
-    Hmac.checkAvailable();
-    Sha256.checkAvailable();
+    SuiteHash.SHA_256.checkAvailable();
     KeyLayerAead.checkAvailable();
   }
 

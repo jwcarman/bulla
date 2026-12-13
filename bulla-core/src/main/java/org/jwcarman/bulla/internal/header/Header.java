@@ -18,6 +18,7 @@ package org.jwcarman.bulla.internal.header;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 
 /** A decoded envelope header (§6.2). */
 public record Header(
@@ -27,14 +28,12 @@ public record Header(
     SignatureSection signature,
     byte[] hdrMac) {
 
-  static final int MAC_LENGTH = 32;
-
   public Header {
     Objects.requireNonNull(data);
     Objects.requireNonNull(signature);
     slots = List.copyOf(slots);
-    if (hdrMac.length != MAC_LENGTH) {
-      throw new IllegalArgumentException("hdrMac must be 32 bytes");
+    if (hdrMac.length != SuiteHash.of(data.enc()).length()) {
+      throw new IllegalArgumentException("hdrMac must be as long as the suite's hash");
     }
     hdrMac = hdrMac.clone();
   }

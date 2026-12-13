@@ -20,19 +20,16 @@ import java.security.MessageDigest;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.internal.crypto.Sha256;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.Labels;
 
 /**
- * {@code bodyHash = SHA-256(label(sig1/body) ‖ frame_0 ‖ … ‖ frame_last)} (spec section 9): every
- * frame exactly as stored, ciphertext and tag, in order. A plain hash: what the signature needs is
- * second-preimage resistance, which a key derived from the data key would not add to against a
- * reader who holds it.
+ * {@code bodyHash = H(label(sig1/body) ‖ frame_0 ‖ … ‖ frame_last)} (spec section 9), where H is
+ * the data cipher suite's hash: every frame exactly as stored, ciphertext and tag, in order. A
+ * plain hash: what the signature needs is second-preimage resistance, which a key derived from the
+ * data key would not add to against a reader who holds it.
  */
 public final class BodyHash {
-
-  /** The length of a body hash in bytes. */
-  public static final int LENGTH = 32;
 
   // The digest stays confined to this hash: only these two views of it are kept.
   private final Consumer<ByteBuffer> feed;
@@ -41,10 +38,11 @@ public final class BodyHash {
   /**
    * Starts a hash with the label fed in.
    *
-   * @throws BullaConfigurationException if no provider offers SHA-256
+   * @param hash the data cipher suite's hash
+   * @throws BullaConfigurationException if no provider offers it
    */
-  public BodyHash() {
-    MessageDigest digest = Sha256.newDigest();
+  public BodyHash(SuiteHash hash) {
+    MessageDigest digest = hash.newDigest();
     digest.update(Labels.label("sig1/body"));
     this.feed = digest::update;
     this.finish = digest::digest;

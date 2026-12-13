@@ -58,7 +58,17 @@ class DataSectionTest {
       byte[] commit = filled(31, 2);
       assertThatIllegalArgumentException()
           .isThrownBy(() -> with(1, "AES-256-GCM", 1, prefix, commit))
-          .withMessage("commit must be 32 bytes");
+          .withMessage("commit must be as long as the suite's hash");
+    }
+
+    @Test
+    void a_sha384_suite_takes_a_48_byte_commit() {
+      byte[] prefix = filled(7, 1);
+      byte[] commit = filled(32, 2);
+      assertThat(with(1, "X-SHA384", 1, prefix, filled(48, 2)).commit()).hasSize(48);
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> with(1, "X-SHA384", 1, prefix, commit))
+          .withMessage("commit must be as long as the suite's hash");
     }
   }
 

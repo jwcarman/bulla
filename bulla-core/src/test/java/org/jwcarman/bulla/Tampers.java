@@ -757,7 +757,11 @@ final class Tampers {
       try (DataKeys keys = DataKeys.derive(dek, data.enc(), 32)) {
         byte[] mac =
             HeaderMac.compute(
-                keys.hdrKey(), HEADER_VERSION, draftHeader.bytesBeforeMac(), ctx.encoded());
+                keys.hash(),
+                keys.hdrKey(),
+                HEADER_VERSION,
+                draftHeader.bytesBeforeMac(),
+                ctx.encoded());
         Header header = new Header(HEADER_VERSION, data, slots, signature, mac);
         return Containers.attached(raw(header), body);
       }

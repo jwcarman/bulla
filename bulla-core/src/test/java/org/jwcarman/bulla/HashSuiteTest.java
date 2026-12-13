@@ -1,0 +1,327 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.DEPLOYMENT;
+import static org.jwcarman.bulla.EngineFixtures.DSA_65;
+import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
+import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
+import static org.jwcarman.bulla.EngineFixtures.builder;
+import static org.jwcarman.bulla.EngineFixtures.plaintext;
+import static org.jwcarman.bulla.EngineFixtures.writer;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.util.Arrays;
+import javax.crypto.KDF;
+import javax.crypto.Mac;
+import javax.crypto.spec.HKDFParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Writer.Signed;
+import org.jwcarman.bulla.internal.format.ByteWriter;
+import org.jwcarman.bulla.internal.format.Labels;
+import org.jwcarman.bulla.internal.header.Containers;
+import org.jwcarman.bulla.internal.header.DataSection;
+import org.jwcarman.bulla.internal.header.Header;
+import org.jwcarman.bulla.internal.header.SignatureSection;
+
+/**
+ * The data layer's hash belongs to the cipher suite: a test-only SHA-384 suite, registered through
+ * the {@code DataCipher} SPI, gets SHA-384 derivations, a SHA-384 header MAC and body hash, and
+ * 48-byte {@code commit} and {@code hdrMac} fields, each recomputed here from the JDK directly.
+ */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class HashSuiteTest {
+
+  private static final String SHA_384 = Sha384Cipher.ID;
+  private static final KeyConfig A = ConfigFixtures.local("a");
+  private static final KeyConfig B = ConfigFixtures.local("b");
+  private static final byte[] PLAINTEXT = plaintext(100_000);
+
+  private static BullaBuilder sha384() {
+    return builder().dataCipher(new Sha384Cipher()).sealCipher(SHA_384);
+  }
+
+  private static Bulla sealer() {
+    return sha384().key(A).build();
+  }
+
+  private static Bulla both() {
+    return builder().key(A).dataCipher(new Sha384Cipher()).allowCipher(SHA_384).build();
+  }
+
+  private static byte[] hkdf384(byte[] dek, byte[] info, int length)
+      throws GeneralSecurityException {
+    var spec = HKDFParameterSpec.ofExtract().addIKM(dek).thenExpand(info, length);
+    return KDF.getInstance("HKDF-SHA384").deriveData(spec);
+  }
+
+  private static byte[] concat(byte[]... parts) {
+    return Envelopes.concat(parts);
+  }
+
+  @Nested
+  class Fields_and_derivations {
+
+    @Test
+    void commit_and_header_mac_are_48_bytes() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+
+      Header header = Envelopes.header(envelope);
+      assertThat(header.data().enc()).isEqualTo(SHA_384);
+      assertThat(header.data().commit()).hasSize(48);
+      assertThat(header.hdrMac()).hasSize(48);
+    }
+
+    @Test
+    void commit_is_hkdf_sha384_of_the_data_key() throws GeneralSecurityException {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+      byte[] dek = Envelopes.dek(envelope, A);
+
+      byte[] enc = new ByteWriter().str8(SHA_384).toByteArray();
+      byte[] expected = hkdf384(dek, concat(Labels.label("data1/commit"), enc), 48);
+      assertThat(Envelopes.header(envelope).data().commit()).isEqualTo(expected);
+    }
+
+    @Test
+    void header_mac_is_hmac_sha384_under_an_hkdf_sha384_key() throws GeneralSecurityException {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+      byte[] dek = Envelopes.dek(envelope, A);
+      var parsed = Containers.parse(envelope);
+      byte[] headerBytes = parsed.headerBytes();
+
+      byte[] hdrKey = hkdf384(dek, Labels.label("key1/header"), 48);
+      Mac mac = Mac.getInstance("HmacSHA384");
+      mac.init(new SecretKeySpec(hdrKey, "HmacSHA384"));
+      mac.update(Labels.label("key1/header"));
+      mac.update(new byte[] {1});
+      mac.update(Arrays.copyOf(headerBytes, headerBytes.length - 48));
+      mac.update(new ByteWriter().bytes16(CTX.encoded()).toByteArray());
+      assertThat(parsed.header().hdrMac()).isEqualTo(mac.doFinal());
+    }
+
+    @Test
+    void the_key_less_view_reads_the_48_byte_fields() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+
+      HeaderView view = Envelope.header(envelope);
+
+      assertThat(view.cipher()).isEqualTo(SHA_384);
+      assertThat(view.slots()).hasSize(1);
+    }
+  }
+
+  @Nested
+  class Round_trips {
+
+    @Test
+    void seal_and_open() {
+      var bulla = sealer();
+
+      assertThat(bulla.open(bulla.seal(PLAINTEXT, CTX), CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void streaming() throws IOException {
+      var bulla = sealer();
+      var sink = new ByteArrayOutputStream();
+      try (SealingStream out = bulla.sealing(sink, CTX)) {
+        out.write(PLAINTEXT);
+        out.finish();
+      }
+
+      try (InputStream in = bulla.opening(new ByteArrayInputStream(sink.toByteArray()), CTX)) {
+        assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
+      }
+    }
+
+    @Test
+    void detached() {
+      var bulla = sealer();
+      Detached detached = bulla.sealDetached(PLAINTEXT, CTX);
+
+      assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).bytes())
+          .isEqualTo(PLAINTEXT);
+    }
+  }
+
+  @Nested
+  class Signatures {
+
+    private final Bulla signing = sha384().key(A).signer(writer()).sealSigner("writer").build();
+
+    @Test
+    void signed_and_verified() {
+      byte[] envelope = signing.seal(PLAINTEXT, CTX);
+
+      Opened opened = signing.open(envelope, CTX);
+
+      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.writer()).isEqualTo(new Signed("writer-sid", "ML-DSA-65"));
+    }
+
+    @Test
+    void the_signature_covers_a_sha384_body_hash() throws GeneralSecurityException {
+      byte[] envelope = signing.seal(PLAINTEXT, CTX);
+      Header header = Envelopes.header(envelope);
+      var present = (SignatureSection.Present) header.signature();
+      byte[] bodyHash =
+          MessageDigest.getInstance("SHA-384")
+              .digest(concat(Labels.label("sig1/body"), Envelopes.frames(envelope)));
+      byte[] sigInput =
+          new ByteWriter()
+              .raw(Labels.label("sig1"))
+              .str8(DEPLOYMENT)
+              .str8(present.sigAlg())
+              .str8(present.sid())
+              .raw(header.data().encode())
+              .bytes16(CTX.encoded())
+              .raw(bodyHash)
+              .toByteArray();
+
+      Signature verifier = Signature.getInstance("ML-DSA");
+      verifier.initVerify(DSA_65.getPublic());
+      verifier.update(sigInput);
+      assertThat(verifier.verify(Envelopes.signature(envelope, A))).isTrue();
+    }
+
+    @Test
+    void resign_and_recontext_keep_the_suite() {
+      byte[] envelope = signing.seal(PLAINTEXT, CTX);
+
+      byte[] resigned = signing.resign(envelope, CTX);
+      byte[] moved = signing.recontext(resigned, CTX, OTHER_CTX);
+
+      assertThat(Envelopes.header(moved).data().enc()).isEqualTo(SHA_384);
+      assertThat(signing.open(moved, OTHER_CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void attest_keeps_the_suite() {
+      byte[] unsigned = sealer().seal(PLAINTEXT, CTX);
+
+      byte[] attested = signing.attest(unsigned, CTX, "migration");
+
+      assertThat(signing.open(attested, CTX).writer())
+          .isEqualTo(new Signed("writer-sid", "ML-DSA-65"));
+    }
+  }
+
+  @Nested
+  class Tampering {
+
+    private final Bulla bulla = both();
+
+    @Test
+    void a_flipped_commit_fails() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+      int commitAt = Envelopes.noncePrefixOffset(envelope) + 7 + 47;
+
+      assertOpenFails(bulla, Envelopes.flip(envelope, commitAt), CTX);
+    }
+
+    @Test
+    void a_flipped_header_mac_fails() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+      int macAt = Containers.parse(envelope).bodyOffset() - 48;
+
+      assertOpenFails(bulla, Envelopes.flip(envelope, macAt), CTX);
+    }
+
+    @Test
+    void swapping_a_sha384_enc_for_a_sha256_one_fails() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+
+      assertOpenFails(bulla, swapped(envelope, Ciphers.AES_256_GCM, 32), CTX);
+    }
+
+    @Test
+    void swapping_a_sha256_enc_for_a_sha384_one_fails() {
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+
+      assertOpenFails(bulla, swapped(envelope, SHA_384, 48), CTX);
+    }
+
+    /** Swaps {@code enc}, resizing {@code commit} and {@code hdrMac} so the header still parses. */
+    private static byte[] swapped(byte[] envelope, String enc, int length) {
+      Header h = Envelopes.header(envelope);
+      DataSection d = h.data();
+      var data =
+          new DataSection(
+              d.dataVersion(),
+              enc,
+              d.frameSize(),
+              d.noncePrefix(),
+              Arrays.copyOf(d.commit(), length));
+      var header =
+          new Header(
+              h.headerVersion(), data, h.slots(), h.signature(), Arrays.copyOf(h.hdrMac(), length));
+      return Envelopes.withHeader(envelope, header);
+    }
+  }
+
+  @Nested
+  class Between_suites {
+
+    @Test
+    void rewrap_keeps_the_suite() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+      var bulla = sha384().key(A).key(B).sealKeys("b").build();
+
+      byte[] rewrapped = bulla.rewrap(envelope, CTX);
+
+      assertThat(Envelopes.header(rewrapped).data().enc()).isEqualTo(SHA_384);
+      assertThat(sha384().key(B).build().open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void reencrypt_from_sha384_to_sha256() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+      var bulla = builder().key(A).dataCipher(new Sha384Cipher()).allowCipher(SHA_384).build();
+
+      byte[] moved = bulla.reencrypt(envelope, CTX);
+
+      Header header = Envelopes.header(moved);
+      assertThat(header.data().enc()).isEqualTo(Ciphers.AES_256_GCM);
+      assertThat(header.data().commit()).hasSize(32);
+      assertThat(header.hdrMac()).hasSize(32);
+      assertThat(builder().key(A).build().open(moved, CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void reencrypt_from_sha256_to_sha384() {
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+
+      byte[] moved = sealer().reencrypt(envelope, CTX);
+
+      Header header = Envelopes.header(moved);
+      assertThat(header.data().enc()).isEqualTo(SHA_384);
+      assertThat(header.data().commit()).hasSize(48);
+      assertThat(sealer().open(moved, CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+  }
+}

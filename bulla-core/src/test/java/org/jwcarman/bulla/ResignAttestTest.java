@@ -57,6 +57,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.internal.crypto.Sha256;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Header;
@@ -807,7 +808,7 @@ class ResignAttestTest {
   }
 
   private static byte[] bodyHash(byte[] frames) {
-    BodyHash hash = new BodyHash();
+    BodyHash hash = new BodyHash(SuiteHash.SHA_256);
     hash.update(frames, 0, frames.length);
     return hash.digest();
   }

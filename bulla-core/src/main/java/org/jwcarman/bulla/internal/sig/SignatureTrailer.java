@@ -91,7 +91,7 @@ public final class SignatureTrailer {
     private final SigInput input;
     private final int maxSignatureLength;
     private final UnaryOperator<byte[]> sign;
-    private final BodyHash hash = new BodyHash();
+    private final BodyHash hash;
 
     /**
      * @param box the signature box under the data key and this signature's salt; owned from now on
@@ -105,6 +105,7 @@ public final class SignatureTrailer {
       this.input = input;
       this.maxSignatureLength = maxSignatureLength;
       this.sign = sign;
+      this.hash = new BodyHash(input.hash());
     }
 
     @Override
@@ -140,7 +141,7 @@ public final class SignatureTrailer {
     private final SigInput input;
     private final int maxSignatureLength;
     private final BiPredicate<byte[], byte[]> verify;
-    private final BodyHash hash = new BodyHash();
+    private final BodyHash hash;
 
     /**
      * @param box the signature box under the data key and the header's salt; owned from now on
@@ -158,6 +159,7 @@ public final class SignatureTrailer {
       this.input = input;
       this.maxSignatureLength = maxSignatureLength;
       this.verify = verify;
+      this.hash = new BodyHash(input.hash());
     }
 
     @Override

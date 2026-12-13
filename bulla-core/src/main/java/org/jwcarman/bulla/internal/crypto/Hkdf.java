@@ -19,10 +19,8 @@ import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 
-/** HKDF-SHA256 (RFC 5869) via the JDK. */
+/** HKDF (RFC 5869) via the JDK: HKDF-SHA256 unless a {@link SuiteHash} is given. */
 public final class Hkdf {
-
-  private static final String ALGORITHM = "HKDF-SHA256";
 
   private Hkdf() {}
 
@@ -32,7 +30,16 @@ public final class Hkdf {
    * @throws BullaConfigurationException if no provider offers it
    */
   public static void checkAvailable() {
-    kdf();
+    checkAvailable(SuiteHash.SHA_256);
+  }
+
+  /**
+   * Looks up the JDK's HKDF over {@code hash}, and nothing more: a startup check.
+   *
+   * @throws BullaConfigurationException if no provider offers it
+   */
+  public static void checkAvailable(SuiteHash hash) {
+    kdf(hash);
   }
 
   /**
@@ -42,9 +49,18 @@ public final class Hkdf {
    * @throws BullaConfigurationException if no provider offers HKDF-SHA256
    */
   public static byte[] derive(byte[] ikm, byte[] salt, byte[] info, int length) {
-    KDF kdf = kdf();
+    return derive(SuiteHash.SHA_256, ikm, salt, info, length);
+  }
+
+  /**
+   * As {@link #derive(byte[], byte[], byte[], int)}, with HKDF over {@code hash}.
+   *
+   * @throws BullaConfigurationException if no provider offers it
+   */
+  public static byte[] derive(SuiteHash hash, byte[] ikm, byte[] salt, byte[] info, int length) {
+    KDF kdf = kdf(hash);
     return Jce.call(
-        "HKDF-SHA256 derivation failed",
+        hash.kdfAlgorithm() + " derivation failed",
         () -> {
           HKDFParameterSpec.Builder extract = HKDFParameterSpec.ofExtract().addIKM(ikm);
           if (salt != null) {
@@ -54,7 +70,8 @@ public final class Hkdf {
         });
   }
 
-  private static KDF kdf() {
-    return Jce.lookup("KDF", ALGORITHM, () -> KDF.getInstance(ALGORITHM));
+  private static KDF kdf(SuiteHash hash) {
+    String algorithm = hash.kdfAlgorithm();
+    return Jce.lookup("KDF", algorithm, () -> KDF.getInstance(algorithm));
   }
 }

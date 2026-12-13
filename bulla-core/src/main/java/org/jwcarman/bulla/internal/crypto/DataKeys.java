@@ -27,15 +27,15 @@ import org.jwcarman.bulla.internal.format.Labels;
  */
 public final class DataKeys implements AutoCloseable {
 
-  private static final int LENGTH = 32;
-
+  private final SuiteHash hash;
   private final byte[] dek;
   private final byte[] encKey;
   private final byte[] commit;
   private final byte[] hdrKey;
   private volatile boolean closed;
 
-  private DataKeys(byte[] dek, byte[] encKey, byte[] commit, byte[] hdrKey) {
+  private DataKeys(SuiteHash hash, byte[] dek, byte[] encKey, byte[] commit, byte[] hdrKey) {
+    this.hash = hash;
     this.dek = dek;
     this.encKey = encKey;
     this.commit = commit;
@@ -50,13 +50,21 @@ public final class DataKeys implements AutoCloseable {
    * @param encKeyLength the data cipher's key length, which is {@code encKey}'s
    */
   public static DataKeys derive(byte[] dek, String enc, int encKeyLength) {
+    SuiteHash hash = SuiteHash.of(enc);
+    int length = hash.length();
     byte[] copy = dek.clone();
     byte[] encBytes = new ByteWriter().str8(enc).toByteArray();
     byte[] encKey =
-        Hkdf.derive(copy, null, concat(Labels.label("data1/enc"), encBytes), encKeyLength);
-    byte[] commit = Hkdf.derive(copy, null, concat(Labels.label("data1/commit"), encBytes), LENGTH);
-    byte[] hdrKey = Hkdf.derive(copy, null, Labels.label("key1/header"), LENGTH);
-    return new DataKeys(copy, encKey, commit, hdrKey);
+        Hkdf.derive(hash, copy, null, concat(Labels.label("data1/enc"), encBytes), encKeyLength);
+    byte[] commit =
+        Hkdf.derive(hash, copy, null, concat(Labels.label("data1/commit"), encBytes), length);
+    byte[] hdrKey = Hkdf.derive(hash, copy, null, Labels.label("key1/header"), length);
+    return new DataKeys(hash, copy, encKey, commit, hdrKey);
+  }
+
+  /** The suite's hash, which keys the header MAC. */
+  public SuiteHash hash() {
+    return hash;
   }
 
   /**

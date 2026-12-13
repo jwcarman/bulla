@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
@@ -46,7 +47,6 @@ import org.jwcarman.bulla.spi.Kwk;
 final class Envelopes {
 
   private static final int HEADER_VERSION = 1;
-  private static final int MAC_LENGTH = 32;
 
   private Envelopes() {}
 
@@ -102,7 +102,12 @@ final class Envelopes {
   static byte[] sigPlain(byte[] envelope, KeyConfig key) {
     var present = (SignatureSection.Present) header(envelope).signature();
     try (var box =
-        new SignatureBox(dek(envelope, key), present.sigSalt(), present.sigAlg(), present.sid())) {
+        new SignatureBox(
+            SuiteHash.of(header(envelope).data().enc()),
+            dek(envelope, key),
+            present.sigSalt(),
+            present.sigAlg(),
+            present.sid())) {
       return box.open(trailer(envelope));
     }
   }
@@ -121,7 +126,12 @@ final class Envelopes {
   static byte[] withSealedTrailer(byte[] envelope, KeyConfig key, byte[] sigPlain) {
     var present = (SignatureSection.Present) header(envelope).signature();
     try (var box =
-        new SignatureBox(dek(envelope, key), present.sigSalt(), present.sigAlg(), present.sid())) {
+        new SignatureBox(
+            SuiteHash.of(header(envelope).data().enc()),
+            dek(envelope, key),
+            present.sigSalt(),
+            present.sigAlg(),
+            present.sid())) {
       return withTrailer(envelope, box.seal(sigPlain));
     }
   }
@@ -235,11 +245,16 @@ final class Envelopes {
       slot = withEk(draft, SlotCrypto.wrap(kwk, slotId, aad, dek));
     }
     Header unsigned =
-        new Header(HEADER_VERSION, data, List.of(slot), signature, new byte[MAC_LENGTH]);
+        new Header(
+            HEADER_VERSION,
+            data,
+            List.of(slot),
+            signature,
+            new byte[SuiteHash.of(data.enc()).length()]);
     try (DataKeys keys = DataKeys.derive(dek, data.enc(), 32)) {
       byte[] mac =
           HeaderMac.compute(
-              keys.hdrKey(), HEADER_VERSION, unsigned.bytesBeforeMac(), ctx.encoded());
+              keys.hash(), keys.hdrKey(), HEADER_VERSION, unsigned.bytesBeforeMac(), ctx.encoded());
       return withHeader(envelope, new Header(HEADER_VERSION, data, List.of(slot), signature, mac));
     }
   }
@@ -252,10 +267,12 @@ final class Envelopes {
   static byte[] stripped(byte[] envelope, Context ctx, byte[] dek) {
     Header h = header(envelope);
     var absent = new SignatureSection.Absent();
-    Header draft = new Header(HEADER_VERSION, h.data(), h.slots(), absent, new byte[MAC_LENGTH]);
+    Header draft =
+        new Header(HEADER_VERSION, h.data(), h.slots(), absent, new byte[h.hdrMac().length]);
     try (DataKeys keys = DataKeys.derive(dek, h.data().enc(), 32)) {
       byte[] mac =
-          HeaderMac.compute(keys.hdrKey(), HEADER_VERSION, draft.bytesBeforeMac(), ctx.encoded());
+          HeaderMac.compute(
+              keys.hash(), keys.hdrKey(), HEADER_VERSION, draft.bytesBeforeMac(), ctx.encoded());
       byte[] headerBytes =
           HeaderCodec.encode(new Header(HEADER_VERSION, h.data(), h.slots(), absent, mac));
       return Containers.attached(headerBytes, frames(envelope));

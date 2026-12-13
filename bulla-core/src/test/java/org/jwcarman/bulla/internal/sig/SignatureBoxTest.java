@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -64,7 +65,7 @@ class SignatureBoxTest {
   }
 
   private SignatureBox box() {
-    return new SignatureBox(dek, salt, SIG_ALG, SID);
+    return new SignatureBox(SuiteHash.SHA_256, dek, salt, SIG_ALG, SID);
   }
 
   @Nested
@@ -72,13 +73,13 @@ class SignatureBoxTest {
 
     @Test
     void sig_key_matches_the_independently_computed_value() {
-      assertThat(Hex.encode(SignatureBox.sigKey(dek, salt)))
+      assertThat(Hex.encode(SignatureBox.sigKey(SuiteHash.SHA_256, dek, salt)))
           .isEqualTo("15b99e2d8a78d6993607819c59f74e5c720249a259ffbdb90d003854615d7775");
     }
 
     @Test
     void sig_nonce_matches_the_independently_computed_value() {
-      assertThat(Hex.encode(SignatureBox.sigNonce(dek, salt)))
+      assertThat(Hex.encode(SignatureBox.sigNonce(SuiteHash.SHA_256, dek, salt)))
           .isEqualTo("5d4f51904a733845bad481e8");
     }
 
@@ -87,8 +88,10 @@ class SignatureBoxTest {
       byte[] info = new ByteWriter().raw(Labels.label("sig1/enc")).raw(salt).toByteArray();
       byte[] okm = Hkdf.derive(dek, null, info, 44);
 
-      assertThat(SignatureBox.sigKey(dek, salt)).isEqualTo(Arrays.copyOfRange(okm, 0, 32));
-      assertThat(SignatureBox.sigNonce(dek, salt)).isEqualTo(Arrays.copyOfRange(okm, 32, 44));
+      assertThat(SignatureBox.sigKey(SuiteHash.SHA_256, dek, salt))
+          .isEqualTo(Arrays.copyOfRange(okm, 0, 32));
+      assertThat(SignatureBox.sigNonce(SuiteHash.SHA_256, dek, salt))
+          .isEqualTo(Arrays.copyOfRange(okm, 32, 44));
     }
 
     @Test
@@ -133,7 +136,7 @@ class SignatureBoxTest {
     @Test
     void outlives_the_data_key_it_came_from() {
       byte[] key = dek.clone();
-      try (var box = new SignatureBox(key, salt, SIG_ALG, SID)) {
+      try (var box = new SignatureBox(SuiteHash.SHA_256, key, salt, SIG_ALG, SID)) {
         Arrays.fill(key, (byte) 0);
 
         assertThat(Hex.encode(box.seal(sig))).isEqualTo(KNOWN_BOX);
@@ -158,8 +161,9 @@ class SignatureBoxTest {
     void two_salts_under_the_same_dek_give_different_keys_and_ciphertexts() {
       byte[] other = seq(0x81, 32);
       try (var first = box();
-          var second = new SignatureBox(dek, other, SIG_ALG, SID)) {
-        assertThat(SignatureBox.sigKey(dek, salt)).isNotEqualTo(SignatureBox.sigKey(dek, other));
+          var second = new SignatureBox(SuiteHash.SHA_256, dek, other, SIG_ALG, SID)) {
+        assertThat(SignatureBox.sigKey(SuiteHash.SHA_256, dek, salt))
+            .isNotEqualTo(SignatureBox.sigKey(SuiteHash.SHA_256, dek, other));
         assertThat(first.seal(sig)).isNotEqualTo(second.seal(sig));
       }
     }
@@ -170,7 +174,7 @@ class SignatureBoxTest {
 
     @Test
     void under_another_data_key() {
-      try (var box = new SignatureBox(seq(0x41, 32), salt, SIG_ALG, SID)) {
+      try (var box = new SignatureBox(SuiteHash.SHA_256, seq(0x41, 32), salt, SIG_ALG, SID)) {
         assertOpenFails(box, Hex.decode(KNOWN_BOX));
       }
     }
@@ -188,7 +192,7 @@ class SignatureBoxTest {
     @ParameterizedTest
     @MethodSource("edited_boxes")
     void when_what_it_binds_is_edited(String sigAlg, String sid, byte[] edited) {
-      try (var box = new SignatureBox(dek, edited, sigAlg, sid)) {
+      try (var box = new SignatureBox(SuiteHash.SHA_256, dek, edited, sigAlg, sid)) {
         assertOpenFails(box, Hex.decode(KNOWN_BOX));
       }
     }

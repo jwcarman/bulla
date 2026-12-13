@@ -20,11 +20,12 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
 /**
- * The signature box of spec section 9: AES-256-GCM under {@code sigKey ‖ sigNonce = HKDF(DEK, no
+ * The signature box of spec section 9: AES-256-GCM under {@code sigKey ‖ sigNonce = HKDF-H(DEK, no
  * salt, info = label(sig1/enc) ‖ sigSalt, L = 44)} with {@code aad = label(sig1/enc) ‖ str8(sigAlg)
  * ‖ str8(sid)}. Both the key and the nonce depend on {@code sigSalt}, which is fresh for every
  * signature, so a (key, nonce) pair is never reused.
@@ -46,13 +47,14 @@ public final class SignatureBox implements AutoCloseable {
   /**
    * Derives the box's key and nonce; {@code dek} is not kept.
    *
+   * @param hash the data cipher suite's hash, H
    * @param dek the data key
    * @param sigSalt the 32-byte per-signature salt
    * @param sigAlg the signature scheme id, bound as associated data
    * @param sid the signer id, bound as associated data
    */
-  public SignatureBox(byte[] dek, byte[] sigSalt, String sigAlg, String sid) {
-    byte[] material = sigMaterial(dek, sigSalt);
+  public SignatureBox(SuiteHash hash, byte[] dek, byte[] sigSalt, String sigAlg, String sid) {
+    byte[] material = sigMaterial(hash, dek, sigSalt);
     try {
       this.key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
       this.nonce = Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
@@ -93,8 +95,8 @@ public final class SignatureBox implements AutoCloseable {
   }
 
   /** Returns the first 32 bytes of {@code HKDF(DEK, info = label(sig1/enc) ‖ sigSalt)}. */
-  static byte[] sigKey(byte[] dek, byte[] sigSalt) {
-    byte[] material = sigMaterial(dek, sigSalt);
+  static byte[] sigKey(SuiteHash hash, byte[] dek, byte[] sigSalt) {
+    byte[] material = sigMaterial(hash, dek, sigSalt);
     try {
       return Arrays.copyOfRange(material, 0, KEY_LENGTH);
     } finally {
@@ -103,8 +105,8 @@ public final class SignatureBox implements AutoCloseable {
   }
 
   /** Returns the last 12 bytes (32..44) of the same HKDF output that {@link #sigKey} splits. */
-  static byte[] sigNonce(byte[] dek, byte[] sigSalt) {
-    byte[] material = sigMaterial(dek, sigSalt);
+  static byte[] sigNonce(SuiteHash hash, byte[] dek, byte[] sigSalt) {
+    byte[] material = sigMaterial(hash, dek, sigSalt);
     try {
       return Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
     } finally {
@@ -112,10 +114,10 @@ public final class SignatureBox implements AutoCloseable {
     }
   }
 
-  /** Returns {@code HKDF(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)}. */
-  private static byte[] sigMaterial(byte[] dek, byte[] sigSalt) {
+  /** Returns {@code HKDF-H(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)}. */
+  private static byte[] sigMaterial(SuiteHash hash, byte[] dek, byte[] sigSalt) {
     byte[] info = new ByteWriter().raw(Labels.label("sig1/enc")).raw(sigSalt).toByteArray();
-    return Hkdf.derive(dek, null, info, MATERIAL_LENGTH);
+    return Hkdf.derive(hash, dek, null, info, MATERIAL_LENGTH);
   }
 
   /** Prints no key material. */

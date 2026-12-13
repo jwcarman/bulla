@@ -19,33 +19,31 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 
-/** HMAC-SHA256. */
+/** HMAC over a {@link SuiteHash}. */
 public final class Hmac {
-
-  private static final String ALGORITHM = "HmacSHA256";
 
   private Hmac() {}
 
   /**
-   * Looks up HmacSHA256, and nothing more: a startup check.
+   * Looks up HMAC over {@code hash}, and nothing more: a startup check.
    *
    * @throws BullaConfigurationException if no provider offers it
    */
-  public static void checkAvailable() {
-    mac();
+  public static void checkAvailable(SuiteHash hash) {
+    mac(hash);
   }
 
   /**
-   * Returns HMAC-SHA256 of the concatenation of {@code parts} under {@code key}.
+   * Returns HMAC over {@code hash} of the concatenation of {@code parts} under {@code key}.
    *
-   * @throws BullaConfigurationException if no provider offers HmacSHA256
+   * @throws BullaConfigurationException if no provider offers it
    */
-  public static byte[] sha256(byte[] key, byte[]... parts) {
-    Mac mac = mac();
+  public static byte[] mac(SuiteHash hash, byte[] key, byte[]... parts) {
+    Mac mac = mac(hash);
     return Jce.call(
-        "HMAC-SHA256 failed",
+        hash.macAlgorithm() + " failed",
         () -> {
-          mac.init(new SecretKeySpec(key, ALGORITHM));
+          mac.init(new SecretKeySpec(key, hash.macAlgorithm()));
           for (byte[] part : parts) {
             mac.update(part);
           }
@@ -53,7 +51,8 @@ public final class Hmac {
         });
   }
 
-  private static Mac mac() {
-    return Jce.lookup("Mac", ALGORITHM, () -> Mac.getInstance(ALGORITHM));
+  private static Mac mac(SuiteHash hash) {
+    String algorithm = hash.macAlgorithm();
+    return Jce.lookup("Mac", algorithm, () -> Mac.getInstance(algorithm));
   }
 }

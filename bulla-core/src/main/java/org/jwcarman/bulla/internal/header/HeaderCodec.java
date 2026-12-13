@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Utf8;
@@ -111,7 +112,7 @@ public final class HeaderCodec {
       slots.add(slot);
     }
     SignatureSection signature = readSignature(reader);
-    byte[] hdrMac = reader.raw(Header.MAC_LENGTH);
+    byte[] hdrMac = reader.raw(SuiteHash.of(data.enc()).length());
     reader.requireEnd();
     return new Header(HEADER_VERSION, data, slots, signature, hdrMac);
   }
@@ -122,7 +123,7 @@ public final class HeaderCodec {
     long frameSize = reader.u32();
     refuseUnless(frameSize >= MIN_FRAME_SIZE && frameSize <= MAX_FRAME_SIZE);
     byte[] noncePrefix = reader.raw(DataSection.NONCE_PREFIX_LENGTH);
-    byte[] commit = reader.raw(DataSection.COMMIT_LENGTH);
+    byte[] commit = reader.raw(SuiteHash.of(enc).length());
     return new DataSection(DATA_VERSION, enc, (int) frameSize, noncePrefix, commit);
   }
 

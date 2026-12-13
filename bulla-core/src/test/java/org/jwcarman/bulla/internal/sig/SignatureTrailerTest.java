@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.Hex;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -53,12 +54,12 @@ class SignatureTrailerTest {
     @Test
     void fed_in_pieces_is_the_same_as_fed_at_once() {
       byte[] frames = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
-      BodyHash hash = new BodyHash();
+      BodyHash hash = new BodyHash(SuiteHash.SHA_256);
 
       hash.update(frames, 0, 3);
       hash.update(frames, 3, 7);
 
-      assertThat(hash.digest()).isEqualTo(bodyHash(frames)).hasSize(BodyHash.LENGTH);
+      assertThat(hash.digest()).isEqualTo(bodyHash(frames)).hasSize(32);
     }
   }
 
@@ -115,7 +116,7 @@ class SignatureTrailerTest {
   }
 
   private static byte[] bodyHash(byte[] frames) {
-    BodyHash hash = new BodyHash();
+    BodyHash hash = new BodyHash(SuiteHash.SHA_256);
     hash.update(frames, 0, frames.length);
     return hash.digest();
   }

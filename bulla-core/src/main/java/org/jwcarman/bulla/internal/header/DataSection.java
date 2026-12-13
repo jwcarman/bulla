@@ -17,6 +17,7 @@ package org.jwcarman.bulla.internal.header;
 
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 /**
@@ -32,15 +33,14 @@ public record DataSection(
     int dataVersion, String enc, int frameSize, byte[] noncePrefix, byte[] commit) {
 
   static final int NONCE_PREFIX_LENGTH = 7;
-  static final int COMMIT_LENGTH = 32;
 
   public DataSection {
     Objects.requireNonNull(enc);
     if (noncePrefix.length != NONCE_PREFIX_LENGTH) {
       throw new IllegalArgumentException("noncePrefix must be 7 bytes");
     }
-    if (commit.length != COMMIT_LENGTH) {
-      throw new IllegalArgumentException("commit must be 32 bytes");
+    if (commit.length != SuiteHash.of(enc).length()) {
+      throw new IllegalArgumentException("commit must be as long as the suite's hash");
     }
     noncePrefix = noncePrefix.clone();
     commit = commit.clone();

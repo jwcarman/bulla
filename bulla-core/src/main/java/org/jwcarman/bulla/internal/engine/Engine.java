@@ -123,7 +123,6 @@ public final class Engine {
   private static final int DATA_VERSION = 1;
   private static final int DEK_LENGTH = 32;
   private static final int NONCE_PREFIX_LENGTH = 7;
-  private static final int MAC_LENGTH = 32;
   private static final int EK_LENGTH = 48;
   private static final int SIG_SALT_LENGTH = 32;
   private static final int MAX_SLOTS = 8;
@@ -620,8 +619,8 @@ public final class Engine {
     byte[] attested = attested(envelope, ctx, signer);
     audit.attested(
         signer.sid(),
-        beforeMac(Containers.parse(envelope).headerBytes()),
-        beforeMac(Containers.parse(attested).headerBytes()),
+        beforeMac(Containers.parse(envelope)),
+        beforeMac(Containers.parse(attested)),
         reason);
     return attested;
   }
@@ -962,7 +961,7 @@ public final class Engine {
     byte[] ctxBytes = ctx.encoded();
     try (Selection selection = selector.select(header)) {
       try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
-        verifyMac(keys, header, parsed.headerBytes(), ctxBytes);
+        verifyMac(keys, parsed, ctxBytes);
         verifyCommit(keys, data);
       }
       return then.apply(cipher, selection, ctxBytes);
@@ -1036,7 +1035,7 @@ public final class Engine {
   private TrailerOpener trailerOpener(Selection selection, Optional<PendingSignature> signature) {
     return signature
         .<TrailerOpener>map(pending -> {
-          SignatureBox box = selection.signatureBox(pending.section());
+          SignatureBox box = selection.signatureBox(pending.section(), pending.input().hash());
           return Handoff.closingOnFailure(
               box,
               () ->
@@ -1147,7 +1146,7 @@ public final class Engine {
             signer.alg(), signer.sid(), salt, SignatureTrailer.encSigLength(max));
     var input = new SigInput(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
     SignatureScheme.Signer signing = signer.signer().orElseThrow();
-    var box = new SignatureBox(dek, salt, signer.alg(), signer.sid());
+    var box = new SignatureBox(input.hash(), dek, salt, signer.alg(), signer.sid());
     TrailerSealer trailer =
         Handoff.closingOnFailure(
             box,
@@ -1210,10 +1209,11 @@ public final class Engine {
       List<Slot> slots,
       SignatureSection signature,
       byte[] ctxBytes) {
-    var draft = new Header(HEADER_VERSION, data, slots, signature, new byte[MAC_LENGTH]);
+    var draft = new Header(HEADER_VERSION, data, slots, signature, new byte[keys.hash().length()]);
     byte[] hdrKey = keys.hdrKey();
     try {
-      byte[] mac = HeaderMac.compute(hdrKey, HEADER_VERSION, draft.bytesBeforeMac(), ctxBytes);
+      byte[] mac =
+          HeaderMac.compute(keys.hash(), hdrKey, HEADER_VERSION, draft.bytesBeforeMac(), ctxBytes);
       return HeaderCodec.encode(new Header(HEADER_VERSION, data, slots, signature, mac));
     } finally {
       Arrays.fill(hdrKey, (byte) 0);
@@ -1221,16 +1221,23 @@ public final class Engine {
   }
 
   /** The header bytes, as stored, without the trailing MAC. */
-  private static byte[] beforeMac(byte[] headerBytes) {
-    return Arrays.copyOf(headerBytes, headerBytes.length - MAC_LENGTH);
+  private static byte[] beforeMac(Parsed parsed) {
+    byte[] headerBytes = parsed.headerBytes();
+    return Arrays.copyOf(headerBytes, headerBytes.length - parsed.header().hdrMac().length);
   }
 
   /** Verifies the MAC over the header bytes exactly as stored, in constant time. */
-  private static void verifyMac(DataKeys keys, Header header, byte[] headerBytes, byte[] ctx) {
-    byte[] beforeMac = beforeMac(headerBytes);
+  private static void verifyMac(DataKeys keys, Parsed parsed, byte[] ctx) {
+    byte[] beforeMac = beforeMac(parsed);
     byte[] hdrKey = keys.hdrKey();
     try {
-      HeaderMac.verify(hdrKey, header.headerVersion(), beforeMac, ctx, header.hdrMac());
+      HeaderMac.verify(
+          keys.hash(),
+          hdrKey,
+          parsed.header().headerVersion(),
+          beforeMac,
+          ctx,
+          parsed.header().hdrMac());
     } finally {
       Arrays.fill(hdrKey, (byte) 0);
     }

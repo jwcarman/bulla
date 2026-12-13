@@ -59,6 +59,12 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       BullaConfigurationException} naming the id.
  * </ul>
  *
+ * <p>The id names the whole data cipher suite, as a slot algorithm id names its key-layer suite:
+ * the AEAD and also the hash H that core uses for every derivation from the data key, the header
+ * MAC and the signature's body hash, and so the length of the header's {@code commit} and {@code
+ * hdrMac}. An id ending in {@code -SHA384} is a SHA-384 suite (48-byte fields); any other id is a
+ * SHA-256 suite (32-byte fields). The hash is never configured or negotiated separately.
+ *
  * <p>Core derives the key, builds every nonce and the AAD, passes fresh copies on each call, checks
  * every output length and runs no cipher code before the header MAC of an envelope verifies. An
  * enabled add-on cipher must also pass a startup self-test.
@@ -71,7 +77,8 @@ public interface DataCipher {
   /**
    * The id written into the envelope header as {@code enc}: characters {@code [A-Za-z0-9._+-]}, 1
    * to 64 bytes, unique across every kind of algorithm. An id permanently fixes the algorithm, its
-   * parameters and all of its lengths.
+   * parameters and all of its lengths, and names the suite's hash: SHA-384 if it ends in {@code
+   * -SHA384}, otherwise SHA-256.
    *
    * @return the id
    */

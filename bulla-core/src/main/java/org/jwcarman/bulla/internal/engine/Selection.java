@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.Optional;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.sig.SignatureBox;
 
@@ -87,9 +88,9 @@ final class Selection implements AutoCloseable {
   }
 
   /** Returns the box of a writer signature under the data key; the caller closes it. */
-  SignatureBox signatureBox(SignatureSection.Present section) {
+  SignatureBox signatureBox(SignatureSection.Present section, SuiteHash hash) {
     requireOpen();
-    return new SignatureBox(dek, section.sigSalt(), section.sigAlg(), section.sid());
+    return new SignatureBox(hash, dek, section.sigSalt(), section.sigAlg(), section.sid());
   }
 
   @Override

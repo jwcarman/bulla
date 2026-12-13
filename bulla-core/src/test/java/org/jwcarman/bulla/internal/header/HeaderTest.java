@@ -68,7 +68,7 @@ class HeaderTest {
       byte[] mac = filled(31, 7);
       assertThatIllegalArgumentException()
           .isThrownBy(() -> header(1, data, slots, ABSENT, mac))
-          .withMessage("hdrMac must be 32 bytes");
+          .withMessage("hdrMac must be as long as the suite's hash");
     }
   }
 
