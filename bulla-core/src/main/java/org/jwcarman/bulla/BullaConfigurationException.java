@@ -31,4 +31,15 @@ public final class BullaConfigurationException extends BullaException {
   public BullaConfigurationException(String message) {
     super(message, null);
   }
+
+  /**
+   * Creates the exception with the failure behind it, such as the {@code NoSuchAlgorithmException}
+   * of a provider that lacks an algorithm.
+   *
+   * @param message names the configuration entry or algorithm at fault
+   * @param cause the failure behind it; it must carry nothing derived from an envelope or a secret
+   */
+  public BullaConfigurationException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

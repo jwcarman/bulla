@@ -62,6 +62,16 @@ by the published test vectors.
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key
   wrapper declares its own capabilities (`sealsWithPublicKey()`, `allowsEquivalents()`), so
   an add-on KEM gets the same `required` signature default and startup warning as ML-KEM.
+- **Algorithm availability check:** `DataCipher`, `KeyWrapper` and `SignatureScheme` gain a
+  default `checkAvailable()`, which looks the algorithm up and nothing else (no key material,
+  no I/O). At startup Bulla checks, once each, the format's own algorithms (HKDF-SHA256,
+  HMAC-SHA256, SHA-256, AES-256-GCM), every enabled cipher that is not forbidden, and the alg
+  of every configured key and the scheme of every configured signer, forbidden or not. A
+  missing one refuses startup with a `BullaConfigurationException` naming it and the fix:
+  add the cipher to `forbid.ciphers`, or remove the keys or signers that use the alg. A
+  security provider without ChaCha20-Poly1305 (BC-FIPS in approved mode, for one) therefore
+  needs `forbid.ciphers: ChaCha20-Poly1305`; on a standard JDK nothing changes.
+  `BullaConfigurationException` gains a constructor that keeps a cause.
 - **AWS KMS** (`bulla-aws-kms`): any number of keys, multi-Region equivalents, `call-as`
   aliases, encryption-context binding.
 - **OpenBao Transit** (`bulla-openbao`): token, AppRole and Kubernetes auth, associated-data
@@ -95,6 +105,13 @@ by the published test vectors.
 
 ### Changed
 
+- An algorithm missing from the security providers is now a `BullaConfigurationException`
+  naming it, on open as at startup, never the generic `EnvelopeOpenException` that reports
+  tampering (found by a BC-FIPS spike: a provider without ChaCha20-Poly1305 used to make
+  every ChaCha20 envelope look forged). A real authentication failure is still the generic
+  error. An add-on's `BullaConfigurationException` on open reaches the caller only when its
+  argument-free `checkAvailable()` confirms it; otherwise it is still the generic error. A
+  stream from `opening()` that hits one rethrows it on every later read.
 - `bulla.forbid.algs` and `bulla.forbid.ciphers` entries (`forbidAlg`, `forbidCipher`) must
   have the form of an algorithm id, 1 to 64 characters of `[A-Za-z0-9._+-]`; startup refuses
   any other entry without showing it. Such an entry could never match, so it forbade nothing,

@@ -38,6 +38,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -51,6 +52,7 @@ import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+@Isolated("Missing_service hides ML-DSA from the JVM-wide security provider list")
 class MlDsaSchemeTest {
 
   private static final byte[] MSG = {1, 2, 3, 4, 5};
@@ -332,7 +334,7 @@ class MlDsaSchemeTest {
             .isExactlyInstanceOf(BullaConfigurationException.class)
             .hasMessage(
                 type + " " + ML_DSA_65 + " is not available from any installed security provider")
-            .hasNoCause();
+            .hasCauseExactlyInstanceOf(NoSuchAlgorithmException.class);
       }
     }
 

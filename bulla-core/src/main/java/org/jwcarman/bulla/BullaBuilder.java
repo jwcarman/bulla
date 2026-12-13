@@ -519,7 +519,12 @@ public final class BullaBuilder {
         throw new BullaConfigurationException("a key name " + Identifiers.NOT_PRINTABLE);
       }
       var wrapper = wrapperFor(key, algorithms);
-      checkAvailableOnce(checked, "key wrapper", wrapper.alg(), wrapper::checkAvailable);
+      checkAvailableOnce(
+          checked,
+          "key wrapper",
+          wrapper.alg(),
+          "remove the keys that use it",
+          wrapper::checkAvailable);
       if (!names.add(key.name())) {
         throw new BullaConfigurationException("key '" + key.name() + "': name is used twice");
       }
@@ -631,7 +636,12 @@ public final class BullaBuilder {
             .scheme(signer.alg())
             .orElseThrow(
                 () -> new BullaConfigurationException(label + "alg " + signer.alg() + IS_UNKNOWN));
-    checkAvailableOnce(checked, "signature scheme", signer.alg(), scheme::checkAvailable);
+    checkAvailableOnce(
+        checked,
+        "signature scheme",
+        signer.alg(),
+        "remove the signers that use it",
+        scheme::checkAvailable);
     var invalid = " is not a valid " + signer.alg() + " key";
     var verifier =
         decode(() -> scheme.verifier(signer.publicKey()), label + "public-key" + invalid);
@@ -709,7 +719,11 @@ public final class BullaBuilder {
     enabled.put(sealCipher, known(algorithms, sealCipher, "seal.cipher"));
     for (CheckedCipher cipher : enabled.values()) {
       if (!forbidCiphers.contains(cipher.id())) {
-        AddOns.checkAvailable("data cipher", cipher.id(), cipher.cipher()::checkAvailable);
+        AddOns.checkAvailable(
+            "data cipher",
+            cipher.id(),
+            "add it to forbid.ciphers to run without it",
+            cipher.cipher()::checkAvailable);
         selfTestAddOn(algorithms, cipher);
       }
     }
@@ -734,10 +748,12 @@ public final class BullaBuilder {
     KeyLayerAead.checkAvailable();
   }
 
+  // Every configured key and signer is checked, forbidden or not, as validate and key decoding
+  // cover them all; only a forbidden cipher, which has no entry to validate, is skipped.
   private static void checkAvailableOnce(
-      Set<String> checked, String noun, String id, Runnable check) {
+      Set<String> checked, String noun, String id, String remedy, Runnable check) {
     if (checked.add(id)) {
-      AddOns.checkAvailable(noun, id, check);
+      AddOns.checkAvailable(noun, id, remedy, check);
     }
   }
 

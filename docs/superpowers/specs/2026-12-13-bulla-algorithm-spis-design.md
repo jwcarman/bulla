@@ -152,17 +152,22 @@ Normative contract:
 - On every open path, **any** exception from `open`, `verify` or the scheme (checked or
   runtime) maps to the generic `EnvelopeOpenException`; a throwing `verify` counts as
   `false`. Exception types must never become an oracle. *(Amended by Task 26f, after the
-  BC-FIPS spike:)* the one exception is a `BullaConfigurationException`, which reports an
-  algorithm missing from the runtime (a provider without it). It depends only on the
-  runtime, never on the arguments, and no add-on code runs before the header MAC, so core
-  passes it on unchanged rather than reporting tampering.
+  BC-FIPS spike, and its follow-up:)* the one exception is a `BullaConfigurationException`
+  reporting an algorithm missing from the runtime (a provider without it). It reaches the
+  caller only if the add-on's argument-free `checkAvailable()` also throws one, and then as
+  that report; otherwise it is the generic failure. The confirmation is what makes this
+  safe, not the open order: ciphers and schemes run after the header MAC, but key wrappers
+  run before it and read attacker-chosen fields (main spec §7.1).
 - **Startup availability check** (Task 26f): `checkAvailable()` is called once per enabled,
   non-forbidden cipher, before its self-test, and once per scheme a configured signer
   names, before any key is decoded. It looks algorithms up and does nothing else; a
-  `BullaConfigurationException` from it refuses the configuration with its message, any
-  other exception without it.
-- **No add-on code runs before the header MAC verifies** (already true of the v1 open order;
-  now an invariant with a test).
+  `BullaConfigurationException` from it refuses the configuration with its message and a
+  remedy (add the cipher to `forbid.ciphers`, or remove the keys or signers that use it),
+  a `LinkageError` refuses it as unavailable without its message, and any other exception
+  refuses it as a failed check without its message.
+- **No cipher or scheme code runs before the header MAC verifies** (already true of the v1
+  open order; now an invariant with a test). Key wrappers are the exception: slot
+  selection calls them first, on attacker-chosen fields (main spec §7.1).
 - Core refuses an `encSig` longer than `maxSignatureLength + 16` before decrypting.
 - **Startup self-test** for every enabled add-on cipher: round-trip of a non-empty and an
   empty plaintext, then a flipped ciphertext bit, tag bit, AAD bit and nonce bit must each

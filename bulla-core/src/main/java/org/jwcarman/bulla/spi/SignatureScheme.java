@@ -39,9 +39,13 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       except as below. {@link Signer} and {@link Verifier} are thread-safe and never print
  *       secrets.
  *   <li>An algorithm the scheme needs that this runtime lacks (a provider without it) is a {@link
- *       BullaConfigurationException} naming it, from {@link #checkAvailable} and from every other
- *       method alike, never a failed verification. It depends only on the runtime, never on the
- *       arguments; core passes it on unchanged, as a configuration error.
+ *       BullaConfigurationException} naming it, never a failed verification. From {@link
+ *       #checkAvailable} it refuses startup. From {@link #signer} and {@link #verifier} at startup
+ *       core replaces it with a message saying the key is not valid, but {@link #checkAvailable}
+ *       runs first, so a missing algorithm is reported there. From {@link Signer#sign} it reaches
+ *       the caller unchanged. From {@link Verifier#verify} it reaches the caller only if {@link
+ *       #checkAvailable}, which takes no arguments, also throws one, and then as that report;
+ *       otherwise the verification fails, the generic open failure.
  *   <li>The scheme must not register JCE providers globally.
  * </ul>
  */
@@ -86,7 +90,13 @@ public interface SignatureScheme {
    * Checks that every algorithm the scheme needs is available in this runtime. Core calls it once
    * at startup for each scheme a configured signer names, before any key is decoded. It looks the
    * algorithms up and does nothing more: no key material, no I/O. The default accepts, for a scheme
-   * that needs no provider.
+   * that needs no provider. On open, core calls it again to confirm a configuration error from
+   * {@link Verifier#verify}.
+   *
+   * <p>Throw a {@link BullaConfigurationException} naming the missing algorithm; startup refuses
+   * the configuration with that message. A {@link LinkageError} (a class or native library that
+   * will not link) is refused as unavailable, without its message; anything else is refused as a
+   * failed check, also without its message.
    *
    * @throws BullaConfigurationException naming the missing algorithm
    */

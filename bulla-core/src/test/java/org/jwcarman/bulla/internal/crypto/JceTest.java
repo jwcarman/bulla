@@ -20,9 +20,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
+import java.util.stream.Stream;
+import javax.crypto.NoSuchPaddingException;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -52,17 +56,28 @@ class JceTest {
     assertThat(Jce.lookup("Cipher", "unused", () -> "found")).isEqualTo("found");
   }
 
-  @Test
-  void lookup_reports_a_missing_service_as_a_configuration_error_naming_it() {
-    Jce.Call<String> missing =
+  static Stream<GeneralSecurityException> missing() {
+    return Stream.of(
+        new NoSuchAlgorithmException("Cannot find any provider supporting ChaCha20-Poly1305"),
+        new NoSuchPaddingException("Unsupported padding"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("missing")
+  void lookup_reports_a_missing_service_as_a_configuration_error_naming_it_and_keeps_the_cause(
+      GeneralSecurityException cause) {
+    Jce.Lookup<String> lookup =
         () -> {
-          throw new NoSuchAlgorithmException("provider detail");
+          if (cause instanceof NoSuchPaddingException padding) {
+            throw padding;
+          }
+          throw (NoSuchAlgorithmException) cause;
         };
 
-    assertThatThrownBy(() -> Jce.lookup("Cipher", "ChaCha20-Poly1305", missing))
+    assertThatThrownBy(() -> Jce.lookup("Cipher", "ChaCha20-Poly1305", lookup))
         .isExactlyInstanceOf(BullaConfigurationException.class)
         .hasMessage(
             "Cipher ChaCha20-Poly1305 is not available from any installed security provider")
-        .hasNoCause();
+        .hasCause(cause);
   }
 }

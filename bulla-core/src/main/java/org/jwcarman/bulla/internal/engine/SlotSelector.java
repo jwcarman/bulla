@@ -17,6 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
@@ -24,6 +25,7 @@ import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
@@ -82,7 +84,8 @@ final class SlotSelector {
       } catch (KeyServiceUnavailableException
           | KeyUnusableException
           | BullaConfigurationException e) {
-        // A configuration error reports an algorithm missing from this runtime (spec section 10).
+        // A configuration error reports an algorithm missing from this runtime (spec section 10):
+        // core's own, or the wrapper's as its argument-free check confirms it (Candidate.recover).
         last = e;
       } catch (Exception _) {
         // Exception, not only RuntimeException: a backend reads attacker-supplied fields and may
@@ -112,15 +115,30 @@ final class SlotSelector {
   private record Candidate(Slot slot, KeyConfig key, KeyWrapper wrapper) {
 
     Selection unwrap(Header header) {
-      Fields fields = fields(slot);
-      wrapper.validateFields(fields);
       byte[] slotId =
           SlotCrypto.slotId(header.headerVersion(), header.data(), slot.alg(), slot.kid());
-      RecoveredKwk recovered = wrapper.recoverKwk(keyRef(key), fields, SlotCrypto.bindHash(slotId));
+      RecoveredKwk recovered = recover(slotId);
       try (Kwk kwk = recovered.kwk()) {
         byte[] aad = SlotCrypto.slotAad(slotId, slot.keyVersion(), slot.fieldBytes());
         byte[] dek = SlotCrypto.unwrap(kwk, slotId, aad, slot.ek());
         return new Selection(key, recovered.keyVersion(), dek);
+      }
+    }
+
+    /**
+     * Calls the wrapper. A configuration error it throws, having read attacker-supplied fields,
+     * escapes only as the report of its own argument-free {@code checkAvailable()}, and only when
+     * that check fails too; otherwise it is the generic failure.
+     */
+    private RecoveredKwk recover(byte[] slotId) {
+      try {
+        Fields fields = fields(slot);
+        wrapper.validateFields(fields);
+        return wrapper.recoverKwk(keyRef(key), fields, SlotCrypto.bindHash(slotId));
+      } catch (BullaConfigurationException _) {
+        throw AddOns.confirmedUnavailable(wrapper::checkAvailable)
+            .<BullaException>map(Function.identity())
+            .orElseGet(EnvelopeOpenException::new);
       }
     }
 

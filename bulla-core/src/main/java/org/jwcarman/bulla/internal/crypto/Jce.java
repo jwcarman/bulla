@@ -16,6 +16,8 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.security.GeneralSecurityException;
+import java.security.NoSuchAlgorithmException;
+import javax.crypto.NoSuchPaddingException;
 import org.jwcarman.bulla.BullaConfigurationException;
 
 /**
@@ -30,6 +32,12 @@ public final class Jce {
   @FunctionalInterface
   public interface Call<T> {
     T run() throws GeneralSecurityException;
+  }
+
+  /** A {@code getInstance} call, and nothing else. */
+  @FunctionalInterface
+  public interface Lookup<T> {
+    T get() throws NoSuchAlgorithmException, NoSuchPaddingException;
   }
 
   private Jce() {}
@@ -49,6 +57,10 @@ public final class Jce {
   /**
    * Looks up a JCA service, reporting a provider that lacks it as a configuration error.
    *
+   * <p>Only the two lookup failures are caught. The provider's exception is kept as the cause: a
+   * lookup takes nothing but an algorithm name that core passes as a constant, so neither its
+   * message nor its stack can carry anything derived from an envelope or a key.
+   *
    * @param type the service type, such as {@code Cipher}, for the message
    * @param algorithm the algorithm, such as {@code ChaCha20-Poly1305}, for the message
    * @param lookup the {@code getInstance} call, and nothing else
@@ -57,12 +69,12 @@ public final class Jce {
    * @throws BullaConfigurationException naming the type and algorithm if no installed provider
    *     offers it
    */
-  public static <T> T lookup(String type, String algorithm, Call<T> lookup) {
+  public static <T> T lookup(String type, String algorithm, Lookup<T> lookup) {
     try {
-      return lookup.run();
-    } catch (GeneralSecurityException _) {
+      return lookup.get();
+    } catch (NoSuchAlgorithmException | NoSuchPaddingException e) {
       throw new BullaConfigurationException(
-          type + " " + algorithm + " is not available from any installed security provider");
+          type + " " + algorithm + " is not available from any installed security provider", e);
     }
   }
 }

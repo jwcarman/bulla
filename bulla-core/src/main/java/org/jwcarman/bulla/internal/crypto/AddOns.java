@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.internal.crypto;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.BullaConfigurationException;
 
@@ -50,18 +51,50 @@ public final class AddOns {
    *
    * @param noun what the algorithm is, for the message
    * @param id its id, for the message
+   * @param remedy what the operator can do instead, appended to the message after {@code "; "}
    * @param check the check
-   * @throws BullaConfigurationException naming the id, with the check's own message if it reported
-   *     a missing algorithm, or without it if it failed in any other way
+   * @throws BullaConfigurationException naming the id and the remedy: with the check's own message
+   *     if it reported a missing algorithm, as unavailable without a message if a class or native
+   *     library would not link, and as a failed check without a message for anything else
    */
-  public static void checkAvailable(String noun, String id, Runnable check) {
+  public static void checkAvailable(String noun, String id, String remedy, Runnable check) {
+    String unavailable = noun + " " + id + " is unavailable";
     try {
       check.run();
     } catch (BullaConfigurationException e) {
-      throw new BullaConfigurationException(noun + " " + id + " is unavailable: " + e.getMessage());
+      String detail = e.getMessage() == null ? "" : ": " + e.getMessage();
+      throw new BullaConfigurationException(unavailable + detail + "; " + remedy, e);
+    } catch (LinkageError _) {
+      // A class or native library the add-on needs will not link, such as an
+      // UnsatisfiedLinkError: the algorithm is not there.
+      throw new BullaConfigurationException(unavailable + "; " + remedy);
     } catch (Exception _) {
       // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
-      throw new BullaConfigurationException(noun + " " + id + " failed its availability check");
+      throw new BullaConfigurationException(
+          noun + " " + id + " failed its availability check; " + remedy);
+    }
+  }
+
+  /**
+   * Decides, on the open path, whether a {@link BullaConfigurationException} an algorithm threw
+   * while working on an envelope may reach the caller. It may only if the algorithm's own
+   * argument-free {@code checkAvailable()} also reports the algorithm missing; then that report,
+   * which cannot depend on the envelope, is what the caller sees. Otherwise the failure is treated
+   * as the generic open failure, so an add-on can never turn the envelope into a distinguishable
+   * error.
+   *
+   * @param check the algorithm's {@code checkAvailable}
+   * @return the check's own report, or empty when it passes or fails in any other way
+   */
+  public static Optional<BullaConfigurationException> confirmedUnavailable(Runnable check) {
+    try {
+      check.run();
+      return Optional.empty();
+    } catch (BullaConfigurationException e) {
+      return Optional.of(e);
+    } catch (Exception | LinkageError _) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
+      return Optional.empty();
     }
   }
 

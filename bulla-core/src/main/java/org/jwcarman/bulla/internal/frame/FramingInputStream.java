@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 
 /**
@@ -30,8 +31,9 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  * <p>This stream owns its frame parameters and wipes them as soon as they are no longer needed:
  * when the final frame has been opened, when a frame fails, and on {@link #close()}. Each frame's
  * plaintext is wiped when the next frame replaces it and on close. An I/O failure from the source
- * also wipes the key, and every later read throws. Callers must close it, also when they stop
- * reading early.
+ * also wipes the key, and every later read throws. So does a {@link BullaConfigurationException}
+ * from a frame (an algorithm missing from this runtime): every later read rethrows that same
+ * exception. Callers must close it, also when they stop reading early.
  *
  * <p>A stream is meant for one reader, but {@code read}, {@code available} and {@code close} are
  * synchronized, so concurrent misuse can't corrupt the frame index or release unauthenticated
@@ -50,6 +52,7 @@ public final class FramingInputStream extends InputStream {
   private int lookahead = NO_LOOKAHEAD;
   private boolean sawFinal;
   private boolean failed;
+  private BullaConfigurationException unavailable;
   private boolean ioFailed;
   private boolean closed;
 
@@ -86,6 +89,9 @@ public final class FramingInputStream extends InputStream {
     }
     if (ioFailed) {
       throw new IOException("stream failed");
+    }
+    if (unavailable != null) {
+      throw unavailable;
     }
     if (failed) {
       throw new EnvelopeOpenException();
@@ -133,6 +139,12 @@ public final class FramingInputStream extends InputStream {
       opened = params.open(index, last, frame);
     } catch (EnvelopeOpenException _) {
       throw fail();
+    } catch (BullaConfigurationException e) {
+      // An algorithm missing from this runtime: the stream can never continue, so wipe the key and
+      // report the same configuration error on every later read, not the generic failure.
+      unavailable = e;
+      params.close();
+      throw e;
     }
     Arrays.fill(plain, (byte) 0);
     plain = opened;

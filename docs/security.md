@@ -47,8 +47,8 @@ missing required signature, malformed input) is the same `EnvelopeOpenException`
 same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableException`
 and a `BullaConfigurationException` are distinguishable. An algorithm the security
 providers lack is a `BullaConfigurationException` naming it, at startup or, if it disappears
-later, on open, and never reads as tampering; it depends only on the runtime, not on the
-envelope.
+later, on open, and never reads as tampering. An add-on's report of one reaches you only
+when its argument-free availability check confirms it, so no envelope can produce it.
 
 **No secrets in output.** Key material, plaintext and context values never appear in
 `toString`, logs or exception messages.

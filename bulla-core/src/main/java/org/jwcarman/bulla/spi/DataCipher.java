@@ -42,9 +42,12 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       ciphertext shorter than the tag. A key or nonce of the wrong length is a core bug and may
  *       be an {@link IllegalArgumentException}.
  *   <li>An algorithm the cipher needs that this runtime lacks (a provider without it) is a {@link
- *       BullaConfigurationException} naming it, from {@link #checkAvailable}, {@link #seal} and
- *       {@link #open} alike, never an {@link AuthenticationException}. It depends only on the
- *       runtime, never on the arguments; core passes it on unchanged, as a configuration error.
+ *       BullaConfigurationException} naming it, never an {@link AuthenticationException}. From
+ *       {@link #checkAvailable} it refuses startup. From {@link #seal} it reaches the caller
+ *       unchanged. From {@link #open} it reaches the caller only if {@link #checkAvailable}, which
+ *       takes no arguments, also throws one, and then as that report; otherwise it is the generic
+ *       open failure, so nothing an envelope makes {@code open} do can become a distinguishable
+ *       error. The startup self-test refuses a cipher that throws, naming only its id.
  *   <li>Stateless and thread-safe; never retains or logs its arguments and never mutates them.
  *   <li>Never registers JCE providers globally ({@code Security.addProvider} or {@code
  *       insertProviderAt}), anywhere; use a provider instance or a non-JCE API.
@@ -119,7 +122,12 @@ public interface DataCipher {
    * Checks that every algorithm the cipher needs is available in this runtime. Core calls it once
    * at startup for each enabled cipher, before the self-test. It looks the algorithms up and does
    * nothing more: no key material, no I/O. The default accepts, for a cipher that needs no
-   * provider.
+   * provider. On open, core calls it again to confirm a configuration error from {@link #open}.
+   *
+   * <p>Throw a {@link BullaConfigurationException} naming the missing algorithm; startup refuses
+   * the configuration with that message. A {@link LinkageError} (a class or native library that
+   * will not link) is refused as unavailable, without its message; anything else is refused as a
+   * failed check, also without its message.
    *
    * @throws BullaConfigurationException naming the missing algorithm
    */

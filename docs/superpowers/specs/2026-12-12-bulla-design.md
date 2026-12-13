@@ -261,12 +261,16 @@ header MAC
   Every slot wraps the same DEK.
 - **Slot selection on open:** consider slots in header order; skip any whose (`alg`, `kid`)
   isn't configured, is forbidden, or whose `alg` has no module here. Try the first
-  remaining slot; if it fails for any reason (generic, unavailable, unusable), try the next.
+  remaining slot; if it fails for any reason (generic, unavailable, unusable,
+  configuration), try the next.
   At most 8 backend calls per open. A slot that unwraps a DEK only counts as success if the
   header MAC and `commit` then verify; otherwise the open fails (it does not fall through:
-  a slot that unwraps but fails the MAC means a wrong context or an altered header). If no slot succeeds: the generic
-  failure if any slot failed generically, else the unavailable/unusable failure of the
-  last slot tried.
+  a slot that unwraps but fails the MAC means a wrong context or an altered header). If
+  no slot succeeds: the generic failure if any slot failed generically, else the
+  unavailable, unusable or configuration failure of the last slot tried. A configuration
+  failure is an algorithm missing from the runtime (§10): one of core's own, or a
+  wrapper's `BullaConfigurationException` that the wrapper's argument-free
+  `checkAvailable()` confirms; an unconfirmed one counts as generic.
 - **Garbage or foreign slots** can therefore only cause failure, never success: a slot an
   attacker adds is covered by the MAC, which they can't compute without the DEK.
 - **Slots for keys not configured here** (e.g. a disaster-recovery key another team holds)
@@ -391,10 +395,10 @@ key (32..64 bytes), nonce (12..32) and tag (16..32) lengths; core owns derivatio
 framing and AAD. Built-ins are enabled by default; an add-on is usable only once named in
 `allow.ciphers` or as `seal.cipher`. At startup every enabled, non-forbidden cipher,
 built-in or add-on, must be available in the runtime (§8, startup validation), and each
-enabled add-on must then pass a self-test under a random key: a 64-byte and an empty plaintext round-trip with the right lengths, and
-flipping a bit of the ciphertext, the tag, the AAD, the first nonce byte or the last nonce
-byte must each make `open` fail authentication. A failure, or any exception, refuses the
-configuration.
+enabled add-on must then pass a self-test under a random key: a 64-byte and an empty
+plaintext round-trip with the right lengths, and flipping a bit of the ciphertext, the
+tag, the AAD, the first nonce byte or the last nonce byte must each make `open` fail
+authentication. A failure, or any exception, refuses the configuration.
 
 **An id permanently fixes the algorithm, its parameter set and all of its lengths**; it is
 never reused. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
@@ -445,9 +449,10 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   `KeyRef.name`) from `newKwk`/`recoverKwk`, per each backend's mapping table;
   `BullaConfigurationException` from `validate` and `checkAvailable`. The one exception: an
   algorithm the wrapper needs that the runtime's providers lack is a
-  `BullaConfigurationException` naming it, from any method. It depends only on the runtime,
-  never on settings or fields, so it is no oracle; slot selection treats it like
-  `KeyUnusableException` (§10).
+  `BullaConfigurationException` naming it. `recoverKwk` reads attacker-chosen fields, so on
+  open core lets it through only when the wrapper's argument-free `checkAvailable()`
+  confirms it, and then reports that check's message; an unconfirmed one is generic. Slot
+  selection treats a confirmed one like `KeyUnusableException` (§6.2, §10).
 - **Capabilities** are declared by the wrapper, never inferred from its `alg` id, so an
   add-on gets the same treatment as a core wrapper. `sealsWithPublicKey()` (anyone with
   public material can seal, as with a KEM) makes the key's signature policy default to
@@ -636,15 +641,19 @@ bulla:
   anything uses it: the format's own (HKDF-SHA256 `KDF`, `HmacSHA256`, SHA-256 and the key
   layer's AES-256-GCM), every enabled, non-forbidden data cipher, every configured key's
   alg and every configured signer's scheme, the last three through the SPIs'
-  `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its own,
-  and the default accepts); a missing one is a `BullaConfigurationException` naming the
-  cipher, key alg or scheme and the missing service; every configured key's backend present;
-  ML-KEM key pairs checked with a test encapsulate/decapsulate; AWS aliases resolved; master keys exactly 32 bytes;
-  `seal.signer` present if a sealing key requires signatures; every signer's `alg`
-  known and its keys decoded (a private key checked against its public key with a test
-  signature); allowed add-on ciphers self-tested; a sealing configuration whose keys are
-  all `decrypt-only` refused; warnings for keys whose wrapper seals with a public key
-  (ML-KEM) set to `signatures: optional` (anyone with the public key can then plant data).
+  `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its
+  own, and the default accepts); a missing one is a `BullaConfigurationException` naming
+  the cipher, key alg or scheme, the missing service and a remedy (add the cipher to
+  `forbid.ciphers`; remove the keys or signers that use the alg). Forbidden keys and
+  signers are still checked, as their settings are still validated and their keys decoded;
+  a forbidden cipher, which has no entry to validate, is not; every configured key's
+  backend present; ML-KEM key pairs checked with a test encapsulate/decapsulate; AWS
+  aliases resolved; master keys exactly 32 bytes; `seal.signer` present if a sealing key
+  requires signatures; every signer's `alg` known and its keys decoded (a private key
+  checked against its public key with a test signature); allowed add-on ciphers
+  self-tested; a sealing configuration whose keys are all `decrypt-only` refused; warnings
+  for keys whose wrapper seals with a public key (ML-KEM) set to `signatures: optional`
+  (anyone with the public key can then plant data).
 - **Open-only.** `open-only: true` (builder: `openOnly()`) is a service that opens
   envelopes and never seals one, such as a reader holding an ML-KEM private key and only
   its writer's ML-DSA public key. Its startup validation differs from the above only in
@@ -843,14 +852,21 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
     input. One message; nothing indicates which check failed.
   - `KeyServiceUnavailableException`: retryable (throttling, timeouts, network).
   - `KeyUnusableException`: a configured key is disabled, pending deletion or missing.
-  - `BullaConfigurationException`: missing backend or invalid configuration, including an
-    algorithm the runtime's security providers lack. Startup refuses that (§8); if one
-    disappears later (a provider removed, or a mode such as BC-FIPS approved-only mode that
-    hides some algorithms per thread), the open or seal that needs it throws this, naming
-    the service, and never `EnvelopeOpenException`: a missing algorithm is not tampering.
-    It depends only on the runtime, never on the envelope, and no cipher or scheme runs
-    before the header MAC verifies, so it is no oracle. A tag mismatch stays the generic
-    failure.
+  - `BullaConfigurationException`: missing backend or invalid configuration, including
+    an algorithm the runtime's security providers lack. Startup refuses that (§8); if one
+    disappears later (a provider removed, or a mode such as BC-FIPS approved-only mode
+    that hides some algorithms per thread), the open or seal that needs it throws this,
+    naming the service, and never `EnvelopeOpenException`: a missing algorithm is not
+    tampering. Core's own lookups take only constant algorithm names. On open, a
+    `BullaConfigurationException` from an add-on (cipher `open`, scheme `verify`, wrapper
+    `recoverKwk` or `validateFields`) reaches the caller only if the algorithm's own
+    argument-free `checkAvailable()` also throws one; what then reaches the caller is that
+    check's report, which cannot see the envelope; otherwise it is the generic failure.
+    This matters most for key wrappers, which run before the header MAC and read
+    attacker-chosen fields (§7.1); ciphers and schemes run only after it. So no add-on can
+    turn an envelope into a distinguishable error. A tag mismatch stays the generic
+    failure. A stream from `opening()` that hits one is poisoned: every later read throws
+    the same exception, and the frame key is wiped.
 - **Open-only refusal:** on an open-only instance (§8) every operation that produces an
   envelope (`seal`, `sealDetached`, `sealing`, `sealingDetached`, `rewrap`, `rewrapHeader`,
   `recontext`, `reencrypt`, `resign`, `attest`, `migrate`) throws

@@ -34,10 +34,24 @@ import org.jwcarman.bulla.KeyUnusableException;
  * {@link EnvelopeOpenException}. Do not collapse every failure into {@code EnvelopeOpenException}:
  * core retries the next slot on {@code KeyServiceUnavailableException} and reports {@code
  * KeyUnusableException} distinctly. Build the first two with {@code key.name()} as the key name.
- * Messages never contain key bytes, setting values or field values. One exception: an algorithm the
- * wrapper needs that this runtime lacks (a provider without it) is a {@link
- * BullaConfigurationException} naming it, from any method; it depends only on the runtime, never on
- * the settings or fields, and core reports it as a configuration error, never as a failed open.
+ * Messages never contain key bytes, setting values or field values.
+ *
+ * <p>Missing algorithms: an algorithm the wrapper needs locally that this runtime lacks (a provider
+ * without it) is a {@link BullaConfigurationException} naming it. This is the one addition to the
+ * contract above, and core treats it per method:
+ *
+ * <ul>
+ *   <li>{@link #checkAvailable} and {@link #validate}: startup is refused with its message.
+ *   <li>{@link #newKwk}: it reaches the caller unchanged.
+ *   <li>{@link #recoverKwk} and {@link #validateFields} on open: these read fields an attacker can
+ *       choose, so it reaches the caller only if {@link #checkAvailable}, which takes no arguments,
+ *       also throws one, and then as that report; otherwise it is the generic open failure. Like an
+ *       unusable key, it lets slot selection go on to the next slot.
+ *   <li>{@link #validateFields} on the fields {@link #newKwk} just returned: core reports any
+ *       exception as an {@link IllegalStateException} naming the alg.
+ *   <li>{@link #canOpen}: startup is refused with "validation failed", without its message.
+ *   <li>{@link #describe}: the summary shows "description unavailable" and the build goes on.
+ * </ul>
  *
  * <p>Implementations must be thread-safe, because one instance serves every concurrent seal and
  * open.
@@ -153,7 +167,13 @@ public interface KeyWrapper {
    * Checks that every algorithm the wrapper needs locally is available in this runtime. Core calls
    * it once at startup for each key alg configuration names, before {@link #validate}. It looks the
    * algorithms up and does nothing more: no key material, no I/O, no backend call. The default
-   * accepts, for a wrapper whose cryptography happens in a remote service.
+   * accepts, for a wrapper whose cryptography happens in a remote service. On open, core calls it
+   * again to confirm a configuration error from {@link #recoverKwk} or {@link #validateFields}.
+   *
+   * <p>Throw a {@link BullaConfigurationException} naming the missing algorithm; startup refuses
+   * the configuration with that message. A {@link LinkageError} (a class or native library that
+   * will not link) is refused as unavailable, without its message; anything else is refused as a
+   * failed check, also without its message.
    *
    * @throws BullaConfigurationException naming the missing algorithm
    */

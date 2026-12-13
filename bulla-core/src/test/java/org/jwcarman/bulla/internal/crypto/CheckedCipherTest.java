@@ -48,10 +48,16 @@ class CheckedCipherTest {
     private final UnaryOperator<byte[]> seal;
     private final UnaryOperator<byte[]> open;
     private final List<byte[]> keysSeen = new ArrayList<>();
+    private Runnable availability = () -> {};
 
     Scripted(UnaryOperator<byte[]> seal, UnaryOperator<byte[]> open) {
       this.seal = seal;
       this.open = open;
+    }
+
+    @Override
+    public void checkAvailable() {
+      availability.run();
     }
 
     @Override
@@ -202,18 +208,48 @@ class CheckedCipherTest {
           .hasNoCause();
     }
 
-    @Test
-    void a_missing_algorithm_is_a_configuration_error_not_an_open_failure() {
-      var missing = new BullaConfigurationException("Cipher TOY is not available");
-      var checked =
-          new CheckedCipher(
-              new Scripted(
-                  UnaryOperator.identity(),
-                  _ -> {
-                    throw missing;
-                  }));
+    private static Scripted missingOnOpen() {
+      return new Scripted(
+          UnaryOperator.identity(),
+          _ -> {
+            throw new BullaConfigurationException("open says: missing");
+          });
+    }
 
-      assertThatThrownBy(() -> checked.open(KEY, NONCE, new byte[21], AAD)).isSameAs(missing);
+    @Test
+    void a_missing_algorithm_that_its_check_confirms_is_the_check_s_configuration_error() {
+      var confirmed = new BullaConfigurationException("Cipher TOY is not available");
+      var cipher = missingOnOpen();
+      cipher.availability =
+          () -> {
+            throw confirmed;
+          };
+      var checked = new CheckedCipher(cipher);
+      byte[] input = new byte[21];
+
+      assertThatThrownBy(() -> checked.open(KEY, NONCE, input, AAD)).isSameAs(confirmed);
+    }
+
+    @ParameterizedTest
+    @MethodSource("checks")
+    void a_configuration_error_its_check_does_not_confirm_is_the_generic_failure(Runnable check) {
+      var cipher = missingOnOpen();
+      cipher.availability = check;
+      var checked = new CheckedCipher(cipher);
+      byte[] input = new byte[21];
+
+      assertThatThrownBy(() -> checked.open(KEY, NONCE, input, AAD))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage("envelope could not be opened")
+          .hasNoCause();
+    }
+
+    static Stream<Runnable> checks() {
+      return Stream.of(
+          () -> {},
+          () -> {
+            throw new IllegalStateException("not a configuration error");
+          });
     }
   }
 }

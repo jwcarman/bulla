@@ -26,8 +26,9 @@ import java.util.List;
  * lacks it (BC-FIPS in approved mode has no ChaCha20-Poly1305, no HKDF {@code KDF}, no ML-KEM and
  * no ML-DSA). Every installed provider that offers the service is swapped, at the same position,
  * for a copy of the same name offering all its other services; {@link #close()} puts the originals
- * back. Tests do not run in parallel, so the change to the global provider list is safe for the
- * duration of a test. The copies keep no aliases, which Bulla never uses.
+ * back. Every test class that uses it is {@code @Isolated}, so the change to the global provider
+ * list is safe even if tests ever run in parallel. If swapping fails partway, the swaps already
+ * made are rolled back. The copies keep no aliases, which Bulla never uses.
  */
 public final class HiddenAlgorithm implements AutoCloseable {
 
@@ -47,28 +48,40 @@ public final class HiddenAlgorithm implements AutoCloseable {
    * @return the handle that restores the providers when closed
    */
   public static HiddenAlgorithm hide(String type, String algorithm) {
-    var swaps = new ArrayList<Swap>();
-    Provider[] providers = Security.getProviders();
-    for (int i = 0; i < providers.length; i++) {
-      Provider original = providers[i];
-      if (original.getService(type, algorithm) != null) {
-        Provider copy = new Without(original, type, algorithm);
-        Security.removeProvider(original.getName());
-        Security.insertProviderAt(copy, i + 1);
-        swaps.add(new Swap(original, copy, i + 1));
+    var hidden = new HiddenAlgorithm(new ArrayList<>());
+    try {
+      Provider[] providers = Security.getProviders();
+      for (int i = 0; i < providers.length; i++) {
+        Provider original = providers[i];
+        if (original.getService(type, algorithm) != null) {
+          hidden.swap(original, new Without(original, type, algorithm), i + 1);
+        }
       }
+    } catch (RuntimeException e) {
+      hidden.close();
+      throw e;
     }
-    if (swaps.isEmpty()) {
+    if (hidden.swaps.isEmpty()) {
       throw new IllegalArgumentException("no provider offers " + type + " " + algorithm);
     }
-    return new HiddenAlgorithm(swaps);
+    return hidden;
   }
 
+  /** Swaps one provider, recording the swap before the list changes so a rollback undoes it. */
+  private void swap(Provider original, Provider copy, int position) {
+    swaps.add(new Swap(original, copy, position));
+    Security.removeProvider(original.getName());
+    Security.insertProviderAt(copy, position);
+  }
+
+  /** Restores the originals; safe after a partial swap, since a copy not yet added is skipped. */
   @Override
   public void close() {
     for (Swap swap : swaps.reversed()) {
       Security.removeProvider(swap.copy().getName());
-      Security.insertProviderAt(swap.original(), swap.position());
+      if (Security.getProvider(swap.original().getName()) == null) {
+        Security.insertProviderAt(swap.original(), swap.position());
+      }
     }
   }
 

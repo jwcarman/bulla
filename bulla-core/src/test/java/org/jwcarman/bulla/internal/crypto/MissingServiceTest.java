@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -41,6 +42,7 @@ import org.jwcarman.bulla.spi.AuthenticationException;
  * exceptions).
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+@Isolated("HiddenAlgorithm changes the JVM-wide security provider list")
 class MissingServiceTest {
 
   private static final byte[] KEY = new byte[32];
@@ -59,6 +61,7 @@ class MissingServiceTest {
   private static final byte[] AES_SEALED = AES.seal(KEY, NONCE, PLAIN, AAD);
   private static final PublicKey KEM_PUBLIC = kemPublicKey();
   private static final byte[] KEM_SPKI = KEM_PUBLIC.getEncoded();
+  private static final Entropy ENTROPY = Entropy.secure();
 
   private static PublicKey kemPublicKey() {
     try {
@@ -73,7 +76,7 @@ class MissingServiceTest {
       assertThatThrownBy(call)
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(type + " " + algorithm + MISSING)
-          .hasNoCause();
+          .hasCauseExactlyInstanceOf(NoSuchAlgorithmException.class);
     }
   }
 
@@ -113,7 +116,7 @@ class MissingServiceTest {
         Arguments.of(
             "KEM",
             ML_KEM_768,
-            (ThrowingCallable) () -> MlKem.encapsulate(ML_KEM_768, KEM_PUBLIC, Entropy.secure())));
+            (ThrowingCallable) () -> MlKem.encapsulate(ML_KEM_768, KEM_PUBLIC, ENTROPY)));
   }
 
   @Nested

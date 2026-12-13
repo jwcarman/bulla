@@ -30,6 +30,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Detached;
 import org.jwcarman.bulla.DetachedSealing;
@@ -1163,14 +1164,17 @@ public final class Engine {
   /**
    * Any exception from a scheme's verifier counts as a failed verification, including an undeclared
    * checked one: letting its type escape would be an oracle. The one exception is a {@link
-   * BullaConfigurationException}, an algorithm missing from this runtime, which depends on nothing
-   * in the envelope.
+   * BullaConfigurationException} that the scheme's argument-free {@code checkAvailable()} confirms:
+   * an algorithm missing from this runtime, reported by a check that cannot see the envelope.
    */
-  private static boolean verifies(TrustedSigner signer, byte[] input, byte[] sig) {
+  private boolean verifies(TrustedSigner signer, byte[] input, byte[] sig) {
     try {
       return signer.verifier().verify(input, sig);
-    } catch (BullaConfigurationException e) {
-      throw e;
+    } catch (BullaConfigurationException _) {
+      var scheme = algorithms.scheme(signer.alg()).orElseThrow();
+      throw AddOns.confirmedUnavailable(scheme::checkAvailable)
+          .<BullaException>map(Function.identity())
+          .orElseGet(EnvelopeOpenException::new);
     } catch (Exception _) {
       return false;
     }
