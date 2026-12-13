@@ -1,0 +1,82 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.spi;
+
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.EnvelopeOpenException;
+
+/**
+ * A key backend: produces and recovers the 32-byte key-wrapping key (KWK) of one envelope slot.
+ *
+ * <p>Implementations are discovered with {@link java.util.ServiceLoader} or registered explicitly.
+ * Each handles exactly one algorithm id. A wrapper never sees the data key, the context or the
+ * plaintext: core wraps the data key itself with the KWK a wrapper returns.
+ *
+ * <p>Implementations must be thread-safe, because one instance serves every concurrent seal and
+ * open.
+ */
+public interface KeyWrapper {
+
+  /**
+   * The single algorithm id this wrapper handles, such as {@code LOCAL-HKDF-SHA256}. It matches
+   * {@link KeyRef#alg()} and is written into the envelope slot.
+   *
+   * @return the algorithm id
+   */
+  String alg();
+
+  /**
+   * Creates a fresh KWK for a new slot.
+   *
+   * @param key the configured key; its {@link KeyRef#alg()} equals {@link #alg()}
+   * @param bind the binding hash for the envelope being sealed; backends that can bind data to a
+   *     request (such as an AWS encryption context) do so, others ignore it
+   * @return the fresh 32-byte KWK, the backend fields to store in the slot, and the backend's key
+   *     version if it has one
+   */
+  NewKwk newKwk(KeyRef key, BindHash bind);
+
+  /**
+   * Recovers the KWK of an existing slot.
+   *
+   * @param key the configured key selected for the slot
+   * @param fields the backend fields read from the slot; not yet validated beyond {@link
+   *     #validateFields(Fields)}
+   * @param bind the binding hash of the envelope being opened
+   * @return the recovered KWK, the {@code kid} of the key that recovered it, and the backend's key
+   *     version if it has one
+   * @throws EnvelopeOpenException if the fields are malformed or the backend rejects them
+   */
+  RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
+
+  /**
+   * Startup check of a configured key. The default accepts everything.
+   *
+   * @param key the configured key
+   * @throws BullaConfigurationException if the key's settings are unusable; the message names the
+   *     setting and never contains its value
+   */
+  default void validate(KeyRef key) {}
+
+  /**
+   * Checks the exact field set and lengths of a slot before any backend call. The default accepts
+   * everything.
+   *
+   * @param fields the backend fields read from the slot
+   * @throws EnvelopeOpenException if the fields do not have the exact shape this wrapper writes
+   */
+  default void validateFields(Fields fields) {}
+}
