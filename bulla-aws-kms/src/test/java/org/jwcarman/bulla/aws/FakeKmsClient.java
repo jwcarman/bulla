@@ -1,0 +1,253 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.aws;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.nio.ByteBuffer;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.kms.KmsClient;
+import software.amazon.awssdk.services.kms.model.DecryptRequest;
+import software.amazon.awssdk.services.kms.model.DecryptResponse;
+import software.amazon.awssdk.services.kms.model.DescribeKeyRequest;
+import software.amazon.awssdk.services.kms.model.DescribeKeyResponse;
+import software.amazon.awssdk.services.kms.model.DisabledException;
+import software.amazon.awssdk.services.kms.model.GenerateDataKeyRequest;
+import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
+import software.amazon.awssdk.services.kms.model.IncorrectKeyException;
+import software.amazon.awssdk.services.kms.model.InvalidCiphertextException;
+import software.amazon.awssdk.services.kms.model.KeyMetadata;
+import software.amazon.awssdk.services.kms.model.NotFoundException;
+
+/**
+ * An in-memory {@link KmsClient} for tests. Each key (or multi-Region key family) has its own
+ * AES-256 secret; {@code GenerateDataKey} AES-GCM-encrypts the data key under it with the
+ * encryption context as AAD, so {@code Decrypt} with another context, another key or a damaged blob
+ * fails like KMS. Any call on a key can be scripted to throw any SDK exception. Requests are
+ * recorded. Thread-safe.
+ */
+final class FakeKmsClient implements KmsClient {
+
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private static final int NONCE_LENGTH = 12;
+  private static final int TAG_BITS = 128;
+
+  private final Map<String, String> families = new HashMap<>();
+  private final Map<String, byte[]> secrets = new HashMap<>();
+  private final Map<String, String> aliases = new HashMap<>();
+  private final Set<String> disabled = new HashSet<>();
+  private final Map<String, SdkException> failures = new HashMap<>();
+  private final List<GenerateDataKeyRequest> generateRequests = new ArrayList<>();
+  private final List<DecryptRequest> decryptRequests = new ArrayList<>();
+  private final List<DescribeKeyRequest> describeRequests = new ArrayList<>();
+
+  /** Adds a key with its own secret. */
+  synchronized FakeKmsClient key(String arn) {
+    var secret = new byte[32];
+    RANDOM.nextBytes(secret);
+    families.put(arn, arn);
+    secrets.put(arn, secret);
+    return this;
+  }
+
+  /** Adds a multi-Region replica that shares the key material of {@code primaryArn}. */
+  synchronized FakeKmsClient replica(String arn, String primaryArn) {
+    families.put(arn, families.get(primaryArn));
+    return this;
+  }
+
+  synchronized FakeKmsClient alias(String aliasArn, String keyArn) {
+    aliases.put(aliasArn, keyArn);
+    return this;
+  }
+
+  synchronized FakeKmsClient disable(String arn) {
+    disabled.add(arn);
+    return this;
+  }
+
+  /** Every later call naming {@code keyId} throws {@code failure}. */
+  synchronized FakeKmsClient fail(String keyId, SdkException failure) {
+    failures.put(keyId, failure);
+    return this;
+  }
+
+  synchronized FakeKmsClient heal(String keyId) {
+    failures.remove(keyId);
+    return this;
+  }
+
+  synchronized List<GenerateDataKeyRequest> generateRequests() {
+    return List.copyOf(generateRequests);
+  }
+
+  synchronized List<DecryptRequest> decryptRequests() {
+    return List.copyOf(decryptRequests);
+  }
+
+  synchronized List<DescribeKeyRequest> describeRequests() {
+    return List.copyOf(describeRequests);
+  }
+
+  static String keyMaterialId(String family) {
+    var hex = new StringBuilder();
+    var hash = Arrays.hashCode(family.getBytes(UTF_8));
+    while (hex.length() < 64) {
+      hex.append(String.format("%08x", hash));
+    }
+    return hex.substring(0, 64);
+  }
+
+  @Override
+  public synchronized GenerateDataKeyResponse generateDataKey(GenerateDataKeyRequest request) {
+    generateRequests.add(request);
+    var family = usableFamily(request.keyId());
+    var plaintext = new byte[request.numberOfBytes()];
+    RANDOM.nextBytes(plaintext);
+    var nonce = new byte[NONCE_LENGTH];
+    RANDOM.nextBytes(nonce);
+    var familyBytes = family.getBytes(UTF_8);
+    var sealed =
+        gcm(Cipher.ENCRYPT_MODE, family, nonce, plaintext, aad(request.encryptionContext()));
+    var blob =
+        ByteBuffer.allocate(2 + familyBytes.length + NONCE_LENGTH + sealed.length)
+            .putShort((short) familyBytes.length)
+            .put(familyBytes)
+            .put(nonce)
+            .put(sealed)
+            .array();
+    return GenerateDataKeyResponse.builder()
+        .keyId(request.keyId())
+        .keyMaterialId(keyMaterialId(family))
+        .plaintext(SdkBytes.fromByteArray(plaintext))
+        .ciphertextBlob(SdkBytes.fromByteArray(blob))
+        .build();
+  }
+
+  @Override
+  public synchronized DecryptResponse decrypt(DecryptRequest request) {
+    decryptRequests.add(request);
+    var family = usableFamily(request.keyId());
+    var blob = ByteBuffer.wrap(request.ciphertextBlob().asByteArray());
+    String blobFamily;
+    byte[] nonce = new byte[NONCE_LENGTH];
+    byte[] sealed;
+    try {
+      var familyBytes = new byte[blob.getShort()];
+      blob.get(familyBytes);
+      blobFamily = new String(familyBytes, UTF_8);
+      blob.get(nonce);
+      sealed = new byte[blob.remaining()];
+      blob.get(sealed);
+    } catch (RuntimeException _) {
+      throw invalidCiphertext();
+    }
+    if (!family.equals(blobFamily)) {
+      throw IncorrectKeyException.builder().message("incorrect key").build();
+    }
+    byte[] plaintext;
+    try {
+      plaintext = gcm(Cipher.DECRYPT_MODE, family, nonce, sealed, aad(request.encryptionContext()));
+    } catch (IllegalStateException _) {
+      throw invalidCiphertext();
+    }
+    return DecryptResponse.builder()
+        .keyId(request.keyId())
+        .keyMaterialId(keyMaterialId(family))
+        .plaintext(SdkBytes.fromByteArray(plaintext))
+        .build();
+  }
+
+  private static InvalidCiphertextException invalidCiphertext() {
+    return InvalidCiphertextException.builder().message("invalid ciphertext").build();
+  }
+
+  @Override
+  public synchronized DescribeKeyResponse describeKey(DescribeKeyRequest request) {
+    describeRequests.add(request);
+    throwScripted(request.keyId());
+    var target = aliases.get(request.keyId());
+    if (target == null) {
+      throw NotFoundException.builder().message("alias not found").build();
+    }
+    return DescribeKeyResponse.builder()
+        .keyMetadata(KeyMetadata.builder().arn(target).keyId(target).build())
+        .build();
+  }
+
+  private String usableFamily(String keyId) {
+    throwScripted(keyId);
+    var family = families.get(keyId);
+    if (family == null) {
+      throw NotFoundException.builder().message("key not found").build();
+    }
+    if (disabled.contains(keyId)) {
+      throw DisabledException.builder().message("key is disabled").build();
+    }
+    return family;
+  }
+
+  private void throwScripted(String keyId) {
+    var failure = failures.get(keyId);
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  private static byte[] aad(Map<String, String> context) {
+    var text = new StringBuilder();
+    new TreeMap<>(context).forEach((k, v) -> text.append(k).append('=').append(v).append('\n'));
+    return text.toString().getBytes(UTF_8);
+  }
+
+  private byte[] gcm(int mode, String family, byte[] nonce, byte[] input, byte[] aad) {
+    try {
+      var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+      cipher.init(
+          mode,
+          new SecretKeySpec(secrets.get(family), "AES"),
+          new GCMParameterSpec(TAG_BITS, nonce));
+      cipher.updateAAD(aad);
+      return cipher.doFinal(input);
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException("fake KMS cipher failure", e);
+    }
+  }
+
+  @Override
+  public String serviceName() {
+    return SERVICE_NAME;
+  }
+
+  @Override
+  public void close() {
+    // Nothing to release.
+  }
+}

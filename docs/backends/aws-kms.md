@@ -2,8 +2,9 @@
 
 `alg: AWS-KMS` · module: `bulla-aws-kms`
 
-Wraps data keys with an AWS KMS symmetric key. The module depends only on `bulla-core` and
-the AWS SDK for Java v2.
+Wraps data keys with an AWS KMS symmetric encryption key. The module depends only on
+`bulla-core` and the AWS SDK for Java v2 `kms` client (with the SDK's URL-connection HTTP
+client; see [HTTP client and TLS](#http-client-and-tls)).
 
 ```xml
 <dependency>
@@ -12,65 +13,211 @@ the AWS SDK for Java v2.
 </dependency>
 ```
 
+Putting the jar on the classpath enables nothing by itself: the wrapper is discovered through
+`ServiceLoader` and loaded only when a configured key names `alg: AWS-KMS`.
+
+## Configuring keys
+
+Bulla is configured with **a set of keys**, not one: each entry under `bulla.keys` has its own
+`alg`, `kid` and settings, and you can configure as many AWS KMS keys as you need, alongside
+keys of other kinds. `seal.keys` says which of them every new envelope gets a slot for; every
+configured key can open.
+
+```yaml
+bulla:
+  seal:
+    keys: [ orders-east, dr-kem ]        # one slot per key; the first is the primary
+  keys:
+    # A multi-Region key, called in this service's own Region.
+    orders-east:
+      alg: AWS-KMS
+      kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd
+      equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd ]
+
+    # A second, single-Region key. It opens envelopes written under it,
+    # but new envelopes don't get a slot for it.
+    billing:
+      alg: AWS-KMS
+      kid: arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+      call-as: arn:aws:kms:us-east-1:111122223333:alias/billing   # resolved at startup
+
+    # Keys of other kinds sit beside AWS keys; see their own pages.
+    dr-kem:
+      alg: ML-KEM-1024
+      kid: dr-kem-2026
+      public-key: ...
+```
+
+The same multi-Region key, configured by a service in **us-west-2**, which opens the
+envelopes `orders-east` writes and writes envelopes that `orders-east` opens:
+
 ```yaml
 bulla:
   keys:
-    prod-aws:
+    orders-west:
       alg: AWS-KMS
-      kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234
-      call-as: arn:aws:kms:us-east-2:111122223333:key/mrk-1234
-      equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
+      kid: arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd
+      equivalents: [ arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd ]
 ```
 
-## Settings
+A slot stores the `kid` of the key that wrote it. `equivalents` lets the us-west-2 entry
+select a slot written under the us-east-2 ARN (and the reverse), and the wrapper then calls
+**this entry's** `call-as` key, in this entry's Region. A multi-Region key's primary and
+replicas share key material, so each decrypts the others' data keys.
+
+!!! note "Spring Boot binding"
+    The YAML above is the `bulla.*` form that `bulla-autoconfigure` binds. Without Spring,
+    build the same keys with `Bulla.builder().key(new KeyConfig(...))`; the `call-as`
+    setting goes in the key's `KeySettings`.
+
+### Settings
 
 `kid`
-:   The key **ARN**, stored in headers. Never an alias: an alias can be retargeted, which
-    would look like tampering.
+:   The key **ARN** (`arn:aws:kms:<region>:<account>:key/<id>`), stored in every slot the key
+    writes. Never an alias or a bare key id: an alias can be retargeted, which would look like
+    tampering. Refused at startup otherwise.
 
 `call-as`
-:   The key Bulla actually calls, which chooses the Region. Defaults to `kid`. May be an
-    alias, resolved to a key ARN at startup.
+:   Optional. The key Bulla actually calls; its Region picks the KMS endpoint. Defaults to
+    `kid`. It may be a key ARN or an **alias ARN** (`arn:aws:kms:<region>:<account>:alias/<name>`),
+    in the same account and partition as `kid`. An alias is resolved once, at startup, with
+    `DescribeKey`; the resolved key ARN is used from then on, so retargeting the alias later
+    has no effect until restart. Bare names (`alias/orders`) are refused because they don't
+    say which Region to call.
 
 `equivalents`
-:   Other ARNs of the same multi-Region key. A slot naming any of them opens through this
-    entry, called with this entry's `call-as`.
+:   Other ARNs of the same **multi-Region** key (`mrk-...`). A slot naming any of them opens
+    through this entry, called as this entry's `call-as`. Allowed only for `AWS-KMS` keys.
+    Every `kid` and equivalent must be unique across the configuration.
 
-Symmetric keys only.
+Any other setting is refused at startup, so a misspelt name fails early. Symmetric
+encryption keys (`SYMMETRIC_DEFAULT`) only; any other key spec fails on first use with
+`KeyUnusableException`.
 
 ## How it works
 
-Sealing calls `GenerateDataKey` for 32 bytes; the returned plaintext is the key-wrapping key
-and the `CiphertextBlob` is stored in the slot (about 300 bytes per slot). Opening calls
-`Decrypt` with the stored blob, always passing the configured key id.
+Sealing calls
+
+```
+GenerateDataKey(KeyId = call-as ARN, NumberOfBytes = 32,
+                EncryptionContext = {"bulla:bind": <lowercase hex of the binding hash>})
+```
+
+The returned plaintext is the slot's key-wrapping key, and the `CiphertextBlob` is stored
+in the slot as its only field, `blob` (1 to 6144 bytes; about 300 bytes per slot in
+practice). Opening calls `Decrypt` with the same `KeyId`, the stored blob and the same
+encryption context. Bulla always passes `KeyId`, so KMS never picks a key from the blob.
+The plaintext must be exactly 32 bytes and the `KeyId` KMS reports must be the `call-as`
+ARN; otherwise the open fails generically.
+
+The key version Bulla reports (`Opened.keyVersion()`) is the response's `KeyMaterialId`,
+which changes when the key material is rotated. It never makes data stale on its own.
+
+### Encryption context
 
 The only encryption context Bulla sends is the per-envelope
 [binding hash](index.md#the-binding-hash):
 
 ```
-EncryptionContext = {"bulla:bind": <lowercase hex of the binding hash>}
+EncryptionContext = {"bulla:bind": <64 lowercase hex characters>}
 ```
 
-KMS therefore refuses a slot moved to another envelope, and nothing about your context
-(patient ids, record ids) ever reaches CloudTrail.
+It differs for every envelope, so KMS refuses a slot moved to another envelope, and nothing
+about your own context (patient ids, record ids) ever reaches KMS or CloudTrail: CloudTrail
+sees only an unlinkable hash. Bulla sends no other pair, and there is no setting to add one.
 
 ## Permissions
 
-Bulla needs `kms:GenerateDataKey` and `kms:Decrypt` only. It doesn't use `kms:Encrypt`;
-don't grant it. There is no `ReEncrypt` fast path either: every rewrap goes through core.
+Least privilege, on the key ARNs this service calls (its `call-as` keys):
+
+| Action | Needed for |
+|---|---|
+| `kms:GenerateDataKey` | sealing, and rewrapping onto the key |
+| `kms:Decrypt` | opening, and rewrapping off the key |
+| `kms:DescribeKey` | only if `call-as` is an alias (resolved at startup) |
+
+Bulla never uses `kms:Encrypt` or `kms:ReEncrypt*`; don't grant them. A writer-only service
+needs only `GenerateDataKey`; a read-only service only `Decrypt`.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BullaEnvelopeKeys",
+      "Effect": "Allow",
+      "Action": ["kms:GenerateDataKey", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd",
+      "Condition": {
+        "ForAllValues:StringEquals": { "kms:EncryptionContextKeys": ["bulla:bind"] },
+        "Null": { "kms:EncryptionContextKeys": "false" }
+      }
+    }
+  ]
+}
+```
+
+The `Condition` is optional hardening: it allows these calls only when the encryption
+context is Bulla's single `bulla:bind` pair. The service in us-west-2 grants the same
+actions on the us-west-2 replica ARN instead.
 
 ## Errors
 
 | AWS error | Bulla exception |
 |---|---|
-| On open: `InvalidCiphertextException`, `IncorrectKeyException`, `AccessDeniedException` (including encryption-context policy conditions) | `EnvelopeOpenException` (generic) |
-| On seal: `AccessDeniedException`, `InvalidKeyUsageException` | `KeyUnusableException` |
-| Throttling, timeouts, network errors, 5xx, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException` | `KeyServiceUnavailableException` |
+| On open: `InvalidCiphertextException`, `IncorrectKeyException`, `AccessDeniedException` (including encryption-context policy conditions), any other refusal not listed here | `EnvelopeOpenException` (generic) |
+| On seal: `AccessDeniedException`, `InvalidKeyUsageException`, any other refusal not listed here | `KeyUnusableException` |
+| Throttling (any throttling error code, HTTP 429), timeouts, network errors, credentials that could not be loaded, 5xx, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException` | `KeyServiceUnavailableException` |
 | `DisabledException`, `KMSInvalidStateException`, `NotFoundException`, `InvalidKeyUsageException` (on open) for the configured key | `KeyUnusableException` |
 
-A throttled or unavailable key on open falls through to the envelope's next usable slot.
+A throttled or unavailable key on open falls through to the envelope's next usable slot;
+if every usable slot is unavailable, the open throws `KeyServiceUnavailableException`, which
+is safe to retry. The two distinguishable exceptions name the configured key and carry the
+SDK exception as their cause; the generic one carries nothing. A `call-as` alias that can't
+be resolved at startup is a `BullaConfigurationException`.
+
+## HTTP client and TLS
+
+The default wrapper builds one `KmsClient` per Region, on first use, with the SDK's default
+credentials chain and the **URL-connection** HTTP client. The SDK's Apache and Netty
+clients are excluded from the module's dependencies: Bulla makes a few small synchronous
+calls and doesn't need them.
+
+The URL-connection client uses the JDK's TLS stack, and JDK 25 offers the hybrid
+post-quantum key exchange `X25519MLKEM768` first by default, so the connection that carries
+each key-wrapping key is post-quantum protected wherever the KMS endpoint supports it, with
+nothing to configure.
+
+To supply your own clients (other credentials, an HTTP client of your choice, VPC
+endpoints), register the wrapper explicitly:
+
+```java
+var wrapper = new AwsKmsKeyWrapper(region ->
+    KmsClient.builder().region(region).credentialsProvider(myProvider).build());
+Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
+```
 
 ## Testing
 
-The default test suite uses an in-memory fake KMS client: no containers, no network. Live
-tests against real AWS are opt-in.
+The default test suite uses an in-memory fake KMS client: no containers, no network.
+
+Live tests against real AWS are opt-in, and run with whatever credentials the SDK's default
+chain finds (`AWS_PROFILE`, environment variables, SSO, an instance role):
+
+| Variable | |
+|---|---|
+| `BULLA_AWS_LIVE` | `true` to enable the live tests |
+| `BULLA_AWS_KEY_ARN` | a symmetric key ARN; use a multi-Region primary to also test equivalents |
+| `BULLA_AWS_REPLICA_ARN` | optional: a replica of that key in another Region; without it the equivalents test is skipped |
+
+```bash
+BULLA_AWS_LIVE=true \
+BULLA_AWS_KEY_ARN=arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd \
+BULLA_AWS_REPLICA_ARN=arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd \
+./mvnw -B -pl bulla-aws-kms -am test -Dtest=AwsKmsLiveTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+The credentials need `kms:GenerateDataKey` and `kms:Decrypt` on the primary key, and
+`kms:Decrypt` on the replica. The tests check a seal/open round trip, that the replica opens
+the primary's envelopes through `equivalents`, and that `KeyMaterialId` is reported as the
+key version.
