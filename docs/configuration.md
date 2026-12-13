@@ -51,7 +51,6 @@ bulla:
     keys: [ ]
     algs: [ ]
     ciphers: [ ]
-    signers: [ ]
 ```
 
 Only `bulla.keys` is required. Everything else has a default.
@@ -111,7 +110,7 @@ to choose and rename.
     control, format (such as zero-width or bidirectional), separator, lone surrogate,
     unassigned or private-use characters, since it appears in audit records; `=` and other
     printable characters are fine. The same rule applies to `sid`, entry names and the
-    `forbid.keys` and `forbid.signers` lists (`forbid.algs` and `forbid.ciphers` entries must
+    `forbid.keys` list (`forbid.algs` and `forbid.ciphers` entries must
     have the form of an algorithm id). "Unassigned" depends on the JDK's Unicode version, so an id using a
     newly assigned character may be refused on an older JDK.
 
@@ -213,9 +212,6 @@ Refuse things outright: envelopes that use them don't open.
 `ciphers`
 :   Forbidden data ciphers. Forbidding beats allowing; forbidding an unknown id is fine.
 
-`signers`
-:   Forbidden signers, by `sid` (not entry name).
-
 Ids are case-sensitive. So that a typo can't silently forbid nothing, startup refuses an
 `algs` or `ciphers` entry that is not 1 to 64 characters of `[A-Za-z0-9._+-]` (the form of
 every algorithm id; a pasted ARN or a comma-joined list is not), a data cipher id under
@@ -224,7 +220,8 @@ that differs from a known id only in case (`aes-256-gcm`). The refusal never sho
 entry. Unknown ids are still allowed, for example to forbid an add-on before it is ever
 installed.
 
-Forbidding strands data. Retire a key through `decrypt-only` and rewrap first.
+Forbidding strands data. Retire a key through `decrypt-only` and rewrap first. To stop
+trusting a signer, remove its entry from `bulla.signers`: its envelopes no longer open.
 
 ## What you can't configure
 

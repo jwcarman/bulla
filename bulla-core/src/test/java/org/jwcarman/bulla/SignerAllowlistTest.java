@@ -96,7 +96,6 @@ class SignerAllowlistTest {
           new Reader(
               "sigAlg not the configured scheme",
               b -> b.signer(ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-44", DSA_44))),
-          new Reader("forbidden sid", b -> b.signer(writer()).forbidSid("writer-sid")),
           new Reader("forbidden signature alg", b -> b.signer(writer()).forbidAlg("ML-DSA-65")));
 
   private static final List<Route> ROUTES =

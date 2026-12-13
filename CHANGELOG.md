@@ -18,7 +18,8 @@ by the published test vectors.
   envelopes with AES-256-GCM or ChaCha20-Poly1305 data, a fresh data key per value, key
   commitment, context binding through one header MAC, up to 8 key slots per envelope, and
   one generic `EnvelopeOpenException` for every failed check. `Bulla.builder()`, `KeyConfig`,
-  `SignerConfig`, allow and forbid lists, `decrypt-only` keys and stale reporting on open.
+  `SignerConfig`, allow and forbid lists (`forbid.keys`, `forbid.algs`, `forbid.ciphers`; a
+  signer is retired by removing its entry), `decrypt-only` keys and stale reporting on open.
   `KeyConfig.local`, `KeyConfig.mlKem` and `KeyConfig.mlKemWriterOnly` build the common keys
   in one line (`withState`, `withSignatures` adjust them), and `KeyAlgs` holds the key
   algorithm ids beside `Ciphers` and `SignatureSchemes`.

@@ -188,9 +188,7 @@ class OpenOnlyTest {
     }
 
     static Stream<Named<UnaryOperator<BullaBuilder>>> everySignerForbidden() {
-      return Stream.of(
-          named("by sid", b -> b.forbidSid(WRITER_SID)),
-          named("by alg", b -> b.forbidAlg(DSA_ALG)));
+      return Stream.of(named("by alg", b -> b.forbidAlg(DSA_ALG)));
     }
 
     @ParameterizedTest

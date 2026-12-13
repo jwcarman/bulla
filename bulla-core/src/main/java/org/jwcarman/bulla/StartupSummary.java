@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.jwcarman.bulla.ConfigurationSummary.Header;
 import org.jwcarman.bulla.ConfigurationSummary.Key;
 import org.jwcarman.bulla.ConfigurationSummary.Restrictions;
@@ -105,8 +104,7 @@ final class StartupSummary {
             sorted(built.allowCiphers()),
             forbidden.kids().size(),
             sorted(forbidden.algs()),
-            sorted(forbidden.ciphers()),
-            sorted(forbidden.sids()));
+            sorted(forbidden.ciphers()));
     return new ConfigurationSummary(header, keys, signers, restrictions);
   }
 
@@ -140,14 +138,6 @@ final class StartupSummary {
     }
     list(out, "forbid.algs", restrictions.forbidAlgs());
     list(out, "forbid.ciphers", restrictions.forbidCiphers());
-    if (!restrictions.forbidSigners().isEmpty()) {
-      out.append(LINE)
-          .append("forbid.signers: ")
-          .append(
-              restrictions.forbidSigners().stream()
-                  .map(StartupSummary::quote)
-                  .collect(Collectors.joining(", ")));
-    }
     return out.toString();
   }
 

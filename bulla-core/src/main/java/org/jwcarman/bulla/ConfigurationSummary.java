@@ -107,14 +107,12 @@ public record ConfigurationSummary(
    * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
    * @param forbidAlgs the forbidden key and signature algorithm ids
    * @param forbidCiphers the forbidden data cipher ids
-   * @param forbidSigners the forbidden signer ids
    */
   public record Restrictions(
       List<String> allowCiphers,
       int forbiddenKeys,
       List<String> forbidAlgs,
-      List<String> forbidCiphers,
-      List<String> forbidSigners) {
+      List<String> forbidCiphers) {
 
     /**
      * Checks and copies the lists.
@@ -123,14 +121,12 @@ public record ConfigurationSummary(
      * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
      * @param forbidAlgs the forbidden key and signature algorithm ids
      * @param forbidCiphers the forbidden data cipher ids
-     * @param forbidSigners the forbidden signer ids
      * @throws NullPointerException naming the list that is {@code null}
      */
     public Restrictions {
       allowCiphers = List.copyOf(Objects.requireNonNull(allowCiphers, "allowCiphers"));
       forbidAlgs = List.copyOf(Objects.requireNonNull(forbidAlgs, "forbidAlgs"));
       forbidCiphers = List.copyOf(Objects.requireNonNull(forbidCiphers, "forbidCiphers"));
-      forbidSigners = List.copyOf(Objects.requireNonNull(forbidSigners, "forbidSigners"));
     }
   }
 }

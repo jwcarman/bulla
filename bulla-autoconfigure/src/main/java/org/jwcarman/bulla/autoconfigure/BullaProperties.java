@@ -425,27 +425,23 @@ public record BullaProperties(
    * @param keys Forbidden keys, by kid (not entry name).
    * @param algs Forbidden key-wrapping and signature algorithms; they share one namespace.
    * @param ciphers Forbidden data ciphers. Forbidding beats allowing.
-   * @param signers Forbidden signers, by sid (not entry name).
    */
   public record Forbid(
       @DefaultValue List<String> keys,
       @DefaultValue List<String> algs,
-      @DefaultValue List<String> ciphers,
-      @DefaultValue List<String> signers) {
+      @DefaultValue List<String> ciphers) {
 
     /** Copies the ids. */
     public Forbid {
       keys = List.copyOf(keys);
       algs = List.copyOf(algs);
       ciphers = List.copyOf(ciphers);
-      signers = List.copyOf(signers);
     }
 
     void applyTo(BullaBuilder builder) {
       keys.forEach(builder::forbidKid);
       algs.forEach(builder::forbidAlg);
       ciphers.forEach(builder::forbidCipher);
-      signers.forEach(builder::forbidSid);
     }
   }
 }

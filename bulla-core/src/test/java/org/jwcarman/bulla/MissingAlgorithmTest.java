@@ -412,7 +412,7 @@ class MissingAlgorithmTest {
     void a_forbidden_signer_is_still_checked_like_its_keys_are_decoded() {
       try (var _ = HiddenAlgorithm.hide(SIGNATURE, ML_DSA_65)) {
         assertRefused(
-            builder().key(LOCAL).signer(writer()).forbidSid(writer().sid()),
+            builder().key(LOCAL).signer(writer()).forbidAlg(ML_DSA_65),
             "signature scheme "
                 + ML_DSA_65
                 + " is unavailable: Signature "

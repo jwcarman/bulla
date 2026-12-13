@@ -86,7 +86,6 @@ public final class BullaBuilder {
   private final Set<String> forbidKids = new HashSet<>();
   private final Set<String> forbidAlgs = new HashSet<>();
   private final Set<String> forbidCiphers = new HashSet<>();
-  private final Set<String> forbidSids = new HashSet<>();
 
   BullaBuilder(System.Logger logger) {
     this.logger = Objects.requireNonNull(logger, "logger");
@@ -261,17 +260,6 @@ public final class BullaBuilder {
   }
 
   /**
-   * Refuses a signer id, whatever else is configured.
-   *
-   * @param sid the signer id
-   * @return this builder
-   */
-  public BullaBuilder forbidSid(String sid) {
-    forbidSids.add(Objects.requireNonNull(sid, "sid"));
-    return this;
-  }
-
-  /**
    * Registers a key wrapper explicitly. It settles a conflict between {@code
    * ServiceLoader}-discovered wrappers with the same algorithm id; it may not use a built-in id.
    *
@@ -326,7 +314,6 @@ public final class BullaBuilder {
       refuseSealSettings();
     }
     checkForbidden(forbidKids, "forbid.keys: a kid ");
-    checkForbidden(forbidSids, "forbid.signers: a sid ");
     checkForbiddenForm(forbidAlgs, "forbid.algs: an alg ");
     checkForbiddenForm(forbidCiphers, "forbid.ciphers: a cipher ");
     var algorithms =
@@ -336,7 +323,7 @@ public final class BullaBuilder {
     var warnings = checkKeys(algorithms);
     var trusted = checkSigners(algorithms);
     checkDeployment();
-    var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers, forbidSids);
+    var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers);
     var policy =
         openOnly
             ? openOnlyPolicy(algorithms, trusted, forbidden)
@@ -835,7 +822,7 @@ public final class BullaBuilder {
       throw new BullaConfigurationException(
           "seal.signer: signer '" + sealSigner + "' has no private-key");
     }
-    if (forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg())) {
+    if (forbidden.algs().contains(signer.alg())) {
       throw new BullaConfigurationException(
           "seal.signer: signer '" + sealSigner + "' is forbidden");
     }

@@ -567,7 +567,7 @@ class CommandsTest {
           .containsPattern("AES-256-GCM +open +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(CHACHA + " +seal +0")
           .containsPattern("ML-DSA-87 +verify +0 +post-quantum: NIST category 5")
-          .contains("forbidden: algorithms none; ciphers none; signers none")
+          .contains("forbidden: algorithms none; ciphers none")
           .doesNotContain("classical")
           .doesNotContain("no readable header");
     }

@@ -144,9 +144,7 @@ final class InventoryCommands {
         "  forbidden: algorithms "
             + list(restrictions.forbidAlgs())
             + "; ciphers "
-            + list(restrictions.forbidCiphers())
-            + "; signers "
-            + list(restrictions.forbidSigners()));
+            + list(restrictions.forbidCiphers()));
     out.println(
         "  "
             + AlgorithmFacts.HKDF_SHA256

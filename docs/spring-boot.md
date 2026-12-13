@@ -146,8 +146,8 @@ lists every rule.
 - An add-on data cipher (from a module on the classpath) is used only once `allow.ciphers`
   or `seal.cipher` names it. Allowing an id that no module provides fails startup.
 - `forbid` refuses things outright: envelopes that use them don't open. Keys are
-  forbidden by `kid` and signers by `sid`, never by entry name. Forbidding strands data, so
-  retire a key through `state: decrypt-only` and a rewrap first.
+  forbidden by `kid`, never by entry name. Forbidding strands data, so retire a key through
+  `state: decrypt-only` and a rewrap first. To stop trusting a signer, remove its entry.
 
 [Configuration](configuration.md) describes every setting.
 
@@ -341,8 +341,7 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
     "allowCiphers": [],
     "forbiddenKeys": 0,
     "forbidAlgs": [],
-    "forbidCiphers": [],
-    "forbidSigners": []
+    "forbidCiphers": []
   }
 }
 ```

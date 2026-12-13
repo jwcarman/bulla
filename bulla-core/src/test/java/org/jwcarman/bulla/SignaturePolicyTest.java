@@ -132,9 +132,6 @@ class SignaturePolicyTest {
                           ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER))
                       .build()),
           named(
-              "the sid is forbidden",
-              () -> builder().key(A).signer(writer()).forbidSid("writer-sid").build()),
-          named(
               "the signature alg is forbidden",
               () -> builder().key(A).signer(writer()).forbidAlg("ML-DSA-65").build()),
           named(

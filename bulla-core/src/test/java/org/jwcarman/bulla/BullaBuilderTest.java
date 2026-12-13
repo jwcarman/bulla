@@ -290,15 +290,6 @@ class BullaBuilderTest {
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("scheme");
     }
-
-    @Test
-    void a_null_forbidden_sid_is_refused() {
-      var builder = Bulla.builder();
-
-      assertThatThrownBy(() -> builder.forbidSid(null))
-          .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("sid");
-    }
   }
 
   @Nested
@@ -853,19 +844,6 @@ class BullaBuilderTest {
               .sealSigner("reader");
 
       assertRefused(builder, "seal.signer", "'reader'", "no private-key");
-    }
-
-    @Test
-    void a_seal_signer_with_a_forbidden_sid_is_refused() {
-      var builder =
-          Bulla.builder()
-              .deployment("prod")
-              .key(local("a"))
-              .signer(api())
-              .sealSigner("api")
-              .forbidSid("api-sid");
-
-      assertRefused(builder, "seal.signer", "'api'", "forbidden");
     }
 
     @Test
@@ -1469,17 +1447,9 @@ class BullaBuilderTest {
       assertRefusedExactly(builder, "forbid.keys: a kid " + NOT_ALLOWED);
     }
 
-    @ParameterizedTest(name = "a forbidden sid with a {0} is refused")
-    @MethodSource("unsafeCharacters")
-    void a_forbidden_sid_with_an_unsafe_character_is_refused(String label, String bad) {
-      var builder = Bulla.builder().key(local("a")).forbidSid("old" + bad + "sid");
-
-      assertRefusedExactly(builder, "forbid.signers: a sid " + NOT_ALLOWED);
-    }
-
     @Test
     void forbidding_unknown_printable_ids_is_accepted() {
-      var builder = Bulla.builder().key(local("a")).forbidKid("gone=kid").forbidSid("gone=sid");
+      var builder = Bulla.builder().key(local("a")).forbidKid("gone=kid");
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }

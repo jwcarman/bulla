@@ -62,13 +62,16 @@ final class Vectors {
             .sealCipher(v.get("enc"))
             .frameSize(Integer.parseInt(v.get("frame-size")));
     keys(v).forEach(builder::key);
-    signers(v).forEach(builder::signer);
+    // A vector's forbidden signer (forbid.sids) is one this reader does not configure.
+    var forbiddenSids = v.list("forbid.sids");
+    signers(v).stream()
+        .filter(signer -> !forbiddenSids.contains(signer.sid()))
+        .forEach(builder::signer);
     builder.sealKeys(v.list("seal.keys").toArray(String[]::new));
     v.optional("seal.signer").ifPresent(builder::sealSigner);
     v.list("forbid.kids").forEach(builder::forbidKid);
     v.list("forbid.algs").forEach(builder::forbidAlg);
     v.list("forbid.ciphers").forEach(builder::forbidCipher);
-    v.list("forbid.sids").forEach(builder::forbidSid);
     return builder.build();
   }
 

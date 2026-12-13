@@ -278,7 +278,7 @@ Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, h
 commitment, every frame) except signature policy, which is the thing being replaced. What
 happens to the old signature depends on who signed it:
 
-- **A signer configured here and not forbidden** (nor its algorithm): the signature is
+- **A signer configured here whose algorithm is not forbidden:** the signature is
   verified over the body as it stands before it is replaced. A body that fails, such as one a
   reader re-bodied under a trusted writer's header, or a header whose algorithm or signature
   length isn't that signer's configured scheme, is refused with the generic
@@ -319,8 +319,8 @@ Route the `org.jwcarman.bulla.audit` logger to durable storage: Bulla can only c
 [The audit logger](spring-boot.md#the-audit-logger) for the level setting and a Logback
 appender.
 
-**Signer compromise:** forbid the signer (its envelopes stop opening), then attest the
-envelopes whose provenance you can re-establish. Because a forbidden signer's signature is
+**Signer compromise:** remove the signer (its envelopes stop opening), then attest the
+envelopes whose provenance you can re-establish. Because an unknown signer's signature is
 dropped unread, this is exactly the case where attest vouches for the body unchecked.
 
 ## Moving unsigned data onto a key that requires signatures

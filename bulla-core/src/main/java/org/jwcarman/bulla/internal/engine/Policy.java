@@ -199,9 +199,9 @@ public final class Policy {
     return signers.stream().anyMatch(signer -> !signerForbidden(signer));
   }
 
-  /** Returns whether a signer is refused: by its signer id or by its algorithm. */
+  /** Returns whether a signer is refused by its algorithm. */
   private boolean signerForbidden(TrustedSigner signer) {
-    return forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg());
+    return forbidden.algs().contains(signer.alg());
   }
 
   private boolean selectedBy(KeyConfig key, String kid) {

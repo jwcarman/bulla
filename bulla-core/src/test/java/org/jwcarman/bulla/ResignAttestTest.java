@@ -305,22 +305,6 @@ class ResignAttestTest {
     }
 
     @Test
-    void resign_refuses_forbidden_signer() {
-      var bulla =
-          builder()
-              .key(A)
-              .key(B)
-              .sealKeys("a", "b")
-              .signer(writer())
-              .signer(OTHER)
-              .sealSigner("other")
-              .forbidSid("writer-sid")
-              .build();
-
-      assertGeneric(() -> bulla.resign(envelope, CTX));
-    }
-
-    @Test
     void resign_refuses_an_unknown_signer() {
       var bulla =
           builder().key(A).key(B).sealKeys("a", "b").signer(OTHER).sealSigner("other").build();
@@ -425,18 +409,10 @@ class ResignAttestTest {
     }
 
     @Test
-    void attest_replaces_a_forbidden_signer() {
+    void attest_replaces_a_removed_signer() {
       byte[] signed = signedBy(writer(), "writer").seal(PLAINTEXT, CTX);
       var bulla =
-          builder()
-              .key(A)
-              .key(B)
-              .sealKeys("a", "b")
-              .signer(writer())
-              .signer(OTHER)
-              .sealSigner("other")
-              .forbidSid("writer-sid")
-              .build();
+          builder().key(A).key(B).sealKeys("a", "b").signer(OTHER).sealSigner("other").build();
       assertOpenFails(bulla, signed, CTX);
 
       byte[] attested = bulla.attest(signed, CTX, REASON);
@@ -647,16 +623,6 @@ class ResignAttestTest {
             .signer(OTHER)
             .sealSigner("other")
             .build();
-    private final Bulla forbidding =
-        builder()
-            .key(A)
-            .key(KEM)
-            .sealKeys("a")
-            .signer(writer())
-            .signer(OTHER)
-            .sealSigner("other")
-            .forbidSid("writer-sid")
-            .build();
     private final Bulla forgetting =
         builder().key(A).key(KEM).sealKeys("a").signer(OTHER).sealSigner("other").build();
 
@@ -704,17 +670,6 @@ class ResignAttestTest {
       byte[] attested = forgetting.attest(forged, CTX, REASON);
 
       Opened opened = forgetting.open(attested, CTX);
-      assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
-    }
-
-    @Test
-    void a_forbidden_signers_envelope_is_attested_unchecked() {
-      assertOpenFails(forbidding, envelope, CTX);
-
-      byte[] attested = forbidding.attest(forged, CTX, REASON);
-
-      Opened opened = forbidding.open(attested, CTX);
       assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
     }

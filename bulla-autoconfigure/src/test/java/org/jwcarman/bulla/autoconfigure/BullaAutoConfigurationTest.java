@@ -221,7 +221,7 @@ class BullaAutoConfigurationTest {
                       signer,
                       "bulla.deployment=prod",
                       "bulla.seal.signer=api",
-                      "bulla.forbid.signers=api-2026")),
+                      "bulla.forbid.algs=ML-DSA-65")),
               "seal.signer: signer 'api' is forbidden"),
           Arguments.of(
               localKey(
@@ -833,7 +833,7 @@ class BullaAutoConfigurationTest {
             .contains(
                 "\"bulla.seal.cipher\"",
                 "\"bulla.allow.ciphers\"",
-                "\"bulla.forbid.signers\"",
+                "\"bulla.forbid.algs\"",
                 "\"bulla.keys\"",
                 "\"bulla.signers\"",
                 "\"bulla.deployment\"",

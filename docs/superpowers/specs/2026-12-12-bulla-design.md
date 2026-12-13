@@ -856,7 +856,7 @@ the rest (local and KMS).
   envelope does the same. It is for **planned**
   signer or `sigAlg` rotation. It cannot recover from a compromised signer (it would
   re-sign the attacker's forgeries too).
-- Signer compromise: forbid the signer (its envelopes stop opening), then `attest` the
+- Signer compromise: remove the signer (its envelopes stop opening), then `attest` the
   envelopes whose provenance is re-established out of band.
 - `attest(env, ctx, reason)` signs a previously unsigned (or retired-signer) envelope. It
   asserts provenance established out of band. It runs an **attest-open**: every check of a
