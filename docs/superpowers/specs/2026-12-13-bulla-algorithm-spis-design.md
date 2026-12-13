@@ -73,6 +73,7 @@ input and are open to James's correction.
 ```java
 public interface DataCipher {
   String id();                 // header `enc`; see §7 for id rules
+  DataHash hash();             // the data layer's hash H: SHA_256 or SHA_384
   int keyLength();             // bytes; 32..64
   int nonceLength();           // bytes; 12..32
   int tagLength();             // bytes; 16..32
@@ -282,9 +283,9 @@ default String describe(KeyRef key) { return "kid " + key.kid(); } // startup su
   |---|---|---|
   | cipher | `AES-256-GCM-SHA256` | built-in (12-byte nonce, 16-byte tag) |
   | cipher | `ChaCha20-Poly1305-SHA256` | built-in (12, 16) |
-  | cipher | `AES-256-GCM-SIV` | RFC 8452 (12, 16) |
-  | cipher | `XChaCha20-Poly1305` | draft-irtf-cfrg-xchacha (24, 16) |
-  | cipher | `AEGIS-256` | RFC/draft AEGIS-256 with a 32-byte tag (32, 32) |
+  | cipher | `AES-256-GCM-SIV-SHA256` | RFC 8452 (12, 16) |
+  | cipher | `XChaCha20-Poly1305-SHA256` | draft-irtf-cfrg-xchacha (24, 16) |
+  | cipher | `AEGIS-256-SHA256` | RFC/draft AEGIS-256 with a 32-byte tag (32, 32) |
   | signature | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | built-in, FIPS 204, pure, empty context |
   | signature | `SLH-DSA-SHA2-128s` … `SLH-DSA-SHAKE-256f` (12 ids) | FIPS 205, pure, empty context |
   | signature | `FN-DSA-512`, `FN-DSA-1024` | reserved for final FIPS 206 only; pre-standard Falcon must use another id |

@@ -110,7 +110,7 @@ vector; for opening, ignore them.
 2. Configure the keys `key.N.*`, the trusted signers `signer.N.*`, the deployment and any
    `forbid.*` lists.
 3. Open with `context` as `ctxBytes`, following the open order of §6.4: parse with limits,
-   allowlist, select a slot, recover the KWK, unwrap the DEK, verify the header MAC, check
+   allowlist, check that `commit` and `hdrMac` are as long as the cipher's hash, select a slot, recover the KWK, unwrap the DEK, verify the header MAC, check
    `commit`, refuse an unsigned envelope under a key that requires signatures, then the frames
    (the body minus the last `encSigLength` bytes when signed), then decrypt the trailer, check
    its padding and verify the signature over `sigInput`, which ends with the hash of every
@@ -240,7 +240,7 @@ assert it, because the stage is not observable through the API.
 | Value | Stage (§6.4 open order) |
 |---|---|
 | `container` | Container or text-form decoding (§6.1): magic, versions, forms, strict text form. |
-| `parse` | The header grammar and its limits (§6.2). |
+| `parse` | The header grammar and its limits (§6.2), and `commit` and `hdrMac` lengths against the data cipher's hash, after the cipher allowlist. |
 | `policy` | Configuration, at two points in the open order. First, the allowlist before any backend call (invariant 6): unconfigured or forbidden keys and ciphers, and a signer that is not configured, is forbidden, or whose configured scheme is not the header's `sigAlg` or does not give its `encSigLength`. Second, signature policy right after `commit`: an unsigned envelope under a key that requires signatures. |
 | `fields` | The key algorithm's exact field set and lengths (§7.3), before any backend call. |
 | `slot-unwrap` | The slot AEAD that unwraps the DEK. |

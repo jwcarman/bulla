@@ -13,7 +13,7 @@ bulla:
       secret: ${BULLA_LOCAL_KEY_2025}
       state: decrypt-only               # opens last year's data, never seals
   allow:
-    ciphers: [ AES-256-GCM-SIV ]        # an add-on cipher from a module on the classpath
+    ciphers: [ AES-256-GCM-SIV-SHA256 ] # an add-on cipher from a module on the classpath
   forbid:
     keys: [ leaked-2024 ]               # by kid
     algs: [ ML-KEM-1024-SHA256 ]        # key and signature algorithms share one namespace

@@ -102,12 +102,12 @@ class DocsExamplesTest {
     }
   }
 
-  /** Stands in for an add-on cipher module that provides {@code AES-256-GCM-SIV}. */
+  /** Stands in for an add-on cipher module that provides {@code AES-256-GCM-SIV-SHA256}. */
   @Configuration(proxyBeanMethods = false)
   static class AddOnCipher {
     @Bean
     DataCipher gcmSiv() {
-      return new StandInCipher("AES-256-GCM-SIV");
+      return new StandInCipher("AES-256-GCM-SIV-SHA256");
     }
   }
 
@@ -380,7 +380,7 @@ class DocsExamplesTest {
       assertThat(failure)
           .rootCause()
           .isInstanceOf(BullaConfigurationException.class)
-          .hasMessage("allow.ciphers: cipher AES-256-GCM-SIV is unknown");
+          .hasMessage("allow.ciphers: cipher AES-256-GCM-SIV-SHA256 is unknown");
     }
   }
 

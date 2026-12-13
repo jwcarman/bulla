@@ -66,9 +66,10 @@ envelope.
 own exception as its cause; what that says is up to the key service.
 
 **Each algorithm id names its whole suite.** A slot's algorithm id names the key layer's
-suite, its KDF and hash included; the data cipher id names the data layer's, including the
-hash used for every derivation from the data key, the header MAC and the signature's body
-hash (SHA-256 for every built-in). Only the framing and the labels are fixed per format
+suite, its KDF and hash included; the data cipher id names the data layer's, whose cipher
+declares the hash used for every derivation from the data key, the header MAC and the
+signature's body hash (SHA-256 for every built-in). The header's `commit` and `hdrMac` must
+be exactly that hash's length, or the envelope does not open. Only the framing and the labels are fixed per format
 version. Configuration chooses only ids (the data cipher, each key's algorithm, each
 signer's scheme), never a hash or KDF on its own, so a stronger suite is a new id, not a new
 format version.

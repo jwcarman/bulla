@@ -36,7 +36,7 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (approved).
 
 - [ ] `bulla-bouncycastle` module on BC's lightweight API, with no `Security.addProvider` call. Design §1
-- [ ] Ciphers AES-256-GCM-SIV, XChaCha20-Poly1305 and AEGIS-256 in `bulla-bouncycastle`. Design §1
+- [ ] Ciphers AES-256-GCM-SIV-SHA256, XChaCha20-Poly1305-SHA256 and AEGIS-256-SHA256 in `bulla-bouncycastle`. Design §1
 - [ ] SLH-DSA signatures, all 12 parameter sets, in `bulla-bouncycastle`. Design §1
 - [ ] Official-vector tests per algorithm, plus a golden-output test for Bouncy Castle upgrades. Design §1
 - [ ] X-Wing key wrapper on BC's X-Wing, with its id pinned to the draft revision BC matches (e.g. `X-WING-DRAFT-11`). Design §2

@@ -24,12 +24,12 @@ releases until 1.0. The design and the code have not been independently audited.
   `KeyConfig.local`, `KeyConfig.mlKem` and `KeyConfig.mlKemWriterOnly` build the common keys
   in one line (`withState`, `withSignatures` adjust them), and `KeyAlgs` holds the key
   algorithm ids beside `Ciphers` and `SignatureSchemes`.
-- **Suites named by id:** each layer's algorithm id names its whole suite. A data cipher id
-  also names the data layer's hash, used for every derivation from the data key, the header
-  MAC and the signature's body hash, and sets the length of the header's `commit` and
-  `hdrMac`: an id ending in `-SHA384` is a SHA-384 suite (48-byte fields), any other a
-  SHA-256 suite (32-byte fields). The built-in ids say so: `AES-256-GCM-SHA256` and
-  `ChaCha20-Poly1305-SHA256`. SHA-384 suites, which CNSA 2.0 needs, are planned for 0.2.0
+- **Suites named by id:** each layer's algorithm id names its whole suite. A data cipher
+  declares the data layer's hash (`DataCipher.hash()`, a `DataHash`), used for every
+  derivation from the data key, the header MAC and the signature's body hash; it sets the
+  length of the header's `commit` and `hdrMac` (32 bytes for SHA-256, 48 for SHA-384), and an
+  envelope whose fields are any other length does not open. The ids say so by convention:
+  `AES-256-GCM-SHA256` and `ChaCha20-Poly1305-SHA256`. SHA-384 suites, which CNSA 2.0 needs, are planned for 0.2.0
   and need no new format version.
 - **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024 (`ML-KEM-768-SHA256`,
   `ML-KEM-1024-SHA256`, named for the HKDF-SHA256 that derives the key-wrapping key),
@@ -151,6 +151,10 @@ releases until 1.0. The design and the code have not been independently audited.
 
 ### Changed
 
+- **Format change before the freeze: `commit` and `hdrMac` are length-prefixed** (`bytes8`,
+  one length byte), so the header parses without knowing the suite. The prefix is part of the
+  data section, and so of the slot ids, `dataAAD` and the signature input. Every vector is
+  regenerated.
 - **Format change before the freeze (`headerVersion` 1 / `dataVersion` 1, redefined): the
   writer signature now covers the body.** It used to cover the header's data section and the
   context but not the frames, so anyone who could open an envelope (every reader, and every

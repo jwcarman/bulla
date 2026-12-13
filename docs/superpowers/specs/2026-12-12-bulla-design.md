@@ -189,8 +189,8 @@ Invariants (enforced by the API, tested):
    and key-layer changes bump `headerVersion` and never require re-encryption.
 9. **Each layer's algorithm id names its whole suite.** A slot's `alg` names the key
    layer's suite, its KDF and hash included (§7.3); the data cipher id `enc` names the data
-   layer's, including the hash H used for every derivation from the DEK, the header MAC and
-   the body hash (§6.4, §6.6). Only the framing and the labels are fixed per format version,
+   layer's, whose cipher declares the hash H used for every derivation from the DEK, the
+   header MAC and the body hash (§6.4, §6.6). Only the framing and the labels are fixed per format version,
    so a stronger suite (say SHA-384, for CNSA 2.0) is a new id, not a new format version.
 
 ## 6. Byte format (normative)
@@ -302,8 +302,8 @@ header MAC
   `encSigLength` ≤ 65535, the `u16` maximum, so a scheme's `maxSignatureLength` is at most
   65517 bytes (2 + 65517 + 16 = 65535; room for SLH-DSA, whose largest signature is 49,856
   bytes; JDK 25 does not yet provide it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
-  `sigAlg` parses, and is refused (generically) by policy on open. `enc` is read before
-  `commit` and `hdrMac` are length-prefixed, so the parser needs no knowledge of the suite;
+  `sigAlg` parses, and is refused (generically) by policy on open. `commit` and
+  `hdrMac` are length-prefixed, so the parser needs no knowledge of the suite;
   on open, before any slot is tried, both must be exactly |H| bytes long for the data
   cipher's declared hash, or the open fails generically.
 - Decoders refuse invalid UTF-8, and non-ASCII bytes in identifiers (`enc`, `alg`, field
@@ -389,7 +389,7 @@ including) the `bytes8(hdrMac)` field, its length byte excluded, exactly as stor
   so under `optional` the application must check `Opened.writer()`), and re-context, `resign` and `attest` only recompute the MAC (and the signature, with the
   frames kept byte for byte): no backend wraps, and every slot, including ones for keys this
   service can't reach, is preserved.
-- Open order: parse with limits → allowlist → select a slot → `recoverKwk` → unwrap the DEK
+- Open order: parse with limits → allowlist → `commit` and `hdrMac` are |H| bytes → select a slot → `recoverKwk` → unwrap the DEK
   (slot AEAD) → verify `hdrMac` with the caller's context → check `commit` → frames, each
   verified and fed into `bodyHash` → at the end of the body, decrypt the trailer `encSig`,
   check its padding, verify the signature over `sigInput`, and apply signature policy.
@@ -454,9 +454,9 @@ An add-on may not use a built-in id. Reserved:
 |---|---|---|
 | cipher | `AES-256-GCM-SHA256` | built-in, default (12-byte nonce, 16-byte tag) |
 | cipher | `ChaCha20-Poly1305-SHA256` | built-in (12, 16). The key layer's wrap is AES-256-GCM regardless. |
-| cipher | `AES-256-GCM-SIV` | RFC 8452 (12, 16) |
-| cipher | `XChaCha20-Poly1305` | draft-irtf-cfrg-xchacha (24, 16) |
-| cipher | `AEGIS-256` | AEGIS-256 with a 32-byte tag (32, 32) |
+| cipher | `AES-256-GCM-SIV-SHA256` | RFC 8452 (12, 16) |
+| cipher | `XChaCha20-Poly1305-SHA256` | draft-irtf-cfrg-xchacha (24, 16) |
+| cipher | `AEGIS-256-SHA256` | AEGIS-256 with a 32-byte tag (32, 32) |
 | signature | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | built-in, FIPS 204, pure, empty context |
 | signature | `SLH-DSA-SHA2-128s` … `SLH-DSA-SHAKE-256f` (12 ids) | FIPS 205, pure, empty context |
 | signature | `FN-DSA-512`, `FN-DSA-1024` | reserved for final FIPS 206 only; pre-standard Falcon must use another id |
