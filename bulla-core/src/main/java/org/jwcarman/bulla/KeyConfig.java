@@ -49,6 +49,10 @@ public record KeyConfig(
     List<String> equivalents,
     KeySettings settings) {
 
+  private static final String SECRET = "secret";
+  private static final String PUBLIC_KEY = "public-key";
+  private static final String PRIVATE_KEY = "private-key";
+
   /** Rejects nulls and copies the equivalents. */
   public KeyConfig {
     Objects.requireNonNull(name, "name");
@@ -71,7 +75,7 @@ public record KeyConfig(
    */
   public static KeyConfig local(String name, String kid, String secret) {
     return active(
-        name, KeyAlgs.LOCAL_HKDF_SHA256, kid, Map.of("secret", required(name, "secret", secret)));
+        name, KeyAlgs.LOCAL_HKDF_SHA256, kid, Map.of(SECRET, required(name, SECRET, secret)));
   }
 
   /**
@@ -93,10 +97,10 @@ public record KeyConfig(
         alg,
         kid,
         Map.of(
-            "public-key",
-            required(name, "public-key", publicKey),
-            "private-key",
-            required(name, "private-key", privateKey)));
+            PUBLIC_KEY,
+            required(name, PUBLIC_KEY, publicKey),
+            PRIVATE_KEY,
+            required(name, PRIVATE_KEY, privateKey)));
   }
 
   /**
@@ -111,7 +115,7 @@ public record KeyConfig(
    * @throws BullaConfigurationException if {@code publicKey} is null, naming the entry
    */
   public static KeyConfig mlKemWriterOnly(String name, String alg, String kid, String publicKey) {
-    return active(name, alg, kid, Map.of("public-key", required(name, "public-key", publicKey)));
+    return active(name, alg, kid, Map.of(PUBLIC_KEY, required(name, PUBLIC_KEY, publicKey)));
   }
 
   /**

@@ -17,6 +17,7 @@ package org.jwcarman.bulla;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -42,17 +43,17 @@ class ReadmeExampleTest {
   private static final String END = "// README quick start: end";
   private static final String INDENT = "    ";
 
-  private static byte[] quickStart(String masterKey, String patientId, byte[] record) {
+  private static void quickStart(String masterKey, String patientId, byte[] patientRecord) {
     // README quick start: begin
     // "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
     // envelope, so it never changes.
     Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
     Context ctx = Context.of("table", "patients", "id", patientId);
-    byte[] envelope = bulla.seal(record, ctx);
+    byte[] envelope = bulla.seal(patientRecord, ctx);
     byte[] opened = bulla.open(envelope, ctx).bytes();
     // README quick start: end
-    return opened;
+    assertThat(opened).isEqualTo(patientRecord);
   }
 
   /** The snippet as the README shows it: the marked lines, without the method's indentation. */
@@ -73,9 +74,10 @@ class ReadmeExampleTest {
 
     @Test
     void seals_and_opens_a_record() {
-      byte[] record = "a patient record".getBytes(UTF_8);
+      byte[] patientRecord = "a patient record".getBytes(UTF_8);
 
-      assertThat(quickStart(ConfigFixtures.secret(), "patient-42", record)).isEqualTo(record);
+      assertThatCode(() -> quickStart(ConfigFixtures.secret(), "patient-42", patientRecord))
+          .doesNotThrowAnyException();
     }
   }
 

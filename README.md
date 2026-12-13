@@ -129,7 +129,7 @@ store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`):
 Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
 Context ctx = Context.of("table", "patients", "id", patientId);
-byte[] envelope = bulla.seal(record, ctx);
+byte[] envelope = bulla.seal(patientRecord, ctx);
 byte[] opened = bulla.open(envelope, ctx).bytes();
 ```
 
