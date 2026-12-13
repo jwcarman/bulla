@@ -7,8 +7,8 @@ Two small Spring Boot applications that share one store of sealed submissions:
   holds no key that opens anything, not even what it wrote a second ago.
 - **The reader** holds the ML-KEM-768 private key and only the **public** key of the intake's
   signer. It runs [open-only](../../docs/configuration.md#open-only-services) with
-  `signatures: required`, so it opens only envelopes the intake signed, and can neither seal
-  nor sign.
+  `signatures: required`, so it opens only content the intake signed, unchanged, and can
+  neither seal nor sign.
 
 Each application loads its keys from its own secret in OpenBao KV, through Spring Cloud Vault,
 with its own token. The intake's token can't read the reader's secret, so the intake can't get
@@ -45,7 +45,8 @@ from a forger's, and anyone who can write to the store can plant data.
 So the intake signs every envelope with ML-DSA-65 (FIPS 204), and the reader trusts exactly
 one signer, the intake's `sid` with its public key, and requires a signature on every
 envelope sealed to its ML-KEM key. Bulla refuses an unsigned envelope, an envelope signed by
-any other signer, and an envelope signed under the intake's `sid` with a different key. That
+any other signer, an envelope signed under the intake's `sid` with a different key, and a
+signed envelope whose body was changed: the signature covers every encrypted byte. That
 is why Bulla makes `signatures: required` the default for ML-KEM keys; `reader.yml` writes it
 out anyway. Each submission is also bound to its own id (`Context.of("submission", id)`), so
 an envelope copied onto another id doesn't open either.
@@ -167,7 +168,7 @@ The store holds the envelope in Bulla's text form, one file per submission:
 
 ```bash
 cut -c1-40 examples/pq-intake/target/submissions/1.bulla
-# bulla1.iUJVTAEAAAASJgELQUVTLTI1Ni1HQ00AA
+# bulla1.iUJVTAEAAAAFKQELQUVTLTI1Ni1HQ00AA
 ```
 
 Most of its 6 KB is post-quantum: the ML-KEM-768 encapsulation and the ML-DSA-65 signature.

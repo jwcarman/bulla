@@ -57,7 +57,7 @@ two Spring Boot applications that share a store of sealed submissions:
   into it exposes nothing already stored, not even what it wrote.
 - **The reader** holds the ML-KEM-768 private key and only the intake signer's public key. It
   runs [open-only](configuration.md#open-only-services) with `signatures: required`, so it
-  opens only what the intake signed and can neither seal nor sign. It refuses an unsigned
+  opens only content the intake signed, unchanged, and can neither seal nor sign. It refuses an unsigned
   envelope sealed with the public key, which anyone could make, an envelope from any other
   signer, and an envelope copied onto another record.
 

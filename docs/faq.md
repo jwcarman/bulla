@@ -50,7 +50,8 @@ Moving existing data onto ML-KEM is a rewrap (or, for unsigned data, a
 ## Why do ML-KEM keys require signatures?
 
 Anyone with the public key can seal an envelope that opens as genuine. A
-[writer signature](concepts/signatures.md) proves which trusted writer sealed it.
+[writer signature](concepts/signatures.md) proves that a trusted writer sealed it, header and
+body: a public-key holder can't make one, and a reader can't change what was signed.
 
 ## Can I add my own cipher?
 

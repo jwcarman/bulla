@@ -32,6 +32,10 @@ and a last-frame flag are part of each nonce, so reordering, dropping, duplicati
 truncating frames is detected. A *key commitment* binds the body to exactly one data key,
 which defeats "invisible salamander" attacks on non-committing AEADs.
 
+A signed envelope ends with its [writer signature](signatures.md), encrypted, right after the
+final frame. It covers every frame, so the writer signs while it streams and a reader checks
+it after the last frame.
+
 ## Forms
 
 | Form | Use |
@@ -58,7 +62,8 @@ The header grows with the number of slots. Approximate key-layer size per slot:
 | AWS KMS | ~300 B |
 | ML-KEM-768 | ~1.2 KB |
 
-Each 64 KiB frame adds a 16-byte tag.
+Each 64 KiB frame adds a 16-byte tag. A signature adds its scheme's maximum length plus 18
+bytes after the frames: 3,327 bytes for ML-DSA-65.
 
 ## The format is permanent
 

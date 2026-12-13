@@ -74,14 +74,18 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
 
 `sealing` makes every key service call before it returns, and writes nothing to the target
 until the first frame is sealed. Its envelope is the same as `seal` would produce for the same
-bytes. `opening` authenticates the header (context, key commitment and signature policy)
-before it returns, so no byte is released from an unauthentic envelope; after that, each
-frame is released once it authenticates.
+bytes, apart from the random values; a writer signature is made on `close()`, after the final
+frame, and written after it. `opening` authenticates the header (context, key commitment and
+the signer allowlist, and refuses an unsigned envelope a key requires to be signed) before it
+returns, so no byte is released from an envelope whose header is unauthentic; after that, each
+frame is released once it authenticates. The final frame, and the end of the stream, are
+released only after the writer signature over the whole body verifies.
 
 !!! warning "Streaming caveat"
-    `opening()` releases plaintext frame by frame, and truncation is only detected at the
-    end of the stream: a stream cut at a frame boundary, or with bytes after the last frame,
-    fails only on the read that reaches the end. Don't act on partial output. `openVerified`
+    `opening()` releases plaintext frame by frame, and truncation, and the writer signature,
+    are only checked at the end of the stream: a stream cut at a frame boundary, with bytes
+    after the last frame, or with a body the signature does not cover, fails only on the read
+    that reaches the end. Don't act on partial output. `openVerified`
     buffers, verifies and then returns: it is the default for anything that fits in memory.
 
 `openVerified` stops reading as soon as the envelope is certainly larger than `maxBytes` and
@@ -147,15 +151,17 @@ byte[] header3 = bulla.rewrapHeader(header, bodyIn, ctx, Set.of(Verify.BODY));
 ```
 
 Rewrap authenticates the whole header first (it unwraps the data key, verifies the header
-MAC under the given context, checks the key commitment and verifies any signature against
-signature policy), before any key service is asked for a new key. It doesn't read the body,
-so a detached multi-gigabyte body is never read to change keys; the body is still checked on
-every open. With `Verify.BODY` every frame is authenticated too, for migrations that want
-proof before retiring a key. `rewrapHeader` then streams the body frame by frame and never
+MAC under the given context, checks the key commitment and checks any signer against the
+allowlist and signature policy), before any key service is asked for a new key. It doesn't
+read the body, so a detached multi-gigabyte body is never read to change keys, and it can't
+verify the signature, which covers the body; the body and the signature are still checked on
+every open. With `Verify.BODY` every frame and the signature are verified too, for
+migrations that want proof before retiring a key. `rewrapHeader` then streams the body frame by frame and never
 buffers it; it reads the stream you pass to the end but never closes it.
 
 Rewrap keeps an existing signature, which stays valid because the signature covers the data
-section and the context, not the slots. Rewrapping an **unsigned** envelope onto a key that
+section, the context and the body, not the slots; the body and the signature after it are
+carried over unchanged. Rewrapping an **unsigned** envelope onto a key that
 requires signatures is refused with `IllegalStateException`: it would be unopenable, and
 signing it automatically would launder it. Use [`attest`](#attest) or [`migrate`](#migrate).
 A rewrap whose result would have more than 8 slots is refused the same way; drop the
@@ -165,18 +171,20 @@ foreign slots with `Slots.DROP_FOREIGN`.
 
 `recontext(env, oldCtx, newCtx)` changes the [context](concepts/context.md) an envelope is bound
 to: for example after a record's id changes. It authenticates the header under `oldCtx`
-exactly as an open would (without reading the body), keeps every slot, the data key, the
-data section and the body byte for byte, and recomputes the header MAC under `newCtx`. No
-key service is called. Afterwards the envelope opens only under `newCtx`.
+exactly as an open would, keeps every slot, the data key, the data section and the frames
+byte for byte, and recomputes the header MAC under `newCtx`. No key service is called.
+Afterwards the envelope opens only under `newCtx`.
 
 ```java
 byte[] moved = bulla.recontext(env, oldCtx, newCtx);
 ```
 
-A signed envelope is re-signed over the new context, because the context is signed: the
-current `seal.signer` signs it with a fresh salt, so the new signature names the service
-doing the re-context. Without a `seal.signer`, re-contexting a signed envelope is refused
-with `IllegalStateException`. An unsigned envelope stays unsigned.
+A signed envelope is re-signed over the new context, because the context is signed: Bulla
+reads the body and verifies the existing signature over it (a changed body fails with the
+generic `EnvelopeOpenException`), then the current `seal.signer` signs the same frames with a
+fresh salt, so the new signature names the service doing the re-context. Without a
+`seal.signer`, re-contexting a signed envelope is refused with `IllegalStateException`,
+before the body is read. An unsigned envelope stays unsigned, and its body is not read.
 
 ## Reencrypt
 
@@ -215,13 +223,14 @@ byte[] signed = bulla.resign(env, ctx);
 
 Resign authenticates the header first exactly as an open would: it unwraps the data key,
 verifies the header MAC under the given context, checks the key commitment and verifies the
-existing signature, which must come from a trusted, non-forbidden signer. Anything else
-(an untrusted, forbidden or invalid signature, a wrong context, a tampered header) fails
-with the generic `EnvelopeOpenException`. It doesn't read the body.
+existing signature, which must come from a trusted, non-forbidden signer. It then reads the
+body and verifies the existing signature over it. Anything else (an untrusted, forbidden or
+invalid signature, a changed body, a wrong context, a tampered header) fails with the
+generic `EnvelopeOpenException`.
 
-Only the signature and the header MAC change. Every slot, the data section and the body are
-kept byte for byte, and no key service is called. The new signature covers the same data
-and context, under a fresh salt, and names the current signer.
+Only the signature and the header MAC change. Every slot, the data section and the frames
+are kept byte for byte, and no key service is called. The new signature covers the same
+data, context and frames, under a fresh salt, and names the current signer.
 
 Resigning an **unsigned** envelope is refused with `IllegalStateException` (use
 [`attest`](#attest) or [`migrate`](#migrate)), and so is resigning without a `seal.signer`.
@@ -250,9 +259,10 @@ byte[] attested = bulla.attest(env, ctx, "restored from the 2026-11 audited back
 
 Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, header MAC,
 commitment, every frame) except signature policy, which is the thing being replaced. The
-old signature section is authenticated by the header MAC but never trusted. Every slot, the
-data section and the body are kept byte for byte, and no key service is asked for a new key;
-only the signature (with a fresh salt) and the header MAC change.
+old signature section is authenticated by the header MAC but never trusted, and its trailer
+is dropped unread. Every slot, the data section and the frames are kept byte for byte, and no
+key service is asked for a new key; only the signature (with a fresh salt, over the same
+frames) and the header MAC change.
 
 On success it logs one `INFO` record on the `org.jwcarman.bulla.audit` logger:
 

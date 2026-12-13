@@ -108,7 +108,8 @@ Token and Kubernetes auth use the same shape with `auth: token` or `auth: kubern
 
 ## Signing
 
-A signer proves which service sealed an envelope. This is the usual post-quantum shape:
+A signer proves which service sealed an envelope and that its content is what that service
+wrote. This is the usual post-quantum shape:
 an ML-KEM key, which requires signatures, and an ML-DSA signer.
 
 ```yaml

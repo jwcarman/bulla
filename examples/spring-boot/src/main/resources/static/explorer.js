@@ -243,6 +243,8 @@ function drawLayers(view) {
       ['deployment', state.deployment === null
         ? '(not shown: the configuration endpoint is off)'
         : `${state.deployment || '(none)'} (bound into the signature; from this app's configuration)`],
+      ['covers', 'the data section, the context and every frame of the body, as stored'],
+      ['stored', 'encrypted, after the final frame'],
     ]
     : [['signature', 'none: this envelope is unsigned']]);
 
@@ -250,6 +252,9 @@ function drawLayers(view) {
   const count = Math.max(1, Math.ceil(view.size / view.frameSize));
   for (let i = 0; i < count; i++) {
     frames.append(el('div', 'frame', count === 1 ? 'frame 0 (final)' : `frame ${i}`));
+  }
+  if (view.writer.signed) {
+    frames.append(el('div', 'frame', 'signature (encrypted)'));
   }
   $('frames-caption').textContent = view.size <= view.frameSize
     ? `The plaintext is under ${view.frameSize} bytes, so it is one final frame: `

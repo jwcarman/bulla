@@ -26,6 +26,12 @@ without the data key.
 **Key commitment.** The body is bound to exactly one data key; the commitment is checked in
 constant time before any frame is decrypted.
 
+**A writer signature covers the body.** A signed envelope's signature covers its header data,
+its context, its deployment and a hash of every encrypted frame as stored. A reader knows the
+data key and could write a different body, but any changed byte makes the envelope fail to
+open as signed. The signature is checked after the last frame, and nothing from the final
+frame is released before it verifies.
+
 **Every header byte is authenticated** by the header MAC, verified right after the data key
 is unwrapped and before anything else in the header is trusted. Each slot's AEAD also binds
 that slot to the data section, so the slot used to open is checked before the data key is
@@ -56,26 +62,27 @@ envelope.
 **No secrets in output.** Key material, plaintext and context values never appear in
 `toString`, logs or exception messages.
 
-**No automation launders data.** The library never signs, attests or rewraps data it has
-not authenticated.
+**No automation launders data.** The library never signs or attests data it has not
+authenticated, header and body. A rewrap authenticates the header and carries an existing
+signature over unchanged without reading the body; it never creates one, so a forged body
+still fails wherever it is opened (`Verify.BODY` checks it during the rewrap).
 
 ## Accepted limits
 
 These are documented, deliberate limits of the design.
 
-**Compromised readers.** A reader knows the data key and could write a different body under
-a writer's signed header. Signatures stop outsiders and public-key holders, not a
-compromised reader.
-
-**Signatures don't name the recipient key.** A reader of one key can rewrap a signed envelope
-onto another configured key in the same deployment. Deployments with several tenants or
-trust domains should put a tenant or domain entry in the context.
+**Forwarding.** A signature doesn't name the recipient key. A reader of one key can rewrap
+the writer's exact envelope, unchanged, onto another configured key in the same deployment,
+and it opens there as signed by the writer, as in CMS and OpenPGP. Any change to the body,
+the context or the deployment makes it fail. Deployments with several tenants or trust
+domains should put a tenant or domain entry in the context.
 
 **Former readers.** Anyone who ever held one envelope's data key (a reader whose access was
 later revoked; rewrap keeps the data key) can reuse that envelope's genuine slots with a new
 body and any context, because the context is bound by the data-key-keyed header MAC, not at
-the KMS. That record was already exposed to them. Under `signatures: required` they can't
-produce an envelope that opens. Binding the context at the KMS instead was rejected: it would
+the KMS. That record was already exposed to them. Without a signing key they can't make it
+open as signed: under `signatures: required` it does not open, and under `signatures:
+optional` it opens as unsigned. Binding the context at the KMS instead was rejected: it would
 leak a guessable hash of the context into KMS audit logs.
 
 **Rollback.** An attacker with write access can replace a record's envelope with an older
@@ -92,9 +99,11 @@ unconfigured key.
 **Timing.** Failures before and after a KMS round trip can be told apart by timing, even
 though the error is the same.
 
-**Streaming.** `opening()` releases plaintext frame by frame, and truncation is detected
-only at the end. Don't act on partial output; use `openVerified` for anything that fits in
-memory.
+**Streaming.** `opening()` releases plaintext frame by frame. Truncation, and the writer
+signature, are checked only at the end: every frame but the last can be released before
+then, even under `signatures: required` to someone who holds only the public key. The final
+frame and the end of the stream come only after both checks pass. Don't act on partial
+output; use `openVerified` for anything that fits in memory.
 
 **Empty context.** `Context.none()` makes envelopes interchangeable between records.
 

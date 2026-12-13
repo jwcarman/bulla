@@ -1,7 +1,7 @@
 # Writer Signatures
 
-An envelope can carry an optional **writer signature**: proof of which trusted writer
-sealed it. It is the cylinder seal rolled across the clay.
+An envelope can carry an optional **writer signature**: proof that a trusted writer sealed
+this header and this body, for this context. It is the cylinder seal rolled across the clay.
 
 ## Why
 
@@ -12,18 +12,24 @@ keys, KMS keys) it is optional.
 
 Signatures use ML-DSA (FIPS 204, `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`), the post-quantum
 signature scheme in the JDK. Other schemes, such as SLH-DSA, plug in as `SignatureScheme`
-modules with signatures of up to 65519 bytes.
+modules with signatures of up to 65517 bytes.
 
 ## What is signed
 
 The signature covers the `deployment` name, the signature algorithm and signer id, the data
-section (cipher, frame size, nonce prefix, key commitment) and the [context](context.md).
-The key commitment pins the data key and the frames are authenticated under it, so the
-signature pins the data without covering the key layer.
+section (cipher, frame size, nonce prefix, key commitment), the [context](context.md), and a
+SHA-256 hash of every encrypted frame of the body, exactly as stored. Anyone who can open an
+envelope knows its data key and could write a different body under it; because the body is
+signed, any changed byte makes the envelope fail to open as signed. The key slots are not
+signed.
+
+The signature is checked after the last frame. It is stored at the end of the body, after the
+final frame, so a writer can sign while it streams.
 
 So:
 
-- **Rewraps keep signatures valid.** The data key never changes on rewrap.
+- **Rewraps keep signatures valid.** Rewrap changes only key slots, and the body and the
+  signature are carried over unchanged.
 - `deployment` stops envelopes moving between environments (staging to production, say).
 - The context is signed, so a re-context must be re-signed by a trusted signer on the
   service doing it.
@@ -96,17 +102,20 @@ bulla:
 
 ## Operations that touch signatures
 
-- [`rewrap`](../operations.md#rewrap) keeps an existing signature. Rewrapping an
-  **unsigned** envelope onto a key that requires signatures is refused.
+- [`rewrap`](../operations.md#rewrap) keeps an existing signature. It reads no body, so it
+  checks that the signer is trusted but carries the signature over without verifying it;
+  with `Verify.BODY` it verifies it too. Rewrapping an **unsigned** envelope onto a key that
+  requires signatures is refused.
 - A [`recontext`](../operations.md#recontext) re-signs a signed envelope over the new
-  context with the current `seal.signer`, and is refused when there is none.
+  context with the current `seal.signer`, and is refused when there is none. It reads the
+  body and first verifies the existing signature, so a changed body is refused.
 - [`reencrypt`](../operations.md#reencrypt) re-signs with the current signer, but only if
   the existing signature verified under a trusted signer. A signed envelope is refused when
   there is no `seal.signer`, and an unsigned one is refused onto a key that requires
   signatures.
 - [`resign`](../operations.md#resign) is for planned signer or algorithm rotation. It
   re-signs only an envelope whose existing signature verifies under a trusted,
-  non-forbidden signer, and refuses an unsigned one.
+  non-forbidden signer, over the body as stored, and refuses an unsigned one.
 - [`attest`](../operations.md#attest) and [`migrate`](../operations.md#migrate) sign
   unsigned data whose provenance you have established some other way. They check
   everything an open does except signature policy, every frame included, and log an audit
@@ -114,10 +123,12 @@ bulla:
   input and output headers. They sign anything that is MAC-valid under the context, so the
   reason and that record are the only control.
 
-Bulla never signs, attests or rewraps data it has not authenticated, and no library
-automation ever attests.
+Bulla never signs or attests data it has not authenticated, and no library automation ever
+attests.
 
 ## Limits
 
-Signatures stop outsiders and public-key holders, not a compromised reader. See
+A reader can't change what a writer signed, but it can forward the writer's exact envelope
+onto another key it is configured with, and replay an older genuine envelope. A stream
+releases every frame but the last before the signature is checked. See
 [accepted limits](../security.md#accepted-limits).

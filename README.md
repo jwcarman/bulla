@@ -176,7 +176,7 @@ open <http://localhost:8080/> to explore the envelopes.
 
 For the post-quantum headline, the [post-quantum intake example](examples/pq-intake/README.md)
 runs a write-only intake that seals and signs submissions with ML-KEM-768 and ML-DSA-65 and
-can't read any of them back, and an open-only reader that opens only what the intake signed,
+can't read any of them back, and an open-only reader that opens only content the intake signed,
 each with its own keys in OpenBao KV (it needs Docker).
 
 To see crypto agility from a prompt instead, the [CLI example](examples/cli/README.md)

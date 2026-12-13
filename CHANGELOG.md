@@ -24,7 +24,8 @@ by the published test vectors.
   algorithm ids beside `Ciphers` and `SignatureSchemes`.
 - **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024, including writer-only
   keys.
-- **Writer signatures:** ML-DSA-44/65/87, sign-then-encrypt, kept valid across rewraps, with
+- **Writer signatures:** ML-DSA-44/65/87 over the header and every frame of the body,
+  sign-then-encrypt in a trailer after the final frame, kept valid across rewraps, with
   per-key signature policy (required by default for ML-KEM).
 - **Streaming:** framed `sealing()` and `opening()` with truncation detection, and
   `openVerified()` for a fully verified buffered read.
@@ -113,6 +114,31 @@ by the published test vectors.
 - **Fuzzing** of the parsers and open paths with Jazzer and ClusterFuzzLite.
 
 ### Changed
+
+- **Format change before the freeze (`headerVersion` 1 / `dataVersion` 1, redefined): the
+  writer signature now covers the body.** It used to cover the header's data section and the
+  context but not the frames, so anyone who could open an envelope (every reader, and every
+  former reader) could write a new body under a writer's signed header and have it open as
+  signed by that writer. The signature input now ends with `bodyHash`, a SHA-256 of every
+  frame exactly as stored (ciphertext and tag), and the encrypted signature moved out of the
+  header into a trailer after the final frame: `u16 sigLength ‖ sig`, zero-padded to the
+  scheme's `maxSignatureLength`, then sealed as before. The header keeps `sigAlg`, `sid` and
+  `sigSalt` and now carries `u16 encSigLength` (`2 + maxSignatureLength + 16`), which the
+  allowlist checks before any backend call. A `SignatureScheme`'s `maxSignatureLength` is now
+  at most 65517 bytes (was 65519). Signed envelopes sealed before this change do not open;
+  unsigned ones are byte-identical. Every vector is regenerated, with new trailer and reader
+  forgery vectors, and the Python decoder verifies the trailer independently.
+  - Streaming: `opening()` holds back the final frame, and the end of the stream, until the
+    signature verifies; a single-frame signed value is fully verified before any byte is
+    released. Earlier frames are still released as they authenticate, now also under
+    `signatures: required` to a holder of only the public key; `open` and `openVerified` are
+    unaffected. `sealing()` signs on `close()`.
+  - `rewrap` stays header-only and carries the signature over without verifying it;
+    `Verify.BODY` verifies it. `resign` and the re-context of a signed envelope now read the
+    body and refuse one the old signature does not cover; `reencrypt`, `attest` and `migrate`
+    keep the frames and sign over them.
+  - The accepted limits shrink to forwarding (a reader can rewrap the writer's exact content
+    onto another configured key) and replay.
 
 - An algorithm missing from the security providers is now a `BullaConfigurationException`
   naming it, on open as at startup, never the generic `EnvelopeOpenException` that reports
