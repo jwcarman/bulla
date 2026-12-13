@@ -153,6 +153,12 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     return true;
   }
 
+  /** Looks up the JDK's ML-KEM key factory and {@link KEM} for this parameter set. */
+  @Override
+  public final void checkAvailable() {
+    MlKem.checkAvailable(alg);
+  }
+
   @Override
   public final NewKwk newKwk(KeyRef key, BindHash bind) {
     var ekRaw = key.settings().requireBase64(PUBLIC_KEY);

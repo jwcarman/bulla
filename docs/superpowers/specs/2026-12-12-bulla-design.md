@@ -389,8 +389,9 @@ Data ciphers are pluggable (`DataCipher` SPI; design:
 `2026-12-13-bulla-algorithm-spis-design.md`). A cipher is a nonce-based AEAD with fixed
 key (32..64 bytes), nonce (12..32) and tag (16..32) lengths; core owns derivation, nonces,
 framing and AAD. Built-ins are enabled by default; an add-on is usable only once named in
-`allow.ciphers` or as `seal.cipher`. At startup each enabled add-on must pass a self-test
-under a random key: a 64-byte and an empty plaintext round-trip with the right lengths, and
+`allow.ciphers` or as `seal.cipher`. At startup every enabled, non-forbidden cipher,
+built-in or add-on, must be available in the runtime (§8, startup validation), and each
+enabled add-on must then pass a self-test under a random key: a 64-byte and an empty plaintext round-trip with the right lengths, and
 flipping a bit of the ciphertext, the tag, the AAD, the first nonce byte or the last nonce
 byte must each make `open` fail authentication. A failure, or any exception, refuses the
 configuration.
@@ -428,6 +429,7 @@ public interface KeyWrapper {
   default boolean allowsEquivalents() { return false; }  // true for AWS-KMS
   default boolean canOpen(KeyRef key) { return true; }   // false for a writer-only ML-KEM key
   default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary (§8)
+  default void checkAvailable() {}                       // startup: local algorithms present
 }
 
 record KeyRef(String name, String alg, String kid, KeySettings settings) {}   // from configuration only; name = configured key name, used in exceptions
@@ -441,7 +443,11 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
 - Wrappers throw only `EnvelopeOpenException` (bad or unrecoverable fields, generic),
   `KeyUnusableException` and `KeyServiceUnavailableException` (both built with
   `KeyRef.name`) from `newKwk`/`recoverKwk`, per each backend's mapping table;
-  `BullaConfigurationException` from `validate`.
+  `BullaConfigurationException` from `validate` and `checkAvailable`. The one exception: an
+  algorithm the wrapper needs that the runtime's providers lack is a
+  `BullaConfigurationException` naming it, from any method. It depends only on the runtime,
+  never on settings or fields, so it is no oracle; slot selection treats it like
+  `KeyUnusableException` (§10).
 - **Capabilities** are declared by the wrapper, never inferred from its `alg` id, so an
   add-on gets the same treatment as a core wrapper. `sealsWithPublicKey()` (anyone with
   public material can seal, as with a KEM) makes the key's signature policy default to
@@ -625,8 +631,15 @@ bulla:
   `keyVersion` alone never makes data stale. An unsigned envelope under an `optional` key
   is not stale (`Opened.writer()` reports `Unsigned`). `Opened` says whether a rewrap or a
   re-encrypt fixes it.
-- **Startup validation:** every configured key's backend present; ML-KEM key pairs checked
-  with a test encapsulate/decapsulate; AWS aliases resolved; master keys exactly 32 bytes;
+- **Startup validation:** every algorithm present in the runtime's security providers,
+  checked by lookup only (`getInstance`, no key material, no I/O), each once and before
+  anything uses it: the format's own (HKDF-SHA256 `KDF`, `HmacSHA256`, SHA-256 and the key
+  layer's AES-256-GCM), every enabled, non-forbidden data cipher, every configured key's
+  alg and every configured signer's scheme, the last three through the SPIs'
+  `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its own,
+  and the default accepts); a missing one is a `BullaConfigurationException` naming the
+  cipher, key alg or scheme and the missing service; every configured key's backend present;
+  ML-KEM key pairs checked with a test encapsulate/decapsulate; AWS aliases resolved; master keys exactly 32 bytes;
   `seal.signer` present if a sealing key requires signatures; every signer's `alg`
   known and its keys decoded (a private key checked against its public key with a test
   signature); allowed add-on ciphers self-tested; a sealing configuration whose keys are
@@ -830,7 +843,14 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
     input. One message; nothing indicates which check failed.
   - `KeyServiceUnavailableException`: retryable (throttling, timeouts, network).
   - `KeyUnusableException`: a configured key is disabled, pending deletion or missing.
-  - `BullaConfigurationException`: missing backend or invalid configuration.
+  - `BullaConfigurationException`: missing backend or invalid configuration, including an
+    algorithm the runtime's security providers lack. Startup refuses that (§8); if one
+    disappears later (a provider removed, or a mode such as BC-FIPS approved-only mode that
+    hides some algorithms per thread), the open or seal that needs it throws this, naming
+    the service, and never `EnvelopeOpenException`: a missing algorithm is not tampering.
+    It depends only on the runtime, never on the envelope, and no cipher or scheme runs
+    before the header MAC verifies, so it is no oracle. A tag mismatch stays the generic
+    failure.
 - **Open-only refusal:** on an open-only instance (§8) every operation that produces an
   envelope (`seal`, `sealDetached`, `sealing`, `sealingDetached`, `rewrap`, `rewrapHeader`,
   `recontext`, `reencrypt`, `resign`, `attest`, `migrate`) throws

@@ -30,7 +30,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.Hmac;
+import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
+import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.CipherSelfTest;
 import org.jwcarman.bulla.internal.engine.Forbidden;
@@ -326,6 +331,7 @@ public final class BullaBuilder {
     checkForbiddenForm(forbidCiphers, "forbid.ciphers: a cipher ");
     var algorithms =
         Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
+    checkFormatAlgorithms();
     checkForbiddenIds(algorithms);
     var warnings = checkKeys(algorithms);
     var trusted = checkSigners(algorithms);
@@ -507,11 +513,13 @@ public final class BullaBuilder {
     var warnings = new ArrayList<String>();
     var names = new HashSet<String>();
     var kidsByAlg = new HashMap<String, Set<String>>();
+    var checked = new HashSet<String>();
     for (KeyConfig key : keys) {
       if (!Identifiers.isPrintable(key.name())) {
         throw new BullaConfigurationException("a key name " + Identifiers.NOT_PRINTABLE);
       }
       var wrapper = wrapperFor(key, algorithms);
+      checkAvailableOnce(checked, "key wrapper", wrapper.alg(), wrapper::checkAvailable);
       if (!names.add(key.name())) {
         throw new BullaConfigurationException("key '" + key.name() + "': name is used twice");
       }
@@ -585,6 +593,7 @@ public final class BullaBuilder {
     var names = new HashSet<String>();
     var sids = new HashSet<String>();
     var trusted = new ArrayList<TrustedSigner>();
+    var checked = new HashSet<String>();
     for (SignerConfig signer : signers) {
       if (!Identifiers.isPrintable(signer.name())) {
         throw new BullaConfigurationException("a signer name " + Identifiers.NOT_PRINTABLE);
@@ -607,7 +616,7 @@ public final class BullaBuilder {
       if (!sids.add(signer.sid())) {
         throw new BullaConfigurationException(label + "sid is used twice");
       }
-      trusted.add(trust(signer, label, algorithms));
+      trusted.add(trust(signer, label, algorithms, checked));
     }
     return trusted;
   }
@@ -615,12 +624,14 @@ public final class BullaBuilder {
   // Each scheme decodes its own keys once, at startup, so a misconfigured verify-only signer fails
   // here rather than on every open. A private key is further checked against the public key by
   // signing a fixed message and verifying it, which catches a pair from two different key pairs.
-  private static TrustedSigner trust(SignerConfig signer, String label, Algorithms algorithms) {
+  private static TrustedSigner trust(
+      SignerConfig signer, String label, Algorithms algorithms, Set<String> checked) {
     var scheme =
         algorithms
             .scheme(signer.alg())
             .orElseThrow(
                 () -> new BullaConfigurationException(label + "alg " + signer.alg() + IS_UNKNOWN));
+    checkAvailableOnce(checked, "signature scheme", signer.alg(), scheme::checkAvailable);
     var invalid = " is not a valid " + signer.alg() + " key";
     var verifier =
         decode(() -> scheme.verifier(signer.publicKey()), label + "public-key" + invalid);
@@ -684,7 +695,9 @@ public final class BullaBuilder {
   }
 
   // Built-ins are enabled by default; an add-on only through allow.ciphers or seal.cipher. A
-  // forbidden cipher stays in the list for the policy to drop, and is not self-tested.
+  // forbidden cipher stays in the list for the policy to drop, and is neither checked for
+  // availability nor self-tested. Every other enabled cipher, built-in or add-on, must be
+  // available in this runtime; an add-on must then pass its self-test.
   private Map<String, CheckedCipher> enabledCiphers(Algorithms algorithms) {
     var enabled = new LinkedHashMap<String, CheckedCipher>();
     for (String id : algorithms.builtinCiphers()) {
@@ -694,11 +707,38 @@ public final class BullaBuilder {
       enabled.put(id, known(algorithms, id, "allow.ciphers"));
     }
     enabled.put(sealCipher, known(algorithms, sealCipher, "seal.cipher"));
-    enabled.values().stream()
-        .filter(cipher -> !algorithms.builtinCipher(cipher.id()))
-        .filter(cipher -> !forbidCiphers.contains(cipher.id()))
-        .forEach(CipherSelfTest::run);
+    for (CheckedCipher cipher : enabled.values()) {
+      if (!forbidCiphers.contains(cipher.id())) {
+        AddOns.checkAvailable("data cipher", cipher.id(), cipher.cipher()::checkAvailable);
+        selfTestAddOn(algorithms, cipher);
+      }
+    }
     return enabled;
+  }
+
+  private static void selfTestAddOn(Algorithms algorithms, CheckedCipher cipher) {
+    if (!algorithms.builtinCipher(cipher.id())) {
+      CipherSelfTest.run(cipher);
+    }
+  }
+
+  /**
+   * The algorithms of the format itself, used by every envelope whatever is configured:
+   * HKDF-SHA256, HMAC-SHA256, SHA-256 and the key layer's AES-256-GCM. Each is looked up, nothing
+   * more.
+   */
+  private static void checkFormatAlgorithms() {
+    Hkdf.checkAvailable();
+    Hmac.checkAvailable();
+    Sha256.checkAvailable();
+    KeyLayerAead.checkAvailable();
+  }
+
+  private static void checkAvailableOnce(
+      Set<String> checked, String noun, String id, Runnable check) {
+    if (checked.add(id)) {
+      AddOns.checkAvailable(noun, id, check);
+    }
   }
 
   private static CheckedCipher known(Algorithms algorithms, String id, String setting) {

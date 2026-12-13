@@ -79,6 +79,7 @@ public interface DataCipher {
   byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad);
   byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
       throws AuthenticationException;
+  default void checkAvailable() {}   // startup lookup of its algorithms (Task 26f)
 }
 ```
 
@@ -118,6 +119,7 @@ public interface SignatureScheme {
   int maxSignatureLength();                        // ≤ 65519
   Signer signer(byte[] encodedPrivateKey);         // BullaConfigurationException if invalid
   Verifier verifier(byte[] encodedPublicKey);      // BullaConfigurationException if invalid
+  default void checkAvailable() {}                 // startup lookup of its algorithms (Task 26f)
 
   interface Signer { byte[] sign(byte[] message); }
   interface Verifier { boolean verify(byte[] message, byte[] signature); }   // never throws
@@ -149,7 +151,16 @@ Normative contract:
   so nothing unopenable is ever written; on open it is the generic failure.
 - On every open path, **any** exception from `open`, `verify` or the scheme (checked or
   runtime) maps to the generic `EnvelopeOpenException`; a throwing `verify` counts as
-  `false`. Exception types must never become an oracle.
+  `false`. Exception types must never become an oracle. *(Amended by Task 26f, after the
+  BC-FIPS spike:)* the one exception is a `BullaConfigurationException`, which reports an
+  algorithm missing from the runtime (a provider without it). It depends only on the
+  runtime, never on the arguments, and no add-on code runs before the header MAC, so core
+  passes it on unchanged rather than reporting tampering.
+- **Startup availability check** (Task 26f): `checkAvailable()` is called once per enabled,
+  non-forbidden cipher, before its self-test, and once per scheme a configured signer
+  names, before any key is decoded. It looks algorithms up and does nothing else; a
+  `BullaConfigurationException` from it refuses the configuration with its message, any
+  other exception without it.
 - **No add-on code runs before the header MAC verifies** (already true of the v1 open order;
   now an invariant with a test).
 - Core refuses an `encSig` longer than `maxSignatureLength + 16` before decrypting.

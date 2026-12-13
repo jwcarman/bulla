@@ -18,6 +18,7 @@ package org.jwcarman.bulla.internal.engine;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
@@ -41,8 +42,8 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
  * {@code recoverKwk} with the configured key, then unwrap. Any failure falls through to the next
  * candidate. At most {@value #MAX_BACKEND_CALLS} candidates are tried, so at most that many backend
  * calls are made. If none unwraps, the open fails generically when any candidate failed generically
- * (or there was no candidate), otherwise with the unavailable or unusable failure of the last
- * candidate tried.
+ * (or there was no candidate), otherwise with the unavailable, unusable or configuration failure
+ * (an algorithm missing from this runtime) of the last candidate tried.
  *
  * <p>Unwrapping is all this class decides: a slot that unwraps but then fails the header MAC or
  * commitment ends the open in {@link Engine}, with no fall-through.
@@ -67,6 +68,8 @@ final class SlotSelector {
    * @throws KeyServiceUnavailableException if every candidate failed and the last tried was
    *     unavailable
    * @throws KeyUnusableException if every candidate failed and the last tried was unusable
+   * @throws BullaConfigurationException if every candidate failed and the last tried lacked an
+   *     algorithm in this runtime
    */
   Selection select(Header header) {
     List<Candidate> candidates =
@@ -76,7 +79,10 @@ final class SlotSelector {
     for (Candidate candidate : candidates) {
       try {
         return candidate.unwrap(header);
-      } catch (KeyServiceUnavailableException | KeyUnusableException e) {
+      } catch (KeyServiceUnavailableException
+          | KeyUnusableException
+          | BullaConfigurationException e) {
+        // A configuration error reports an algorithm missing from this runtime (spec section 10).
         last = e;
       } catch (Exception _) {
         // Exception, not only RuntimeException: a backend reads attacker-supplied fields and may

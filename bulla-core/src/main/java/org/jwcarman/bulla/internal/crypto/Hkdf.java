@@ -17,25 +17,44 @@ package org.jwcarman.bulla.internal.crypto;
 
 import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
+import org.jwcarman.bulla.BullaConfigurationException;
 
 /** HKDF-SHA256 (RFC 5869) via the JDK. */
 public final class Hkdf {
 
+  private static final String ALGORITHM = "HKDF-SHA256";
+
   private Hkdf() {}
+
+  /**
+   * Looks up the JDK's HKDF-SHA256, and nothing more: a startup check.
+   *
+   * @throws BullaConfigurationException if no provider offers it
+   */
+  public static void checkAvailable() {
+    kdf();
+  }
 
   /**
    * Derives {@code length} bytes. A {@code null} salt means no salt, which RFC 5869 defines as
    * HashLen zero bytes; the JDK applies exactly that when no salt is supplied.
+   *
+   * @throws BullaConfigurationException if no provider offers HKDF-SHA256
    */
   public static byte[] derive(byte[] ikm, byte[] salt, byte[] info, int length) {
+    KDF kdf = kdf();
     return Jce.call(
-        "HKDF-SHA256 unavailable",
+        "HKDF-SHA256 derivation failed",
         () -> {
           HKDFParameterSpec.Builder extract = HKDFParameterSpec.ofExtract().addIKM(ikm);
           if (salt != null) {
             extract = extract.addSalt(salt);
           }
-          return KDF.getInstance("HKDF-SHA256").deriveData(extract.thenExpand(info, length));
+          return kdf.deriveData(extract.thenExpand(info, length));
         });
+  }
+
+  private static KDF kdf() {
+    return Jce.lookup("KDF", ALGORITHM, () -> KDF.getInstance(ALGORITHM));
   }
 }

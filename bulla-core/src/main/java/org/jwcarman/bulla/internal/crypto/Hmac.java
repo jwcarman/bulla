@@ -17,6 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.jwcarman.bulla.BullaConfigurationException;
 
 /** HMAC-SHA256. */
 public final class Hmac {
@@ -25,17 +26,34 @@ public final class Hmac {
 
   private Hmac() {}
 
-  /** Returns HMAC-SHA256 of the concatenation of {@code parts} under {@code key}. */
+  /**
+   * Looks up HmacSHA256, and nothing more: a startup check.
+   *
+   * @throws BullaConfigurationException if no provider offers it
+   */
+  public static void checkAvailable() {
+    mac();
+  }
+
+  /**
+   * Returns HMAC-SHA256 of the concatenation of {@code parts} under {@code key}.
+   *
+   * @throws BullaConfigurationException if no provider offers HmacSHA256
+   */
   public static byte[] sha256(byte[] key, byte[]... parts) {
+    Mac mac = mac();
     return Jce.call(
-        "HMAC-SHA256 unavailable",
+        "HMAC-SHA256 failed",
         () -> {
-          Mac mac = Mac.getInstance(ALGORITHM);
           mac.init(new SecretKeySpec(key, ALGORITHM));
           for (byte[] part : parts) {
             mac.update(part);
           }
           return mac.doFinal();
         });
+  }
+
+  private static Mac mac() {
+    return Jce.lookup("Mac", ALGORITHM, () -> Mac.getInstance(ALGORITHM));
   }
 }

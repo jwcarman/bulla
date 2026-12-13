@@ -68,6 +68,12 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     return ALG;
   }
 
+  /** Looks up the JDK's HKDF-SHA256. */
+  @Override
+  public void checkAvailable() {
+    Hkdf.checkAvailable();
+  }
+
   @Override
   public NewKwk newKwk(KeyRef key, BindHash bind) {
     var salt = new byte[SALT_LENGTH];

@@ -16,8 +16,14 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.security.GeneralSecurityException;
+import org.jwcarman.bulla.BullaConfigurationException;
 
-/** Converts the checked exceptions of JCE calls into one unchecked failure. */
+/**
+ * Converts the checked exceptions of JCE calls into unchecked failures. A service lookup ({@code
+ * getInstance}) is kept apart from the work done with the service: a provider that lacks the
+ * service is a {@link BullaConfigurationException} naming it, never an authentication failure or a
+ * generic open failure (spec section 10).
+ */
 public final class Jce {
 
   /** A JCE operation that may throw a checked security exception. */
@@ -37,6 +43,26 @@ public final class Jce {
       return call.run();
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException(failure, e);
+    }
+  }
+
+  /**
+   * Looks up a JCA service, reporting a provider that lacks it as a configuration error.
+   *
+   * @param type the service type, such as {@code Cipher}, for the message
+   * @param algorithm the algorithm, such as {@code ChaCha20-Poly1305}, for the message
+   * @param lookup the {@code getInstance} call, and nothing else
+   * @param <T> the service's type
+   * @return the service
+   * @throws BullaConfigurationException naming the type and algorithm if no installed provider
+   *     offers it
+   */
+  public static <T> T lookup(String type, String algorithm, Call<T> lookup) {
+    try {
+      return lookup.run();
+    } catch (GeneralSecurityException _) {
+      throw new BullaConfigurationException(
+          type + " " + algorithm + " is not available from any installed security provider");
     }
   }
 }

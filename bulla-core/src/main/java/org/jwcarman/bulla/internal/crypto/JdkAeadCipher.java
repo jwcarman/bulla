@@ -19,6 +19,7 @@ import java.security.GeneralSecurityException;
 import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
 
@@ -67,32 +68,52 @@ abstract sealed class JdkAeadCipher implements DataCipher
   }
 
   /**
-   * @throws IllegalArgumentException if the key or nonce has the wrong length
+   * Looks up the JCE cipher, and nothing more.
+   *
+   * @throws BullaConfigurationException naming the transformation if no provider offers it
    */
   @Override
-  public final byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
-    requireSizes(key, nonce);
-    return Jce.call(
-        id + " seal failed", () -> run(Cipher.ENCRYPT_MODE, key, nonce, plaintext, aad));
+  public final void checkAvailable() {
+    newCipher();
   }
 
   /**
    * @throws IllegalArgumentException if the key or nonce has the wrong length
+   * @throws BullaConfigurationException if no provider offers the transformation
+   */
+  @Override
+  public final byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
+    requireSizes(key, nonce);
+    Cipher cipher = newCipher();
+    return Jce.call(
+        id + " seal failed", () -> run(cipher, Cipher.ENCRYPT_MODE, key, nonce, plaintext, aad));
+  }
+
+  /**
+   * The lookup stays outside the authentication catch: a provider without the transformation is a
+   * configuration error, not a forged envelope.
+   *
+   * @throws IllegalArgumentException if the key or nonce has the wrong length
+   * @throws BullaConfigurationException if no provider offers the transformation
    */
   @Override
   public final byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
       throws AuthenticationException {
     requireSizes(key, nonce);
+    Cipher cipher = newCipher();
     try {
-      return run(Cipher.DECRYPT_MODE, key, nonce, ciphertext, aad);
+      return run(cipher, Cipher.DECRYPT_MODE, key, nonce, ciphertext, aad);
     } catch (GeneralSecurityException _) {
       throw new AuthenticationException();
     }
   }
 
-  private byte[] run(int mode, byte[] key, byte[] nonce, byte[] input, byte[] aad)
+  private Cipher newCipher() {
+    return Jce.lookup("Cipher", transformation, () -> Cipher.getInstance(transformation));
+  }
+
+  private byte[] run(Cipher cipher, int mode, byte[] key, byte[] nonce, byte[] input, byte[] aad)
       throws GeneralSecurityException {
-    Cipher cipher = Cipher.getInstance(transformation);
     cipher.init(mode, new SecretKeySpec(key, keyAlgorithm), parameters(nonce));
     cipher.updateAAD(aad);
     return cipher.doFinal(input);

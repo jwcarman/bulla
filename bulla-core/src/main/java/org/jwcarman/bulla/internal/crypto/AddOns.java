@@ -45,6 +45,27 @@ public final class AddOns {
   }
 
   /**
+   * Runs an algorithm's startup availability check ({@code checkAvailable}), for built-ins and
+   * add-ons alike.
+   *
+   * @param noun what the algorithm is, for the message
+   * @param id its id, for the message
+   * @param check the check
+   * @throws BullaConfigurationException naming the id, with the check's own message if it reported
+   *     a missing algorithm, or without it if it failed in any other way
+   */
+  public static void checkAvailable(String noun, String id, Runnable check) {
+    try {
+      check.run();
+    } catch (BullaConfigurationException e) {
+      throw new BullaConfigurationException(noun + " " + id + " is unavailable: " + e.getMessage());
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
+      throw new BullaConfigurationException(noun + " " + id + " failed its availability check");
+    }
+  }
+
+  /**
    * Calls an add-on on the seal path. Unchecked exceptions pass through unchanged, as the add-on
    * meant them (a backend's {@code KeyServiceUnavailableException}, say); an undeclared checked
    * exception, which no caller could expect, becomes an {@link IllegalStateException} with {@code

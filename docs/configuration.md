@@ -236,6 +236,11 @@ the cipher's id, fixes them. Master keys must be exactly 32 bytes (no passwords)
 Bulla validates the whole configuration at startup and fails fast with a
 `BullaConfigurationException` naming the setting at fault (never its value):
 
+- every algorithm the configuration uses is available from the installed security providers:
+  the format's own (HKDF-SHA256, HMAC-SHA256, SHA-256, AES-256-GCM), every enabled cipher
+  that is not forbidden (so a provider without `ChaCha20-Poly1305` needs it listed in
+  `forbid.ciphers`), every key's alg and every signer's scheme. Each is
+  only looked up, never used with a key, and the error names the missing algorithm,
 - every configured key's backend module is present,
 - ML-KEM key pairs pass a test encapsulate and decapsulate,
 - AWS aliases are resolved,

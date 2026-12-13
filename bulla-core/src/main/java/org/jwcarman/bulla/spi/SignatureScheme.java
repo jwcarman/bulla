@@ -35,8 +35,13 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *   <li>Stateless schemes only: stateful hash-based signatures (LMS, XMSS) must not be exposed.
  *   <li>The scheme defines and documents its key encodings, and decodes them itself, so no globally
  *       registered key factory is needed.
- *   <li>{@link Verifier#verify} returns {@code false} for any malformed signature and never throws.
- *       {@link Signer} and {@link Verifier} are thread-safe and never print secrets.
+ *   <li>{@link Verifier#verify} returns {@code false} for any malformed signature and never throws,
+ *       except as below. {@link Signer} and {@link Verifier} are thread-safe and never print
+ *       secrets.
+ *   <li>An algorithm the scheme needs that this runtime lacks (a provider without it) is a {@link
+ *       BullaConfigurationException} naming it, from {@link #checkAvailable} and from every other
+ *       method alike, never a failed verification. It depends only on the runtime, never on the
+ *       arguments; core passes it on unchanged, as a configuration error.
  *   <li>The scheme must not register JCE providers globally.
  * </ul>
  */
@@ -77,6 +82,16 @@ public interface SignatureScheme {
    */
   Verifier verifier(byte[] encodedPublicKey);
 
+  /**
+   * Checks that every algorithm the scheme needs is available in this runtime. Core calls it once
+   * at startup for each scheme a configured signer names, before any key is decoded. It looks the
+   * algorithms up and does nothing more: no key material, no I/O. The default accepts, for a scheme
+   * that needs no provider.
+   *
+   * @throws BullaConfigurationException naming the missing algorithm
+   */
+  default void checkAvailable() {}
+
   /** Signs with one private key. */
   interface Signer {
 
@@ -93,11 +108,14 @@ public interface SignatureScheme {
   interface Verifier {
 
     /**
-     * Verifies a signature. Never throws.
+     * Verifies a signature. Never throws, except when the scheme's algorithm is missing from this
+     * runtime.
      *
      * @param message the signed bytes
      * @param signature the signature, possibly malformed
      * @return whether the signature is valid
+     * @throws BullaConfigurationException if an algorithm the scheme needs is missing from this
+     *     runtime
      */
     boolean verify(byte[] message, byte[] signature);
   }

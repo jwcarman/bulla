@@ -1,0 +1,444 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.KEM_768;
+import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
+import static org.jwcarman.bulla.EngineFixtures.builder;
+import static org.jwcarman.bulla.EngineFixtures.kem;
+import static org.jwcarman.bulla.EngineFixtures.plaintext;
+import static org.jwcarman.bulla.EngineFixtures.withSignatures;
+import static org.jwcarman.bulla.EngineFixtures.writer;
+
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.jwcarman.bulla.spi.AuthenticationException;
+import org.jwcarman.bulla.spi.BindHash;
+import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.Fields;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.NewKwk;
+import org.jwcarman.bulla.spi.RecoveredKwk;
+import org.jwcarman.bulla.spi.SignatureScheme;
+
+/**
+ * An algorithm the provider lacks is a configuration error naming it, at startup and on open, and
+ * never the generic open failure that reports tampering (spec section 8, startup validation;
+ * section 10, exceptions). Found by the BC-FIPS spike: approved mode has no ChaCha20-Poly1305, no
+ * HKDF {@code KDF}, no ML-KEM and no ML-DSA.
+ */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class MissingAlgorithmTest {
+
+  private static final KeyConfig LOCAL = ConfigFixtures.local("a");
+  private static final String ML_KEM_768 = "ML-KEM-768";
+  private static final KeyConfig KEM =
+      withSignatures(kem("k", ML_KEM_768, KEM_768), SignaturePolicy.OPTIONAL);
+  private static final String MISSING = " is not available from any installed security provider";
+  private static final String CHACHA = "ChaCha20-Poly1305";
+  private static final String CIPHER = "Cipher";
+  private static final String ML_DSA_65 = "ML-DSA-65";
+  private static final String VANISHING = "VANISHING";
+  private static final String VANISHING_SIG = "VANISHING-SIG";
+  private static final String VANISHING_KEY = "VANISHING-KEY";
+  private static final String PRIMITIVE_MISSING = "VANISH-PRIMITIVE is missing";
+
+  private static void assertRefused(BullaBuilder builder, String message) {
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessage(message)
+        .hasNoCause();
+  }
+
+  private static void assertConfigurationError(ThrowingCallable call, String message) {
+    assertThatThrownBy(call)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessage(message)
+        .hasNoCause();
+  }
+
+  /** An add-on whose primitive can disappear, as a provider lacking it would make it. */
+  private static class Vanishing {
+
+    volatile boolean available = true;
+    final AtomicInteger checks = new AtomicInteger();
+
+    void require() {
+      if (!available) {
+        throw new BullaConfigurationException(PRIMITIVE_MISSING);
+      }
+    }
+
+    void check() {
+      checks.incrementAndGet();
+      require();
+    }
+  }
+
+  private static class VanishingCipher extends Vanishing implements DataCipher {
+
+    private final ToyCipher toy = ToyCipher.wide(VANISHING);
+
+    @Override
+    public String id() {
+      return VANISHING;
+    }
+
+    @Override
+    public int keyLength() {
+      return toy.keyLength();
+    }
+
+    @Override
+    public int nonceLength() {
+      return toy.nonceLength();
+    }
+
+    @Override
+    public int tagLength() {
+      return toy.tagLength();
+    }
+
+    @Override
+    public void checkAvailable() {
+      check();
+    }
+
+    @Override
+    public byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
+      require();
+      return toy.seal(key, nonce, plaintext, aad);
+    }
+
+    @Override
+    public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
+        throws AuthenticationException {
+      require();
+      return toy.open(key, nonce, ciphertext, aad);
+    }
+  }
+
+  private static final class VanishingScheme extends Vanishing implements SignatureScheme {
+
+    private final ToyScheme toy = new ToyScheme(VANISHING_SIG, 64);
+
+    @Override
+    public String alg() {
+      return VANISHING_SIG;
+    }
+
+    @Override
+    public int maxSignatureLength() {
+      return toy.maxSignatureLength();
+    }
+
+    @Override
+    public void checkAvailable() {
+      check();
+    }
+
+    @Override
+    public Signer signer(byte[] encodedPrivateKey) {
+      return toy.signer(encodedPrivateKey);
+    }
+
+    @Override
+    public Verifier verifier(byte[] encodedPublicKey) {
+      var verifier = toy.verifier(encodedPublicKey);
+      return (message, signature) -> {
+        require();
+        return verifier.verify(message, signature);
+      };
+    }
+  }
+
+  private static final class VanishingWrapper extends Vanishing implements KeyWrapper {
+
+    @Override
+    public String alg() {
+      return VANISHING_KEY;
+    }
+
+    @Override
+    public void checkAvailable() {
+      check();
+    }
+
+    @Override
+    public NewKwk newKwk(KeyRef key, BindHash bind) {
+      throw new UnsupportedOperationException("never seals");
+    }
+
+    @Override
+    public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
+      throw new UnsupportedOperationException("never opens");
+    }
+  }
+
+  private static SignerConfig toySigner() {
+    byte[] key = new byte[32];
+    key[0] = 1;
+    return new SignerConfig("toy", "toy-sid", VANISHING_SIG, key, Optional.of(key));
+  }
+
+  private static KeyConfig vanishingKey(String name) {
+    return ConfigFixtures.key(
+        name, VANISHING_KEY, name + "-kid", KeyState.ACTIVE, Optional.empty());
+  }
+
+  @Nested
+  class Startup {
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+      "KDF, HKDF-SHA256",
+      "Mac, HmacSHA256",
+      "MessageDigest, SHA-256",
+      "Cipher, AES/GCM/NoPadding"
+    })
+    void refuses_when_an_algorithm_of_the_format_itself_is_missing(String type, String algorithm) {
+      try (var _ = HiddenAlgorithm.hide(type, algorithm)) {
+        assertRefused(builder().key(LOCAL), type + " " + algorithm + MISSING);
+      }
+    }
+
+    @Test
+    void refuses_when_an_enabled_built_in_cipher_is_missing() {
+      try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
+        assertRefused(
+            builder().key(LOCAL),
+            "data cipher " + CHACHA + " is unavailable: " + CIPHER + " " + CHACHA + MISSING);
+      }
+    }
+
+    @Test
+    void a_forbidden_cipher_is_not_checked() {
+      try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
+        var bulla = builder().key(LOCAL).forbidCipher(CHACHA).build();
+
+        assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).bytes())
+            .isEqualTo(plaintext(10));
+      }
+    }
+
+    @Test
+    void refuses_when_a_configured_key_alg_is_missing() {
+      try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
+        assertRefused(
+            builder().key(KEM),
+            "key wrapper " + ML_KEM_768 + " is unavailable: KEM " + ML_KEM_768 + MISSING);
+      }
+    }
+
+    @Test
+    void refuses_when_a_configured_signer_scheme_is_missing() {
+      try (var _ = HiddenAlgorithm.hide("Signature", ML_DSA_65)) {
+        assertRefused(
+            builder().key(LOCAL).signer(writer()).sealSigner("writer"),
+            "signature scheme " + ML_DSA_65 + " is unavailable: Signature " + ML_DSA_65 + MISSING);
+      }
+    }
+
+    @Test
+    void refuses_an_add_on_cipher_that_reports_its_algorithm_missing() {
+      var cipher = new VanishingCipher();
+      cipher.available = false;
+
+      assertRefused(
+          builder().key(LOCAL).dataCipher(cipher).allowCipher(VANISHING),
+          "data cipher VANISHING is unavailable: " + PRIMITIVE_MISSING);
+    }
+
+    @Test
+    void a_forbidden_add_on_cipher_is_not_checked() {
+      var cipher = new VanishingCipher();
+      cipher.available = false;
+
+      builder()
+          .key(LOCAL)
+          .dataCipher(cipher)
+          .allowCipher(VANISHING)
+          .forbidCipher(VANISHING)
+          .build();
+
+      assertThat(cipher.checks).hasValue(0);
+    }
+
+    @Test
+    void refuses_an_add_on_scheme_that_reports_its_algorithm_missing() {
+      var scheme = new VanishingScheme();
+      scheme.available = false;
+
+      assertRefused(
+          builder().key(LOCAL).signatureScheme(scheme).signer(toySigner()),
+          "signature scheme VANISHING-SIG is unavailable: " + PRIMITIVE_MISSING);
+    }
+
+    @Test
+    void refuses_an_add_on_key_wrapper_that_reports_its_algorithm_missing() {
+      var wrapper = new VanishingWrapper();
+      wrapper.available = false;
+
+      assertRefused(
+          builder().key(LOCAL).keyWrapper(wrapper).key(vanishingKey("v")).sealKeys("a"),
+          "key wrapper VANISHING-KEY is unavailable: " + PRIMITIVE_MISSING);
+    }
+
+    @Test
+    void an_add_on_check_that_fails_otherwise_is_refused_without_its_message() {
+      var cipher =
+          new VanishingCipher() {
+            @Override
+            public void checkAvailable() {
+              throw new IllegalStateException("secret detail");
+            }
+          };
+
+      assertRefused(
+          builder().key(LOCAL).dataCipher(cipher).allowCipher(VANISHING),
+          "data cipher VANISHING failed its availability check");
+    }
+
+    @Test
+    void checks_each_add_on_once_however_many_entries_use_it() {
+      var cipher = new VanishingCipher();
+      var scheme = new VanishingScheme();
+      var wrapper = new VanishingWrapper();
+      byte[] otherKey = new byte[32];
+      otherKey[0] = 2;
+
+      builder()
+          .key(LOCAL)
+          .keyWrapper(wrapper)
+          .key(vanishingKey("v1"))
+          .key(vanishingKey("v2"))
+          .sealKeys("a")
+          .dataCipher(cipher)
+          .allowCipher(VANISHING)
+          .sealCipher(VANISHING)
+          .signatureScheme(scheme)
+          .signer(toySigner())
+          .signer(new SignerConfig("toy2", "toy2-sid", VANISHING_SIG, otherKey, Optional.empty()))
+          .build();
+
+      assertThat(cipher.checks).hasValue(1);
+      assertThat(scheme.checks).hasValue(1);
+      assertThat(wrapper.checks).hasValue(1);
+    }
+  }
+
+  @Nested
+  class Open {
+
+    @Test
+    void a_built_in_cipher_gone_after_startup_is_a_configuration_error_not_tampering() {
+      var bulla = builder().key(LOCAL).sealCipher(CHACHA).build();
+      byte[] envelope = bulla.seal(plaintext(100), CTX);
+
+      try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
+        assertConfigurationError(() -> bulla.open(envelope, CTX), CIPHER + " " + CHACHA + MISSING);
+        assertConfigurationError(
+            () -> bulla.seal(plaintext(1), CTX), CIPHER + " " + CHACHA + MISSING);
+      }
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(100));
+    }
+
+    @Test
+    void a_real_tag_mismatch_is_still_the_generic_failure() {
+      var bulla = builder().key(LOCAL).sealCipher(CHACHA).build();
+      byte[] envelope = bulla.seal(plaintext(100), CTX);
+      envelope[envelope.length - 1] ^= 1;
+
+      assertOpenFails(bulla, envelope, CTX);
+    }
+
+    @Test
+    void an_add_on_cipher_gone_after_startup_is_a_configuration_error() {
+      var cipher = new VanishingCipher();
+      var bulla =
+          builder()
+              .key(LOCAL)
+              .dataCipher(cipher)
+              .allowCipher(VANISHING)
+              .sealCipher(VANISHING)
+              .build();
+      byte[] envelope = bulla.seal(plaintext(100), CTX);
+
+      cipher.available = false;
+
+      assertConfigurationError(() -> bulla.open(envelope, CTX), PRIMITIVE_MISSING);
+    }
+
+    @Test
+    void a_key_alg_gone_after_startup_is_a_configuration_error() {
+      var bulla = builder().key(KEM).build();
+      byte[] envelope = bulla.seal(plaintext(10), CTX);
+
+      try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
+        assertConfigurationError(() -> bulla.open(envelope, CTX), "KEM " + ML_KEM_768 + MISSING);
+      }
+    }
+
+    @Test
+    void another_slot_still_opens_when_one_key_alg_is_gone() {
+      var bulla = builder().key(KEM).key(LOCAL).sealKeys("k", "a").build();
+      byte[] envelope = bulla.seal(plaintext(10), CTX);
+
+      try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
+        assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(10));
+      }
+    }
+
+    @Test
+    void a_signature_scheme_gone_after_startup_is_a_configuration_error() {
+      var bulla = builder().key(LOCAL).signer(writer()).sealSigner("writer").build();
+      byte[] envelope = bulla.seal(plaintext(10), CTX);
+
+      try (var _ = HiddenAlgorithm.hide("Signature", ML_DSA_65)) {
+        assertConfigurationError(
+            () -> bulla.open(envelope, CTX), "Signature " + ML_DSA_65 + MISSING);
+      }
+    }
+
+    @Test
+    void an_add_on_verifier_gone_after_startup_is_a_configuration_error() {
+      var scheme = new VanishingScheme();
+      var bulla =
+          builder()
+              .key(LOCAL)
+              .signatureScheme(scheme)
+              .signer(toySigner())
+              .sealSigner("toy")
+              .build();
+      byte[] envelope = bulla.seal(plaintext(10), CTX);
+
+      scheme.available = false;
+
+      assertConfigurationError(() -> bulla.open(envelope, CTX), PRIMITIVE_MISSING);
+    }
+  }
+}

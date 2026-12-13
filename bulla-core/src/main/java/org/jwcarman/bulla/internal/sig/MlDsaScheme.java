@@ -174,8 +174,23 @@ public final class MlDsaScheme implements SignatureScheme {
     return new MlDsaVerifier(alg, key);
   }
 
+  /**
+   * Looks up the key factory and the {@link Signature} of this parameter set, and nothing more.
+   *
+   * @throws BullaConfigurationException naming the service if no provider offers it
+   */
+  @Override
+  public void checkAvailable() {
+    keyFactory();
+    signature(alg);
+  }
+
   private KeyFactory keyFactory() {
-    return Jce.call(alg + " unavailable", () -> KeyFactory.getInstance(alg));
+    return Jce.lookup("KeyFactory", alg, () -> KeyFactory.getInstance(alg));
+  }
+
+  private static Signature signature(String alg) {
+    return Jce.lookup("Signature", alg, () -> Signature.getInstance(alg));
   }
 
   @Override
@@ -187,10 +202,10 @@ public final class MlDsaScheme implements SignatureScheme {
 
     @Override
     public byte[] sign(byte[] message) {
+      var signature = signature(alg);
       return Jce.call(
           alg + " signing failed",
           () -> {
-            var signature = Signature.getInstance(alg);
             signature.initSign(key, random);
             signature.update(message);
             return signature.sign();
@@ -207,8 +222,10 @@ public final class MlDsaScheme implements SignatureScheme {
 
     @Override
     public boolean verify(byte[] message, byte[] signature) {
+      // The lookup stays outside the catch: a provider without ML-DSA is a configuration error,
+      // not a signature that fails to verify.
+      var verifier = signature(alg);
       try {
-        var verifier = Signature.getInstance(alg);
         verifier.initVerify(key);
         verifier.update(message);
         return verifier.verify(signature);

@@ -41,6 +41,10 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *   <li>{@link #open} throws {@link AuthenticationException} on any authentication failure and on a
  *       ciphertext shorter than the tag. A key or nonce of the wrong length is a core bug and may
  *       be an {@link IllegalArgumentException}.
+ *   <li>An algorithm the cipher needs that this runtime lacks (a provider without it) is a {@link
+ *       BullaConfigurationException} naming it, from {@link #checkAvailable}, {@link #seal} and
+ *       {@link #open} alike, never an {@link AuthenticationException}. It depends only on the
+ *       runtime, never on the arguments; core passes it on unchanged, as a configuration error.
  *   <li>Stateless and thread-safe; never retains or logs its arguments and never mutates them.
  *   <li>Never registers JCE providers globally ({@code Security.addProvider} or {@code
  *       insertProviderAt}), anywhere; use a provider instance or a non-JCE API.
@@ -105,7 +109,19 @@ public interface DataCipher {
    * @param aad the additional authenticated data
    * @return exactly {@code ciphertext.length - tagLength()} bytes
    * @throws AuthenticationException if the input does not authenticate or is shorter than the tag
+   * @throws BullaConfigurationException if an algorithm the cipher needs is missing from this
+   *     runtime
    */
   byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
       throws AuthenticationException;
+
+  /**
+   * Checks that every algorithm the cipher needs is available in this runtime. Core calls it once
+   * at startup for each enabled cipher, before the self-test. It looks the algorithms up and does
+   * nothing more: no key material, no I/O. The default accepts, for a cipher that needs no
+   * provider.
+   *
+   * @throws BullaConfigurationException naming the missing algorithm
+   */
+  default void checkAvailable() {}
 }

@@ -45,7 +45,10 @@ in the nonce; every plaintext has exactly one valid encoding.
 context, wrong key, commitment, an unknown or forbidden key, cipher or signer, a bad or
 missing required signature, malformed input) is the same `EnvelopeOpenException` with the
 same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableException`
-and a `BullaConfigurationException` are distinguishable.
+and a `BullaConfigurationException` are distinguishable. An algorithm the security
+providers lack is a `BullaConfigurationException` naming it, at startup or, if it disappears
+later, on open, and never reads as tampering; it depends only on the runtime, not on the
+envelope.
 
 **No secrets in output.** Key material, plaintext and context values never appear in
 `toString`, logs or exception messages.

@@ -25,7 +25,8 @@ import org.jwcarman.bulla.spi.DataCipher;
  * on the open path before the header MAC; passes fresh copies of key, nonce, input and AAD on every
  * call and wipes its key copy; checks every output length and refuses null. A bad output on seal is
  * an {@link IllegalStateException} naming the id, so nothing unopenable is written; on open, any
- * failure at all is the generic {@link EnvelopeOpenException} with no cause.
+ * failure at all is the generic {@link EnvelopeOpenException} with no cause, except a {@link
+ * BullaConfigurationException}, which reports an algorithm missing from this runtime.
  */
 public final class CheckedCipher {
 
@@ -99,12 +100,18 @@ public final class CheckedCipher {
    *
    * @throws EnvelopeOpenException on any failure: authentication, any exception from the cipher, a
    *     null result or the wrong length
+   * @throws BullaConfigurationException unchanged from the cipher, when an algorithm it needs is
+   *     missing from this runtime
    */
   public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad) {
     byte[] keyCopy = key.clone();
     byte[] opened;
     try {
       opened = cipher.open(keyCopy, nonce.clone(), ciphertext.clone(), aad.clone());
+    } catch (BullaConfigurationException e) {
+      // An algorithm missing from this runtime: a configuration error, not tampering. It cannot
+      // depend on the envelope, and no cipher code runs before the header MAC verifies.
+      throw e;
     } catch (Exception _) {
       // Exception, not only the declared AuthenticationException: an add-on may throw an
       // undeclared checked exception, and letting its type escape would be an oracle.

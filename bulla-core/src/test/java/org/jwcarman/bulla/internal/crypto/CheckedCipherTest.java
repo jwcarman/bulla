@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
@@ -199,6 +200,20 @@ class CheckedCipherTest {
           .isExactlyInstanceOf(EnvelopeOpenException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
+    }
+
+    @Test
+    void a_missing_algorithm_is_a_configuration_error_not_an_open_failure() {
+      var missing = new BullaConfigurationException("Cipher TOY is not available");
+      var checked =
+          new CheckedCipher(
+              new Scripted(
+                  UnaryOperator.identity(),
+                  _ -> {
+                    throw missing;
+                  }));
+
+      assertThatThrownBy(() -> checked.open(KEY, NONCE, new byte[21], AAD)).isSameAs(missing);
     }
   }
 }

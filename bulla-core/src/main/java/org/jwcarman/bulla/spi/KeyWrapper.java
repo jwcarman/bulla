@@ -34,7 +34,10 @@ import org.jwcarman.bulla.KeyUnusableException;
  * {@link EnvelopeOpenException}. Do not collapse every failure into {@code EnvelopeOpenException}:
  * core retries the next slot on {@code KeyServiceUnavailableException} and reports {@code
  * KeyUnusableException} distinctly. Build the first two with {@code key.name()} as the key name.
- * Messages never contain key bytes, setting values or field values.
+ * Messages never contain key bytes, setting values or field values. One exception: an algorithm the
+ * wrapper needs that this runtime lacks (a provider without it) is a {@link
+ * BullaConfigurationException} naming it, from any method; it depends only on the runtime, never on
+ * the settings or fields, and core reports it as a configuration error, never as a failed open.
  *
  * <p>Implementations must be thread-safe, because one instance serves every concurrent seal and
  * open.
@@ -145,6 +148,16 @@ public interface KeyWrapper {
   default String describe(KeyRef key) {
     return "kid " + key.kid();
   }
+
+  /**
+   * Checks that every algorithm the wrapper needs locally is available in this runtime. Core calls
+   * it once at startup for each key alg configuration names, before {@link #validate}. It looks the
+   * algorithms up and does nothing more: no key material, no I/O, no backend call. The default
+   * accepts, for a wrapper whose cryptography happens in a remote service.
+   *
+   * @throws BullaConfigurationException naming the missing algorithm
+   */
+  default void checkAvailable() {}
 
   /**
    * Startup check of a configured key. The default accepts everything.

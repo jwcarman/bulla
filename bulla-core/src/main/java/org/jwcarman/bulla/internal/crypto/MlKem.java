@@ -23,14 +23,26 @@ import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import javax.crypto.KEM;
+import org.jwcarman.bulla.BullaConfigurationException;
 
 /**
- * Thin wrappers over the JDK's ML-KEM key factory and {@link KEM}, so the key wrappers need no
- * unreachable error handling for algorithms that a fixed JDK always provides.
+ * Thin wrappers over the JDK's ML-KEM key factory and {@link KEM}. A provider without them is a
+ * {@link BullaConfigurationException} naming the service, from every method.
  */
 public final class MlKem {
 
   private MlKem() {}
+
+  /**
+   * Looks up the key factory and the KEM of a parameter set, and nothing more: a startup check.
+   *
+   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}
+   * @throws BullaConfigurationException naming the service if no provider offers it
+   */
+  public static void checkAvailable(String alg) {
+    keyFactory(alg);
+    kem(alg);
+  }
 
   /**
    * Imports an X.509 SubjectPublicKeyInfo-encoded encapsulation key.
@@ -92,10 +104,10 @@ public final class MlKem {
   }
 
   private static KeyFactory keyFactory(String alg) {
-    return Jce.call("ML-KEM unavailable", () -> KeyFactory.getInstance(alg));
+    return Jce.lookup("KeyFactory", alg, () -> KeyFactory.getInstance(alg));
   }
 
   private static KEM kem(String alg) {
-    return Jce.call("ML-KEM unavailable", () -> KEM.getInstance(alg));
+    return Jce.lookup("KEM", alg, () -> KEM.getInstance(alg));
   }
 }

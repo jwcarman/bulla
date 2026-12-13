@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.internal.sig;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.ConfigFixtures.rawPublic;
 import static org.jwcarman.bulla.ConfigFixtures.seed;
@@ -44,6 +45,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.HiddenAlgorithm;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.spi.SignatureScheme;
@@ -281,6 +283,65 @@ class MlDsaSchemeTest {
     void every_parameter_set_has_an_answer() throws IOException {
       assertThat(answers().map(arguments -> arguments.get()[0]))
           .containsExactly("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
+    }
+  }
+
+  /**
+   * A runtime whose provider lacks ML-DSA (BC-FIPS has none) is a configuration error naming the
+   * service, never a failed verification.
+   */
+  @Nested
+  class Missing_service {
+
+    private static final String ML_DSA_65 = "ML-DSA-65";
+
+    private static Object use(
+        String use,
+        SignatureScheme.Signer signer,
+        SignatureScheme.Verifier verifier,
+        byte[] signature) {
+      var scheme = scheme(ML_DSA_65);
+      return switch (use) {
+        case "check" -> {
+          scheme.checkAvailable();
+          yield null;
+        }
+        case "verifier" -> scheme.verifier(rawPublic(PAIRS.get(ML_DSA_65)));
+        case "signer" -> scheme.signer(seed(PAIRS.get(ML_DSA_65)));
+        case "sign" -> signer.sign(MSG);
+        default -> verifier.verify(MSG, signature);
+      };
+    }
+
+    @ParameterizedTest(name = "{0} missing: {1}")
+    @CsvSource({
+      "KeyFactory, check",
+      "Signature, check",
+      "KeyFactory, verifier",
+      "KeyFactory, signer",
+      "Signature, sign",
+      "Signature, verify"
+    })
+    void is_a_configuration_error_naming_the_service(String type, String use) {
+      var signer = signer(ML_DSA_65);
+      var verifier = verifier(ML_DSA_65);
+      byte[] signature = signer.sign(MSG);
+
+      try (var _ = HiddenAlgorithm.hide(type, ML_DSA_65)) {
+        assertThatThrownBy(() -> use(use, signer, verifier, signature))
+            .isExactlyInstanceOf(BullaConfigurationException.class)
+            .hasMessage(
+                type + " " + ML_DSA_65 + " is not available from any installed security provider")
+            .hasNoCause();
+      }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"})
+    void the_check_passes_on_a_standard_jdk(String alg) {
+      var scheme = scheme(alg);
+
+      assertThatCode(scheme::checkAvailable).doesNotThrowAnyException();
     }
   }
 }
