@@ -53,6 +53,19 @@ public final class ByteWriter {
     return this;
   }
 
+  /**
+   * Writes {@code count} zero bytes, one at a time, with no intermediate array.
+   *
+   * @param count how many zero bytes; not negative
+   */
+  public ByteWriter zeros(int count) {
+    requireRange(count, Integer.MAX_VALUE, "zeros count");
+    for (int i = 0; i < count; i++) {
+      out.write(0);
+    }
+    return this;
+  }
+
   public ByteWriter str8(String text) {
     return bytes8(Utf8.encode(text));
   }

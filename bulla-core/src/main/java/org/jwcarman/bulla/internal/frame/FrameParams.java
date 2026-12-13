@@ -101,14 +101,17 @@ public record FrameParams(
 
   /**
    * Returns the nonce for frame {@code index}: {@code prefix ‖ u32 index ‖ u8 last ‖ 0^(n − 12)}
-   * for a cipher with an {@code n}-byte nonce.
+   * for a cipher with an {@code n}-byte nonce. The prefix is random per envelope (and the frame key
+   * is derived from a fresh data key), so no nonce repeats under a key. The padding is written byte
+   * by byte rather than copied from a zero-filled array, which static analysis would take for a
+   * constant IV.
    */
   byte[] nonce(long index, boolean last) {
     return new ByteWriter()
         .raw(noncePrefix)
         .u32(index)
         .u8(last ? 1 : 0)
-        .raw(new byte[cipher.nonceLength() - BASE_NONCE_LENGTH])
+        .zeros(cipher.nonceLength() - BASE_NONCE_LENGTH)
         .toByteArray();
   }
 

@@ -115,6 +115,22 @@ class ByteWriterTest {
       assertThat(new ByteWriter().raw(new byte[] {7, 8}).toByteArray()).containsExactly(7, 8);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 12})
+    void zeros_writes_that_many_zero_bytes(int count) {
+      byte[] expected = new byte[count + 1];
+      expected[0] = 7;
+
+      assertThat(new ByteWriter().u8(7).zeros(count).toByteArray()).isEqualTo(expected);
+    }
+
+    @Test
+    void zeros_rejects_a_negative_count() {
+      var writer = new ByteWriter();
+
+      assertThatIllegalArgumentException().isThrownBy(() -> writer.zeros(-1));
+    }
+
     @Test
     void bytes16_writes_length_then_bytes() {
       assertThat(new ByteWriter().bytes16(new byte[] {9}).toByteArray()).containsExactly(0, 1, 9);
