@@ -15,10 +15,12 @@
  */
 package org.jwcarman.bulla.aws;
 
+import java.util.Objects;
 import java.util.Set;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.exception.SdkServiceException;
 import software.amazon.awssdk.services.kms.model.DependencyTimeoutException;
@@ -35,8 +37,14 @@ import software.amazon.awssdk.services.kms.model.NotFoundException;
  * <ul>
  *   <li>Retryable, on seal and open: throttling (any throttling error code or HTTP 429), any 5xx,
  *       {@code KMSInternalException}, {@code DependencyTimeoutException}, {@code
- *       KeyUnavailableException}, and every client-side failure (timeouts, network errors,
- *       credentials that could not be loaded): {@link KeyServiceUnavailableException}.
+ *       KeyUnavailableException}, every client-side failure (timeouts, network errors, credentials
+ *       that could not be loaded), and the credential and authentication refusals {@code
+ *       ExpiredTokenException}, {@code UnrecognizedClientException}, {@code
+ *       InvalidSignatureException}, {@code MissingAuthenticationToken}, {@code ExpiredToken},
+ *       {@code InvalidClientTokenId}, {@code RequestExpired} and {@code IncompleteSignature}
+ *       (matched by error code; the SDK has no classes for them): {@link
+ *       KeyServiceUnavailableException}. Like a credentials-load failure, these are about the
+ *       caller's identity, not the envelope, so an edited envelope cannot trigger them.
  *   <li>The configured key is unusable, on seal and open: {@code DisabledException}, {@code
  *       KMSInvalidStateException}, {@code NotFoundException}, {@code InvalidKeyUsageException}:
  *       {@link KeyUnusableException}.
@@ -65,6 +73,17 @@ final class AwsErrors {
           KmsInvalidStateException.class,
           NotFoundException.class,
           InvalidKeyUsageException.class);
+
+  private static final Set<String> AUTH_FAILURES =
+      Set.of(
+          "ExpiredTokenException",
+          "UnrecognizedClientException",
+          "InvalidSignatureException",
+          "MissingAuthenticationToken",
+          "ExpiredToken",
+          "InvalidClientTokenId",
+          "RequestExpired",
+          "IncompleteSignature");
 
   private static final int SERVER_ERROR = 500;
 
@@ -107,6 +126,14 @@ final class AwsErrors {
     }
     return service.isThrottlingException()
         || service.statusCode() >= SERVER_ERROR
-        || UNAVAILABLE.contains(e.getClass());
+        || UNAVAILABLE.contains(e.getClass())
+        || authFailure(service);
+  }
+
+  private static boolean authFailure(SdkServiceException e) {
+    return e instanceof AwsServiceException aws
+        && aws.awsErrorDetails() != null
+        && AUTH_FAILURES.contains(
+            Objects.requireNonNullElse(aws.awsErrorDetails().errorCode(), ""));
   }
 }

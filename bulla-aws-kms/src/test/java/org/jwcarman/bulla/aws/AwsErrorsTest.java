@@ -34,6 +34,7 @@ import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.exception.SdkServiceException;
 import software.amazon.awssdk.services.kms.model.DependencyTimeoutException;
 import software.amazon.awssdk.services.kms.model.DisabledException;
 import software.amazon.awssdk.services.kms.model.IncorrectKeyException;
@@ -58,6 +59,19 @@ class AwsErrorsTest {
             .statusCode(status)
             .awsErrorDetails(AwsErrorDetails.builder().errorCode(code).errorMessage(code).build())
             .build();
+  }
+
+  private static KmsException uncoded() {
+    return (KmsException)
+        KmsException.builder()
+            .message("no code")
+            .statusCode(400)
+            .awsErrorDetails(AwsErrorDetails.builder().errorMessage("no code").build())
+            .build();
+  }
+
+  private static SdkServiceException plainService() {
+    return SdkServiceException.builder().message("plain").statusCode(400).build();
   }
 
   private static Arguments row(String name, SdkException error, Class<?> expected) {
@@ -96,6 +110,17 @@ class AwsErrorsTest {
             "KeyUnavailableException",
             KeyUnavailableException.builder().message("x").build(),
             unavailable()),
+        row("ExpiredTokenException", coded("ExpiredTokenException", 400), unavailable()),
+        row(
+            "UnrecognizedClientException",
+            coded("UnrecognizedClientException", 400),
+            unavailable()),
+        row("InvalidSignatureException", coded("InvalidSignatureException", 400), unavailable()),
+        row("MissingAuthenticationToken", coded("MissingAuthenticationToken", 403), unavailable()),
+        row("ExpiredToken", coded("ExpiredToken", 403), unavailable()),
+        row("InvalidClientTokenId", coded("InvalidClientTokenId", 403), unavailable()),
+        row("RequestExpired", coded("RequestExpired", 400), unavailable()),
+        row("IncompleteSignature", coded("IncompleteSignature", 400), unavailable()),
         row("DisabledException", DisabledException.builder().message("x").build(), unusable()),
         row(
             "KMSInvalidStateException",
@@ -120,14 +145,18 @@ class AwsErrorsTest {
             IncorrectKeyException.builder().message("x").build(),
             generic()),
         row("AccessDeniedException", coded("AccessDeniedException", 400), generic()),
-        row("an unlisted 4xx", coded("ValidationException", 400), generic()));
+        row("an unlisted 4xx", coded("ValidationException", 400), generic()),
+        row("a 4xx without an error code", uncoded(), generic()),
+        row("a non-AWS service 4xx", plainService(), generic()));
   }
 
   /** Rows that only arise, or map differently, on seal. */
   private static Stream<Arguments> sealOnly() {
     return Stream.of(
         row("AccessDeniedException", coded("AccessDeniedException", 400), unusable()),
-        row("an unlisted 4xx", coded("ValidationException", 400), unusable()));
+        row("an unlisted 4xx", coded("ValidationException", 400), unusable()),
+        row("a 4xx without an error code", uncoded(), unusable()),
+        row("a non-AWS service 4xx", plainService(), unusable()));
   }
 
   private static Class<?> unavailable() {

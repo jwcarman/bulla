@@ -60,6 +60,11 @@ bulla:
       equivalents: [ arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd ]
 ```
 
+There is no Region failover within a single slot: each configured key calls exactly one
+Region, its `call-as`. To keep opening when that Region is unavailable, give envelopes a
+slot per Region (configure each replica as its own key in `seal.keys`), or configure the
+other replica as a separate key whose `equivalents` name this one.
+
 A slot stores the `kid` of the key that wrote it. `equivalents` lets the us-west-2 entry
 select a slot written under the us-east-2 ARN (and the reverse), and the wrapper then calls
 **this entry's** `call-as` key, in this entry's Region. A multi-Region key's primary and
@@ -79,11 +84,17 @@ replicas share key material, so each decrypts the others' data keys.
 
 `call-as`
 :   Optional. The key Bulla actually calls; its Region picks the KMS endpoint. Defaults to
-    `kid`. It may be a key ARN or an **alias ARN** (`arn:aws:kms:<region>:<account>:alias/<name>`),
-    in the same account and partition as `kid`. An alias is resolved once, at startup, with
-    `DescribeKey`; the resolved key ARN is used from then on, so retargeting the alias later
-    has no effect until restart. Bare names (`alias/orders`) are refused because they don't
-    say which Region to call.
+    `kid`. It may be a key ARN or an **alias ARN** (`arn:aws:kms:<region>:<account>:alias/<name>`).
+    An alias is resolved once, at startup, with `DescribeKey`; the resolved key ARN is used
+    from then on, so retargeting the alias later has no effect until restart. Bare names
+    (`alias/orders`) are refused because they don't say which Region to call.
+
+    `call-as` (after resolving an alias) must name **the same key as `kid`**: the same
+    partition, account and key id. It may be in a different Region only when the key id
+    starts with `mrk-`, because the replicas of a multi-Region key share its key id. Anything
+    else is refused at startup. So an alias retargeted to another key can never redirect
+    Bulla, and a single-Region key called in the wrong Region fails at startup instead of on
+    every open.
 
 `equivalents`
 :   Other ARNs of the same **multi-Region** key (`mrk-...`). A slot naming any of them opens
@@ -108,7 +119,8 @@ in the slot as its only field, `blob` (1 to 6144 bytes; about 300 bytes per slot
 practice). Opening calls `Decrypt` with the same `KeyId`, the stored blob and the same
 encryption context. Bulla always passes `KeyId`, so KMS never picks a key from the blob.
 The plaintext must be exactly 32 bytes and the `KeyId` KMS reports must be the `call-as`
-ARN; otherwise the open fails generically.
+ARN; otherwise the open fails generically. The same `KeyId` check applies on seal, where a
+mismatch is `KeyUnusableException`.
 
 The key version Bulla reports (`Opened.keyVersion()`) is the response's `KeyMaterialId`,
 which changes when the key material is rotated. It never makes data stale on its own.
@@ -168,6 +180,7 @@ actions on the us-west-2 replica ARN instead.
 | On open: `InvalidCiphertextException`, `IncorrectKeyException`, `AccessDeniedException` (including encryption-context policy conditions), any other refusal not listed here | `EnvelopeOpenException` (generic) |
 | On seal: `AccessDeniedException`, `InvalidKeyUsageException`, any other refusal not listed here | `KeyUnusableException` |
 | Throttling (any throttling error code, HTTP 429), timeouts, network errors, credentials that could not be loaded, 5xx, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException` | `KeyServiceUnavailableException` |
+| Credential and authentication refusals: `ExpiredTokenException`, `UnrecognizedClientException`, `InvalidSignatureException`, `MissingAuthenticationToken`, `ExpiredToken`, `InvalidClientTokenId`, `RequestExpired`, `IncompleteSignature` | `KeyServiceUnavailableException` |
 | `DisabledException`, `KMSInvalidStateException`, `NotFoundException`, `InvalidKeyUsageException` (on open) for the configured key | `KeyUnusableException` |
 
 A throttled or unavailable key on open falls through to the envelope's next usable slot;
@@ -176,17 +189,28 @@ is safe to retry. The two distinguishable exceptions name the configured key and
 SDK exception as their cause; the generic one carries nothing. A `call-as` alias that can't
 be resolved at startup is a `BullaConfigurationException`.
 
+Credential and authentication errors are treated like a credentials-load failure: they are
+about the service's own identity (often an expired session that the SDK will refresh), and
+nobody can trigger them by editing an envelope, so reporting them distinctly leaks nothing.
+A credential that is permanently wrong therefore looks retryable; watch for repeated
+`KeyServiceUnavailableException` causes.
+
 ## HTTP client and TLS
 
 The default wrapper builds one `KmsClient` per Region, on first use, with the SDK's default
-credentials chain and the **URL-connection** HTTP client. The SDK's Apache and Netty
+credentials chain, the **URL-connection** HTTP client, and explicit timeouts: **10 seconds
+per HTTP attempt** (`apiCallAttemptTimeout`) and **30 seconds per call including retries**
+(`apiCallTimeout`). The SDK has no timeouts by default; these make a slow Region fail as
+`KeyServiceUnavailableException` promptly, so an open falls through to the next slot. These
+clients live for the life of the JVM and are never closed. The SDK's Apache and Netty
 clients are excluded from the module's dependencies: Bulla makes a few small synchronous
 calls and doesn't need them.
 
-The URL-connection client uses the JDK's TLS stack, and JDK 25 offers the hybrid
-post-quantum key exchange `X25519MLKEM768` first by default, so the connection that carries
-each key-wrapping key is post-quantum protected wherever the KMS endpoint supports it, with
-nothing to configure.
+The URL-connection client uses the JDK's TLS stack. Verified on JDK 25.0.5, which offers
+the hybrid post-quantum key exchange `X25519MLKEM768` first by default, so the connection
+that carries each key-wrapping key is post-quantum protected wherever the KMS endpoint
+supports it, with nothing to configure. This depends on the JDK build: check
+`SSLContext.getDefault().getDefaultSSLParameters().getNamedGroups()` on yours.
 
 To supply your own clients (other credentials, an HTTP client of your choice, VPC
 endpoints), register the wrapper explicitly:
@@ -196,6 +220,12 @@ var wrapper = new AwsKmsKeyWrapper(region ->
     KmsClient.builder().region(region).credentialsProvider(myProvider).build());
 Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 ```
+
+The factory is called at most once per Region. **You own the clients it returns**: the
+wrapper never closes them, so close them yourself when you are done with the wrapper. A
+factory that returns `null` makes the call fail with `KeyServiceUnavailableException` (at
+startup, resolving an alias: `BullaConfigurationException`), never a
+`NullPointerException`.
 
 ## Testing
 

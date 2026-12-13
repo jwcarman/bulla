@@ -72,6 +72,9 @@
                     <pomElements>
                         <!-- Inherited from bulla-parent, and nothing a consumer of a BOM should see. -->
                         <properties>remove</properties>
+                        <!-- Write literal versions, not ${project.version}: resolve or expand would
+                             also inline the inherited Spring Boot management this BOM must not export. -->
+                        <dependencyManagement>extended_interpolate</dependencyManagement>
                     </pomElements>
                 </configuration>
                 <executions>

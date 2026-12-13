@@ -50,8 +50,9 @@ import software.amazon.awssdk.services.kms.model.NotFoundException;
  * An in-memory {@link KmsClient} for tests. Each key (or multi-Region key family) has its own
  * AES-256 secret; {@code GenerateDataKey} AES-GCM-encrypts the data key under it with the
  * encryption context as AAD, so {@code Decrypt} with another context, another key or a damaged blob
- * fails like KMS. Any call on a key can be scripted to throw any SDK exception. Requests are
- * recorded. Thread-safe.
+ * fails like KMS. Responses carry the fake's own record of the key's ARN, not the request's text,
+ * and can be scripted to report a different {@code KeyId}. Any call on a key can be scripted to
+ * throw any SDK exception. Requests are recorded. Thread-safe.
  */
 final class FakeKmsClient implements KmsClient {
 
@@ -60,6 +61,7 @@ final class FakeKmsClient implements KmsClient {
   private static final int TAG_BITS = 128;
 
   private final Map<String, String> families = new HashMap<>();
+  private final Map<String, String> reportedKeyIds = new HashMap<>();
   private final Map<String, byte[]> secrets = new HashMap<>();
   private final Map<String, String> aliases = new HashMap<>();
   private final Set<String> disabled = new HashSet<>();
@@ -99,6 +101,12 @@ final class FakeKmsClient implements KmsClient {
     return this;
   }
 
+  /** Later responses for {@code arn} report {@code keyId} as the key used. */
+  synchronized FakeKmsClient reportKeyId(String arn, String keyId) {
+    reportedKeyIds.put(arn, keyId);
+    return this;
+  }
+
   synchronized FakeKmsClient heal(String keyId) {
     failures.remove(keyId);
     return this;
@@ -128,7 +136,8 @@ final class FakeKmsClient implements KmsClient {
   @Override
   public synchronized GenerateDataKeyResponse generateDataKey(GenerateDataKeyRequest request) {
     generateRequests.add(request);
-    var family = usableFamily(request.keyId());
+    var arn = request.keyId();
+    var family = usableFamily(arn);
     var plaintext = new byte[request.numberOfBytes()];
     RANDOM.nextBytes(plaintext);
     var nonce = new byte[NONCE_LENGTH];
@@ -144,7 +153,7 @@ final class FakeKmsClient implements KmsClient {
             .put(sealed)
             .array();
     return GenerateDataKeyResponse.builder()
-        .keyId(request.keyId())
+        .keyId(canonicalKeyId(arn))
         .keyMaterialId(keyMaterialId(family))
         .plaintext(SdkBytes.fromByteArray(plaintext))
         .ciphertextBlob(SdkBytes.fromByteArray(blob))
@@ -154,7 +163,8 @@ final class FakeKmsClient implements KmsClient {
   @Override
   public synchronized DecryptResponse decrypt(DecryptRequest request) {
     decryptRequests.add(request);
-    var family = usableFamily(request.keyId());
+    var arn = request.keyId();
+    var family = usableFamily(arn);
     var blob = ByteBuffer.wrap(request.ciphertextBlob().asByteArray());
     String blobFamily;
     byte[] nonce = new byte[NONCE_LENGTH];
@@ -179,7 +189,7 @@ final class FakeKmsClient implements KmsClient {
       throw invalidCiphertext();
     }
     return DecryptResponse.builder()
-        .keyId(request.keyId())
+        .keyId(canonicalKeyId(arn))
         .keyMaterialId(keyMaterialId(family))
         .plaintext(SdkBytes.fromByteArray(plaintext))
         .build();
@@ -200,6 +210,12 @@ final class FakeKmsClient implements KmsClient {
     return DescribeKeyResponse.builder()
         .keyMetadata(KeyMetadata.builder().arn(target).keyId(target).build())
         .build();
+  }
+
+  /** The ARN the fake has on record for a known key, or the scripted replacement. */
+  private String canonicalKeyId(String arn) {
+    var known = families.keySet().stream().filter(arn::equals).findFirst().orElseThrow();
+    return reportedKeyIds.getOrDefault(known, known);
   }
 
   private String usableFamily(String keyId) {

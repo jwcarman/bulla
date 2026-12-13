@@ -17,8 +17,10 @@ package org.jwcarman.bulla.aws;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -66,6 +68,12 @@ class AwsKmsKeyWrapperTest {
   private static final String FOREIGN = "arn:aws:kms:us-east-2:444455556666:key/mrk-1234abcd";
   private static final String OTHER_PARTITION =
       "arn:aws-cn:kms:cn-north-1:" + ACCOUNT + ":key/mrk-1234abcd";
+  private static final String OTHER_KEY_SAME_ACCOUNT =
+      "arn:aws:kms:us-east-2:" + ACCOUNT + ":key/mrk-9999ffff";
+  private static final String SINGLE_IN_WRONG_REGION =
+      "arn:aws:kms:us-west-2:" + ACCOUNT + ":key/1234abcd-12ab-34cd-56ef-1234567890ab";
+  private static final String RETARGETED_ALIAS =
+      "arn:aws:kms:us-east-2:" + ACCOUNT + ":alias/retargeted";
   private static final String ALIAS = "arn:aws:kms:us-east-2:" + ACCOUNT + ":alias/bulla-prod";
   private static final String FOREIGN_ALIAS =
       "arn:aws:kms:us-east-2:" + ACCOUNT + ":alias/points-elsewhere";
@@ -83,7 +91,8 @@ class AwsKmsKeyWrapperTest {
           .key(SINGLE)
           .alias(ALIAS, EAST)
           .alias(FOREIGN_ALIAS, FOREIGN)
-          .alias(BROKEN_ALIAS, "not-a-key-arn");
+          .alias(BROKEN_ALIAS, "not-a-key-arn")
+          .alias(RETARGETED_ALIAS, SINGLE);
   private final List<Region> regions = Collections.synchronizedList(new ArrayList<>());
   private final AwsKmsKeyWrapper wrapper = wrapperOver(kms);
 
@@ -179,17 +188,26 @@ class AwsKmsKeyWrapperTest {
     @Test
     void default_client_is_built_for_the_region() {
       try (var client = AwsKmsKeyWrapper.defaultClient(Region.US_WEST_2)) {
-        assertThat(client.serviceClientConfiguration().region()).isEqualTo(Region.US_WEST_2);
+        var configuration = client.serviceClientConfiguration();
+        assertThat(configuration.region()).isEqualTo(Region.US_WEST_2);
+        assertThat(configuration.overrideConfiguration().apiCallAttemptTimeout())
+            .contains(Duration.ofSeconds(10));
+        assertThat(configuration.overrideConfiguration().apiCallTimeout())
+            .contains(Duration.ofSeconds(30));
       }
     }
 
     @Test
     void default_constructor_builds_no_client_until_needed() {
       var lazy = new AwsKmsKeyWrapper();
-      var ref = key(EAST);
-      lazy.validate(ref);
+      lazy.validate(key(EAST));
+      lazy.validate(key(EAST, WEST));
+      var alias = key(ALIAS);
 
-      assertThat(lazy.alg()).isEqualTo(ALG);
+      assertThat(lazy.clientCount()).isZero();
+      assertThatThrownBy(() -> lazy.validate(alias))
+          .isInstanceOf(BullaConfigurationException.class);
+      assertThat(lazy.clientCount()).isZero();
     }
   }
 
@@ -211,7 +229,8 @@ class AwsKmsKeyWrapperTest {
           "mrk-1234abcd",
           "1234abcd-12ab-34cd-56ef-1234567890ab",
           "arn:aws:kms:us-east-2:1111:key/mrk-1234abcd",
-          "arn:aws:s3:::bucket"
+          "arn:aws:s3:::bucket",
+          "arn:aws:kms:us-east-2:111122223333:key/MRK-1234ABCD"
         })
     void alias_kid_refused(String kid) {
       var ref = key(kid);
@@ -253,6 +272,44 @@ class AwsKmsKeyWrapperTest {
           .singleElement()
           .satisfies(r -> assertThat(r.keyId()).isEqualTo(EAST));
       assertThat(regions).containsOnly(Region.US_EAST_2);
+    }
+
+    @Test
+    void call_as_multi_region_replica_in_another_region_accepted() {
+      var ref = key(EAST, WEST);
+
+      assertThatCode(() -> wrapper.validate(ref)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {OTHER_KEY_SAME_ACCOUNT, RETARGETED_ALIAS})
+    void call_as_naming_a_different_key_in_the_same_account_refused(String callAs) {
+      var ref = key(EAST, callAs);
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("must name the same key as kid")
+          .hasMessageNotContaining(callAs);
+    }
+
+    @Test
+    void call_as_single_region_key_in_another_region_refused() {
+      var ref = key(SINGLE, SINGLE_IN_WRONG_REGION);
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("must name the same key as kid")
+          .hasMessageNotContaining(SINGLE_IN_WRONG_REGION);
+    }
+
+    @Test
+    void a_client_factory_returning_null_is_a_configuration_error_for_an_alias() {
+      var broken = new AwsKmsKeyWrapper(_ -> null);
+      var ref = key(EAST, ALIAS);
+
+      assertThatThrownBy(() -> broken.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("KeyServiceUnavailableException");
     }
 
     @ParameterizedTest
@@ -383,6 +440,24 @@ class AwsKmsKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
           .isInstanceOf(KeyServiceUnavailableException.class);
+    }
+
+    @Test
+    void a_response_naming_another_key_is_key_unusable() {
+      kms.reportKeyId(EAST, SINGLE);
+      var ref = key(EAST);
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND)).isInstanceOf(KeyUnusableException.class);
+    }
+
+    @Test
+    void a_client_factory_returning_null_is_service_unavailable() {
+      var broken = new AwsKmsKeyWrapper(_ -> null);
+      var ref = key(EAST);
+
+      assertThatThrownBy(() -> broken.newKwk(ref, BIND))
+          .isInstanceOf(KeyServiceUnavailableException.class)
+          .hasRootCauseInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -517,17 +592,22 @@ class AwsKmsKeyWrapperTest {
 
     @Test
     void a_response_from_a_key_other_than_call_as_fails_generically() {
-      var response =
-          DecryptResponse.builder()
-              .keyId(SINGLE)
-              .plaintext(SdkBytes.fromByteArray(new byte[32]))
-              .build();
-      var stubbed = wrapperOver(decryptingTo(response));
+      var ref = key(EAST);
+      var fields = wrapper.newKwk(ref, BIND).fields();
+      kms.reportKeyId(EAST, SINGLE);
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
+          .isExactlyInstanceOf(EnvelopeOpenException.class);
+    }
+
+    @Test
+    void a_client_factory_returning_null_is_service_unavailable() {
+      var broken = new AwsKmsKeyWrapper(_ -> null);
       var ref = key(EAST);
       var fields = blob(100);
 
-      assertThatThrownBy(() -> stubbed.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(() -> broken.recoverKwk(ref, fields, BIND))
+          .isInstanceOf(KeyServiceUnavailableException.class);
     }
 
     @Test
@@ -548,9 +628,15 @@ class AwsKmsKeyWrapperTest {
     @ValueSource(ints = {1, 184, 6144})
     void a_blob_of_1_to_6144_bytes_is_accepted(int length) {
       var fields = blob(length);
-      wrapper.validateFields(fields);
+      var ref = key(EAST);
 
-      assertThat(fields.names()).containsExactly("blob");
+      assertThatCode(() -> wrapper.validateFields(fields)).doesNotThrowAnyException();
+      // Accepted, so it reaches KMS, which refuses the zero bytes as a ciphertext.
+      assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
+          .isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThat(kms.decryptRequests())
+          .singleElement()
+          .satisfies(r -> assertThat(r.ciphertextBlob().asByteArray()).hasSize(length));
     }
 
     @ParameterizedTest
