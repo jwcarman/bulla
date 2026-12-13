@@ -282,3 +282,35 @@ def test_reference_encapsulation_agrees_with_cryptography(
     ek = private_key.public_key().public_bytes_raw()
     shared_secret, kemct = mlkem_encaps.encaps_internal(alg, ek, os.urandom(32))
     assert private_key.decapsulate(kemct) == shared_secret
+
+
+def _resized(header: bytes, commit_length: int, mac_length: int) -> bytes:
+    """``header`` with ``commit`` and ``hdrMac`` re-encoded at other lengths (bytes8 each)."""
+    parsed = bd.parse_header(header)
+    data_end = len(parsed.data.raw)
+    commit_start = data_end - 1 - len(parsed.data.commit)
+    return (
+        header[:commit_start]
+        + bd.str8(bytes([0x11]) * commit_length)
+        + parsed.bytes_before_mac[data_end:]
+        + bd.str8(bytes([0x22]) * mac_length)
+    )
+
+
+@pytest.mark.parametrize(("commit_length", "mac_length"), [(48, 48), (48, 32), (32, 48)])
+def test_commit_and_mac_parse_at_any_length_and_open_refuses_a_mismatch(
+    commit_length: int, mac_length: int
+) -> None:
+    vector = next(v for v in OPEN if v.has("envelope") and not v.has("seal.signer"))
+    envelope = vector.hex("envelope")
+    header_length = int.from_bytes(envelope[6:10], "big")
+    header = _resized(envelope[10 : 10 + header_length], commit_length, mac_length)
+
+    parsed = bd.parse_header(header)
+    assert len(parsed.data.commit) == commit_length
+    assert len(parsed.mac) == mac_length
+
+    forged = envelope[:6] + bd.u32(len(header)) + header + envelope[10 + header_length :]
+    with pytest.raises(bd.OpenError) as refused:
+        bd.open_detailed(config_of(vector), forged, vector.hex("context"))
+    assert refused.value.stage == "parse"

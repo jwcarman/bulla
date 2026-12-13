@@ -141,9 +141,9 @@ def hkdf_sha256(ikm: bytes, info: bytes, length: int, salt: bytes | None = None)
 
 
 def suite_hash(enc: str) -> str:
-    """The data cipher suite's hash H (§6.4), named by the id: SHA-384 if it ends in ``-SHA384``,
-    otherwise SHA-256. It is also the length of ``commit`` and ``hdrMac``."""
-    return "sha384" if enc.endswith("-SHA384") else "sha256"
+    """The data cipher suite's hash H (§6.4), as the cipher declares it. It is also the length
+    of ``commit`` and ``hdrMac``."""
+    return DATA_CIPHERS[enc].hash
 
 
 def suite_hash_len(enc: str) -> int:
@@ -446,6 +446,7 @@ def check_context(ctx_bytes: bytes) -> None:
 
 @dataclass(frozen=True)
 class DataCipher:
+    hash: str  # the suite's hash H, a hashlib name
     key_length: int
     nonce_length: int
     tag_length: int
@@ -461,8 +462,8 @@ def _chacha_open(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes) -> byt
 
 
 DATA_CIPHERS: Final[Mapping[str, DataCipher]] = {
-    "AES-256-GCM-SHA256": DataCipher(32, 12, 16, _aes_gcm_open),
-    "ChaCha20-Poly1305-SHA256": DataCipher(32, 12, 16, _chacha_open),
+    "AES-256-GCM-SHA256": DataCipher("sha256", 32, 12, 16, _aes_gcm_open),
+    "ChaCha20-Poly1305-SHA256": DataCipher("sha256", 32, 12, 16, _chacha_open),
 }
 
 MlDsaPublicKey = mldsa.MLDSA44PublicKey | mldsa.MLDSA65PublicKey | mldsa.MLDSA87PublicKey
@@ -832,6 +833,14 @@ def _open(
 
     stage.name = "policy"
     cipher = _allowed_cipher(config, data.enc)
+
+    stage.name = "parse"
+    # commit and hdrMac are exactly as long as the cipher's hash, before any slot is tried (§6.2)
+    length = suite_hash_len(data.enc)
+    if len(data.commit) != length or len(header.mac) != length:
+        raise _RefusedError("commit or hdrMac length")
+
+    stage.name = "policy"
     signer = _allowed_signer(config, header.signature)
     candidates = [
         (slot, key) for slot in header.slots if (key := _allowed_key(config, slot)) is not None
