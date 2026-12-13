@@ -39,17 +39,6 @@ import mlkem_encaps
 
 VECTOR_DIR = Path(__file__).resolve().parents[2] / "bulla-core/src/test/resources/vectors"
 
-# Where this decoder's first failing check differs from the Java implementation's `fails-at`.
-# `fails-at` is informational (both refuse), but each difference is recorded with its reason, and
-# the test fails if an entry goes stale.
-KNOWN_STAGE_DIFFERENCES: Mapping[str, tuple[str, str]] = {
-    # Invariant 6 (§5): a header naming an unconfigured signer is refused before any backend
-    # call, and §8: the header's sigAlg must equal the signer's configured alg. This decoder
-    # applies both in the allowlist step; Java looks the signer up only after the header MAC.
-    "tamper-edited-sid": ("policy", "unknown sid refused before the backend call (inv. 6)"),
-    "tamper-edited-sig-alg": ("policy", "sigAlg mismatch refused before the backend call"),
-}
-
 _KEY = re.compile(r"[a-z0-9][a-z0-9.-]*")
 _HEX = re.compile(r"(?:[0-9a-f]{2})*")
 _HEX_FIELDS = frozenset(
@@ -153,7 +142,25 @@ def open_vector(vector: Vector) -> bd.Opened:
         return bd.open_detailed(config, vector.hex("envelope"), context)
     if vector.has("text"):
         return bd.open_detailed(config, vector.text("text").encode("ascii"), context)
+    if vector.has("header-text"):
+        return bd.open_detailed(
+            config,
+            vector.text("header-text").encode("ascii"),
+            context,
+            body=vector.text("body-text").encode("ascii"),
+        )
     return bd.open_detailed(config, vector.hex("header"), context, body=vector.hex("body"))
+
+
+def envelope_and_body(vector: Vector) -> tuple[bytes, bytes | None]:
+    """The envelope (or detached header) and detached body, as stored: hex or text form."""
+    if vector.has("envelope"):
+        return vector.hex("envelope"), None
+    if vector.has("text"):
+        return vector.text("text").encode("ascii"), None
+    if vector.has("header-text"):
+        return vector.text("header-text").encode("ascii"), vector.text("body-text").encode("ascii")
+    return vector.hex("header"), vector.hex("body")
 
 
 def test_the_vector_set_is_present() -> None:
@@ -177,8 +184,7 @@ def test_open_vector_opens_to_its_plaintext(vector: Vector) -> None:
 
 @pytest.mark.parametrize("vector", OPEN, ids=lambda v: v.name)
 def test_open_vector_opens_through_the_simple_entry_point(vector: Vector) -> None:
-    envelope = vector.hex("envelope") if vector.has("envelope") else vector.hex("header")
-    body = None if vector.has("envelope") else vector.hex("body")
+    envelope, body = envelope_and_body(vector)
     plaintext = bd.open_envelope(
         envelope,
         vector.hex("context"),
@@ -196,12 +202,8 @@ def test_fail_vector_is_refused_at_the_expected_stage(vector: Vector) -> None:
         open_vector(vector)
     assert str(refused.value) == "envelope could not be opened"
     assert refused.value.__cause__ is None
-    expected = vector.text("fails-at")
-    if vector.name in KNOWN_STAGE_DIFFERENCES:
-        ours, _reason = KNOWN_STAGE_DIFFERENCES[vector.name]
-        assert expected != ours, f"{vector.name}: stale KNOWN_STAGE_DIFFERENCES entry"
-        expected = ours
-    assert refused.value.stage == expected
+    assert refused.value.__context__ is None
+    assert refused.value.stage == vector.text("fails-at")
 
 
 def _slot_entropy(vector: Vector) -> list[bulla_seal.SlotEntropy]:
@@ -249,6 +251,15 @@ def test_reproducible_vector_reseals_to_the_same_bytes(vector: Vector) -> None:
     )
     if vector.has("envelope"):
         assert sealed.attached() == vector.hex("envelope")
+    elif vector.has("text"):
+        assert bd.encode_text_form(sealed.attached()) == vector.text("text").encode("ascii")
+    elif vector.has("header-text"):
+        assert bd.encode_text_form(sealed.detached_header()) == vector.text("header-text").encode(
+            "ascii"
+        )
+        assert bd.encode_text_form(sealed.detached_body()) == vector.text("body-text").encode(
+            "ascii"
+        )
     else:
         assert sealed.detached_header() == vector.hex("header")
         assert sealed.detached_body() == vector.hex("body")

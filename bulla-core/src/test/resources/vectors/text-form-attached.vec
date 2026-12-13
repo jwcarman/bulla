@@ -1,0 +1,22 @@
+# Bulla format test vector (headerVersion 1, dataVersion 1).
+# File format: docs/format/vectors.md. Generated; do not edit.
+name = text-form-attached
+description = An attached envelope in its text form (bulla1. + base64url).
+expect = open
+reproduce = true
+deployment = test
+enc = AES-256-GCM
+frame-size = 4096
+key.1.name = local
+key.1.alg = LOCAL-HKDF-SHA256
+key.1.kid = local-kid
+key.1.state = active
+key.1.signatures = optional
+key.1.secret = 33186e24db51bffaf1f87e763c0f4b9cb0fa4651c1d04683d7e046a57bf4f749
+seal.keys = local
+context = 010002000269640002343200057461626c65000870617469656e7473
+plaintext = 0726456483a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8
+dek = c81d788488f1fac62811a5f4b2e0877da34ea1de4c37641d082ec625c54f9083
+nonce-prefix = 5a748289f6f992
+salt.1 = 269c1786dcf34471aedb8ff8ea2ee21d9d542a14de3636f0f209936c799e0b81
+text = bulla1.iUJVTAEAAAAA0AELQUVTLTI1Ni1HQ00AABAAWnSCifb5kjb9dWAoWdYLBC2yOnPiuJok_DfslW9eYyEvKB7OXVGhARFMT0NBTC1IS0RGLVNIQTI1NgAJbG9jYWwta2lkAAEEc2FsdAAgJpwXhtzzRHGu24_46i7iHZ1UKhTeNjbw8gmTbHmeC4GAxiaEdgpx0srEsXFeuXJC4AGge-tCr8kL9OwsCQ0ExYY0x92yh-gt4PDcb4yHTMsARUna0KdB0J1d1XXTF0hY1xEoRhYEQVKUssp7O3pgJICW6UStkrd12BRYgrBjSm7MzfpjRhNRCCpRYP1dAyww5gQ0wD0-ZpvQcTab9yc_1rI

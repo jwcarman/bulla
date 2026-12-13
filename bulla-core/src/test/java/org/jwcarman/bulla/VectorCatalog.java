@@ -48,6 +48,8 @@ final class VectorCatalog {
   static final Context OTHER_CTX = Context.of("table", "patients", "id", "43");
   static final String SIGNER_NAME = "writer";
   static final String SIGNER_SID = "writer-sid";
+  static final String OTHER_SIGNER_NAME = "other";
+  static final String OTHER_SIGNER_SID = "other-sid";
 
   static final String LOCAL_KEY = "local";
   static final String SPARE_KEY = "spare";
@@ -126,6 +128,31 @@ final class VectorCatalog {
             .keys(LOCAL_KEY, KEM_768_KEY)
             .signer("ML-DSA-87")
             .seal());
+    vectors.add(
+        new Spec(
+                "text-form-attached",
+                "An attached envelope in its text form (bulla1. + base64url).")
+            .size(32)
+            .form(Form.TEXT)
+            .seal());
+    vectors.add(
+        new Spec(
+                "text-form-detached",
+                "A detached header and body, each in its own text form; signed.")
+            .size(32)
+            .signer("ML-DSA-65")
+            .form(Form.DETACHED_TEXT)
+            .seal());
+    vectors.add(
+        new Spec(
+                "two-slot-writer-only-mlkem768-local",
+                "Two slots: ML-KEM-768 first, whose key is writer-only here (no private key), then"
+                    + " LOCAL-HKDF-SHA256. The ML-KEM slot cannot be recovered, so the open falls"
+                    + " through to the LOCAL slot; signed.")
+            .keys(KEM_768_KEY, LOCAL_KEY)
+            .writerOnly(KEM_768_KEY)
+            .signer("ML-DSA-65")
+            .seal());
     return vectors;
   }
 
@@ -153,7 +180,11 @@ final class VectorCatalog {
             + ", "
             + (detached ? "detached" : "attached")
             + "; 5000 bytes in 4096-byte frames.";
-    var spec = new Spec(name, description).enc(enc).keys(key).detached(detached);
+    var spec =
+        new Spec(name, description)
+            .enc(enc)
+            .keys(key)
+            .form(detached ? Form.DETACHED : Form.ATTACHED);
     return signed ? spec.signer("ML-DSA-65") : spec;
   }
 
@@ -167,6 +198,14 @@ final class VectorCatalog {
 
   /** Writes key {@code n}'s configuration: one of the fixed keys. */
   static void putKey(VectorFile v, int n, String key, String signatures) {
+    putKey(v, n, key, signatures, false);
+  }
+
+  /**
+   * Writes key {@code n}'s configuration: one of the fixed keys, without its ML-KEM private key
+   * when {@code writerOnly}.
+   */
+  static void putKey(VectorFile v, int n, String key, String signatures, boolean writerOnly) {
     String prefix = "key." + n + ".";
     String alg = algOf(key);
     v.put(prefix + "name", key)
@@ -178,17 +217,24 @@ final class VectorCatalog {
       v.putHex(prefix + "secret", derive(key + "/secret", RANDOM_LENGTH));
     } else {
       KeyPair pair = key.equals(KEM_768_KEY) ? KEM_768 : KEM_1024;
-      v.putHex(prefix + "public-key", tail(pair.getPublic().getEncoded()))
-          .putHex(prefix + "private-key", tail(pair.getPrivate().getEncoded()));
+      v.putHex(prefix + "public-key", tail(pair.getPublic().getEncoded()));
+      if (!writerOnly) {
+        v.putHex(prefix + "private-key", tail(pair.getPrivate().getEncoded()));
+      }
     }
   }
 
   /** Writes signer {@code n}: the writer, with a fixed key pair of {@code alg}. */
   static void putSigner(VectorFile v, int n, String alg) {
+    putSigner(v, n, alg, SIGNER_NAME, SIGNER_SID);
+  }
+
+  /** Writes signer {@code n} with a name and sid, and the fixed key pair of {@code alg}. */
+  static void putSigner(VectorFile v, int n, String alg, String name, String sid) {
     String prefix = "signer." + n + ".";
     KeyPair pair = DSA.get(alg);
-    v.put(prefix + "name", SIGNER_NAME)
-        .put(prefix + "sid", SIGNER_SID)
+    v.put(prefix + "name", name)
+        .put(prefix + "sid", sid)
         .put(prefix + "alg", alg)
         .putHex(prefix + "public-key", tail(pair.getPublic().getEncoded()))
         .putHex(prefix + "private-key", tail(pair.getPrivate().getEncoded()));
@@ -222,6 +268,18 @@ final class VectorCatalog {
     }
   }
 
+  /** How a vector stores its envelope. */
+  enum Form {
+    /** {@code envelope}: an attached envelope. */
+    ATTACHED,
+    /** {@code header} and {@code body}: a detached pair. */
+    DETACHED,
+    /** {@code text}: the text form of an attached envelope. */
+    TEXT,
+    /** {@code header-text} and {@code body-text}: the text forms of a detached pair. */
+    DETACHED_TEXT
+  }
+
   /** What one reproducible vector seals; every random input is derived from its name. */
   static final class Spec {
 
@@ -231,7 +289,8 @@ final class VectorCatalog {
     private String enc = AES;
     private List<String> keys = List.of(LOCAL_KEY);
     private Optional<String> signer = Optional.empty();
-    private boolean detached;
+    private List<String> writerOnly = List.of();
+    private Form form = Form.ATTACHED;
     private int size = DEFAULT_SIZE;
     private Context ctx = CTX;
 
@@ -260,8 +319,13 @@ final class VectorCatalog {
       return this;
     }
 
-    Spec detached(boolean value) {
-      detached = value;
+    Spec form(Form value) {
+      form = value;
+      return this;
+    }
+
+    Spec writerOnly(String... value) {
+      writerOnly = List.of(value);
       return this;
     }
 
@@ -287,7 +351,8 @@ final class VectorCatalog {
               .put("frame-size", Integer.toString(FRAME_SIZE));
       String signatures = signer.isPresent() ? "required" : "optional";
       for (int n = 1; n <= keys.size(); n++) {
-        putKey(v, n, keys.get(n - 1), signatures);
+        String key = keys.get(n - 1);
+        putKey(v, n, key, signatures, writerOnly.contains(key));
       }
       signer.ifPresent(alg -> putSigner(v, 1, alg));
       v.put("seal.keys", String.join(", ", keys));
@@ -304,11 +369,18 @@ final class VectorCatalog {
         String field = (local ? "salt." : "kem-m.") + slot;
         v.putHex(field, derive(name + "/" + field, RANDOM_LENGTH));
       }
-      if (detached) {
-        Detached sealed = Vectors.resealDetached(v);
-        v.putHex("header", sealed.header()).putHex("body", sealed.body());
-      } else {
-        v.putHex("envelope", Vectors.resealAttached(v));
+      switch (form) {
+        case ATTACHED -> v.putHex("envelope", Vectors.resealAttached(v));
+        case TEXT -> v.put("text", Envelope.toText(Vectors.resealAttached(v)));
+        case DETACHED -> {
+          Detached sealed = Vectors.resealDetached(v);
+          v.putHex("header", sealed.header()).putHex("body", sealed.body());
+        }
+        case DETACHED_TEXT -> {
+          Detached sealed = Vectors.resealDetached(v);
+          v.put("header-text", Envelope.toText(sealed.header()))
+              .put("body-text", Envelope.toText(sealed.body()));
+        }
       }
       return v;
     }

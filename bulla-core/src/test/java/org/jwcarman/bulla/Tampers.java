@@ -407,7 +407,32 @@ final class Tampers {
             Envelopes.withSignature(
                 signedEnvelope,
                 new SignatureSection.Present(
-                    present.sigAlg(), "writer-sie", present.sigSalt(), present.encSig()))));
+                    present.sigAlg(), "writer-sie", present.sigSalt(), present.encSig()))),
+        editedToConfiguredSid(signedEnvelope, present));
+  }
+
+  /**
+   * The sid edited to another configured signer of the same scheme: the signer allowlist passes, so
+   * only the header MAC, which covers the sid, refuses it.
+   */
+  private VectorFile editedToConfiguredSid(
+      byte[] signedEnvelope, SignatureSection.Present present) {
+    VectorFile edited =
+        attached(
+            signed,
+            "tamper-edited-sid-configured",
+            "sid edited from writer-sid to other-sid, another configured ML-DSA-65 signer; the"
+                + " header MAC fails.",
+            Envelopes.withSignature(
+                signedEnvelope,
+                new SignatureSection.Present(
+                    present.sigAlg(),
+                    VectorCatalog.OTHER_SIGNER_SID,
+                    present.sigSalt(),
+                    present.encSig())));
+    VectorCatalog.putSigner(
+        edited, 2, "ML-DSA-65", VectorCatalog.OTHER_SIGNER_NAME, VectorCatalog.OTHER_SIGNER_SID);
+    return edited;
   }
 
   private static VectorFile optional(VectorFile v) {
@@ -642,7 +667,8 @@ final class Tampers {
   private static VectorFile donor(VectorFile base, String name) {
     var spec = new VectorCatalog.Spec(name, "").keys(VectorCatalog.LOCAL_KEY);
     base.optional("signer.1.alg").ifPresent(spec::signer);
-    return spec.detached(base.has("header")).seal();
+    return spec.form(base.has("header") ? VectorCatalog.Form.DETACHED : VectorCatalog.Form.ATTACHED)
+        .seal();
   }
 
   private static byte[] envelope(VectorFile v) {
@@ -674,7 +700,9 @@ final class Tampers {
         "forbidden-alg",
         "forbidden-cipher",
         "forbidden-signer",
-        "unsigned-under-required");
+        "unsigned-under-required",
+        "edited-sig-alg",
+        "edited-sid");
     stage(stages, "fields", "local-salt-33-bytes", "fields-unknown");
     stage(
         stages,
@@ -693,8 +721,7 @@ final class Tampers {
         "signature-stripped",
         "signature-added",
         "signature-swapped",
-        "edited-sig-alg",
-        "edited-sid",
+        "edited-sid-configured",
         "slot-added",
         "slot-removed",
         "slot-reordered");

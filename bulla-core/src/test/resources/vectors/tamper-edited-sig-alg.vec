@@ -3,7 +3,7 @@
 name = tamper-edited-sig-alg
 description = sigAlg edited from ML-DSA-65 to ML-DSA-44.
 expect = fail
-fails-at = header-mac
+fails-at = policy
 reproduce = false
 deployment = test
 enc = AES-256-GCM

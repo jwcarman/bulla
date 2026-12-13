@@ -35,10 +35,8 @@ is at the top of `requirements.in`. CI runs the same steps (`.github/workflows/p
 
 - Every `open` vector opens to its `plaintext`, and the writer is the signer `seal.signer` names
   (or unsigned).
-- Every `fail` vector raises `OpenError` with the generic message and no cause, and the check
-  that refused it matches the vector's `fails-at`. Where the two implementations refuse at
-  different stages, `KNOWN_STAGE_DIFFERENCES` in `test_vectors.py` records it with the reason.
-  The test fails if an entry goes stale.
+- Every `fail` vector raises `OpenError` with the generic message, and with no cause or
+  context. The check that refused it must match the vector's `fails-at` exactly.
 - Every `reproduce = true` vector is sealed again from its recorded `dek`, `nonce-prefix`,
   `sig-salt`, `salt.N` and `kem-m.N`, and must equal the stored bytes.
 

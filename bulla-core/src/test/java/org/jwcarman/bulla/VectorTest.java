@@ -114,6 +114,12 @@ class VectorTest {
         Detached detached = Vectors.resealDetached(vector);
         assertThat(detached.header()).isEqualTo(vector.hex("header"));
         assertThat(detached.body()).isEqualTo(vector.hex("body"));
+      } else if (vector.has("header-text")) {
+        Detached detached = Vectors.resealDetached(vector);
+        assertThat(Envelope.toText(detached.header())).isEqualTo(vector.get("header-text"));
+        assertThat(Envelope.toText(detached.body())).isEqualTo(vector.get("body-text"));
+      } else if (vector.has("text")) {
+        assertThat(Envelope.toText(Vectors.resealAttached(vector))).isEqualTo(vector.get("text"));
       } else {
         assertThat(Vectors.resealAttached(vector)).isEqualTo(vector.hex("envelope"));
       }

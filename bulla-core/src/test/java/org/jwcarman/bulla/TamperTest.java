@@ -161,6 +161,7 @@ class TamperTest {
               "tamper-signature-other-deployment",
               "tamper-edited-sig-alg",
               "tamper-edited-sid",
+              "tamper-edited-sid-configured",
               "tamper-edited-key-version",
               "tamper-slot-added",
               "tamper-slot-removed",

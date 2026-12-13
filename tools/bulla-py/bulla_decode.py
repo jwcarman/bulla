@@ -28,6 +28,7 @@ The entry points are :func:`open_envelope` (returns the plaintext) and :func:`op
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 from collections.abc import Callable, Iterable, Mapping
@@ -340,6 +341,11 @@ def _parse_slot(reader: _Reader, header: bytes) -> Slot:
 # ---------------------------------------------------------------------------------------------
 
 
+def encode_text_form(container: bytes) -> bytes:
+    """``bulla1.`` + unpadded base64url of any container."""
+    return TEXT_PREFIX + base64.urlsafe_b64encode(container).rstrip(b"=")
+
+
 def decode_text_form(text: bytes) -> bytes:
     """Strict ``bulla1.`` + unpadded base64url: decode, re-encode, require equality."""
     if not text.startswith(TEXT_PREFIX):
@@ -350,7 +356,7 @@ def decode_text_form(text: bytes) -> bytes:
         raw = base64.b64decode(padded, altchars=b"-_", validate=True)
     except ValueError as e:  # binascii.Error is a ValueError
         raise _RefusedError("base64") from e
-    if base64.urlsafe_b64encode(raw).rstrip(b"=") != encoded:
+    if encode_text_form(raw) != text:
         raise _RefusedError("non-canonical text form")
     return raw
 
@@ -750,10 +756,11 @@ def open_detailed(
 ) -> Opened:
     """Open an envelope under ``config``. Every failure, of any kind, is an :class:`OpenError`."""
     stage = _Stage()
-    try:
+    # Fail closed: whatever went wrong, the caller learns only "refused". The OpenError is raised
+    # outside any except block, so it carries neither a cause nor a context.
+    with contextlib.suppress(Exception):
         return _open(config, envelope, body, context, stage)
-    except Exception:  # fail closed: whatever went wrong, the caller learns only "refused"
-        raise OpenError(stage.name) from None
+    raise OpenError(stage.name)
 
 
 def _open(

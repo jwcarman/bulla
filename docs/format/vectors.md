@@ -55,6 +55,7 @@ Exactly one of these forms is present:
 | `envelope` (hex) | An attached envelope (§6.1, form 0). |
 | `header` and `body` (hex) | A detached header (form 1) and its detached body (form 2), each a complete container including magic, version and form bytes. Open them together. |
 | `text` (text) | The text form (`bulla1.` + base64url, §6.1) of an attached envelope. Decode it strictly, then open it. |
+| `header-text` and `body-text` (text) | The text forms of a detached header and of its detached body. Decode each strictly, then open them together. |
 
 ### Configuration
 
@@ -90,7 +91,7 @@ vector; for opening, ignore them.
 | `key.N.signatures` | `required` or `optional` | The key's signature policy (§9): an envelope opened through this key's slot must be signed when `required`. |
 | `key.N.secret` | hex | `LOCAL-HKDF-SHA256` only: the 32-byte master key. |
 | `key.N.public-key` | hex | ML-KEM only: the raw FIPS 203 encapsulation key `ek` (1184 bytes for 768, 1568 for 1024), the bytes hashed into the KWK derivation (§7.3). |
-| `key.N.private-key` | hex | ML-KEM only: the 64-byte seed `d ‖ z` of FIPS 203 `ML-KEM.KeyGen_internal(d, z)` (the seed form of the IETF LAMPS ML-KEM private key). Expanding it must give `public-key`. |
+| `key.N.private-key` | hex | ML-KEM only: the 64-byte seed `d ‖ z` of FIPS 203 `ML-KEM.KeyGen_internal(d, z)` (the seed form of the IETF LAMPS ML-KEM private key). Expanding it must give `public-key`. Absent for a writer-only key, which can seal but whose slots cannot be opened here. |
 
 ### Signers
 
@@ -104,7 +105,8 @@ vector; for opening, ignore them.
 
 ## Opening a vector
 
-1. Take the envelope from `envelope`, `header` + `body`, or `text`.
+1. Take the envelope from `envelope`, `header` + `body`, `text`, or `header-text` +
+   `body-text`.
 2. Configure the keys `key.N.*`, the trusted signers `signer.N.*`, the deployment and any
    `forbid.*` lists.
 3. Open with `context` as `ctxBytes`, following the open order of §6.4: parse with limits,
@@ -120,7 +122,8 @@ vector; for opening, ignore them.
 
 Every `open` vector has `reproduce = true` and records each random value that sealing drew.
 Sealing `plaintext` under `context` with the configuration (`seal.keys`, `seal.signer`, `enc`,
-`frame-size`, `deployment`) and these values must reproduce the stored bytes exactly. No `fail`
+`frame-size`, `deployment`) and these values must reproduce the stored bytes exactly (for a
+text-form vector, its text exactly). No `fail`
 vector is reproducible: they are edits of sealed envelopes.
 
 | Field | Length | Used as |
@@ -152,6 +155,9 @@ another implementation that takes `m` and `rnd` as inputs is unaffected.
 | `context-none` | `Context.none()`, `ctxBytes = 01 00 00`. |
 | `context-utf8-sort` | Context keys U+1F600, U+FF61, `a` and `ab`: sorted by unsigned UTF-8 bytes (U+FF61 before U+1F600, unlike UTF-16 order), a prefix before its extension. |
 | `two-slot-local-mlkem768` | One DEK wrapped by two slots, LOCAL then ML-KEM-768; signed with ML-DSA-87. |
+| `two-slot-writer-only-mlkem768-local` | ML-KEM-768 then LOCAL, with the ML-KEM key writer-only (no `private-key`): its slot cannot be recovered, so the open falls through to the LOCAL slot. Signed with ML-DSA-65. |
+| `text-form-attached` | An attached envelope stored as `text`. |
+| `text-form-detached` | A detached pair stored as `header-text` and `body-text`; signed with ML-DSA-65. |
 
 ### `fail`
 
@@ -190,8 +196,9 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 | `tamper-signature-added` | Another envelope's signature section added to an unsigned one, key `optional`. |
 | `tamper-signature-swapped` | Signature section replaced by another envelope's, key `optional`. |
 | `tamper-signature-other-deployment` | Sealed in deployment `other`, opened in `test`: the MAC verifies, the signature does not. |
-| `tamper-edited-sig-alg` | `sigAlg` ML-DSA-65 → ML-DSA-44. |
-| `tamper-edited-sid` | `sid` edited. |
+| `tamper-edited-sig-alg` | `sigAlg` ML-DSA-65 → ML-DSA-44, no longer the configured signer's scheme (refused before any backend call). |
+| `tamper-edited-sid` | `sid` edited to one that is not configured (refused before any backend call). |
+| `tamper-edited-sid-configured` | `sid` edited to another configured ML-DSA-65 signer: the signer allowlist passes and the header MAC refuses it. |
 | `tamper-edited-key-version` | Slot `keyVersion` absent → `1`. |
 | `tamper-slot-added` | A slot for an unconfigured key appended. |
 | `tamper-slot-removed` | Second slot removed. |
@@ -218,19 +225,14 @@ assert it, because the stage is not observable through the API.
 |---|---|
 | `container` | Container or text-form decoding (§6.1): magic, versions, forms, strict text form. |
 | `parse` | The header grammar and its limits (§6.2). |
-| `policy` | Configuration. Two points in the open order: the allowlist before any backend call (unconfigured or forbidden keys, ciphers and signers), and signature policy after the signature step (an unsigned envelope under a key that requires signatures). |
+| `policy` | Configuration, at two points in the open order. First, the allowlist before any backend call (invariant 6): unconfigured or forbidden keys and ciphers, and a signer that is not configured, is forbidden, or whose configured scheme is not the header's `sigAlg`. Second, signature policy after the signature step: an unsigned envelope under a key that requires signatures. |
 | `fields` | The key algorithm's exact field set and lengths (§7.3), before any backend call. |
 | `slot-unwrap` | The slot AEAD that unwraps the DEK. |
 | `header-mac` | The header MAC. |
 | `commit` | The key commitment. |
 | `signature` | Signature decryption and verification. |
 | `frames` | The frames (§6.5). |
-
-The [independent Python decoder](https://github.com/jwcarman/bulla/tree/main/tools/bulla-py)
-refuses two vectors at an earlier stage than Java: `tamper-edited-sid` and
-`tamper-edited-sig-alg` name a signer that is not configured, so it refuses them at `policy`,
-in the allowlist step before any backend call (§5, invariant 6). The Java implementation
-reports `header-mac` for both.
+| `context` | Not used by any vector. A decoder that takes `ctxBytes` from its caller (as the Python decoder does) may refuse bytes that are not a canonical §6.3 encoding before anything else; the Java `Context` API cannot build such bytes. |
 
 In `fail` vectors, signer private keys and `seal.*` settings are present only so the Java test
 can build a valid configuration; a decoder can ignore them.

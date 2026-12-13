@@ -3,7 +3,7 @@
 name = tamper-edited-sid
 description = sid edited from writer-sid to writer-sie.
 expect = fail
-fails-at = header-mac
+fails-at = policy
 reproduce = false
 deployment = test
 enc = AES-256-GCM

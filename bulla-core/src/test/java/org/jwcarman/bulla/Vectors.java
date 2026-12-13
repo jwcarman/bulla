@@ -79,6 +79,10 @@ final class Vectors {
     if (v.has("text")) {
       return bulla.open(Envelope.fromText(v.get("text")), ctx);
     }
+    if (v.has("header-text")) {
+      return bulla.openDetached(
+          Envelope.fromText(v.get("header-text")), Envelope.fromText(v.get("body-text")), ctx);
+    }
     if (v.has("header")) {
       return bulla.openDetached(v.hex("header"), v.hex("body"), ctx);
     }
@@ -146,14 +150,15 @@ final class Vectors {
 
   private static KeyConfig key(VectorFile v, String prefix) {
     String alg = v.get(prefix + "alg");
-    Map<String, String> settings =
-        alg.equals(LOCAL)
-            ? Map.of("secret", base64(v.hex(prefix + "secret")))
-            : Map.of(
-                "public-key",
-                base64(v.hex(prefix + "public-key")),
-                "private-key",
-                base64(kemPkcs8(alg, v.hex(prefix + "private-key"))));
+    var settings = new LinkedHashMap<String, String>();
+    if (alg.equals(LOCAL)) {
+      settings.put("secret", base64(v.hex(prefix + "secret")));
+    } else {
+      settings.put("public-key", base64(v.hex(prefix + "public-key")));
+      if (v.has(prefix + "private-key")) {
+        settings.put("private-key", base64(kemPkcs8(alg, v.hex(prefix + "private-key"))));
+      }
+    }
     return new KeyConfig(
         v.get(prefix + "name"),
         alg,
