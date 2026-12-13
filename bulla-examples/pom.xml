@@ -36,10 +36,13 @@
          never published. What keeps them off Central is the excludeArtifacts list in the root
          pom's release profile, which must name every example module; the publish workflow
          checks the staged bundle for them too. The central-publishing plugin ignores
-         maven.deploy.skip, so it is not set here. These properties only save the release build
-         from making sources and javadoc jars, and signatures, for artifacts that are never
+         maven.deploy.skip, so it is not set here. These properties have nothing to do with
+         Central: maven.install.skip keeps ./mvnw install from putting the examples in your
+         local repository, which nothing needs, and the rest save the release build from
+         making sources and javadoc jars, and signatures, for artifacts that are never
          published. -->
     <properties>
+        <maven.install.skip>true</maven.install.skip>
         <maven.source.skip>true</maven.source.skip>
         <maven.javadoc.skip>true</maven.javadoc.skip>
         <gpg.skip>true</gpg.skip>

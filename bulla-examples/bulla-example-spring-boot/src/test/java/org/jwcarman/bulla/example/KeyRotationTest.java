@@ -46,6 +46,7 @@ class KeyRotationTest {
 
   private static final String DEMO = "demo";
   private static final String ROTATED = "demo,demo-rotated";
+  private static final String GITHUB = "github";
   private static final String GITHUB_TOKEN = "gho_token";
   private static final String SLACK_TOKEN = "xoxb-token";
   private static final List<String> MAIN = List.of("main-2026");
@@ -74,7 +75,7 @@ class KeyRotationTest {
     @Test
     void is_reached_by_a_rewrap_that_keeps_every_token() {
       try (var before = Apps.start("new-key", DEMO)) {
-        long github = connections(before).create("github", GITHUB_TOKEN);
+        long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         long slack = connections(before).create("slack", SLACK_TOKEN);
 
         try (var after = Apps.start("new-key", ROTATED)) {
@@ -98,7 +99,7 @@ class KeyRotationTest {
     @Test
     void is_reached_by_a_reencrypt_which_a_rewrap_could_not_do() {
       try (var before = Apps.start("new-cipher", DEMO)) {
-        long github = connections(before).create("github", GITHUB_TOKEN);
+        long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
         try (var after = Apps.start("new-cipher", ROTATED + ",demo-cipher")) {
           var rotated = connections(after);
@@ -171,7 +172,7 @@ class KeyRotationTest {
       var signerA = signer("a", SIGNER_A);
       var signerB = signer("b", SIGNER_B);
       try (var before = Apps.start("signer", DEMO, signing("a", List.of(signerA)))) {
-        long github = connections(before).create("github", GITHUB_TOKEN);
+        long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
         try (var after = Apps.start("signer", ROTATED, signing("b", List.of(signerA, signerB)))) {
           var rotated = connections(after);
@@ -192,9 +193,9 @@ class KeyRotationTest {
   class A_token_changed_during_a_refresh {
 
     @Test
-    void is_not_overwritten() {
+    void is_not_overwritten_and_is_counted_as_still_stale() {
       try (var before = Apps.start("changed", DEMO)) {
-        long github = connections(before).create("github", GITHUB_TOKEN);
+        long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         connections(before).create("slack", SLACK_TOKEN);
 
         try (var after = Apps.start("changed", ROTATED)) {
@@ -207,7 +208,7 @@ class KeyRotationTest {
               .param("id", github)
               .update();
 
-          assertThat(connections(after).refresh(read)).isEqualTo(new Refreshed(Fix.NONE, false));
+          assertThat(connections(after).refresh(read)).isEqualTo(new Refreshed(Fix.NONE, true));
           assertThat(Apps.storedTokens(after).getFirst()).isEqualTo(newer);
         }
       }

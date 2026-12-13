@@ -33,8 +33,11 @@ token to call the provider and never returns it to anyone.
 `Fix.RESIGN`. It then opens the result again, because one fix can leave another to do (a
 rewrap keeps the old signature, for example); such rows are counted in `stillStale`, and the
 next refresh takes them further. It stores a result only if the row still holds the token it
-read, so a token that was replaced meanwhile is not overwritten. It loads every row at once,
-which suits a demo; a real job pages through the table and runs where your batch work runs.
+read, so a token that was replaced meanwhile is not overwritten; it counts that row in
+`stillStale` for the next pass to look at. A token that can't be opened, or whose fix Bulla
+refuses, fails the whole refresh so the demo fails loudly; a real job would log and skip
+that row, count it as still stale, and keep going. It loads every row at once, which suits
+a demo; a real job pages through the table and runs where your batch work runs.
 
 ## Running it
 

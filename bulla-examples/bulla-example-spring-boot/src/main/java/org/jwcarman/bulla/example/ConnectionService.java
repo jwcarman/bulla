@@ -39,6 +39,9 @@ public class ConnectionService {
 
   private static final Refreshed UNCHANGED = new Refreshed(Fix.NONE, false);
 
+  /** Replaced meanwhile: not refreshed here, so the next pass must look at it again. */
+  private static final Refreshed CHANGED_MEANWHILE = new Refreshed(Fix.NONE, true);
+
   private final JdbcClient jdbc;
   private final Bulla bulla;
 
@@ -84,6 +87,10 @@ public class ConnectionService {
    * Brings every stale token up to date with the fix its staleness report names. Run it after a
    * configuration change (a new key, a decrypt-only key, a new cipher or signer) until it reports
    * nothing changed and nothing still stale; only then is an old key no longer needed.
+   *
+   * <p>A token that can't be opened, or whose fix Bulla refuses, fails the whole pass here so that
+   * the demo fails loudly. A real job would log and skip that row, count it as still stale, and
+   * keep going.
    */
   public RefreshReport refreshStale() {
     var rows = jdbc.sql("select id, access_token from connection").query(Row.class).list();
@@ -116,8 +123,11 @@ public class ConnectionService {
           case REENCRYPT -> bulla.reencrypt(envelope, ctx);
           case RESIGN -> bulla.resign(envelope, ctx);
         };
-    if (fix == Fix.NONE || !replace(row, updated)) {
+    if (fix == Fix.NONE) {
       return UNCHANGED;
+    }
+    if (!replace(row, updated)) {
+      return CHANGED_MEANWHILE;
     }
     return new Refreshed(fix, bulla.open(updated, ctx).staleness().stale());
   }
