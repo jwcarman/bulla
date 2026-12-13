@@ -16,12 +16,18 @@
 package org.jwcarman.bulla;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /**
  * One entry of the key allowlist.
+ *
+ * <p>The factories {@link #local}, {@link #mlKem} and {@link #mlKemWriterOnly} build the common
+ * cases with the default signature policy and state {@code ACTIVE}; {@link #withState} and {@link
+ * #withSignatures} adjust them. The canonical constructor covers everything else, including add-on
+ * key wrappers.
  *
  * @param name the configuration entry name, used in messages and to select sealing keys
  * @param alg the algorithm id of the {@code KeyWrapper} that handles the key
@@ -52,5 +58,101 @@ public record KeyConfig(
     Objects.requireNonNull(signatures, "signatures");
     equivalents = List.copyOf(Objects.requireNonNull(equivalents, "equivalents"));
     Objects.requireNonNull(settings, "settings");
+  }
+
+  /**
+   * A local key ({@link KeyAlgs#LOCAL_HKDF_SHA256}): {@code ACTIVE}, default signature policy.
+   *
+   * @param name the configuration entry name
+   * @param kid the permanent key id written into slots
+   * @param secret the 32-byte master key, base64
+   * @return the key
+   * @throws BullaConfigurationException if {@code secret} is null, naming the key
+   */
+  public static KeyConfig local(String name, String kid, String secret) {
+    return active(
+        name, KeyAlgs.LOCAL_HKDF_SHA256, kid, Map.of("secret", required(name, "secret", secret)));
+  }
+
+  /**
+   * An ML-KEM key pair that seals and opens: {@code ACTIVE}, signatures {@code REQUIRED} by
+   * default, so a sealing configuration also needs a signer.
+   *
+   * @param name the configuration entry name
+   * @param alg {@link KeyAlgs#ML_KEM_768} or {@link KeyAlgs#ML_KEM_1024}
+   * @param kid the permanent key id written into slots
+   * @param publicKey the raw FIPS 203 encapsulation key, base64
+   * @param privateKey the decapsulation key, base64 of the PKCS#8 encoding the JDK produces
+   * @return the key
+   * @throws BullaConfigurationException if a key is null, naming the entry and the setting
+   */
+  public static KeyConfig mlKem(
+      String name, String alg, String kid, String publicKey, String privateKey) {
+    return active(
+        name,
+        alg,
+        kid,
+        Map.of(
+            "public-key",
+            required(name, "public-key", publicKey),
+            "private-key",
+            required(name, "private-key", privateKey)));
+  }
+
+  /**
+   * A writer-only ML-KEM key: it seals with the public key alone and cannot open. {@code ACTIVE},
+   * signatures {@code REQUIRED} by default.
+   *
+   * @param name the configuration entry name
+   * @param alg {@link KeyAlgs#ML_KEM_768} or {@link KeyAlgs#ML_KEM_1024}
+   * @param kid the permanent key id written into slots
+   * @param publicKey the raw FIPS 203 encapsulation key, base64
+   * @return the key
+   * @throws BullaConfigurationException if {@code publicKey} is null, naming the entry
+   */
+  public static KeyConfig mlKemWriterOnly(String name, String alg, String kid, String publicKey) {
+    return active(name, alg, kid, Map.of("public-key", required(name, "public-key", publicKey)));
+  }
+
+  /**
+   * Returns this key with another state, for example {@code DECRYPT_ONLY} to retire it.
+   *
+   * @param state the state
+   * @return the changed key
+   */
+  public KeyConfig withState(KeyState state) {
+    return new KeyConfig(name, alg, kid, state, signatures, equivalents, settings);
+  }
+
+  /**
+   * Returns this key with an explicit signature policy instead of the default.
+   *
+   * @param policy the policy
+   * @return the changed key
+   */
+  public KeyConfig withSignatures(SignaturePolicy policy) {
+    return new KeyConfig(
+        name,
+        alg,
+        kid,
+        state,
+        Optional.of(Objects.requireNonNull(policy, "policy")),
+        equivalents,
+        settings);
+  }
+
+  private static KeyConfig active(
+      String name, String alg, String kid, Map<String, String> settings) {
+    return new KeyConfig(
+        name, alg, kid, KeyState.ACTIVE, Optional.empty(), List.of(), KeySettings.of(settings));
+  }
+
+  /** Never echoes the value: the message names only the entry and the setting. */
+  private static String required(String name, String setting, String value) {
+    Objects.requireNonNull(name, "name");
+    if (value == null) {
+      throw new BullaConfigurationException("key '" + name + "': " + setting + " is required");
+    }
+    return value;
   }
 }

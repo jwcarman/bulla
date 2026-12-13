@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -88,5 +89,102 @@ class KeyConfigTest {
     equivalents.add("y");
 
     assertThat(config.equivalents()).containsExactly("x");
+  }
+
+  @Nested
+  class Factories {
+
+    @Test
+    void local_builds_an_active_local_key_with_the_default_policy() {
+      var key = KeyConfig.local("main", "main-2026", "c2VjcmV0");
+
+      assertThat(key.alg()).isEqualTo(KeyAlgs.LOCAL_HKDF_SHA256);
+      assertThat(key.kid()).isEqualTo("main-2026");
+      assertThat(key.state()).isEqualTo(KeyState.ACTIVE);
+      assertThat(key.signatures()).isEmpty();
+      assertThat(key.equivalents()).isEmpty();
+      assertThat(key.settings().require("secret")).isEqualTo("c2VjcmV0");
+    }
+
+    @Test
+    void ml_kem_holds_both_keys() {
+      var key = KeyConfig.mlKem("kem", KeyAlgs.ML_KEM_768, "kem-1", "cHVi", "cHJpdg==");
+
+      assertThat(key.alg()).isEqualTo(KeyAlgs.ML_KEM_768);
+      assertThat(key.settings().names()).containsExactly("private-key", "public-key");
+      assertThat(key.settings().require("public-key")).isEqualTo("cHVi");
+      assertThat(key.settings().require("private-key")).isEqualTo("cHJpdg==");
+    }
+
+    @Test
+    void a_writer_only_ml_kem_key_has_no_private_key() {
+      var key = KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_1024, "kem-1", "cHVi");
+
+      assertThat(key.settings().names()).containsExactly("public-key");
+      assertThat(key.state()).isEqualTo(KeyState.ACTIVE);
+    }
+
+    static Stream<Arguments> missingKeys() {
+      return Stream.of(
+          Arguments.of("secret", (ThrowingCallable) () -> KeyConfig.local("k", "kid", null)),
+          Arguments.of(
+              "public-key",
+              (ThrowingCallable)
+                  () -> KeyConfig.mlKem("k", KeyAlgs.ML_KEM_768, "kid", null, "cHJpdg==")),
+          Arguments.of(
+              "private-key",
+              (ThrowingCallable)
+                  () -> KeyConfig.mlKem("k", KeyAlgs.ML_KEM_768, "kid", "cHVi", null)),
+          Arguments.of(
+              "public-key",
+              (ThrowingCallable)
+                  () -> KeyConfig.mlKemWriterOnly("k", KeyAlgs.ML_KEM_768, "kid", null)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missingKeys")
+    void a_null_key_is_refused_naming_the_entry_and_setting(
+        String setting, ThrowingCallable factory) {
+      assertThatThrownBy(factory)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key 'k': " + setting + " is required");
+    }
+
+    @Test
+    void a_null_name_is_refused() {
+      assertThatThrownBy(() -> KeyConfig.local(null, "kid", null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("name");
+    }
+
+    @Test
+    void with_state_and_with_signatures_change_only_that_component() {
+      var key = KeyConfig.local("main", "main-2026", "c2VjcmV0");
+
+      var retired = key.withState(KeyState.DECRYPT_ONLY);
+      var strict = key.withSignatures(SignaturePolicy.REQUIRED);
+
+      assertThat(retired)
+          .isEqualTo(
+              new KeyConfig(
+                  "main",
+                  KeyAlgs.LOCAL_HKDF_SHA256,
+                  "main-2026",
+                  KeyState.DECRYPT_ONLY,
+                  Optional.empty(),
+                  List.of(),
+                  key.settings()));
+      assertThat(strict.signatures()).contains(SignaturePolicy.REQUIRED);
+      assertThat(strict.state()).isEqualTo(KeyState.ACTIVE);
+    }
+
+    @Test
+    void with_signatures_refuses_null() {
+      var key = KeyConfig.local("main", "main-2026", "c2VjcmV0");
+
+      assertThatThrownBy(() -> key.withSignatures(null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("policy");
+    }
   }
 }

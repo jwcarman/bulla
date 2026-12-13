@@ -101,7 +101,7 @@ logger.
 | Data cipher | AES-256-GCM |
 | Frame size | 64 KiB |
 | Sealing keys | The only configured key, when there is exactly one |
-| Signatures | Required for ML-KEM keys, optional for local and KMS keys |
+| Signatures | Required for ML-KEM keys (and add-on KEMs), optional for local and KMS keys |
 | `deployment` | Required only when signers are configured |
 
 There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: those are fixed
@@ -148,21 +148,47 @@ backend module), describe each key with a `KeyConfig`, and build a `Bulla` with
 ```java
 Bulla bulla =
     Bulla.builder()
-        .key(
-            new KeyConfig(
-                "main",                                  // entry name: yours to rename
-                "LOCAL-HKDF-SHA256",
-                "main-2026",                             // kid: permanent
-                KeyState.ACTIVE,
-                Optional.empty(),                        // signature policy: the default
-                List.of(),                               // equivalents: AWS KMS only
-                KeySettings.of(Map.of("secret", System.getenv("BULLA_LOCAL_KEY")))))
+        .key(KeyConfig.local("main", "main-2026", System.getenv("BULLA_LOCAL_KEY")))
         .build();
 
 Context ctx = Context.of("record", recordId);
 byte[] envelope = bulla.seal(value, ctx);
 byte[] opened = bulla.open(envelope, ctx).bytes();
 ```
+
+`"main"` is the entry name, yours to rename; `"main-2026"` is the `kid`, stored in every
+envelope, so it never changes. An unset variable fails at once, with a
+`BullaConfigurationException` naming the key and the setting, never the value.
+
+The same service on one ML-KEM key, with the signer it needs:
+
+```java
+Base64.Decoder base64 = Base64.getDecoder();
+Bulla bulla =
+    Bulla.builder()
+        .deployment("prod")
+        .key(
+            KeyConfig.mlKem(
+                "main",
+                KeyAlgs.ML_KEM_768,
+                "main-kem-2026",
+                System.getenv("BULLA_KEM_PUBLIC_KEY"),
+                System.getenv("BULLA_KEM_PRIVATE_KEY")))
+        .signer(
+            new SignerConfig(
+                "app",
+                "app-2026",
+                SignatureSchemes.ML_DSA_65,
+                base64.decode(System.getenv("BULLA_SIGNER_PUBLIC_KEY")),
+                Optional.of(base64.decode(System.getenv("BULLA_SIGNER_PRIVATE_KEY")))))
+        .sealSigner("app")
+        .build();
+```
+
+`KeyConfig.mlKemWriterOnly(name, alg, kid, publicKey)` makes a key that seals but cannot
+open, and `withState(KeyState.DECRYPT_ONLY)` or `withSignatures(SignaturePolicy.OPTIONAL)`
+adjust any key. The key algorithm ids are constants on `KeyAlgs`, beside `Ciphers` and
+`SignatureSchemes`.
 
 Build a `Bulla` once and share it: it is thread-safe. `build()` validates everything and
 throws a `BullaConfigurationException` naming the setting at fault.
@@ -171,7 +197,7 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 
 | Property | Builder |
 |---|---|
-| `bulla.keys.<name>` | `.key(new KeyConfig(name, alg, kid, state, signatures, equivalents, KeySettings.of(settings)))` |
+| `bulla.keys.<name>` | `.key(KeyConfig.local(name, kid, secret))`, `.key(KeyConfig.mlKem(name, alg, kid, publicKey, privateKey))`, or for any backend `.key(new KeyConfig(name, alg, kid, state, signatures, equivalents, KeySettings.of(settings)))` |
 | `bulla.signers.<name>` | `.signer(new SignerConfig(name, sid, alg, publicKey, Optional.of(privateKey)))` |
 | `bulla.deployment` | `.deployment("prod")` |
 | `bulla.seal.keys` | `.sealKeys("main", "dr")` |

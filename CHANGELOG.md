@@ -19,6 +19,9 @@ by the published test vectors.
   commitment, context binding through one header MAC, up to 8 key slots per envelope, and
   one generic `EnvelopeOpenException` for every failed check. `Bulla.builder()`, `KeyConfig`,
   `SignerConfig`, allow and forbid lists, `decrypt-only` keys and stale reporting on open.
+  `KeyConfig.local`, `KeyConfig.mlKem` and `KeyConfig.mlKemWriterOnly` build the common keys
+  in one line (`withState`, `withSignatures` adjust them), and `KeyAlgs` holds the key
+  algorithm ids beside `Ciphers` and `SignatureSchemes`.
 - **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024, including writer-only
   keys.
 - **Writer signatures:** ML-DSA-44/65/87, sign-then-encrypt, kept valid across rewraps, with

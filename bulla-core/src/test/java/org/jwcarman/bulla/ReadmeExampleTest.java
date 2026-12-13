@@ -22,13 +22,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.spi.KeySettings;
 
 /**
  * The README's plain-Java quick start is the body of {@link #quickStart}, between the marker
@@ -47,18 +44,9 @@ class ReadmeExampleTest {
 
   private static byte[] quickStart(String masterKey, String patientId, byte[] record) {
     // README quick start: begin
-    Bulla bulla =
-        Bulla.builder()
-            .key(
-                new KeyConfig(
-                    "main", // entry name: yours to choose and rename
-                    "LOCAL-HKDF-SHA256",
-                    "main-2026", // kid: stored in every envelope; never change it
-                    KeyState.ACTIVE,
-                    Optional.empty(), // signature policy: the default
-                    List.of(), // equivalents: AWS KMS only
-                    KeySettings.of(Map.of("secret", masterKey))))
-            .build();
+    // "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
+    // envelope, so it never changes.
+    Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
     Context ctx = Context.of("table", "patients", "id", patientId);
     byte[] envelope = bulla.seal(record, ctx);

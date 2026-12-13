@@ -33,6 +33,8 @@ anything about keys never re-encrypts your data.
 > `dataVersion` 1: envelopes written by any 0.x release will always open, and the published
 > [test vectors](docs/format/vectors.md) pin it. The Java API may still change before 1.0, and
 > the design has not yet had the outside cryptographic review planned before 1.0.
+> Packages under `org.jwcarman.bulla.internal.*` are not API: they may change in any
+> release without notice.
 
 ## Why
 
@@ -122,18 +124,9 @@ to. `masterKey` is 32 random bytes in base64 (`openssl rand -base64 32`), from a
 store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`):
 
 ```java
-Bulla bulla =
-    Bulla.builder()
-        .key(
-            new KeyConfig(
-                "main", // entry name: yours to choose and rename
-                "LOCAL-HKDF-SHA256",
-                "main-2026", // kid: stored in every envelope; never change it
-                KeyState.ACTIVE,
-                Optional.empty(), // signature policy: the default
-                List.of(), // equivalents: AWS KMS only
-                KeySettings.of(Map.of("secret", masterKey))))
-        .build();
+// "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
+// envelope, so it never changes.
+Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
 Context ctx = Context.of("table", "patients", "id", patientId);
 byte[] envelope = bulla.seal(record, ctx);
