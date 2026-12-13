@@ -125,7 +125,7 @@ public final class Context {
     if (key.isEmpty()) {
       throw new IllegalArgumentException("context key must not be empty");
     }
-    return new Entry(key, Utf8.encode(key), Utf8.encode(value));
+    return new Entry(key, value);
   }
 
   private static Context build(List<Entry> entries) {
@@ -150,29 +150,18 @@ public final class Context {
     return new Context(writer.toByteArray(), List.copyOf(keys));
   }
 
-  /** Holds a validated entry; never compared or printed, so values cannot leak. */
-  private static final class Entry {
-
-    private final String key;
-    private final byte[] keyBytes;
-    private final byte[] valueBytes;
-
-    private Entry(String key, byte[] keyBytes, byte[] valueBytes) {
-      this.key = key;
-      this.keyBytes = keyBytes;
-      this.valueBytes = valueBytes;
-    }
-
-    String key() {
-      return key;
-    }
+  /**
+   * A validated entry with its UTF-8 encodings. Holds no arrays, so record equality is sound; it
+   * never leaves this class.
+   */
+  private record Entry(String key, String value) {
 
     byte[] keyBytes() {
-      return keyBytes;
+      return Utf8.encode(key);
     }
 
     byte[] valueBytes() {
-      return valueBytes;
+      return Utf8.encode(value);
     }
   }
 }
