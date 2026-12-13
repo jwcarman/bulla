@@ -19,16 +19,18 @@ import org.jwcarman.bulla.Bulla;
 import org.springframework.boot.actuate.autoconfigure.endpoint.condition.ConditionalOnAvailableEndpoint;
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.context.annotation.Bean;
 
 /**
  * Contributes the read-only {@code bulla} actuator endpoint when Actuator is on the classpath and
  * the endpoint is available: its access is {@code none} unless {@code
  * management.endpoint.bulla.access} raises it, and it must be exposed, for example through {@code
- * management.endpoints.web.exposure.include}. An application without Actuator is unaffected.
+ * management.endpoints.web.exposure.include}. It describes the application's one {@link Bulla} (or
+ * its primary one) and backs off when there are several. An application without Actuator is
+ * unaffected.
  */
 @AutoConfiguration(after = BullaAutoConfiguration.class)
 @ConditionalOnClass({Endpoint.class, ConditionalOnAvailableEndpoint.class})
@@ -47,7 +49,7 @@ public class BullaEndpointAutoConfiguration {
    */
   @Bean
   @ConditionalOnMissingBean
-  @ConditionalOnBean(Bulla.class)
+  @ConditionalOnSingleCandidate(Bulla.class)
   @ConditionalOnAvailableEndpoint
   public BullaEndpoint bullaEndpoint(Bulla bulla) {
     return new BullaEndpoint(bulla);

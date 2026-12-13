@@ -100,6 +100,11 @@ class BullaEndpointTest {
     return values.toArray(String[]::new);
   }
 
+  /** An application's own instance, built without properties. */
+  private static Bulla ownBulla() {
+    return Bulla.builder().key(TestConfigs.local("own", SECRET)).build();
+  }
+
   private static String json(AssertableApplicationContext context) {
     var response = context.getBean(BullaEndpoint.class).configuration();
     return context.getBean(EndpointJsonMapper.class).get().writeValueAsString(response);
@@ -124,6 +129,48 @@ class BullaEndpointTest {
       runner
           .withPropertyValues(with(LOCAL_KEY, optIn))
           .run(context -> assertThat(context).doesNotHaveBean(BullaEndpoint.class));
+    }
+
+    @Test
+    void is_absent_when_every_endpoint_is_exposed_but_none_granted_access() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, "management.endpoints.web.exposure.include=*"))
+          .run(context -> assertThat(context).doesNotHaveBean(BullaEndpoint.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "management.endpoints.access.default=read-only",
+          "management.endpoint.bulla.enabled=true",
+          "management.endpoints.enabled-by-default=true"
+        })
+    void is_present_with_a_documented_access_route_and_exposure(String access) {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, access, EXPOSE))
+          .run(context -> assertThat(context).hasSingleBean(BullaEndpoint.class));
+    }
+
+    @Test
+    void backs_off_when_there_are_two_bulla_beans() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE))
+          .withBean("first", Bulla.class, BullaEndpointTest::ownBulla)
+          .withBean("second", Bulla.class, BullaEndpointTest::ownBulla)
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(BullaEndpoint.class);
+          });
+    }
+
+    @Test
+    void describes_the_primary_one_of_two_bulla_beans() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE))
+          .withBean(
+              "first", Bulla.class, BullaEndpointTest::ownBulla, bean -> bean.setPrimary(true))
+          .withBean("second", Bulla.class, BullaEndpointTest::ownBulla)
+          .run(context -> assertThat(context).hasSingleBean(BullaEndpoint.class));
     }
 
     @Test

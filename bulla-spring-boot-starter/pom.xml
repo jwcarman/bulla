@@ -52,13 +52,6 @@
             <artifactId>bulla-autoconfigure</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <!-- Optional, so the starter never brings Actuator: the read-only bulla endpoint switches
-             on only in an application that has Actuator of its own and opts in twice. -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-actuator-autoconfigure</artifactId>
-            <optional>true</optional>
-        </dependency>
     </dependencies>
 
     <profiles>
@@ -80,7 +73,6 @@
                                         <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter</ignoredUnusedDeclaredDependency>
                                         <ignoredUnusedDeclaredDependency>org.jwcarman.bulla:bulla-core</ignoredUnusedDeclaredDependency>
                                         <ignoredUnusedDeclaredDependency>org.jwcarman.bulla:bulla-autoconfigure</ignoredUnusedDeclaredDependency>
-                                        <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-actuator-autoconfigure</ignoredUnusedDeclaredDependency>
                                     </ignoredUnusedDeclaredDependencies>
                                 </configuration>
                             </execution>
