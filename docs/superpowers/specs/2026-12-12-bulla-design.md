@@ -743,9 +743,13 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   re-context needs re-signing; `resign` refuses unsigned or untrusted envelopes; rewrap of
   unsigned onto a `required` key is refused; `attest` is the only path for unsigned;
   `decrypt-only` keys open but never seal; stale status ignores edited `keyVersion`.
-- **AWS:** LocalStack (Testcontainers) for `GenerateDataKey`/`Decrypt` with encryption
-  context and the error mapping; a separately gated real-AWS test (multi-Region
-  equivalents, `KeyMaterialId`).
+- **Fast by default:** the whole default suite runs in memory with no containers or network.
+  AWS is tested with an in-memory fake `KmsClient` that implements `GenerateDataKey` and
+  `Decrypt`, refuses a mismatched encryption context, and can be scripted to throw every
+  error in the §7.3 mapping table.
+- **Live KMS tests** are opt-in (off unless an environment variable is set): real AWS for
+  multi-Region equivalents, `KeyMaterialId` and the real error behaviour. Later backends
+  (Vault Transit, GCP, Azure) follow the same pattern.
 - **Independent decoder:** a small second implementation in another language (Python with
   `cryptography`), written from this spec alone, must open every test vector. Any
   disagreement is a spec bug.
@@ -763,7 +767,6 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 
 - AWS SDK v2 hybrid post-quantum TLS to KMS; enable where available (the KWK crosses it).
 - AWS encryption-context size limits; `KeyMaterialId` in `Decrypt` responses.
-- LocalStack's `KeyMaterialId` and error-type fidelity.
 - JDK 25 ML-KEM key encodings: obtaining the raw FIPS 203 encapsulation key from a JDK
   `PublicKey`, and the PKCS#8 private-key form the JDK accepts (seed vs expanded).
 - JDK provider support for deterministic ML-KEM/ML-DSA in tests.
