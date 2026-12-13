@@ -1,0 +1,501 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.wrappers;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.format.Hex;
+import org.jwcarman.bulla.spi.BindHash;
+import org.jwcarman.bulla.spi.Fields;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeySettings;
+import org.jwcarman.bulla.spi.KeyWrapper;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class MlKemKeyWrapperTest {
+
+  private static final BindHash BIND = BindHash.of(new byte[BindHash.LENGTH]);
+  private static final String OPEN_FAILURE = "envelope could not be opened";
+  private static final int SPKI_PREFIX = 22;
+
+  /** The two parameter sets, each with two key pairs generated once. */
+  enum Variant {
+    ML_KEM_768(
+        "ML-KEM-768",
+        1184,
+        1088,
+        "6a92c8f5952fc99b6ba870c6ef70947c6d15511fbe2a16e07587b740d5e8a04e"),
+    ML_KEM_1024(
+        "ML-KEM-1024",
+        1568,
+        1568,
+        "59b9336ecc3b4b83ba5f304b9751b099ca1d1b74489e23018faec14e139fb2e9");
+
+    final String alg;
+    final int publicLength;
+    final int ciphertextLength;
+    final String knownKwk;
+    final KeyPair pair;
+    final KeyPair other;
+
+    Variant(String alg, int publicLength, int ciphertextLength, String knownKwk) {
+      this.alg = alg;
+      this.publicLength = publicLength;
+      this.ciphertextLength = ciphertextLength;
+      this.knownKwk = knownKwk;
+      this.pair = generate(alg);
+      this.other = generate(alg);
+    }
+
+    private static KeyPair generate(String alg) {
+      try {
+        return KeyPairGenerator.getInstance(alg).generateKeyPair();
+      } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+
+    MlKemKeyWrapper wrapper() {
+      return this == ML_KEM_768 ? new MlKemKeyWrapper.Kem768() : new MlKemKeyWrapper.Kem1024();
+    }
+
+    MlKemKeyWrapper seeded(Entropy entropy) {
+      return this == ML_KEM_768
+          ? new MlKemKeyWrapper.Kem768(entropy)
+          : new MlKemKeyWrapper.Kem1024(entropy);
+    }
+
+    Variant otherVariant() {
+      return this == ML_KEM_768 ? ML_KEM_1024 : ML_KEM_768;
+    }
+
+    String rawPublic() {
+      return rawPublic(pair);
+    }
+
+    String rawPublic(KeyPair keys) {
+      var spki = keys.getPublic().getEncoded();
+      return b64(Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length));
+    }
+
+    String privateKey() {
+      return b64(pair.getPrivate().getEncoded());
+    }
+
+    KeyRef fullKey() {
+      return ref(Map.of("public-key", rawPublic(), "private-key", privateKey()));
+    }
+
+    KeyRef writerOnlyKey() {
+      return ref(Map.of("public-key", rawPublic()));
+    }
+
+    KeyRef ref(Map<String, String> settings) {
+      return new KeyRef("main", alg, "k1", KeySettings.of(settings));
+    }
+  }
+
+  private static String b64(byte[] bytes) {
+    return Base64.getEncoder().encodeToString(bytes);
+  }
+
+  private static byte[] pattern(int multiplier, int offset, int length) {
+    var bytes = new byte[length];
+    for (var i = 0; i < length; i++) {
+      bytes[i] = (byte) (i * multiplier + offset);
+    }
+    return bytes;
+  }
+
+  private static Stream<Arguments> wrongLengths() {
+    var cases = new ArrayList<Arguments>();
+    for (var variant : Variant.values()) {
+      for (var delta : List.of(-variant.ciphertextLength, -1, 1)) {
+        cases.add(Arguments.of(variant, variant.ciphertextLength + delta));
+      }
+    }
+    return cases.stream();
+  }
+
+  private static Stream<Arguments> wrongPublicKeyLengths() {
+    var cases = new ArrayList<Arguments>();
+    for (var variant : Variant.values()) {
+      for (var length : List.of(0, variant.publicLength - 1, variant.publicLength + 1)) {
+        cases.add(Arguments.of(variant, length));
+      }
+    }
+    return cases.stream();
+  }
+
+  @Test
+  void both_variants_are_registered_as_services() {
+    var algs =
+        ServiceLoader.load(KeyWrapper.class).stream()
+            .map(ServiceLoader.Provider::get)
+            .map(KeyWrapper::alg)
+            .toList();
+
+    assertThat(algs).contains("ML-KEM-768", "ML-KEM-1024");
+  }
+
+  @ParameterizedTest
+  @EnumSource(Variant.class)
+  void alg_is_the_parameter_set_name(Variant variant) {
+    assertThat(variant.wrapper().alg()).isEqualTo(variant.alg);
+  }
+
+  @Nested
+  class RoundTrip {
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void new_and_recovered_kwk_match(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.fullKey();
+      var created = wrapper.newKwk(key, BIND);
+      var recovered = wrapper.recoverKwk(key, created.fields(), BIND);
+
+      assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
+      assertThat(recovered.kid()).isEqualTo("k1");
+      assertThat(recovered.keyVersion()).isEmpty();
+      assertThat(created.keyVersion()).isEmpty();
+      assertThat(created.fields().names()).containsExactly("kemct");
+      assertThat(created.fields().require("kemct")).hasSize(variant.ciphertextLength);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void each_new_kwk_gets_a_fresh_ciphertext_and_key(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.writerOnlyKey();
+      var first = wrapper.newKwk(key, BIND);
+      var second = wrapper.newKwk(key, BIND);
+
+      assertThat(first.fields()).isNotEqualTo(second.fields());
+      assertThat(first.kwk().bytes()).isNotEqualTo(second.kwk().bytes());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void tampered_kemct_gives_a_different_kwk_so_unwrap_fails(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.fullKey();
+      var created = wrapper.newKwk(key, BIND);
+      var kemct = created.fields().require("kemct");
+      kemct[0] ^= 1;
+      var tampered = Fields.of(Map.of("kemct", kemct));
+
+      var recovered = wrapper.recoverKwk(key, tampered, BIND);
+
+      assertThat(recovered.kwk().bytes()).isNotEqualTo(created.kwk().bytes());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_different_private_key_recovers_a_different_kwk(Variant variant) {
+      var wrapper = variant.wrapper();
+      var created = wrapper.newKwk(variant.fullKey(), BIND);
+      var otherPrivate = b64(variant.other.getPrivate().getEncoded());
+      var other =
+          variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", otherPrivate));
+
+      var recovered = wrapper.recoverKwk(other, created.fields(), BIND);
+
+      assertThat(recovered.kwk().bytes()).isNotEqualTo(created.kwk().bytes());
+    }
+  }
+
+  @Nested
+  class WriterOnly {
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_writer_only_key_can_seal_but_recover_throws_key_unusable(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.writerOnlyKey();
+      var created = wrapper.newKwk(key, BIND);
+      var fields = created.fields();
+
+      assertThat(created.kwk().bytes()).hasSize(32);
+      assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasMessage("key 'main' is unusable")
+          .hasCauseExactlyInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_writer_only_key_validates(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.writerOnlyKey();
+
+      assertThatCode(() -> wrapper.validate(key)).doesNotThrowAnyException();
+    }
+  }
+
+  @Nested
+  class KnownAnswer {
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void fixed_secret_key_and_ciphertext_give_the_independently_computed_kwk(Variant variant) {
+      var secret = pattern(1, 0, 32);
+      var ekRaw = pattern(3, 1, variant.publicLength);
+      var kemct = pattern(7, 5, variant.ciphertextLength);
+
+      var kwk = MlKemKeyWrapper.deriveKwk(variant.alg, secret, ekRaw, kemct);
+
+      assertThat(Hex.encode(kwk.bytes())).isEqualTo(variant.knownKwk);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void fixed_entropy_makes_encapsulation_deterministic(Variant variant) {
+      var seed = pattern(1, 9, 32);
+      var key = variant.writerOnlyKey();
+      var first = variant.seeded(out -> System.arraycopy(seed, 0, out, 0, out.length));
+      var second = variant.seeded(out -> System.arraycopy(seed, 0, out, 0, out.length));
+
+      var one = first.newKwk(key, BIND);
+      var two = second.newKwk(key, BIND);
+
+      assertThat(one.fields()).isEqualTo(two.fields());
+      assertThat(one.kwk().bytes()).isEqualTo(two.kwk().bytes());
+    }
+  }
+
+  @Nested
+  class ValidateFields {
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void exactly_the_right_ciphertext_length_is_accepted(Variant variant) {
+      var wrapper = variant.wrapper();
+      var fields = Fields.of(Map.of("kemct", new byte[variant.ciphertextLength]));
+
+      assertThatCode(() -> wrapper.validateFields(fields)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @MethodSource("org.jwcarman.bulla.wrappers.MlKemKeyWrapperTest#wrongLengths")
+    void kemct_of_the_wrong_length_is_refused(Variant variant, int length) {
+      var wrapper = variant.wrapper();
+      var fields = Fields.of(Map.of("kemct", new byte[length]));
+
+      assertThatThrownBy(() -> wrapper.validateFields(fields))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void extra_field_is_refused(Variant variant) {
+      var wrapper = variant.wrapper();
+      var fields =
+          Fields.of(Map.of("kemct", new byte[variant.ciphertextLength], "extra", new byte[1]));
+
+      assertThatThrownBy(() -> wrapper.validateFields(fields))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void missing_kemct_is_refused(Variant variant) {
+      var wrapper = variant.wrapper();
+      var fields = Fields.of(Map.of("other", new byte[variant.ciphertextLength]));
+
+      assertThatThrownBy(() -> wrapper.validateFields(fields))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void recover_validates_the_fields_itself(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.fullKey();
+      var fields = Fields.of(Map.of("kemct", new byte[variant.ciphertextLength - 1]));
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
+    }
+  }
+
+  @Nested
+  class ValidateKey {
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_matching_key_pair_is_accepted(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.fullKey();
+
+      assertThatCode(() -> wrapper.validate(key)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_mismatched_key_pair_is_refused_naming_the_setting(Variant variant) {
+      var wrapper = variant.wrapper();
+      var otherPrivate = b64(variant.other.getPrivate().getEncoded());
+      var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", otherPrivate));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("private-key")
+          .hasMessageNotContaining(otherPrivate)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void unknown_setting_is_refused_by_name(Variant variant) {
+      var wrapper = variant.wrapper();
+      var settings = new HashMap<>(Map.of("public-key", variant.rawPublic()));
+      settings.put("privte-key", "secret-value");
+      var key = variant.ref(settings);
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("privte-key")
+          .hasMessageNotContaining("secret-value")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void missing_public_key_is_refused_by_name(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.ref(Map.of("private-key", variant.privateKey()));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("public-key")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void public_key_that_is_not_base64_is_refused(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key = variant.ref(Map.of("public-key", "not base64 !!"));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("public-key")
+          .hasMessageNotContaining("not base64")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @MethodSource("org.jwcarman.bulla.wrappers.MlKemKeyWrapperTest#wrongPublicKeyLengths")
+    void public_key_of_the_wrong_length_is_refused(Variant variant, int length) {
+      var wrapper = variant.wrapper();
+      var key = variant.ref(Map.of("public-key", b64(new byte[length])));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("public-key")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void public_key_with_out_of_range_coefficients_is_refused(Variant variant) {
+      var wrapper = variant.wrapper();
+      var raw = new byte[variant.publicLength];
+      Arrays.fill(raw, (byte) 0xFF);
+      var key = variant.ref(Map.of("public-key", b64(raw)));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("public-key")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void private_key_that_is_not_pkcs8_is_refused(Variant variant) {
+      var wrapper = variant.wrapper();
+      var key =
+          variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", b64(new byte[50])));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("private-key")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void private_key_of_the_other_parameter_set_is_refused(Variant variant) {
+      var wrapper = variant.wrapper();
+      var foreign = b64(variant.otherVariant().pair.getPrivate().getEncoded());
+      var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", foreign));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("private-key")
+          .hasMessageNotContaining(foreign)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void new_kwk_with_an_unusable_public_key_names_the_setting(Variant variant) {
+      var wrapper = variant.wrapper();
+      var raw = new byte[variant.publicLength];
+      Arrays.fill(raw, (byte) 0xFF);
+      var key = variant.ref(Map.of("public-key", b64(raw)));
+
+      assertThatThrownBy(() -> wrapper.newKwk(key, BIND))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("public-key")
+          .hasNoCause();
+    }
+  }
+}
