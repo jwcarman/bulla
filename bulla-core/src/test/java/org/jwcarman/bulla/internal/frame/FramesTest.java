@@ -1,0 +1,205 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.frame;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.Arrays;
+import java.util.Random;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.Aead;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class FramesTest {
+
+  static final int FRAME = 4096;
+  static final int FULL = FRAME + 16;
+
+  static FrameParams params(Cipher cipher) {
+    byte[] key = new byte[32];
+    Arrays.fill(key, (byte) 7);
+    byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
+    byte[] commit = new byte[32];
+    return new FrameParams(
+        cipher, key, prefix, FRAME, FrameSealer.dataAAD(1, cipher, FRAME, prefix, commit));
+  }
+
+  static byte[] bytes(int n) {
+    byte[] b = new byte[n];
+    new Random(n).nextBytes(b);
+    return b;
+  }
+
+  static final FrameParams P = params(Cipher.AES_256_GCM);
+
+  @Nested
+  class Layout {
+    @Test
+    void empty_plaintext_is_one_16_byte_frame() {
+      assertThat(FrameSealer.sealAll(P, new byte[0])).hasSize(16);
+    }
+
+    @Test
+    void exact_multiple_ends_with_full_final_frame() {
+      assertThat(FrameSealer.sealAll(P, new byte[8192])).hasSize(2 * FULL);
+    }
+
+    @Test
+    void one_byte_over_a_frame_adds_a_17_byte_final_frame() {
+      assertThat(FrameSealer.sealAll(P, new byte[FRAME + 1])).hasSize(FULL + 17);
+    }
+
+    @Test
+    void data_aad_is_label_version_enc_frame_size_prefix_commit() {
+      byte[] commit = new byte[32];
+      byte[] aad = FrameSealer.dataAAD(1, Cipher.AES_256_GCM, FRAME, new byte[7], commit);
+      // label(data1/frame) = 0x11 "bulla/data1/frame" ; then 01 ; 0b "AES-256-GCM" ; u32 ; 7 ; 32
+      assertThat(aad).hasSize(1 + 17 + 1 + 1 + 11 + 4 + 7 + 32);
+      assertThat(aad[0]).isEqualTo((byte) 17);
+      assertThat(aad[18]).isEqualTo((byte) 1);
+      assertThat(aad[19]).isEqualTo((byte) 11);
+      assertThat(Arrays.copyOfRange(aad, 31, 35)).containsExactly(0, 0, 0x10, 0);
+    }
+  }
+
+  @Nested
+  class RoundTrips {
+    @ParameterizedTest
+    @EnumSource(Cipher.class)
+    void round_trips_sizes_0_1_4095_4096_4097_12288(Cipher cipher) {
+      FrameParams p = params(cipher);
+      for (int n : new int[] {0, 1, 4095, 4096, 4097, 12288}) {
+        byte[] plain = bytes(n);
+        byte[] body = FrameSealer.sealAll(p, plain);
+        assertThat(FrameOpener.openAll(p, body, Long.MAX_VALUE)).isEqualTo(plain);
+      }
+    }
+
+    @Test
+    void openAll_accepts_exactly_maxPlaintext() {
+      byte[] body = FrameSealer.sealAll(P, bytes(5000));
+      assertThat(FrameOpener.openAll(P, body, 5000)).hasSize(5000);
+    }
+
+    @Test
+    void openAll_refuses_more_than_maxPlaintext() {
+      byte[] body = FrameSealer.sealAll(P, bytes(5001));
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, 5000))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("envelope exceeds maxBytes");
+    }
+  }
+
+  @Nested
+  class Refuses {
+    private void assertRefused(byte[] body) {
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE))
+          .isExactlyInstanceOf(EnvelopeOpenException.class);
+    }
+
+    @Test
+    void zero_frame_body() {
+      assertRefused(new byte[0]);
+    }
+
+    @Test
+    void dropped_final_frame() {
+      byte[] body = FrameSealer.sealAll(P, bytes(3 * FRAME - 5));
+      assertRefused(Arrays.copyOf(body, 2 * FULL));
+    }
+
+    @Test
+    void dropped_final_frame_leaving_only_full_frames() {
+      byte[] body = FrameSealer.sealAll(P, bytes(2 * FRAME + 1));
+      assertRefused(Arrays.copyOf(body, 2 * FULL));
+    }
+
+    @Test
+    void reordered_frames() {
+      byte[] body = FrameSealer.sealAll(P, bytes(3 * FRAME));
+      byte[] swapped = body.clone();
+      System.arraycopy(body, FULL, swapped, 0, FULL);
+      System.arraycopy(body, 0, swapped, FULL, FULL);
+      assertRefused(swapped);
+    }
+
+    @Test
+    void duplicated_frame() {
+      byte[] body = FrameSealer.sealAll(P, bytes(2 * FRAME));
+      byte[] dup = new byte[body.length + FULL];
+      System.arraycopy(body, 0, dup, 0, FULL);
+      System.arraycopy(body, 0, dup, FULL, body.length);
+      assertRefused(dup);
+    }
+
+    @Test
+    void truncated_tail_shorter_than_16() {
+      byte[] body = FrameSealer.sealAll(P, bytes(FRAME + 100));
+      assertRefused(Arrays.copyOf(body, FULL + 10));
+    }
+
+    @Test
+    void trailing_bytes_after_final() {
+      byte[] body = FrameSealer.sealAll(P, bytes(100));
+      assertRefused(Arrays.copyOf(body, body.length + 1));
+    }
+
+    @Test
+    void empty_final_frame_after_frame_0() {
+      // genuine non-final frame 0 and a genuine empty final frame 1
+      byte[] nonFinal0 =
+          Aead.seal(P.cipher(), P.encKey(), P.nonce(0, false), bytes(FRAME), P.dataAAD());
+      byte[] emptyFinal1 =
+          Aead.seal(P.cipher(), P.encKey(), P.nonce(1, true), new byte[0], P.dataAAD());
+      byte[] body = new byte[FULL + 16];
+      System.arraycopy(nonFinal0, 0, body, 0, FULL);
+      System.arraycopy(emptyFinal1, 0, body, FULL, 16);
+      assertRefused(body);
+    }
+
+    @Test
+    void bit_flip_anywhere() {
+      byte[] body = FrameSealer.sealAll(P, bytes(FRAME + 50));
+      for (int i = 0; i < body.length; i += 37) {
+        byte[] flipped = body.clone();
+        flipped[i] ^= 1;
+        assertRefused(flipped);
+      }
+    }
+
+    @Test
+    void different_dataAAD() {
+      byte[] body = FrameSealer.sealAll(P, bytes(10));
+      FrameParams other =
+          new FrameParams(
+              P.cipher(),
+              P.encKey(),
+              P.noncePrefix(),
+              FRAME,
+              FrameSealer.dataAAD(1, P.cipher(), FRAME, P.noncePrefix(), new byte[] {1}));
+      assertThatThrownBy(() -> FrameOpener.openAll(other, body, Long.MAX_VALUE))
+          .isExactlyInstanceOf(EnvelopeOpenException.class);
+    }
+  }
+}

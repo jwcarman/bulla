@@ -1,0 +1,66 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.frame;
+
+import java.util.Arrays;
+import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.internal.crypto.Aead;
+import org.jwcarman.bulla.internal.format.ByteWriter;
+import org.jwcarman.bulla.internal.format.Labels;
+
+/** Seals a whole plaintext into STREAM frames (spec section 6.5). */
+public final class FrameSealer {
+
+  private FrameSealer() {}
+
+  /**
+   * Returns {@code label(data1/frame) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ prefix ‖
+   * commit}.
+   */
+  public static byte[] dataAAD(
+      int dataVersion, Cipher cipher, int frameSize, byte[] noncePrefix, byte[] commit) {
+    return new ByteWriter()
+        .raw(Labels.label("data1/frame"))
+        .u8(dataVersion)
+        .str8(cipher.id())
+        .u32(frameSize)
+        .raw(noncePrefix)
+        .raw(commit)
+        .toByteArray();
+  }
+
+  /** Seals one frame; used by the streaming writer as well. */
+  static byte[] sealFrame(
+      FrameParams p, long index, boolean last, byte[] chunk, int offset, int length) {
+    byte[] plain = Arrays.copyOfRange(chunk, offset, offset + length);
+    return Aead.seal(p.cipher(), p.encKey(), p.nonce(index, last), plain, p.dataAAD());
+  }
+
+  public static byte[] sealAll(FrameParams p, byte[] plaintext) {
+    int frameSize = p.frameSize();
+    int frames = Math.max(1, (plaintext.length + frameSize - 1) / frameSize);
+    if (!FrameParams.indexInRange(frames - 1L)) {
+      throw new IllegalArgumentException("too many frames");
+    }
+    ByteWriter out = new ByteWriter();
+    for (int i = 0; i < frames; i++) {
+      int offset = i * frameSize;
+      int length = Math.min(frameSize, plaintext.length - offset);
+      out.raw(sealFrame(p, i, i == frames - 1, plaintext, offset, length));
+    }
+    return out.toByteArray();
+  }
+}
