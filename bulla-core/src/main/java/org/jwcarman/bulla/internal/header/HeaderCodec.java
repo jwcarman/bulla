@@ -40,7 +40,10 @@ public final class HeaderCodec {
   private static final int MAX_SLOTS = 8;
   private static final int MAX_KID_BYTES = 2048;
   private static final int MAX_FIELDS = 16;
-  private static final int MAX_FIELD_VALUE = 16384;
+
+  /** The bytes16 maximum: room for a FrodoKEM-1344 ciphertext (21696 bytes) in one field. */
+  private static final int MAX_FIELD_VALUE = 65535;
+
   private static final int MAX_ENC_SIG = 65535;
   private static final int EK_LENGTH = 48;
 

@@ -69,9 +69,10 @@ final class VectorCatalog {
 
   private VectorCatalog() {}
 
-  /** Every vector: the open vectors, then the fail vectors. */
+  /** Every vector: the open vectors, the limit vectors, then the fail vectors. */
   static List<VectorFile> all() {
     var all = new ArrayList<>(openVectors());
+    all.addAll(limitVectors());
     all.addAll(failVectors());
     return all;
   }
@@ -154,6 +155,11 @@ final class VectorCatalog {
             .signer("ML-DSA-65")
             .seal());
     return vectors;
+  }
+
+  /** Open vectors at a format limit, forged rather than sealed (built by {@link Tampers}). */
+  static List<VectorFile> limitVectors() {
+    return new Tampers(openVectors()).limits();
   }
 
   /** One fail vector per tamper class. */

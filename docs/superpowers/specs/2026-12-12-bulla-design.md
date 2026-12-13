@@ -183,9 +183,14 @@ Invariants (enforced by the API, tested):
 
 Everything in this section is permanent, frozen by published test vectors.
 
-**Primitives.** `u8`, `u16`, `u32` big-endian. `str8` / `str16` = `u8` / `u16` byte length
-+ UTF-8 bytes. `bytes16` / `bytes32` = `u16` / `u32` length + bytes. Every variable-length
-value is length-prefixed everywhere (headers, AAD, HKDF info, signature input).
+**Primitives.** `u8`, `u16`, `u32` big-endian. `str8` / `str16` = `u8` / `u16` byte length +
+UTF-8 bytes. `bytes16` / `bytes32` = `u16` / `u32` length + bytes. Every variable-length
+value is length-prefixed everywhere (headers, AAD, HKDF info, signature input), with two
+exceptions: `headerBytesBeforeMac` in the `hdrMac` input (§6.4) and the data section's bytes
+in `slotId`, `dataAAD` and `sigInput` (§6.4, §9) go in unprefixed. Both are safe: each is a
+complete instance of a self-delimiting grammar (the §6.2 header up to `hdrMac`, and the data
+section), which decoders parse with exact consumption, so its own length prefixes fix where
+it ends and no two different values can produce the same input bytes.
 
 **Strings.** UTF-8, encoded strictly: unpaired surrogates are refused (never replaced);
 no Unicode normalization is applied (callers who want it normalize first). Identifiers
@@ -268,7 +273,9 @@ header MAC
   are parsed structurally only (generic field grammar and limits; no per-`alg` field
   checks) and are opaque but authenticated.
 - Parser limits (refuse beyond): header ≤ 128 KiB (131072 bytes, the container's `bytes32`
-  header length: the §6.2 header including `hdrMac`); ≤ 8 slots; ≤ 16 fields per slot, each value ≤ 16 KiB;
+  header length: the §6.2 header including `hdrMac`); ≤ 8 slots; ≤ 16 fields per slot,
+  each value ≤ 65535 bytes, the `bytes16` maximum (room for one FrodoKEM-1344 ciphertext,
+  21,696 bytes, as a single field);
   `encSig` ≤ 65535 bytes, the `bytes16` maximum, so a signature is at most 65519 bytes
   (room for SLH-DSA, whose largest signature is 49,856 bytes; JDK 25 does not yet provide
   it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or

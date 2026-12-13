@@ -347,16 +347,21 @@ class HeaderCodecTest {
     }
 
     @Test
-    void value_16384_accepted_and_16385_refused() {
+    void value_65535_the_bytes16_maximum_accepted() {
       assertThat(
-              HeaderCodec.decode(withFields(fieldBytes(new Field("a", new byte[16384]))))
+              HeaderCodec.decode(withFields(fieldBytes(new Field("a", new byte[65535]))))
                   .slots()
                   .getFirst()
                   .fields()
                   .getFirst()
                   .value())
-          .hasSize(16384);
-      assertRefused(withFields(fieldBytes(new Field("a", new byte[16385]))));
+          .hasSize(65535);
+    }
+
+    @Test
+    void two_maximal_values_exceed_the_header_cap_and_are_refused() {
+      assertRefused(
+          withFields(fieldBytes(new Field("a", new byte[65535]), new Field("b", new byte[65535]))));
     }
 
     @Test

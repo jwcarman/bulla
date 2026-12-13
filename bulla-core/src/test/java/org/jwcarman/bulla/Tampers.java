@@ -60,6 +60,7 @@ final class Tampers {
   private static final int CONTAINER_PREFIX = 10;
   private static final int BODY_VERSION_OFFSET = 4;
   private static final String SALT = "salt";
+  private static final int FRODO_KEM_1344_CIPHERTEXT = 21_696;
   private static final String BASE64URL =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   private static final String REPRODUCTION_FIELDS =
@@ -96,6 +97,31 @@ final class Tampers {
     all.addAll(slots());
     all.addAll(forgedSlots());
     return all;
+  }
+
+  /**
+   * Open vectors at a format limit, forged by a reader who knows the LOCAL key: the codec's own
+   * encoder is not used, so the vector pins what every decoder must accept.
+   */
+  List<VectorFile> limits() {
+    byte[] envelope = envelope(unsigned);
+    Header h = Envelopes.header(envelope);
+    byte[] salt = h.slots().getFirst().fields().getFirst().value();
+    var forger = new Forger(unsigned);
+    List<Field> saltField = List.of(new Field(SALT, salt));
+    List<Field> large = List.of(new Field("kemct", filled(FRODO_KEM_1344_CIPHERTEXT, 0x5a)));
+    return List.of(
+        opens(
+            unsigned,
+            "limit-large-field",
+            "A second slot, for a kid not configured here, whose one field is 21696 bytes (a"
+                + " FrodoKEM-1344 ciphertext), beside the configured slot, with a valid header"
+                + " MAC: a field value may be up to 65535 bytes, so it opens.",
+            forger.forgeSlots(
+                envelope,
+                h.data(),
+                List.of(forger.draft("local-kid", saltField), forger.draft("extra-1", large)),
+                Envelopes.body(envelope))));
   }
 
   // ---------------------------------------------------------------- header bytes (MAC kept)
@@ -774,6 +800,16 @@ final class Tampers {
         .putAfter("expect", "fails-at", stage)
         .replace("reproduce", "false")
         .removeMatching(REPRODUCTION_FIELDS);
+  }
+
+  private static VectorFile opens(
+      VectorFile base, String name, String description, byte[] envelope) {
+    return base.copy()
+        .replace("name", name)
+        .replace("description", description)
+        .replace("reproduce", "false")
+        .removeMatching(REPRODUCTION_FIELDS)
+        .replaceHex("envelope", envelope);
   }
 
   private static VectorFile attached(

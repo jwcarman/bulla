@@ -52,3 +52,11 @@ by the published test vectors.
   before any backend call (invariant 6, §6.4), except by the attest-open of `attest` and
   `migrate`. The core now does this; it used to look the signer up only after the header MAC.
   Also spelled out: the 128 KiB header limit is the container's `bytes32` header length.
+- Format limit raised before the freeze: a slot field value may now be up to 65535 bytes,
+  the `bytes16` maximum (it was 16 KiB), so a planned FrodoKEM key wrapper can store a
+  FrodoKEM-1344 ciphertext (21,696 bytes) in one field. The 128 KiB header limit is
+  unchanged. No envelope that opened before is refused now; every published `open` vector is
+  byte-identical, and the new `limit-large-field` vector pins the limit.
+- Specification clarified, no format change: §6 now names the two inputs that are not
+  length-prefixed (`headerBytesBeforeMac` in the header MAC, and the data section's bytes in
+  `slotId`, `dataAAD` and `sigInput`) and why that is safe.

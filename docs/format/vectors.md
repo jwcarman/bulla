@@ -120,7 +120,9 @@ vector; for opening, ignore them.
 
 ## Reproducible vectors
 
-Every `open` vector has `reproduce = true` and records each random value that sealing drew.
+Every `open` vector except the `limit-` vectors has `reproduce = true` and records each random
+value that sealing drew. The `limit-` vectors are forged at a format limit, like the forged
+`fail` vectors, and only need to open.
 Sealing `plaintext` under `context` with the configuration (`seal.keys`, `seal.signer`, `enc`,
 `frame-size`, `deployment`) and these values must reproduce the stored bytes exactly (for a
 text-form vector, its text exactly). No `fail`
@@ -158,6 +160,7 @@ another implementation that takes `m` and `rnd` as inputs is unaffected.
 | `two-slot-writer-only-mlkem768-local` | ML-KEM-768 then LOCAL, with the ML-KEM key writer-only (no `private-key`): its slot cannot be recovered, so the open falls through to the LOCAL slot. Signed with ML-DSA-65. |
 | `text-form-attached` | An attached envelope stored as `text`. |
 | `text-form-detached` | A detached pair stored as `header-text` and `body-text`; signed with ML-DSA-65. |
+| `limit-large-field` | *Forged.* A second slot, for a `kid` not configured here, whose one field is 21,696 bytes (a FrodoKEM-1344 ciphertext), beside the configured LOCAL slot, with a valid header MAC. A field value may be up to 65535 bytes (§6.2), so it opens; a decoder that keeps a smaller limit refuses it. `reproduce = false`. |
 
 ### `fail`
 

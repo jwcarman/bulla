@@ -166,7 +166,9 @@ def envelope_and_body(vector: Vector) -> tuple[bytes, bytes | None]:
 def test_the_vector_set_is_present() -> None:
     assert len(VECTORS) == len(OPEN) + len(FAIL)
     assert OPEN and FAIL
-    assert all(v.text("reproduce") == "true" for v in OPEN)
+    # The limit- vectors are forged at a format limit; every other open vector is reproducible.
+    assert all(v.text("reproduce") == "true" for v in OPEN if not v.name.startswith("limit-"))
+    assert any(v.name.startswith("limit-") for v in OPEN)
     assert not any(v.text("reproduce") == "true" for v in FAIL)
     assert all(v.has("fails-at") for v in FAIL)
 
