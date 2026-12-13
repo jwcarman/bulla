@@ -1,0 +1,117 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.crypto;
+
+import java.util.Arrays;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.spi.AuthenticationException;
+import org.jwcarman.bulla.spi.DataCipher;
+
+/**
+ * Core's guard around a {@link DataCipher}. Reads the id and lengths once, so no cipher code runs
+ * on the open path before the header MAC; passes fresh copies of key, nonce, input and AAD on every
+ * call and wipes its key copy; checks every output length and refuses null. A bad output on seal is
+ * an {@link IllegalStateException} naming the id, so nothing unopenable is written; on open, any
+ * failure at all is the generic {@link EnvelopeOpenException} with no cause.
+ */
+public final class CheckedCipher {
+
+  private final DataCipher cipher;
+  private final String id;
+  private final int keyLength;
+  private final int nonceLength;
+  private final int tagLength;
+
+  /**
+   * Reads the id and the lengths of {@code cipher} once.
+   *
+   * @param cipher the cipher
+   */
+  public CheckedCipher(DataCipher cipher) {
+    this.cipher = cipher;
+    this.id = cipher.id();
+    this.keyLength = cipher.keyLength();
+    this.nonceLength = cipher.nonceLength();
+    this.tagLength = cipher.tagLength();
+  }
+
+  public String id() {
+    return id;
+  }
+
+  public int keyLength() {
+    return keyLength;
+  }
+
+  public int nonceLength() {
+    return nonceLength;
+  }
+
+  public int tagLength() {
+    return tagLength;
+  }
+
+  /** Returns the guarded cipher, for the startup self-test. */
+  public DataCipher cipher() {
+    return cipher;
+  }
+
+  /**
+   * Seals one frame.
+   *
+   * @throws IllegalStateException if the cipher returns null or the wrong length
+   */
+  public byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
+    byte[] keyCopy = key.clone();
+    byte[] sealed;
+    try {
+      sealed = cipher.seal(keyCopy, nonce.clone(), plaintext.clone(), aad.clone());
+    } finally {
+      Arrays.fill(keyCopy, (byte) 0);
+    }
+    if (sealed == null || sealed.length != plaintext.length + tagLength) {
+      throw new IllegalStateException("data cipher " + id + " returned the wrong length");
+    }
+    return sealed;
+  }
+
+  /**
+   * Opens one frame.
+   *
+   * @throws EnvelopeOpenException on any failure: authentication, any exception from the cipher, a
+   *     null result or the wrong length
+   */
+  public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad) {
+    byte[] keyCopy = key.clone();
+    byte[] opened;
+    try {
+      opened = cipher.open(keyCopy, nonce.clone(), ciphertext.clone(), aad.clone());
+    } catch (AuthenticationException | RuntimeException _) {
+      throw new EnvelopeOpenException();
+    } finally {
+      Arrays.fill(keyCopy, (byte) 0);
+    }
+    if (opened == null || opened.length != ciphertext.length - tagLength) {
+      throw new EnvelopeOpenException();
+    }
+    return opened;
+  }
+
+  @Override
+  public String toString() {
+    return "CheckedCipher[" + id + "]";
+  }
+}

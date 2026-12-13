@@ -96,7 +96,7 @@ class StalenessTest {
 
     @Test
     void old_cipher_is_stale_reencrypt() {
-      var sealer = builder().key(A).sealCipher(Cipher.CHACHA20_POLY1305).build();
+      var sealer = builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       var opener = builder().key(A).build();
 
       assertThat(staleness(sealer, opener))
@@ -161,7 +161,7 @@ class StalenessTest {
               .key(A)
               .signer(writer())
               .sealSigner("writer")
-              .sealCipher(Cipher.CHACHA20_POLY1305)
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
               .build();
       var opener =
           builder()

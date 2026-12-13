@@ -16,8 +16,6 @@
 package org.jwcarman.bulla.internal.frame;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.Cipher;
-import org.jwcarman.bulla.internal.crypto.Aead;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -33,11 +31,11 @@ public final class FrameSealer {
    * commit}.
    */
   public static byte[] dataAAD(
-      int dataVersion, Cipher cipher, int frameSize, byte[] noncePrefix, byte[] commit) {
+      int dataVersion, String enc, int frameSize, byte[] noncePrefix, byte[] commit) {
     return new ByteWriter()
         .raw(Labels.label("data1/frame"))
         .u8(dataVersion)
-        .str8(cipher.id())
+        .str8(enc)
         .u32(frameSize)
         .raw(noncePrefix)
         .raw(commit)
@@ -48,12 +46,12 @@ public final class FrameSealer {
   static byte[] sealFrame(
       FrameParams p, long index, boolean last, byte[] chunk, int offset, int length) {
     byte[] plain = Arrays.copyOfRange(chunk, offset, offset + length);
-    return Aead.seal(p.cipher(), p.encKey(), p.nonce(index, last), plain, p.dataAAD());
+    return p.seal(index, last, plain);
   }
 
   public static byte[] sealAll(FrameParams p, byte[] plaintext) {
     int frameSize = p.frameSize();
-    outputSize(plaintext.length, frameSize);
+    outputSize(plaintext.length, frameSize, p.tagLength());
     int frames = (int) frameCount(plaintext.length, frameSize);
     ByteWriter out = new ByteWriter();
     for (int i = 0; i < frames; i++) {
@@ -70,13 +68,13 @@ public final class FrameSealer {
   }
 
   /**
-   * Returns the sealed length (plaintext plus 16 bytes per frame).
+   * Returns the sealed length (plaintext plus one tag per frame).
    *
    * @throws IllegalArgumentException if it cannot fit in a byte array
    */
-  static long outputSize(long plaintextLength, int frameSize) {
+  static long outputSize(long plaintextLength, int frameSize, int tagLength) {
     long frames = frameCount(plaintextLength, frameSize);
-    long size = plaintextLength + FrameParams.TAG_LENGTH * frames;
+    long size = plaintextLength + (long) tagLength * frames;
     if (!FrameParams.indexInRange(frames - 1) || size > MAX_ARRAY) {
       throw new IllegalArgumentException("plaintext too large");
     }

@@ -92,8 +92,8 @@ in memory. See [Operations](operations.md).
 | `deployment` | Required only when signers are configured |
 
 There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: those are fixed
-by the format. Configuration names keys, signers and which of the closed list of ciphers to
-use.
+by the format or by the cipher's id. Configuration names keys, signers, the seal cipher and
+which add-on ciphers to allow.
 
 ## Without Spring
 

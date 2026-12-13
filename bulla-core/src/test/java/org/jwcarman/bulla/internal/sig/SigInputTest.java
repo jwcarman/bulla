@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.header.DataSection;
 
@@ -41,12 +40,12 @@ class SigInputTest {
     return bytes;
   }
 
-  private static DataSection data(int frameSize, Cipher cipher, byte[] prefix, byte[] commit) {
+  private static DataSection data(int frameSize, String cipher, byte[] prefix, byte[] commit) {
     return new DataSection(1, cipher, frameSize, prefix, commit);
   }
 
   private static DataSection baseData() {
-    return data(65536, Cipher.AES_256_GCM, filled(7, 0x11), filled(32, 0x22));
+    return data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22));
   }
 
   private static byte[] base() {
@@ -77,7 +76,7 @@ class SigInputTest {
                 "prod",
                 "ML-DSA-65",
                 "signer-1",
-                data(4096, Cipher.AES_256_GCM, filled(7, 0x11), filled(32, 0x22)),
+                data(4096, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22)),
                 CTX)),
         argumentSet(
             "enc",
@@ -85,7 +84,7 @@ class SigInputTest {
                 "prod",
                 "ML-DSA-65",
                 "signer-1",
-                data(65536, Cipher.CHACHA20_POLY1305, filled(7, 0x11), filled(32, 0x22)),
+                data(65536, "ChaCha20-Poly1305", filled(7, 0x11), filled(32, 0x22)),
                 CTX)),
         argumentSet(
             "noncePrefix",
@@ -93,7 +92,7 @@ class SigInputTest {
                 "prod",
                 "ML-DSA-65",
                 "signer-1",
-                data(65536, Cipher.AES_256_GCM, filled(7, 0x12), filled(32, 0x22)),
+                data(65536, "AES-256-GCM", filled(7, 0x12), filled(32, 0x22)),
                 CTX)),
         argumentSet(
             "commit",
@@ -101,7 +100,7 @@ class SigInputTest {
                 "prod",
                 "ML-DSA-65",
                 "signer-1",
-                data(65536, Cipher.AES_256_GCM, filled(7, 0x11), filled(32, 0x23)),
+                data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x23)),
                 CTX)));
   }
 

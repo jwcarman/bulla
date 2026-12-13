@@ -17,21 +17,21 @@ package org.jwcarman.bulla.internal.frame;
 
 import java.util.Arrays;
 import java.util.Objects;
-import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 /** Everything needed to seal or open the frames of one envelope. */
 public record FrameParams(
-    Cipher cipher, byte[] encKey, byte[] noncePrefix, int frameSize, byte[] dataAAD) {
+    CheckedCipher cipher, byte[] encKey, byte[] noncePrefix, int frameSize, byte[] dataAAD) {
 
-  static final int TAG_LENGTH = 16;
   private static final int PREFIX_LENGTH = 7;
+  private static final int BASE_NONCE_LENGTH = 12;
   private static final long MAX_FRAMES = 1L << 32;
 
   public FrameParams {
-    if (encKey.length != 32) {
-      throw new IllegalArgumentException("encKey must be 32 bytes");
+    if (encKey.length != cipher.keyLength()) {
+      throw new IllegalArgumentException("encKey must be the cipher's key length");
     }
     if (noncePrefix.length != PREFIX_LENGTH) {
       throw new IllegalArgumentException("noncePrefix must be 7 bytes");
@@ -65,7 +65,7 @@ public record FrameParams(
   }
 
   private boolean sameAs(FrameParams that) {
-    return cipher == that.cipher
+    return cipher.equals(that.cipher)
         && frameSize == that.frameSize
         && ConstantTime.equals(encKey, that.encKey)
         && Arrays.equals(noncePrefix, that.noncePrefix)
@@ -83,17 +83,40 @@ public record FrameParams(
   /** Never prints key material, nonce prefix or AAD. */
   @Override
   public String toString() {
-    return "FrameParams[cipher=" + cipher + ", frameSize=" + frameSize + "]";
+    return "FrameParams[cipher=" + cipher.id() + ", frameSize=" + frameSize + "]";
   }
 
-  /** Returns the nonce for frame {@code index}: prefix ‖ u32 index ‖ u8 last. */
+  /**
+   * Returns the nonce for frame {@code index}: {@code prefix ‖ u32 index ‖ u8 last ‖ 0^(n − 12)}
+   * for a cipher with an {@code n}-byte nonce.
+   */
   byte[] nonce(long index, boolean last) {
-    return new ByteWriter().raw(noncePrefix).u32(index).u8(last ? 1 : 0).toByteArray();
+    return new ByteWriter()
+        .raw(noncePrefix)
+        .u32(index)
+        .u8(last ? 1 : 0)
+        .raw(new byte[cipher.nonceLength() - BASE_NONCE_LENGTH])
+        .toByteArray();
+  }
+
+  /** Returns the cipher's tag length, by which a sealed frame exceeds its plaintext. */
+  int tagLength() {
+    return cipher.tagLength();
   }
 
   /** Returns the size of a non-final frame including its tag. */
   int fullFrameLength() {
-    return frameSize + TAG_LENGTH;
+    return frameSize + tagLength();
+  }
+
+  /** Seals one frame. */
+  byte[] seal(long index, boolean last, byte[] plaintext) {
+    return cipher.seal(encKey, nonce(index, last), plaintext, dataAAD);
+  }
+
+  /** Opens one frame; any failure is the generic open failure. */
+  byte[] open(long index, boolean last, byte[] frame) {
+    return cipher.open(encKey, nonce(index, last), frame, dataAAD);
   }
 
   /** Returns whether a frame with this zero-based index may exist. */

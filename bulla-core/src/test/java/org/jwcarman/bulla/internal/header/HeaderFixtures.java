@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 /** Builders for valid headers and for hand-assembled, possibly malformed, header bytes. */
@@ -36,7 +35,7 @@ final class HeaderFixtures {
   }
 
   static DataSection data() {
-    return new DataSection(1, Cipher.AES_256_GCM, 65536, filled(7, 0x11), filled(32, 0x22));
+    return new DataSection(1, "AES-256-GCM", 65536, filled(7, 0x11), filled(32, 0x22));
   }
 
   static Slot slot(String alg, String kid) {

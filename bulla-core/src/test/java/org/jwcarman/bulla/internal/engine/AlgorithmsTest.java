@@ -1,0 +1,434 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.engine;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.Iterator;
+import java.util.List;
+import java.util.ServiceConfigurationError;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.StubKeyWrapper;
+import org.jwcarman.bulla.ToyCipher;
+import org.jwcarman.bulla.ToyScheme;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.SignatureScheme;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class AlgorithmsTest {
+
+  private static final Algorithms.Catalog NONE =
+      new Algorithms.Catalog(List.of(), List.of(), List.of());
+  private static final Algorithms.Names NAMED_NOTHING =
+      new Algorithms.Names(Set.of(), Set.of(), Set.of());
+
+  private static Algorithms.Discovery discovered(
+      List<KeyWrapper> wrappers, List<DataCipher> ciphers, List<SignatureScheme> schemes) {
+    return new Algorithms.Discovery(() -> wrappers, () -> ciphers, () -> schemes);
+  }
+
+  private static final Algorithms.Discovery NOTHING_DISCOVERED =
+      discovered(List.of(), List.of(), List.of());
+
+  private static Algorithms explicit(Algorithms.Catalog explicit) {
+    return Algorithms.of(Algorithms.builtins(), NOTHING_DISCOVERED, explicit, NAMED_NOTHING);
+  }
+
+  private static Algorithms.Catalog ciphers(DataCipher... ciphers) {
+    return new Algorithms.Catalog(List.of(), List.of(ciphers), List.of());
+  }
+
+  private static Algorithms.Names namedCiphers(String... ids) {
+    return new Algorithms.Names(Set.of(), Set.of(ids), Set.of());
+  }
+
+  private static Algorithms.Discovery discoveredCiphers(DataCipher... ciphers) {
+    return discovered(List.of(), List.of(ciphers), List.of());
+  }
+
+  @Nested
+  class Built_ins {
+
+    private final Algorithms algorithms = Algorithms.load(NONE, NAMED_NOTHING);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-KEM-768", "ML-KEM-1024"})
+    void key_wrappers_are_constructed_by_core(String alg) {
+      assertThat(algorithms.wrapper(alg)).get().extracting(KeyWrapper::alg).isEqualTo(alg);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    void data_ciphers_are_constructed_by_core(String id) {
+      assertThat(algorithms.cipher(id)).get().extracting(CheckedCipher::id).isEqualTo(id);
+      assertThat(algorithms.builtinCipher(id)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"})
+    void signature_schemes_are_constructed_by_core(String alg) {
+      assertThat(algorithms.scheme(alg)).get().extracting(SignatureScheme::alg).isEqualTo(alg);
+    }
+
+    @Test
+    void the_built_in_cipher_ids_are_listed() {
+      assertThat(algorithms.builtinCiphers())
+          .containsExactlyInAnyOrder("AES-256-GCM", "ChaCha20-Poly1305");
+      assertThat(algorithms.builtinCipher("XChaCha20-Poly1305")).isFalse();
+    }
+
+    @Test
+    void unknown_ids_are_absent() {
+      assertThat(algorithms.wrapper("AWS-KMS")).isEmpty();
+      assertThat(algorithms.cipher("XChaCha20-Poly1305")).isEmpty();
+      assertThat(algorithms.scheme("SLH-DSA-SHA2-128s")).isEmpty();
+    }
+  }
+
+  @Nested
+  class Optional_modules {
+
+    @ParameterizedTest
+    @CsvSource({"AWS-KMS, bulla-aws-kms", "OPENBAO-TRANSIT, bulla-openbao"})
+    void are_named_for_their_algs(String alg, String module) {
+      assertThat(Algorithms.moduleFor(alg)).contains(module);
+    }
+
+    @Test
+    void core_algs_need_no_module() {
+      assertThat(Algorithms.moduleFor("LOCAL-HKDF-SHA256")).isEmpty();
+    }
+  }
+
+  @Nested
+  class Explicit_registration {
+
+    @Test
+    void supplies_an_add_on_of_each_kind() {
+      var wrapper = new StubKeyWrapper("AWS-KMS");
+      var cipher = ToyCipher.wide("TOY-CIPHER");
+      var scheme = new ToyScheme("TOY-SIG", 100);
+      var algorithms =
+          explicit(new Algorithms.Catalog(List.of(wrapper), List.of(cipher), List.of(scheme)));
+
+      assertThat(algorithms.wrapper("AWS-KMS")).containsSame(wrapper);
+      assertThat(algorithms.cipher("TOY-CIPHER"))
+          .get()
+          .extracting(CheckedCipher::cipher)
+          .isSameAs(cipher);
+      assertThat(algorithms.scheme("TOY-SIG")).containsSame(scheme);
+      assertThat(algorithms.builtinCipher("TOY-CIPHER")).isFalse();
+    }
+
+    @Test
+    void the_last_of_two_with_one_id_wins() {
+      var first = ToyCipher.wide("TOY");
+      var second = ToyCipher.wide("TOY");
+
+      assertThat(explicit(ciphers(first, second)).cipher("TOY"))
+          .get()
+          .extracting(CheckedCipher::cipher)
+          .isSameAs(second);
+    }
+
+    @Test
+    void settles_two_discovered_add_ons_with_one_id() {
+      var chosen = ToyCipher.wide("TOY");
+      var algorithms =
+          Algorithms.of(
+              Algorithms.builtins(),
+              discoveredCiphers(ToyCipher.wide("TOY"), ToyCipher.wide("TOY")),
+              ciphers(chosen),
+              namedCiphers("TOY"));
+
+      assertThat(algorithms.cipher("TOY")).get().extracting(CheckedCipher::cipher).isSameAs(chosen);
+    }
+  }
+
+  @Nested
+  class Lazy_discovery {
+
+    @Test
+    void a_named_add_on_is_discovered() {
+      var found = ToyCipher.wide("TOY");
+      var algorithms =
+          Algorithms.of(Algorithms.builtins(), discoveredCiphers(found), NONE, namedCiphers("TOY"));
+
+      assertThat(algorithms.cipher("TOY")).get().extracting(CheckedCipher::cipher).isSameAs(found);
+    }
+
+    @Test
+    void a_discovered_add_on_that_is_not_named_is_not_registered() {
+      var algorithms =
+          Algorithms.of(
+              Algorithms.builtins(),
+              discoveredCiphers(ToyCipher.wide("TOY"), ToyCipher.wide("OTHER")),
+              NONE,
+              namedCiphers("TOY"));
+
+      assertThat(algorithms.cipher("OTHER")).isEmpty();
+    }
+
+    @Test
+    void a_named_id_that_nobody_provides_is_absent() {
+      var algorithms =
+          Algorithms.of(Algorithms.builtins(), NOTHING_DISCOVERED, NONE, namedCiphers("NOPE"));
+
+      assertThat(algorithms.cipher("NOPE")).isEmpty();
+    }
+
+    @Test
+    void unnamed_add_on_is_never_instantiated() {
+      var loads = new AtomicInteger();
+      Supplier<Iterable<DataCipher>> failing =
+          () -> {
+            loads.incrementAndGet();
+            return Lazy_discovery::failingIterator;
+          };
+      var discovery = new Algorithms.Discovery(List::of, failing, List::of);
+      var named =
+          new Algorithms.Names(
+              Set.of("LOCAL-HKDF-SHA256"), Set.of("AES-256-GCM"), Set.of("ML-DSA-65"));
+
+      assertThatCode(() -> Algorithms.of(Algorithms.builtins(), discovery, NONE, named))
+          .doesNotThrowAnyException();
+      assertThat(loads).hasValue(0);
+    }
+
+    @Test
+    void a_provider_that_cannot_be_loaded_fails_only_when_its_kind_is_needed() {
+      Supplier<Iterable<DataCipher>> failing = () -> Lazy_discovery::failingIterator;
+      var discovery = new Algorithms.Discovery(List::of, failing, List::of);
+      var builtins = Algorithms.builtins();
+      var named = namedCiphers("TOY");
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("a data cipher could not be loaded")
+          .hasNoCause();
+    }
+
+    private static Iterator<DataCipher> failingIterator() {
+      throw new ServiceConfigurationError("constructor failed");
+    }
+
+    @Test
+    void duplicate_add_on_fails_only_when_named() {
+      var discovery =
+          discoveredCiphers(ToyCipher.wide("TOY"), ToyCipher.wide("TOY"), ToyCipher.wide("OTHER"));
+      var builtins = Algorithms.builtins();
+      var named = namedCiphers("TOY");
+
+      assertThatCode(() -> Algorithms.of(builtins, discovery, NONE, namedCiphers("OTHER")))
+          .doesNotThrowAnyException();
+      assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "more than one data cipher provides TOY; register one with dataCipher(...) to choose")
+          .hasNoCause();
+    }
+
+    @Test
+    void each_kind_is_discovered_when_named() {
+      var wrapper = new StubKeyWrapper("AWS-KMS");
+      var scheme = new ToyScheme("TOY-SIG", 10);
+      var discovery = discovered(List.of(wrapper), List.of(), List.of(scheme));
+      var named = new Algorithms.Names(Set.of("AWS-KMS"), Set.of(), Set.of("TOY-SIG"));
+
+      var algorithms = Algorithms.of(Algorithms.builtins(), discovery, NONE, named);
+
+      assertThat(algorithms.wrapper("AWS-KMS")).containsSame(wrapper);
+      assertThat(algorithms.scheme("TOY-SIG")).containsSame(scheme);
+    }
+  }
+
+  @Nested
+  class Id_rules {
+
+    static Stream<Arguments> builtinClaims() {
+      return Stream.of(
+          Arguments.of(
+              new Algorithms.Catalog(
+                  List.of(new StubKeyWrapper("LOCAL-HKDF-SHA256")), List.of(), List.of()),
+              "key wrapper LOCAL-HKDF-SHA256 clashes with the built-in LOCAL-HKDF-SHA256"),
+          Arguments.of(
+              ciphers(ToyCipher.wide("AES-256-GCM")),
+              "data cipher AES-256-GCM clashes with the built-in AES-256-GCM"),
+          Arguments.of(
+              ciphers(ToyCipher.wide("aes-256-gcm")),
+              "data cipher aes-256-gcm clashes with the built-in AES-256-GCM"),
+          Arguments.of(
+              ciphers(ToyCipher.wide("ML-DSA-65")),
+              "data cipher ML-DSA-65 clashes with the built-in ML-DSA-65"),
+          Arguments.of(
+              new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("ML-DSA-44", 10))),
+              "signature scheme ML-DSA-44 clashes with the built-in ML-DSA-44"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("builtinClaims")
+    void add_on_claiming_a_built_in_id_is_refused(Algorithms.Catalog catalog, String message) {
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(message)
+          .hasNoCause();
+    }
+
+    @Test
+    void a_discovered_add_on_claiming_a_built_in_id_is_refused_when_its_kind_loads() {
+      var builtins = Algorithms.builtins();
+      var discovery = discoveredCiphers(ToyCipher.wide("ChaCha20-Poly1305"), ToyCipher.wide("TOY"));
+      var named = namedCiphers("TOY");
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("data cipher ChaCha20-Poly1305 clashes with the built-in ChaCha20-Poly1305")
+          .hasNoCause();
+    }
+
+    static Stream<Arguments> clashes() {
+      return Stream.of(
+          Arguments.of(
+              new Algorithms.Catalog(
+                  List.of(), List.of(ToyCipher.wide("Toy")), List.of(new ToyScheme("TOY", 10))),
+              "algorithm id TOY clashes with Toy; ids must be unique"),
+          Arguments.of(
+              ciphers(ToyCipher.wide("Toy"), ToyCipher.wide("TOY")),
+              "algorithm id TOY clashes with Toy; ids must be unique"),
+          Arguments.of(
+              new Algorithms.Catalog(
+                  List.of(new StubKeyWrapper("SAME")), List.of(ToyCipher.wide("SAME")), List.of()),
+              "algorithm id SAME clashes with SAME; ids must be unique"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("clashes")
+    void case_insensitive_id_clash_refused(Algorithms.Catalog catalog, String message) {
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(message)
+          .hasNoCause();
+    }
+
+    static Stream<String> invalidIds() {
+      return Stream.of("", "has space", "slash/no", "é", "x".repeat(65), null);
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidIds")
+    void an_id_outside_the_charset_or_length_is_refused(String id) {
+      var catalog = ciphers(ToyCipher.wide(id));
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("a data cipher has an id that is not 1 to 64 characters of [A-Za-z0-9._+-]")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "A-z_0.9+x", "AEGIS-256"})
+    void ids_in_the_charset_are_accepted(String id) {
+      var catalog = ciphers(ToyCipher.wide(id));
+
+      assertThat(explicit(catalog).cipher(id)).isPresent();
+    }
+
+    @Test
+    void a_64_character_id_is_accepted() {
+      var id = "x".repeat(64);
+
+      assertThat(explicit(ciphers(ToyCipher.wide(id))).cipher(id)).isPresent();
+    }
+  }
+
+  @Nested
+  class Length_rules {
+
+    @ParameterizedTest
+    @CsvSource({"32, 12, 16", "64, 32, 32"})
+    void lengths_at_the_bounds_are_accepted(int key, int nonce, int tag) {
+      var catalog = ciphers(new ToyCipher("TOY", key, nonce, tag));
+
+      assertThat(explicit(catalog).cipher("TOY"))
+          .get()
+          .extracting(CheckedCipher::tagLength)
+          .isEqualTo(tag);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "31, 12, 16, 'TOY: key length must be from 32 to 64 bytes'",
+      "65, 12, 16, 'TOY: key length must be from 32 to 64 bytes'",
+      "32, 11, 16, 'TOY: nonce length must be from 12 to 32 bytes'",
+      "32, 33, 16, 'TOY: nonce length must be from 12 to 32 bytes'",
+      "32, 12, 15, 'TOY: tag length must be from 16 to 32 bytes'",
+      "32, 12, 33, 'TOY: tag length must be from 16 to 32 bytes'"
+    })
+    void cipher_lengths_out_of_range_are_refused(int key, int nonce, int tag, String message) {
+      var catalog = ciphers(new ToyCipher("TOY", key, nonce, tag));
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(message)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 65520})
+    void a_maximum_signature_length_out_of_range_is_refused(int length) {
+      var catalog =
+          new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("TOY", length)));
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("TOY: maximum signature length must be from 1 to 65519 bytes")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 65519})
+    void a_maximum_signature_length_in_range_is_accepted(int length) {
+      var catalog =
+          new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("TOY", length)));
+
+      assertThat(explicit(catalog).scheme("TOY")).isPresent();
+    }
+  }
+}

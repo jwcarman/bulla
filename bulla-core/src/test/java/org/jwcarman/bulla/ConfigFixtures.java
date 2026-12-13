@@ -30,6 +30,9 @@ public final class ConfigFixtures {
 
   public static final String LOCAL_ALG = "LOCAL-HKDF-SHA256";
 
+  private static final int SPKI_PREFIX = 22;
+  private static final int SEED_LENGTH = 32;
+
   private ConfigFixtures() {}
 
   public static String secret() {
@@ -67,11 +70,23 @@ public final class ConfigFixtures {
     }
   }
 
+  /** The raw public key: the JDK's X.509 encoding minus its 22-byte prefix (ML-DSA and ML-KEM). */
+  public static byte[] rawPublic(KeyPair pair) {
+    var spki = pair.getPublic().getEncoded();
+    return Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length);
+  }
+
+  /** The 32-byte ML-DSA seed: the tail of the JDK's seed-only PKCS#8 encoding. */
+  public static byte[] seed(KeyPair pair) {
+    var pkcs8 = pair.getPrivate().getEncoded();
+    return Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length);
+  }
+
   public static SignerConfig signer(String name, String sid, String alg, KeyPair pair) {
-    return new SignerConfig(name, sid, alg, pair.getPublic(), Optional.of(pair.getPrivate()));
+    return new SignerConfig(name, sid, alg, rawPublic(pair), Optional.of(seed(pair)));
   }
 
   public static SignerConfig verifyOnly(String name, String sid, String alg, KeyPair pair) {
-    return new SignerConfig(name, sid, alg, pair.getPublic(), Optional.empty());
+    return new SignerConfig(name, sid, alg, rawPublic(pair), Optional.empty());
   }
 }

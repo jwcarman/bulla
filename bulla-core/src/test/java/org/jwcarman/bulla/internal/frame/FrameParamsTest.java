@@ -24,7 +24,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FrameParamsTest {
@@ -32,7 +32,7 @@ class FrameParamsTest {
   private static FrameParams with(byte keyByte) {
     byte[] key = new byte[32];
     Arrays.fill(key, keyByte);
-    return new FrameParams(Cipher.AES_256_GCM, key, new byte[7], 4096, new byte[] {1, 2});
+    return new FrameParams(TestCiphers.AES, key, new byte[7], 4096, new byte[] {1, 2});
   }
 
   @Test
@@ -54,8 +54,8 @@ class FrameParamsTest {
       byte[] prefix = new byte[7];
       byte[] aad = new byte[0];
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> new FrameParams(Cipher.AES_256_GCM, key, prefix, 1, aad))
-          .withMessage("encKey must be 32 bytes");
+          .isThrownBy(() -> new FrameParams(TestCiphers.AES, key, prefix, 1, aad))
+          .withMessage("encKey must be the cipher's key length");
     }
 
     @Test
@@ -64,7 +64,7 @@ class FrameParamsTest {
       byte[] prefix = new byte[6];
       byte[] aad = new byte[0];
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> new FrameParams(Cipher.AES_256_GCM, key, prefix, 1, aad))
+          .isThrownBy(() -> new FrameParams(TestCiphers.AES, key, prefix, 1, aad))
           .withMessage("noncePrefix must be 7 bytes");
     }
 
@@ -74,7 +74,7 @@ class FrameParamsTest {
       byte[] prefix = new byte[7];
       byte[] aad = new byte[0];
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> new FrameParams(Cipher.AES_256_GCM, key, prefix, 0, aad))
+          .isThrownBy(() -> new FrameParams(TestCiphers.AES, key, prefix, 0, aad))
           .withMessage("frameSize must be positive");
     }
 
@@ -83,7 +83,7 @@ class FrameParamsTest {
       byte[] key = new byte[32];
       byte[] prefix = new byte[7];
       byte[] aad = new byte[0];
-      assertThat(new FrameParams(Cipher.AES_256_GCM, key, prefix, 1, aad).fullFrameLength())
+      assertThat(new FrameParams(TestCiphers.AES, key, prefix, 1, aad).fullFrameLength())
           .isEqualTo(17);
     }
   }
@@ -109,7 +109,7 @@ class FrameParamsTest {
     private final byte[] key = new byte[32];
     private final byte[] prefix = new byte[7];
     private final byte[] aad = {1, 2};
-    private final FrameParams base = new FrameParams(Cipher.AES_256_GCM, key, prefix, 4096, aad);
+    private final FrameParams base = new FrameParams(TestCiphers.AES, key, prefix, 4096, aad);
 
     @Test
     void the_same_instance_is_equal() {
@@ -118,25 +118,24 @@ class FrameParamsTest {
 
     @Test
     void a_different_cipher_is_not_equal() {
-      assertThat(base)
-          .isNotEqualTo(new FrameParams(Cipher.CHACHA20_POLY1305, key, prefix, 4096, aad));
+      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.CHACHA, key, prefix, 4096, aad));
     }
 
     @Test
     void a_different_frame_size_is_not_equal() {
-      assertThat(base).isNotEqualTo(new FrameParams(Cipher.AES_256_GCM, key, prefix, 4097, aad));
+      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.AES, key, prefix, 4097, aad));
     }
 
     @Test
     void a_different_nonce_prefix_is_not_equal() {
       byte[] other = {1, 0, 0, 0, 0, 0, 0};
-      assertThat(base).isNotEqualTo(new FrameParams(Cipher.AES_256_GCM, key, other, 4096, aad));
+      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.AES, key, other, 4096, aad));
     }
 
     @Test
     void a_different_aad_is_not_equal() {
       byte[] other = {1, 3};
-      assertThat(base).isNotEqualTo(new FrameParams(Cipher.AES_256_GCM, key, prefix, 4096, other));
+      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.AES, key, prefix, 4096, other));
     }
 
     @Test
@@ -166,7 +165,7 @@ class FrameParamsTest {
     String text = with((byte) 0x5A).toString();
 
     assertThat(text)
-        .contains("AES_256_GCM", "4096")
+        .contains("AES-256-GCM", "4096")
         .doesNotContain(HexFormat.of().formatHex(new byte[] {0x5A, 0x5A}))
         .doesNotContain("90");
   }

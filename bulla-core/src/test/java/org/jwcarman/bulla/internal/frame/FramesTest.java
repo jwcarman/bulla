@@ -25,10 +25,10 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.jwcarman.bulla.Cipher;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Aead;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramesTest {
@@ -36,13 +36,13 @@ class FramesTest {
   static final int FRAME = 4096;
   static final int FULL = FRAME + 16;
 
-  static FrameParams params(Cipher cipher) {
+  static FrameParams params(CheckedCipher cipher) {
     byte[] key = new byte[32];
     Arrays.fill(key, (byte) 7);
     byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
     byte[] commit = new byte[32];
     return new FrameParams(
-        cipher, key, prefix, FRAME, FrameSealer.dataAAD(1, cipher, FRAME, prefix, commit));
+        cipher, key, prefix, FRAME, FrameSealer.dataAAD(1, cipher.id(), FRAME, prefix, commit));
   }
 
   static byte[] bytes(int n) {
@@ -51,7 +51,7 @@ class FramesTest {
     return b;
   }
 
-  static final FrameParams P = params(Cipher.AES_256_GCM);
+  static final FrameParams P = params(TestCiphers.AES);
 
   @Nested
   class Layout {
@@ -73,7 +73,7 @@ class FramesTest {
     @Test
     void data_aad_is_label_version_enc_frame_size_prefix_commit() {
       byte[] commit = new byte[32];
-      byte[] aad = FrameSealer.dataAAD(1, Cipher.AES_256_GCM, FRAME, new byte[7], commit);
+      byte[] aad = FrameSealer.dataAAD(1, "AES-256-GCM", FRAME, new byte[7], commit);
       // label(data1/frame) = 0x11 "bulla/data1/frame" ; then 01 ; 0b "AES-256-GCM" ; u32 ; 7 ; 32
       assertThat(aad).hasSize(1 + 17 + 1 + 1 + 11 + 4 + 7 + 32);
       assertThat(aad[0]).isEqualTo((byte) 17);
@@ -99,22 +99,22 @@ class FramesTest {
       long max = Integer.MAX_VALUE - 8L;
       // plaintext of n frames' worth: find the largest plaintext whose output is exactly <= max
       long plaintext = max - 16L * 524_160L;
-      assertThat(FrameSealer.outputSize(plaintext, FRAME)).isLessThanOrEqualTo(max);
+      assertThat(FrameSealer.outputSize(plaintext, FRAME, 16)).isLessThanOrEqualTo(max);
     }
 
     @Test
     void output_size_refuses_what_int_arithmetic_would_have_wrapped() {
       long wraps = Integer.MAX_VALUE - FRAME + 2L;
-      assertThatThrownBy(() -> FrameSealer.outputSize(wraps, FRAME))
+      assertThatThrownBy(() -> FrameSealer.outputSize(wraps, FRAME, 16))
           .isInstanceOf(IllegalArgumentException.class);
-      assertThatThrownBy(() -> FrameSealer.outputSize(Integer.MAX_VALUE, FRAME))
+      assertThatThrownBy(() -> FrameSealer.outputSize(Integer.MAX_VALUE, FRAME, 16))
           .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void output_size_refuses_when_the_tags_push_it_over() {
       long max = Integer.MAX_VALUE - 8L;
-      assertThatThrownBy(() -> FrameSealer.outputSize(max, FRAME))
+      assertThatThrownBy(() -> FrameSealer.outputSize(max, FRAME, 16))
           .isInstanceOf(IllegalArgumentException.class);
     }
   }
@@ -122,9 +122,9 @@ class FramesTest {
   @Nested
   class RoundTrips {
     @ParameterizedTest
-    @EnumSource(Cipher.class)
-    void round_trips_sizes_0_1_4095_4096_4097_12288(Cipher cipher) {
-      FrameParams p = params(cipher);
+    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    void round_trips_sizes_0_1_4095_4096_4097_12288(String id) {
+      FrameParams p = params(TestCiphers.of(id));
       for (int n : new int[] {0, 1, 4095, 4096, 4097, 12288}) {
         byte[] plain = bytes(n);
         byte[] body = FrameSealer.sealAll(p, plain);
@@ -204,10 +204,8 @@ class FramesTest {
     @Test
     void empty_final_frame_after_frame_0() {
       // genuine non-final frame 0 and a genuine empty final frame 1
-      byte[] nonFinal0 =
-          Aead.seal(P.cipher(), P.encKey(), P.nonce(0, false), bytes(FRAME), P.dataAAD());
-      byte[] emptyFinal1 =
-          Aead.seal(P.cipher(), P.encKey(), P.nonce(1, true), new byte[0], P.dataAAD());
+      byte[] nonFinal0 = P.cipher().seal(P.encKey(), P.nonce(0, false), bytes(FRAME), P.dataAAD());
+      byte[] emptyFinal1 = P.cipher().seal(P.encKey(), P.nonce(1, true), new byte[0], P.dataAAD());
       byte[] body = new byte[FULL + 16];
       System.arraycopy(nonFinal0, 0, body, 0, FULL);
       System.arraycopy(emptyFinal1, 0, body, FULL, 16);
@@ -233,7 +231,7 @@ class FramesTest {
               P.encKey(),
               P.noncePrefix(),
               FRAME,
-              FrameSealer.dataAAD(1, P.cipher(), FRAME, P.noncePrefix(), new byte[] {1}));
+              FrameSealer.dataAAD(1, P.cipher().id(), FRAME, P.noncePrefix(), new byte[] {1}));
       assertThatThrownBy(() -> FrameOpener.openAll(other, body, Long.MAX_VALUE))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }

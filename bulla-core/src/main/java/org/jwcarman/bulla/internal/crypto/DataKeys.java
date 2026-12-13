@@ -16,7 +16,6 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -40,12 +39,19 @@ public final class DataKeys implements AutoCloseable {
     this.hdrKey = hdrKey;
   }
 
-  /** Derives the keys; takes a private copy of {@code dek}. */
-  public static DataKeys derive(byte[] dek, Cipher cipher) {
+  /**
+   * Derives the keys; takes a private copy of {@code dek}.
+   *
+   * @param dek the data key
+   * @param enc the data cipher id
+   * @param encKeyLength the data cipher's key length, which is {@code encKey}'s
+   */
+  public static DataKeys derive(byte[] dek, String enc, int encKeyLength) {
     byte[] copy = dek.clone();
-    byte[] enc = new ByteWriter().str8(cipher.id()).toByteArray();
-    byte[] encKey = Hkdf.derive(copy, null, concat(Labels.label("data1/enc"), enc), LENGTH);
-    byte[] commit = Hkdf.derive(copy, null, concat(Labels.label("data1/commit"), enc), LENGTH);
+    byte[] encBytes = new ByteWriter().str8(enc).toByteArray();
+    byte[] encKey =
+        Hkdf.derive(copy, null, concat(Labels.label("data1/enc"), encBytes), encKeyLength);
+    byte[] commit = Hkdf.derive(copy, null, concat(Labels.label("data1/commit"), encBytes), LENGTH);
     byte[] hdrKey = Hkdf.derive(copy, null, Labels.label("key1/header"), LENGTH);
     return new DataKeys(copy, encKey, commit, hdrKey);
   }

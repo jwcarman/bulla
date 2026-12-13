@@ -21,21 +21,31 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.engine.Algorithms;
+import org.jwcarman.bulla.internal.engine.CipherSelfTest;
 import org.jwcarman.bulla.internal.engine.Forbidden;
-import org.jwcarman.bulla.internal.engine.KeyWrapperRegistry;
 import org.jwcarman.bulla.internal.engine.Policy;
 import org.jwcarman.bulla.internal.engine.Seal;
-import org.jwcarman.bulla.internal.sig.MlDsa;
+import org.jwcarman.bulla.internal.engine.TrustedSigner;
+import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
- * Collects keys, signers, sealing choices and forbid lists, then validates all of it in {@link
- * #build()}. A builder is not thread-safe; the {@link Bulla} it builds is.
+ * Collects keys, signers, sealing choices, allow and forbid lists and add-on algorithms, then
+ * validates all of it in {@link #build()}. A builder is not thread-safe; the {@link Bulla} it
+ * builds is.
  *
  * <p>Every refusal is a {@link BullaConfigurationException} that names the entry and the setting at
  * fault and never a value.
@@ -52,16 +62,19 @@ public final class BullaBuilder {
 
   private final System.Logger logger;
   private String deployment = "";
-  private Cipher sealCipher = Cipher.AES_256_GCM;
+  private String sealCipher = Ciphers.AES_256_GCM;
   private int frameSize = DEFAULT_FRAME_SIZE;
   private final List<String> sealKeys = new ArrayList<>();
   private String sealSigner;
   private final List<KeyConfig> keys = new ArrayList<>();
   private final List<SignerConfig> signers = new ArrayList<>();
   private final List<KeyWrapper> wrappers = new ArrayList<>();
+  private final List<DataCipher> dataCiphers = new ArrayList<>();
+  private final List<SignatureScheme> schemes = new ArrayList<>();
+  private final Set<String> allowCiphers = new LinkedHashSet<>();
   private final Set<String> forbidKids = new HashSet<>();
   private final Set<String> forbidAlgs = new HashSet<>();
-  private final Set<Cipher> forbidCiphers = new HashSet<>();
+  private final Set<String> forbidCiphers = new HashSet<>();
   private final Set<String> forbidSids = new HashSet<>();
 
   BullaBuilder(System.Logger logger) {
@@ -81,13 +94,28 @@ public final class BullaBuilder {
   }
 
   /**
-   * Sets the cipher for new envelopes; the default is AES-256-GCM.
+   * Sets the data cipher for new envelopes; the default is {@link Ciphers#AES_256_GCM}. Naming an
+   * add-on cipher here also allows it.
    *
-   * @param cipher the cipher
+   * @param id the cipher id
    * @return this builder
    */
-  public BullaBuilder sealCipher(Cipher cipher) {
-    this.sealCipher = Objects.requireNonNull(cipher, "cipher");
+  public BullaBuilder sealCipher(String id) {
+    this.sealCipher = Objects.requireNonNull(id, "id");
+    return this;
+  }
+
+  /**
+   * Allows an add-on data cipher for sealing and opening. The built-in ciphers are always allowed;
+   * an add-on cipher is usable only if allowed here or named by {@link #sealCipher(String)}, so a
+   * jar on the classpath never widens what this instance accepts. Allowing an id that no module
+   * provides is a startup error.
+   *
+   * @param id the cipher id
+   * @return this builder
+   */
+  public BullaBuilder allowCipher(String id) {
+    allowCiphers.add(Objects.requireNonNull(id, "id"));
     return this;
   }
 
@@ -163,7 +191,8 @@ public final class BullaBuilder {
   }
 
   /**
-   * Refuses an algorithm id, whatever else is configured.
+   * Refuses an algorithm id, whatever else is configured. Key algorithms and signature schemes
+   * share one namespace, so this refuses keys and signers of that id alike.
    *
    * @param alg the algorithm id
    * @return this builder
@@ -174,13 +203,15 @@ public final class BullaBuilder {
   }
 
   /**
-   * Refuses a cipher, whatever else is configured.
+   * Refuses a data cipher for sealing and opening, whatever else is configured; it beats {@link
+   * #allowCipher(String)}. Forbidding an unknown id is allowed. It never affects the key layer,
+   * whose AES-256-GCM is part of the format.
    *
-   * @param cipher the cipher
+   * @param id the cipher id
    * @return this builder
    */
-  public BullaBuilder forbidCipher(Cipher cipher) {
-    forbidCiphers.add(Objects.requireNonNull(cipher, "cipher"));
+  public BullaBuilder forbidCipher(String id) {
+    forbidCiphers.add(Objects.requireNonNull(id, "id"));
     return this;
   }
 
@@ -196,14 +227,39 @@ public final class BullaBuilder {
   }
 
   /**
-   * Registers a key wrapper explicitly. It replaces a {@code ServiceLoader}-discovered wrapper with
-   * the same algorithm id.
+   * Registers a key wrapper explicitly. It settles a conflict between {@code
+   * ServiceLoader}-discovered wrappers with the same algorithm id; it may not use a built-in id.
    *
    * @param wrapper the wrapper
    * @return this builder
    */
   public BullaBuilder keyWrapper(KeyWrapper wrapper) {
     wrappers.add(Objects.requireNonNull(wrapper, "wrapper"));
+    return this;
+  }
+
+  /**
+   * Registers an add-on data cipher explicitly. Registering does not enable it: allow it with
+   * {@link #allowCipher(String)} or name it with {@link #sealCipher(String)}. It settles a conflict
+   * between discovered ciphers with the same id; it may not use a built-in id.
+   *
+   * @param cipher the cipher
+   * @return this builder
+   */
+  public BullaBuilder dataCipher(DataCipher cipher) {
+    dataCiphers.add(Objects.requireNonNull(cipher, "cipher"));
+    return this;
+  }
+
+  /**
+   * Registers an add-on signature scheme explicitly, for signers that name its id. It settles a
+   * conflict between discovered schemes with the same id; it may not use a built-in id.
+   *
+   * @param scheme the scheme
+   * @return this builder
+   */
+  public BullaBuilder signatureScheme(SignatureScheme scheme) {
+    schemes.add(Objects.requireNonNull(scheme, "scheme"));
     return this;
   }
 
@@ -217,31 +273,44 @@ public final class BullaBuilder {
     if (keys.isEmpty()) {
       throw new BullaConfigurationException("at least one key must be configured");
     }
-    var registry = KeyWrapperRegistry.load(wrappers);
-    var warnings = checkKeys(registry);
-    checkSigners();
+    var algorithms =
+        Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
+    var warnings = checkKeys(algorithms);
+    var trusted = checkSigners(algorithms);
     checkDeployment();
     checkSealing();
+    var enabled = enabledCiphers(algorithms);
     var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers, forbidSids);
     var sealKeyConfigs = resolveSealKeys(forbidden);
-    var signer = resolveSealSigner(sealKeyConfigs, forbidden);
+    var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted);
     var policy =
         new Policy(
             deployment,
             keys,
-            signers,
-            new Seal(sealCipher, frameSize, sealKeyConfigs, signer),
-            forbidden);
+            trusted,
+            new Seal(enabled.get(sealCipher), frameSize, sealKeyConfigs, signer),
+            forbidden,
+            List.copyOf(enabled.values()));
     warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
-    return new Bulla(policy, registry);
+    return new Bulla(policy, algorithms);
   }
 
-  private List<String> checkKeys(KeyWrapperRegistry registry) {
+  /** The ids configuration names; only these can make add-ons load. */
+  private Algorithms.Names names() {
+    var cipherIds = new HashSet<>(allowCiphers);
+    cipherIds.add(sealCipher);
+    return new Algorithms.Names(
+        keys.stream().map(KeyConfig::alg).collect(Collectors.toSet()),
+        cipherIds,
+        signers.stream().map(SignerConfig::alg).collect(Collectors.toSet()));
+  }
+
+  private List<String> checkKeys(Algorithms algorithms) {
     var warnings = new ArrayList<String>();
     var names = new HashSet<String>();
     var kidsByAlg = new HashMap<String, Set<String>>();
     for (KeyConfig key : keys) {
-      var wrapper = wrapperFor(key, registry);
+      var wrapper = wrapperFor(key, algorithms);
       if (!names.add(key.name())) {
         throw new BullaConfigurationException("key '" + key.name() + "': name is used twice");
       }
@@ -276,15 +345,15 @@ public final class BullaBuilder {
     }
   }
 
-  private static KeyWrapper wrapperFor(KeyConfig key, KeyWrapperRegistry registry) {
-    return registry
-        .forAlg(key.alg())
+  private static KeyWrapper wrapperFor(KeyConfig key, Algorithms algorithms) {
+    return algorithms
+        .wrapper(key.alg())
         .orElseThrow(() ->
             new BullaConfigurationException(
                 "key '"
                     + key.name()
                     + "': "
-                    + KeyWrapperRegistry.moduleFor(key.alg())
+                    + Algorithms.moduleFor(key.alg())
                         .map(module -> "alg " + key.alg() + " needs the module " + module)
                         .orElse("alg " + key.alg() + " is unknown")));
   }
@@ -303,9 +372,10 @@ public final class BullaBuilder {
     }
   }
 
-  private void checkSigners() {
+  private List<TrustedSigner> checkSigners(Algorithms algorithms) {
     var names = new HashSet<String>();
     var sids = new HashSet<String>();
+    var trusted = new ArrayList<TrustedSigner>();
     for (SignerConfig signer : signers) {
       if (signer.name().getBytes(UTF_8).length > MAX_STR8_BYTES) {
         throw new BullaConfigurationException(
@@ -322,30 +392,56 @@ public final class BullaBuilder {
       if (!sids.add(signer.sid())) {
         throw new BullaConfigurationException(label + "sid is used twice");
       }
-      checkSignerKeys(signer, label);
+      trusted.add(trust(signer, label, algorithms));
+    }
+    return trusted;
+  }
+
+  // Each scheme decodes its own keys once, at startup, so a misconfigured verify-only signer fails
+  // here rather than on every open. A private key is further checked against the public key by
+  // signing a fixed message and verifying it, which catches a pair from two different key pairs.
+  private static TrustedSigner trust(SignerConfig signer, String label, Algorithms algorithms) {
+    var scheme =
+        algorithms
+            .scheme(signer.alg())
+            .orElseThrow(() ->
+                new BullaConfigurationException(label + "alg " + signer.alg() + " is unknown"));
+    var invalid = " is not a valid " + signer.alg() + " key";
+    var verifier =
+        decode(() -> scheme.verifier(signer.publicKey()), label + "public-key" + invalid);
+    var signing =
+        signer
+            .privateKey()
+            .map(key -> decode(() -> scheme.signer(key), label + "private-key" + invalid));
+    int maxSignatureLength = scheme.maxSignatureLength();
+    signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label));
+    return new TrustedSigner(signer, maxSignatureLength, verifier, signing);
+  }
+
+  private static <T> T decode(Supplier<T> decoder, String failure) {
+    try {
+      return Objects.requireNonNull(decoder.get());
+    } catch (RuntimeException _) {
+      throw new BullaConfigurationException(failure);
     }
   }
 
-  // JDK 25: every ML-DSA key reports its algorithm as "ML-DSA", whatever its parameter set, so the
-  // name cannot tell the sets apart. The per-set Signature refuses a key of another set at init
-  // (InvalidKeyException), which MlDsa.acceptsPublicKey/acceptsPrivateKey turn into false. That
-  // works for a public-only signer too. A private key is further checked against the public key by
-  // signing a fixed message and verifying it, which catches a pair from two different key pairs.
-  private static void checkSignerKeys(SignerConfig signer, String label) {
-    if (!MlDsa.acceptsPublicKey(signer.alg(), signer.publicKey())) {
-      throw new BullaConfigurationException(
-          label + "public-key does not belong to alg " + signer.alg());
+  private static void probe(
+      SignatureScheme.Signer signer,
+      SignatureScheme.Verifier verifier,
+      int maxSignatureLength,
+      String label) {
+    boolean matches;
+    try {
+      byte[] signature = signer.sign(PROBE.clone());
+      matches =
+          signature != null
+              && signature.length <= maxSignatureLength
+              && verifier.verify(PROBE.clone(), signature);
+    } catch (RuntimeException _) {
+      matches = false;
     }
-    if (signer.privateKey().isEmpty()) {
-      return;
-    }
-    var privateKey = signer.privateKey().get();
-    if (!MlDsa.acceptsPrivateKey(signer.alg(), privateKey)) {
-      throw new BullaConfigurationException(
-          label + "private-key does not belong to alg " + signer.alg());
-    }
-    var signature = MlDsa.sign(signer.alg(), privateKey, PROBE);
-    if (!MlDsa.verify(signer.alg(), signer.publicKey(), PROBE, signature)) {
+    if (!matches) {
       throw new BullaConfigurationException(label + "private-key does not match public-key");
     }
   }
@@ -362,12 +458,37 @@ public final class BullaBuilder {
 
   private void checkSealing() {
     if (forbidCiphers.contains(sealCipher)) {
-      throw new BullaConfigurationException("seal-cipher is forbidden");
+      throw new BullaConfigurationException("seal-cipher " + sealCipher + " is forbidden");
     }
     if (frameSize < MIN_FRAME_SIZE || frameSize > MAX_FRAME_SIZE) {
       throw new BullaConfigurationException(
           "frame-size must be from " + MIN_FRAME_SIZE + " to " + MAX_FRAME_SIZE);
     }
+  }
+
+  // Built-ins are enabled by default; an add-on only through allow-ciphers or seal-cipher. A
+  // forbidden cipher stays in the list for the policy to drop, and is not self-tested.
+  private Map<String, CheckedCipher> enabledCiphers(Algorithms algorithms) {
+    var enabled = new LinkedHashMap<String, CheckedCipher>();
+    for (String id : algorithms.builtinCiphers()) {
+      enabled.put(id, algorithms.cipher(id).orElseThrow());
+    }
+    for (String id : allowCiphers) {
+      enabled.put(id, known(algorithms, id, "allow-ciphers"));
+    }
+    enabled.put(sealCipher, known(algorithms, sealCipher, "seal-cipher"));
+    enabled.values().stream()
+        .filter(cipher -> !algorithms.builtinCipher(cipher.id()))
+        .filter(cipher -> !forbidCiphers.contains(cipher.id()))
+        .forEach(CipherSelfTest::run);
+    return enabled;
+  }
+
+  private static CheckedCipher known(Algorithms algorithms, String id, String setting) {
+    return algorithms
+        .cipher(id)
+        .orElseThrow(
+            () -> new BullaConfigurationException(setting + ": cipher " + id + " is unknown"));
   }
 
   private List<KeyConfig> resolveSealKeys(Forbidden forbidden) {
@@ -410,8 +531,8 @@ public final class BullaBuilder {
     return new BullaConfigurationException("seal-keys: key '" + name + "' " + problem);
   }
 
-  private Optional<SignerConfig> resolveSealSigner(
-      List<KeyConfig> sealKeyConfigs, Forbidden forbidden) {
+  private Optional<TrustedSigner> resolveSealSigner(
+      List<KeyConfig> sealKeyConfigs, Forbidden forbidden, List<TrustedSigner> trusted) {
     if (sealSigner == null) {
       var needsSigner =
           sealKeyConfigs.stream()
@@ -426,13 +547,13 @@ public final class BullaBuilder {
       return Optional.empty();
     }
     var signer =
-        signers.stream()
-            .filter(candidate -> candidate.name().equals(sealSigner))
+        trusted.stream()
+            .filter(candidate -> candidate.config().name().equals(sealSigner))
             .findFirst()
             .orElseThrow(() ->
                 new BullaConfigurationException(
                     "seal-signer: '" + sealSigner + "' is not a configured signer"));
-    if (signer.privateKey().isEmpty()) {
+    if (signer.signer().isEmpty()) {
       throw new BullaConfigurationException(
           "seal-signer: signer '" + sealSigner + "' has no private-key");
     }

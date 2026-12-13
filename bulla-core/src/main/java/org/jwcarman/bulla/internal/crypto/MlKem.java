@@ -19,7 +19,6 @@ import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.SecureRandom;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
@@ -98,22 +97,5 @@ public final class MlKem {
 
   private static KEM kem(String alg) {
     return Jce.call("ML-KEM unavailable", () -> KEM.getInstance(alg));
-  }
-
-  /** A {@link SecureRandom} view of an {@link Entropy}, so the JDK draws from our source. */
-  private static final class EntropyRandom extends SecureRandom {
-
-    private static final long serialVersionUID = 1L;
-
-    private final transient Entropy entropy;
-
-    EntropyRandom(Entropy entropy) {
-      this.entropy = entropy;
-    }
-
-    @Override
-    public void nextBytes(byte[] bytes) {
-      entropy.nextBytes(bytes);
-    }
   }
 }

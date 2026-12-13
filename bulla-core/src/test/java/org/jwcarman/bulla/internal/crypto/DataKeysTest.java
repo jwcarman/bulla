@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -40,7 +39,7 @@ class DataKeysTest {
     @Test
     void match_the_spec_formulas() {
       byte[] enc = new ByteWriter().str8("AES-256-GCM").toByteArray();
-      try (DataKeys keys = DataKeys.derive(dek, Cipher.AES_256_GCM)) {
+      try (DataKeys keys = DataKeys.derive(dek, "AES-256-GCM", 32)) {
         assertThat(keys.encKey())
             .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/enc"), enc), 32));
         assertThat(keys.commit())
@@ -52,11 +51,24 @@ class DataKeysTest {
 
     @Test
     void commit_differs_per_cipher_for_same_dek() {
-      try (DataKeys aes = DataKeys.derive(dek, Cipher.AES_256_GCM);
-          DataKeys chacha = DataKeys.derive(dek, Cipher.CHACHA20_POLY1305)) {
+      try (DataKeys aes = DataKeys.derive(dek, "AES-256-GCM", 32);
+          DataKeys chacha = DataKeys.derive(dek, "ChaCha20-Poly1305", 32)) {
         assertThat(aes.commit()).isNotEqualTo(chacha.commit());
         assertThat(aes.encKey()).isNotEqualTo(chacha.encKey());
         assertThat(aes.hdrKey()).isEqualTo(chacha.hdrKey());
+      }
+    }
+  }
+
+  @Nested
+  class Key_length {
+
+    @Test
+    void enc_key_has_the_cipher_key_length_and_extends_the_32_byte_key() {
+      try (DataKeys short32 = DataKeys.derive(dek, "X", 32);
+          DataKeys long64 = DataKeys.derive(dek, "X", 64)) {
+        assertThat(long64.encKey()).hasSize(64).startsWith(short32.encKey());
+        assertThat(long64.commit()).isEqualTo(short32.commit());
       }
     }
   }
@@ -66,7 +78,7 @@ class DataKeysTest {
 
     @Test
     void zeroes_keys() {
-      DataKeys keys = DataKeys.derive(dek, Cipher.AES_256_GCM);
+      DataKeys keys = DataKeys.derive(dek, "AES-256-GCM", 32);
       assertThat(keys.zeroed()).isFalse();
       keys.close();
       assertThat(keys.zeroed()).isTrue();

@@ -1,0 +1,104 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.spi;
+
+import java.util.ServiceLoader;
+import org.jwcarman.bulla.BullaConfigurationException;
+
+/**
+ * A writer-signature scheme.
+ *
+ * <p>Implementations are discovered with {@link ServiceLoader} or registered explicitly. A scheme
+ * is only ever used through a configured signer, which names it by {@link #alg()}; the scheme that
+ * verifies an envelope comes from that configuration, never from the envelope header. The built-in
+ * {@code ML-DSA-44}, {@code ML-DSA-65} and {@code ML-DSA-87} are part of core and cannot be
+ * replaced.
+ *
+ * <p>Contract:
+ *
+ * <ul>
+ *   <li>Signs the exact bytes given: pure mode, no pre-hash, the empty context string for schemes
+ *       that have one. Randomized or deterministic signing are both allowed.
+ *   <li>Stateless schemes only: stateful hash-based signatures (LMS, XMSS) must not be exposed.
+ *   <li>The scheme defines and documents its key encodings, and decodes them itself, so no globally
+ *       registered key factory is needed.
+ *   <li>{@link Verifier#verify} returns {@code false} for any malformed signature and never throws.
+ *       {@link Signer} and {@link Verifier} are thread-safe and never print secrets.
+ *   <li>The scheme must not register JCE providers globally.
+ * </ul>
+ */
+public interface SignatureScheme {
+
+  /**
+   * The id written into the envelope header as {@code sigAlg}: characters {@code [A-Za-z0-9._+-]},
+   * 1 to 64 bytes, unique across every kind of algorithm.
+   *
+   * @return the id
+   */
+  String alg();
+
+  /**
+   * The longest signature this scheme produces.
+   *
+   * @return bytes, 1 to 65519, so that the encrypted signature fits its 16-bit length
+   */
+  int maxSignatureLength();
+
+  /**
+   * Decodes a private key once, for signing.
+   *
+   * @param encodedPrivateKey the private key in the scheme's documented encoding
+   * @return a signer bound to the key
+   * @throws BullaConfigurationException if the key is not valid for this scheme; the message never
+   *     contains key bytes
+   */
+  Signer signer(byte[] encodedPrivateKey);
+
+  /**
+   * Decodes a public key once, for verifying.
+   *
+   * @param encodedPublicKey the public key in the scheme's documented encoding
+   * @return a verifier bound to the key
+   * @throws BullaConfigurationException if the key is not valid for this scheme; the message never
+   *     contains key bytes
+   */
+  Verifier verifier(byte[] encodedPublicKey);
+
+  /** Signs with one private key. */
+  interface Signer {
+
+    /**
+     * Signs a message.
+     *
+     * @param message the exact bytes to sign
+     * @return the signature, at most {@link SignatureScheme#maxSignatureLength()} bytes
+     */
+    byte[] sign(byte[] message);
+  }
+
+  /** Verifies with one public key. */
+  interface Verifier {
+
+    /**
+     * Verifies a signature. Never throws.
+     *
+     * @param message the signed bytes
+     * @param signature the signature, possibly malformed
+     * @return whether the signature is valid
+     */
+    boolean verify(byte[] message, byte[] signature);
+  }
+}

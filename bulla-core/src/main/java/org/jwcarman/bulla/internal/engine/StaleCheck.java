@@ -51,7 +51,7 @@ final class StaleCheck {
 
   static Staleness check(Policy policy, Header header, Writer writer) {
     Set<Reason> reasons = EnumSet.noneOf(Reason.class);
-    if (header.data().cipher() != policy.sealCipher()) {
+    if (!header.data().enc().equals(policy.sealCipher().id())) {
       reasons.add(Reason.CIPHER);
     }
     Set<String> slotted = new HashSet<>();

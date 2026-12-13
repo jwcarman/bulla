@@ -47,7 +47,7 @@ bulla:
     keys: [ intake-kem ]
     signer: api-svc
   signers:
-    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
+    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }  # raw key, 32-byte seed
 ```
 
 ## How it works

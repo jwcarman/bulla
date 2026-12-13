@@ -52,11 +52,11 @@ final class SlotSelector {
   static final int MAX_BACKEND_CALLS = 8;
 
   private final Policy policy;
-  private final KeyWrapperRegistry registry;
+  private final Algorithms algorithms;
 
-  SlotSelector(Policy policy, KeyWrapperRegistry registry) {
+  SlotSelector(Policy policy, Algorithms algorithms) {
     this.policy = policy;
-    this.registry = registry;
+    this.algorithms = algorithms;
   }
 
   /**
@@ -92,7 +92,7 @@ final class SlotSelector {
     return policy
         .matchSlot(slot.alg(), slot.kid())
         .flatMap(
-            key -> registry.forAlg(key.alg()).map(wrapper -> new Candidate(slot, key, wrapper)))
+            key -> algorithms.wrapper(key.alg()).map(wrapper -> new Candidate(slot, key, wrapper)))
         .stream();
   }
 

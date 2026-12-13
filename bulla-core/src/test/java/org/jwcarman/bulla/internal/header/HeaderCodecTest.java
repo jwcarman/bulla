@@ -36,7 +36,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Cipher;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -85,7 +86,7 @@ class HeaderCodecTest {
       Header original =
           new Header(
               1,
-              new DataSection(1, Cipher.CHACHA20_POLY1305, 4096, filled(7, 1), filled(32, 2)),
+              new DataSection(1, "ChaCha20-Poly1305", 4096, filled(7, 1), filled(32, 2)),
               List.of(slot("LOCAL", "k")),
               new SignatureSection.Absent(),
               filled(32, 3));
@@ -134,18 +135,14 @@ class HeaderCodecTest {
               rawData(2, "AES-256-GCM", 65536), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
     }
 
-    @Test
-    void unknown_cipher_refused() {
-      assertRefused(
-          rawHeader(
-              rawData(1, "AES-128-GCM", 65536), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
-    }
+    @ParameterizedTest
+    @ValueSource(strings = {"AES-128-GCM", "aes-256-gcm", "XChaCha20-Poly1305"})
+    void any_cipher_id_parses_structurally_and_is_kept_as_written(String enc) {
+      Header decoded =
+          HeaderCodec.decode(
+              rawHeader(rawData(1, enc, 65536), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
 
-    @Test
-    void cipher_id_is_case_sensitive() {
-      assertRefused(
-          rawHeader(
-              rawData(1, "aes-256-gcm", 65536), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
+      assertThat(decoded.data().enc()).isEqualTo(enc);
     }
 
     @Test
@@ -531,7 +528,7 @@ class HeaderCodecTest {
 
     @Test
     void out_of_range_frame_size_is_an_illegal_argument() {
-      DataSection data = new DataSection(1, Cipher.AES_256_GCM, 100, filled(7, 0), filled(32, 0));
+      DataSection data = new DataSection(1, "AES-256-GCM", 100, filled(7, 0), filled(32, 0));
       Header header =
           new Header(
               1, data, List.of(slot("A", "k")), new SignatureSection.Absent(), filled(32, 1));

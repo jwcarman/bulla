@@ -41,6 +41,8 @@ bulla:
       state: decrypt-only                # opens, never seals; urgent-stale
   signers:
     api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
+  allow:
+    ciphers: [ ]                         # add-on data ciphers (built-ins are always allowed)
   forbid:
     keys: [ ]
     algs: [ ]
@@ -62,8 +64,8 @@ Only `bulla.keys` is required. Everything else has a default.
 What **new** data uses.
 
 `cipher`
-:   The data cipher: `AES-256-GCM` (default) or `ChaCha20-Poly1305`. The list is closed;
-    no other cipher can be configured or registered.
+:   The data cipher id: `AES-256-GCM` (default) or `ChaCha20-Poly1305`, or an add-on
+    cipher's id. Naming an add-on cipher here also allows it.
 
 `keys`
 :   The keys every new envelope gets a [slot](concepts/slots.md) for: at least one, at most
@@ -113,11 +115,22 @@ Backend settings
 :   The signer id stored in signed envelopes. Explicit and permanent, like `kid`.
 
 `alg`
-:   The signature algorithm. `ML-DSA-65` by default.
+:   The signature scheme: `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (built in), or an add-on
+    scheme's id. When opening, the scheme comes from this setting, never from the envelope:
+    an envelope whose header names a different algorithm for this `sid` doesn't open.
 
 `public-key`, `private-key`
-:   The signer's key pair. Readers need only the public key; the private key is needed only
-    on a service that signs.
+:   The signer's key pair, base64, in the scheme's own encoding. For ML-DSA: the raw FIPS 204
+    public key and the 32-byte private seed. Readers need only the public key; the private
+    key is needed only on a service that signs, and must match the public key.
+
+## `bulla.allow`
+
+`ciphers`
+:   Add-on data ciphers (from a module on the classpath, or registered on the builder) that
+    may be used to seal or open. Built-in ciphers are always allowed. An add-on cipher that
+    isn't named here (or as `seal.cipher`) is never used, and naming one that no module
+    provides is a startup error.
 
 ## `bulla.forbid`
 
@@ -127,10 +140,11 @@ Refuse things outright: envelopes that use them don't open.
 :   Forbidden keys, by `kid` (not entry name).
 
 `algs`
-:   Forbidden key-wrapping schemes.
+:   Forbidden key-wrapping and signature algorithms (one namespace: algorithm ids are unique
+    across key wrappers, data ciphers and signature schemes).
 
 `ciphers`
-:   Forbidden data ciphers.
+:   Forbidden data ciphers. Forbidding beats allowing; forbidding an unknown id is fine.
 
 `signers`
 :   Forbidden signers, by `sid` (not entry name).
@@ -139,8 +153,8 @@ Forbidding strands data. Retire a key through `decrypt-only` and rewrap first.
 
 ## What you can't configure
 
-There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: the format fixes
-them. Master keys must be exactly 32 bytes (no passwords). Nothing unsafe can be configured.
+There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: the format, or
+the cipher's id, fixes them. Master keys must be exactly 32 bytes (no passwords). Nothing unsafe can be configured.
 
 ## Startup validation
 
@@ -152,7 +166,10 @@ Bulla validates the whole configuration at startup and fails fast with a
 - AWS aliases are resolved,
 - master keys are exactly 32 bytes,
 - `seal.signer` is set if a sealing key requires signatures,
-- `deployment` is set when signers are configured.
+- `deployment` is set when signers are configured,
+- every signer's `alg` is known, its keys decode, and a private key matches its public key,
+- every allowed add-on cipher passes a self-test,
+- at least one key may seal (not all `decrypt-only`).
 
 It warns about ML-KEM keys set to `signatures: optional`: anyone with the public key can
 then plant data.

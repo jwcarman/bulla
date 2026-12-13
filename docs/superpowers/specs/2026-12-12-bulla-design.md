@@ -224,7 +224,7 @@ Text form:          "bulla1." ‖ base64url(no padding)(any of the above)
 ```
 data section
   dataVersion    u8              = 1
-  enc            str8            "AES-256-GCM" | "ChaCha20-Poly1305"
+  enc            str8            data cipher id (§6.6), e.g. "AES-256-GCM"
   frameSize      u32             in [4096, 4194304]; default 65536
   noncePrefix    7 bytes         random per value
   commit         32 bytes
@@ -265,8 +265,10 @@ header MAC
   are parsed structurally only (generic field grammar and limits; no per-`alg` field
   checks) and are opaque but authenticated.
 - Parser limits (refuse beyond): header ≤ 128 KiB; ≤ 8 slots; ≤ 16 fields per slot, each value ≤ 16 KiB;
-  `encSig` ≤ 64 KiB + 16 (room for SLH-DSA, ~8–50 KB, which JDK 25 does not yet provide;
-  forward-looking); `kid` ≤ 2 KiB.
+  `encSig` ≤ 65535 bytes, the `bytes16` maximum, so a signature is at most 65519 bytes
+  (room for SLH-DSA, whose largest signature is 49,856 bytes; JDK 25 does not yet provide
+  it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
+  `sigAlg` parses, and is refused (generically) by policy on open.
 - Decoders refuse invalid UTF-8, and non-ASCII bytes in identifiers (`enc`, `alg`, field
   names, `sigAlg`). Comparisons are bytewise and case-sensitive.
 
@@ -293,7 +295,7 @@ entry    = str16(key) ‖ str16(value)
 ### 6.4 Derivations (HKDF-SHA256; no salt unless stated)
 
 ```
-encKey    = HKDF(DEK, info = label(data1/enc)    ‖ str8(enc), L = 32)
+encKey    = HKDF(DEK, info = label(data1/enc)    ‖ str8(enc), L = keyLength(enc))
 commit    = HKDF(DEK, info = label(data1/commit) ‖ str8(enc), L = 32)
 dataAAD   = label(data1/frame) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit
 dataSection = u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit   (as stored)
@@ -317,7 +319,11 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   by the slot's own AEAD as well as by the header MAC.
 
 - The key-layer wrap is always AES-256-GCM with this derivation; it is part of
-  `headerVersion` 1. A different wrap construction is a new key-layer version.
+  `headerVersion` 1. A different wrap construction is a new key-layer version. It does not
+  depend on the data cipher registry: forbidding the data cipher `AES-256-GCM` changes
+  neither `ek` nor `encSig`.
+- `encKey` is as long as the data cipher's key (32 bytes for both built-ins). Its `info`
+  contains `enc`, so keys for different cipher ids are independent.
 - `commit` in `dataAAD` is redundant with the commitment check but harmless; kept so frames
   are self-contained.
 - HKDF without salt is used only on uniform inputs: the DEK, the KWK and the ML-KEM shared
@@ -343,22 +349,43 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   1..`frameSize` bytes**, so a plaintext that is an exact multiple of `frameSize` ends with a
   full final frame. **Empty plaintext is exactly one empty final frame.** A zero-frame body
   is invalid.
-- Frames are numbered from 0. Frame *i* nonce = `noncePrefix(7) ‖ u32 i ‖ u8 last`
-  (`last` = 1 only for the final frame). Only the prefix is stored. STREAM (Hoang, Reyhanitabar, Rogaway, Vizár), as in
+- Frames are numbered from 0. Frame *i* nonce = `noncePrefix(7) ‖ u32 i ‖ u8 last ‖ 0^(n−12)`
+  for a cipher with nonce length `n` ≥ 12 (`last` = 1 only for the final frame); for both
+  built-ins `n` = 12, so there is no padding. Only the prefix is stored. STREAM (Hoang, Reyhanitabar, Rogaway, Vizár), as in
   Tink's streaming AEAD.
-- Frame = AEAD(encKey, nonce, plaintextᵢ, dataAAD) = ciphertext ‖ 16-byte tag. Non-final
-  frames are exactly `frameSize + 16` bytes.
+- Frame = AEAD(encKey, nonce, plaintextᵢ, dataAAD) = ciphertext ‖ tag, where the tag is
+  `tagLength(enc)` bytes (16 for both built-ins). Non-final frames are exactly
+  `frameSize + tagLength` bytes; in the rules below, "16" stands for `tagLength`.
 - The final frame is the one that ends the input (readers look ahead). Refused: trailing
   bytes after it; a missing final frame; a final frame whose ciphertext is exactly 16
   bytes (empty) unless it is frame 0; a tail shorter than 16 bytes; more than 2³² frames.
   Hence every plaintext has exactly one valid encoding.
 
-### 6.6 Data ciphers (closed list)
+### 6.6 Data ciphers and algorithm ids
 
-| `enc` | Notes |
-|---|---|
-| `AES-256-GCM` | Default. |
-| `ChaCha20-Poly1305` | Alternative for the data layer. (The key layer's wrap is AES-256-GCM regardless; a ChaCha-based key layer would be a new key-layer version.) |
+Data ciphers are pluggable (`DataCipher` SPI; design:
+`2026-12-13-bulla-algorithm-spis-design.md`). A cipher is a nonce-based AEAD with fixed
+key (16..64), nonce (12..64) and tag (16..64) lengths; core owns derivation, nonces,
+framing and AAD. Built-ins are enabled by default; an add-on is usable only once named in
+`allow.ciphers` or as `seal.cipher`, and passes a known-answer-free self-test at startup.
+
+**An id permanently fixes the algorithm, its parameter set and all of its lengths**; it is
+never reused. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
+ciphers and signature schemes, and an id differing only by case from another is refused.
+An add-on may not use a built-in id. Reserved:
+
+| Kind | Id | Meaning |
+|---|---|---|
+| cipher | `AES-256-GCM` | built-in, default (12-byte nonce, 16-byte tag) |
+| cipher | `ChaCha20-Poly1305` | built-in (12, 16). The key layer's wrap is AES-256-GCM regardless. |
+| cipher | `AES-256-GCM-SIV` | RFC 8452 (12, 16) |
+| cipher | `XChaCha20-Poly1305` | draft-irtf-cfrg-xchacha (24, 16) |
+| cipher | `AEGIS-256` | AEGIS-256 with a 32-byte tag (32, 32) |
+| signature | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | built-in, FIPS 204, pure, empty context |
+| signature | `SLH-DSA-SHA2-128s` … `SLH-DSA-SHAKE-256f` (12 ids) | FIPS 205, pure, empty context |
+| signature | `FN-DSA-512`, `FN-DSA-1024` | reserved for final FIPS 206 only; pre-standard Falcon must use another id |
+| key | `LOCAL-HKDF-SHA256`, `ML-KEM-768`, `ML-KEM-1024` | built-in (§7.3) |
+| key | `AWS-KMS`, `OPENBAO-TRANSIT` | backend modules (§7.3) |
 
 ## 7. Key layer: the `KeyWrapper` SPI
 
@@ -499,8 +526,10 @@ bulla:
       kid: local-2025
       secret: ${BULLA_LOCAL_2025}
       state: decrypt-only                # opens, never seals; urgent-stale
-  signers:
+  signers:                               # keys base64; ML-DSA: raw public key, 32-byte seed
     api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
+  allow:
+    ciphers: [ ]                         # add-on data ciphers to enable (built-ins always are)
   forbid:
     keys: [ ]
     algs: [ ]
@@ -523,6 +552,15 @@ bulla:
   least one, at most 8, all `active`). Writer-only keys (ML-KEM with no private key here)
   can be sealing keys.
 - `forbid` lists are keyed by `kid` (keys) and `sid` (signers), not by entry name.
+  `forbid.algs` covers key algs and signature algs in one namespace (ids are globally
+  unique, §6.6); `forbid.ciphers` covers data ciphers and beats `allow.ciphers`.
+- **Data ciphers:** built-ins are enabled; an add-on cipher is usable for seal or open only
+  if named in `allow.ciphers` or as `seal.cipher`. Allowing an id no module provides is a
+  startup error; forbidding an unknown id is legal. On open, an `enc` that is unknown, not
+  enabled or forbidden fails generically.
+- **The scheme used to verify comes from configuration, never the header:** the signer is
+  looked up by the header's `sid`, and the header's `sigAlg` must equal that signer's
+  configured `alg`, else the generic failure.
 - **Backends are called with configuration, not header text.** AWS calls use the matched
   entry's `call-as` ARN (choosing the Region); the header's `kid` only selects the entry.
 - **Key states:** `active` (default; may seal if current), `decrypt-only` (opens, never
@@ -536,7 +574,10 @@ bulla:
   re-encrypt fixes it.
 - **Startup validation:** every configured key's backend present; ML-KEM key pairs checked
   with a test encapsulate/decapsulate; AWS aliases resolved; master keys exactly 32 bytes;
-  `seal.signer` present if the current key requires signatures; warnings for ML-KEM keys
+  `seal.signer` present if the current key requires signatures; every signer's `alg`
+  known and its keys decoded (a private key checked against its public key with a test
+  signature); allowed add-on ciphers self-tested; a configuration whose keys are all
+  `decrypt-only` refused; warnings for ML-KEM keys
   set to `signatures: optional` (anyone with the public key can then plant data).
 
 ## 9. Writer signatures
@@ -544,8 +585,9 @@ bulla:
 **Why.** With a KEM, anyone holding the public key can seal an envelope that opens as
 genuine. A writer signature proves which trusted writer sealed it. Optional elsewhere.
 
-**Signed content** (ML-DSA-65 by default, in the JDK; *pure* ML-DSA per FIPS 204 with an
-empty context string):
+**Signed content** (ML-DSA-44/65/87 built in, from the JDK; *pure* ML-DSA per FIPS 204 with
+an empty context string; other schemes plug in through the `SignatureScheme` SPI, whose
+`maxSignatureLength` must be at most 65519 so `encSig` fits `bytes16`):
 
 ```
 sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
@@ -580,6 +622,10 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
   check and before reading any frame (§6.4 open order).
 - JDK ML-DSA signing is randomized (hedged), so signed test vectors are verify-only unless
   a deterministic test hook is available.
+- On open, an `encSig` longer than the configured scheme's `maxSignatureLength + 16` is
+  refused before decryption. Exceptions and wrong-length results from an add-on cipher or
+  scheme become the generic failure on open, and an `IllegalStateException` naming the
+  algorithm on seal. No add-on code runs before the header MAC verifies.
 - The context is signed, so a re-context must be re-signed by a trusted signer on the
   service doing it.
 
@@ -646,6 +692,14 @@ byte[]  att    = bulla.attest(env, ctx, reason);    // §9, deliberate only
 byte[]  mig    = bulla.migrate(env, ctx, key, reason); // §9, operator-run migration
 Header  h      = Envelope.header(env);              // no keys; advisory view (inv. 7)
 
+Bulla bulla = Bulla.builder()
+    .key(…).signer(new SignerConfig(name, sid, SignatureSchemes.ML_DSA_65, publicKey, seed))
+    .sealCipher(Ciphers.AES_256_GCM)                // String ids; Ciphers holds the built-ins
+    .dataCipher(addOn).allowCipher(addOn.id())      // add-on SPIs: DataCipher,
+    .signatureScheme(scheme)                        //   SignatureScheme, KeyWrapper
+    .forbidCipher(id).forbidAlg(alg)
+    .build();
+
 try (OutputStream out = bulla.sealing(target, ctx)) { … }
 try (InputStream in  = bulla.opening(source, ctx)) { … }        // see caveat
 byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
@@ -689,7 +743,10 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
 - Mirrors codec: `bulla-bom`, `bulla-core`, `bulla-aws-kms`, `bulla-openbao`, `bulla-autoconfigure` (one
   `@ConditionalOnClass` auto-configuration per backend module, activating when the module
   and its SDK are on the classpath), `bulla-spring-boot-starter`.
-- Without Spring: backends via `ServiceLoader<KeyWrapper>`; keys and policy via a builder.
+- Without Spring: add-on key wrappers, data ciphers and signature schemes via
+  `ServiceLoader` (loaded lazily, only for ids that configuration names; built-ins are
+  constructed by core and have no service entries) or explicit builder registration, which
+  also settles a conflict between two discovered add-ons; keys and policy via a builder.
 - `@ConfigurationProperties` binds §8–§9 and runs §8's startup validation.
 
 ### 11.1 Drop-in use
@@ -722,8 +779,9 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   is exactly one, `signatures` per §9, `deployment` required only when signers are
   configured. Everything else in §8 is optional.
 - There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: those are
-  fixed by the format. Configuration names keys, signers and which of the closed list of
-  ciphers to use.
+  fixed by the format or the cipher's id. Configuration names keys, signers, the seal
+  cipher, and which add-on ciphers to allow (`allow.ciphers`). Signer keys are base64:
+  for ML-DSA the raw FIPS 204 public key and the 32-byte private seed.
 - Startup fails fast with a `BullaConfigurationException` naming the setting at fault,
   never at first use.
 
@@ -744,12 +802,11 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   - `bulla-bouncycastle`: algorithms the JDK lacks, from BouncyCastle (core stays
     dependency-free). Additional KEMs are `KeyWrapper` plugins and need no core change:
     X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM, Classic McEliece. Additional signatures
-    (SLH-DSA, FN-DSA) first need a signer plugin point, since v1 signers are ML-DSA only.
-    Additional data ciphers (AES-GCM-SIV, AEGIS) would first need a cipher plugin point;
-    in v1 `Cipher` is an enum, and the header already names the cipher as a string.
+    (SLH-DSA, FN-DSA) are `SignatureScheme` plugins and additional data ciphers
+    (AES-GCM-SIV, XChaCha20-Poly1305, AEGIS) are `DataCipher` plugins (§6.6).
 - **Later, maybe:** a same-backend move (needs its own design),
   composite signatures, frame-covering signatures, KEK epochs,
-  random access, blind indexes, AES-GCM-SIV.
+  random access, blind indexes.
 
 ## 13. Constraints
 

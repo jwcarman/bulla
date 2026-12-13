@@ -15,60 +15,38 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
-import java.util.Arrays;
 import java.util.Optional;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.header.Header;
 
 /**
- * An authenticated envelope header and its data key: the slot unwrapped, the header MAC and the
- * commitment verified and signature policy applied. Owns its copy of the data key and wipes it on
- * {@link #close()}. Not a record, so the key never takes part in equality or {@code toString}.
+ * An authenticated envelope header: the slot unwrapped, the header MAC and the commitment verified
+ * and signature policy applied. The data key lives in its {@link Selection}, which this owns and
+ * wipes on {@link #close()}. No component is an array, so the record's own equality and {@code
+ * toString} are safe: {@link Selection} compares its key in constant time and never prints it.
+ *
+ * @param header the authenticated header
+ * @param cipher the header's data cipher, enabled by policy
+ * @param selection the slot that opened it, with the data key
+ * @param writer the verified writer
  */
-final class Unwrapped implements AutoCloseable {
-
-  private final Header header;
-  private final byte[] dek;
-  private final KeyConfig openedWith;
-  private final Optional<String> keyVersion;
-  private final Writer writer;
-
-  /** Takes a private copy of {@code dek}. */
-  Unwrapped(
-      Header header, byte[] dek, KeyConfig openedWith, Optional<String> keyVersion, Writer writer) {
-    this.header = header;
-    this.dek = dek.clone();
-    this.openedWith = openedWith;
-    this.keyVersion = keyVersion;
-    this.writer = writer;
-  }
-
-  Header header() {
-    return header;
-  }
-
-  /** A copy of the data key; the caller wipes it. */
-  byte[] dek() {
-    return dek.clone();
-  }
+record Unwrapped(Header header, CheckedCipher cipher, Selection selection, Writer writer)
+    implements AutoCloseable {
 
   /** The configured key whose slot opened the envelope. */
   KeyConfig openedWith() {
-    return openedWith;
+    return selection.key();
   }
 
   /** The key version the backend reported on recovery. */
   Optional<String> keyVersion() {
-    return keyVersion;
-  }
-
-  Writer writer() {
-    return writer;
+    return selection.keyVersion();
   }
 
   @Override
   public void close() {
-    Arrays.fill(dek, (byte) 0);
+    selection.close();
   }
 }

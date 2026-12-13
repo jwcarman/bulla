@@ -22,6 +22,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.jwcarman.bulla.ConfigFixtures.key;
 import static org.jwcarman.bulla.ConfigFixtures.local;
 import static org.jwcarman.bulla.ConfigFixtures.pair;
+import static org.jwcarman.bulla.ConfigFixtures.rawPublic;
+import static org.jwcarman.bulla.ConfigFixtures.seed;
 import static org.jwcarman.bulla.ConfigFixtures.signer;
 import static org.jwcarman.bulla.ConfigFixtures.verifyOnly;
 
@@ -43,6 +45,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.internal.engine.TrustedSigner;
 import org.jwcarman.bulla.spi.KeySettings;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -52,9 +55,11 @@ class BullaBuilderTest {
   private static KeyPair dsa65;
   private static KeyPair dsa65Other;
   private static KeyPair dsa87;
+  private static KeyPair kem768;
 
   @BeforeAll
   static void generateKeyPairs() {
+    kem768 = pair("ML-KEM-768");
     dsa44 = pair("ML-DSA-44");
     dsa65 = pair("ML-DSA-65");
     dsa65Other = pair("ML-DSA-65");
@@ -63,6 +68,19 @@ class BullaBuilderTest {
 
   private static SignerConfig api() {
     return signer("api", "api-sid", "ML-DSA-65", dsa65);
+  }
+
+  /** A writer-only ML-KEM-768 key named {@code kem}. */
+  private static KeyConfig kemKey(Optional<SignaturePolicy> signatures) {
+    var publicKey = Base64.getEncoder().encodeToString(rawPublic(kem768));
+    return new KeyConfig(
+        "kem",
+        "ML-KEM-768",
+        "kem-kid",
+        KeyState.ACTIVE,
+        signatures,
+        List.of(),
+        KeySettings.of(Map.of("public-key", publicKey)));
   }
 
   private static KeyConfig required(String name) {
@@ -100,7 +118,7 @@ class BullaBuilderTest {
     void cipher_frame_size_and_deployment_default_safely() {
       var policy = Bulla.builder().key(local("a")).build().policy();
 
-      assertThat(policy.sealCipher()).isEqualTo(Cipher.AES_256_GCM);
+      assertThat(policy.sealCipher().id()).isEqualTo(Ciphers.AES_256_GCM);
       assertThat(policy.frameSize()).isEqualTo(65_536);
       assertThat(policy.deployment()).isEmpty();
       assertThat(policy.sealSigner()).isEmpty();
@@ -112,7 +130,7 @@ class BullaBuilderTest {
       var bulla =
           Bulla.builder()
               .deployment("prod")
-              .sealCipher(Cipher.CHACHA20_POLY1305)
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
               .frameSize(4096)
               .key(local("a"))
               .signer(signer)
@@ -121,10 +139,13 @@ class BullaBuilderTest {
       var policy = bulla.policy();
 
       assertThat(policy.deployment()).isEqualTo("prod");
-      assertThat(policy.sealCipher()).isEqualTo(Cipher.CHACHA20_POLY1305);
+      assertThat(policy.sealCipher().id()).isEqualTo(Ciphers.CHACHA20_POLY1305);
       assertThat(policy.frameSize()).isEqualTo(4096);
-      assertThat(policy.sealSigner()).containsSame(signer);
-      assertThat(policy.trustedSigner("api-sid")).containsSame(signer);
+      assertThat(policy.sealSigner()).get().extracting(TrustedSigner::config).isEqualTo(signer);
+      assertThat(policy.trustedSigner("api-sid"))
+          .get()
+          .extracting(TrustedSigner::config)
+          .isEqualTo(signer);
     }
 
     @Test
@@ -148,12 +169,12 @@ class BullaBuilderTest {
     }
 
     @Test
-    void the_built_instance_has_the_service_loaded_wrappers() {
+    void the_built_instance_has_the_built_in_wrappers() {
       var bulla = Bulla.builder().key(local("a")).build();
 
-      assertThat(bulla.registry().forAlg("LOCAL-HKDF-SHA256")).isPresent();
-      assertThat(bulla.registry().forAlg("ML-KEM-768")).isPresent();
-      assertThat(bulla.registry().forAlg("ML-KEM-1024")).isPresent();
+      assertThat(bulla.algorithms().wrapper("LOCAL-HKDF-SHA256")).isPresent();
+      assertThat(bulla.algorithms().wrapper("ML-KEM-768")).isPresent();
+      assertThat(bulla.algorithms().wrapper("ML-KEM-1024")).isPresent();
     }
   }
 
@@ -202,7 +223,7 @@ class BullaBuilderTest {
 
       assertThatThrownBy(() -> builder.sealCipher(null))
           .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("cipher");
+          .hasMessage("id");
     }
 
     @Test
@@ -238,7 +259,34 @@ class BullaBuilderTest {
 
       assertThatThrownBy(() -> builder.forbidCipher(null))
           .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("id");
+    }
+
+    @Test
+    void a_null_allowed_cipher_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.allowCipher(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("id");
+    }
+
+    @Test
+    void a_null_data_cipher_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.dataCipher(null))
+          .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("cipher");
+    }
+
+    @Test
+    void a_null_signature_scheme_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.signatureScheme(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("scheme");
     }
 
     @Test
@@ -288,11 +336,11 @@ class BullaBuilderTest {
     }
 
     @Test
-    void an_explicit_wrapper_replaces_the_discovered_one() {
+    void an_explicit_wrapper_may_not_replace_a_built_in() {
       var stub = new StubKeyWrapper(ConfigFixtures.LOCAL_ALG);
-      var bulla = Bulla.builder().keyWrapper(stub).key(local("a")).build();
+      var builder = Bulla.builder().keyWrapper(stub).key(local("a"));
 
-      assertThat(bulla.registry().forAlg(ConfigFixtures.LOCAL_ALG)).containsSame(stub);
+      assertRefused(builder, "key wrapper LOCAL-HKDF-SHA256", "built-in");
     }
 
     @Test
@@ -664,14 +712,14 @@ class BullaBuilderTest {
 
     @Test
     void the_seal_cipher_may_not_be_forbidden() {
-      var builder = Bulla.builder().key(local("a")).forbidCipher(Cipher.AES_256_GCM);
+      var builder = Bulla.builder().key(local("a")).forbidCipher(Ciphers.AES_256_GCM);
 
       assertRefused(builder, "seal-cipher", "forbidden");
     }
 
     @Test
     void another_forbidden_cipher_does_not_affect_sealing() {
-      var builder = Bulla.builder().key(local("a")).forbidCipher(Cipher.CHACHA20_POLY1305);
+      var builder = Bulla.builder().key(local("a")).forbidCipher(Ciphers.CHACHA20_POLY1305);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -705,20 +753,16 @@ class BullaBuilderTest {
 
     @Test
     void mlkem_defaults_to_required() {
-      var builder =
-          Bulla.builder()
-              .keyWrapper(new StubKeyWrapper("ML-KEM-768"))
-              .key(key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.empty()));
+      var builder = Bulla.builder().key(kemKey(Optional.empty()));
 
       assertRefused(builder, "seal-signer", "key 'kem'", "requires signatures");
     }
 
     @Test
     void mlkem_default_is_visible_in_the_policy() {
-      var kem = key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.empty());
+      var kem = kemKey(Optional.empty());
       var policy =
           Bulla.builder()
-              .keyWrapper(new StubKeyWrapper("ML-KEM-768"))
               .deployment("prod")
               .key(kem)
               .signer(api())
@@ -929,24 +973,20 @@ class BullaBuilderTest {
     }
 
     @Test
-    void a_private_key_of_another_parameter_set_is_refused() {
+    void a_seed_from_another_parameter_set_does_not_match() {
       var mixed =
           new SignerConfig(
-              "api", "api-sid", "ML-DSA-65", dsa65.getPublic(), Optional.of(dsa87.getPrivate()));
+              "api", "api-sid", "ML-DSA-65", rawPublic(dsa65), Optional.of(seed(dsa87)));
       var builder = Bulla.builder().deployment("prod").key(local("a")).signer(mixed);
 
-      assertRefused(builder, "signer 'api'", "private-key does not belong", "ML-DSA-65");
+      assertRefused(builder, "signer 'api'", "private-key does not match public-key");
     }
 
     @Test
     void a_private_key_from_another_pair_is_refused() {
       var mismatched =
           new SignerConfig(
-              "api",
-              "api-sid",
-              "ML-DSA-65",
-              dsa65.getPublic(),
-              Optional.of(dsa65Other.getPrivate()));
+              "api", "api-sid", "ML-DSA-65", rawPublic(dsa65), Optional.of(seed(dsa65Other)));
       var builder = Bulla.builder().deployment("prod").key(local("a")).signer(mismatched);
 
       assertRefused(builder, "signer 'api'", "private-key does not match public-key");
@@ -982,20 +1022,12 @@ class BullaBuilderTest {
         };
 
     private BullaBuilder builder() {
-      return new BullaBuilder(logger).keyWrapper(new StubKeyWrapper("ML-KEM-768"));
+      return new BullaBuilder(logger);
     }
 
     @Test
     void mlkem_set_to_optional_logs_a_warning_naming_the_key() {
-      builder()
-          .key(
-              key(
-                  "kem",
-                  "ML-KEM-768",
-                  "kem-kid",
-                  KeyState.ACTIVE,
-                  Optional.of(SignaturePolicy.OPTIONAL)))
-          .build();
+      builder().key(kemKey(Optional.of(SignaturePolicy.OPTIONAL))).build();
 
       assertThat(warnings)
           .singleElement()
@@ -1008,7 +1040,7 @@ class BullaBuilderTest {
     void mlkem_left_at_its_required_default_logs_nothing() {
       builder()
           .deployment("prod")
-          .key(key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.empty()))
+          .key(kemKey(Optional.empty()))
           .signer(api())
           .sealSigner("api")
           .build();
@@ -1025,27 +1057,15 @@ class BullaBuilderTest {
 
     @Test
     void the_public_builder_logs_through_the_system_logger_without_failing() {
-      var optional =
-          key(
-              "kem",
-              "ML-KEM-768",
-              "kem-kid",
-              KeyState.ACTIVE,
-              Optional.of(SignaturePolicy.OPTIONAL));
-      var builder = Bulla.builder().keyWrapper(new StubKeyWrapper("ML-KEM-768")).key(optional);
+      var optional = kemKey(Optional.of(SignaturePolicy.OPTIONAL));
+      var builder = Bulla.builder().key(optional);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
 
     @Test
     void nothing_is_logged_when_the_build_fails_validation() {
-      var optional =
-          key(
-              "kem",
-              "ML-KEM-768",
-              "kem-kid",
-              KeyState.ACTIVE,
-              Optional.of(SignaturePolicy.OPTIONAL));
+      var optional = kemKey(Optional.of(SignaturePolicy.OPTIONAL));
       var builder = builder().key(optional).key(optional);
 
       assertRefused(builder, "key 'kem'", "name is used twice");

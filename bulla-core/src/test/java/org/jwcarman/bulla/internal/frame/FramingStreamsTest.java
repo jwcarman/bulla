@@ -29,15 +29,15 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.jwcarman.bulla.Cipher;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingStreamsTest {
 
   static final int[] SIZES = {0, 1, 4095, 4096, 4097, 8192, 12288, 12289};
-  static final FrameParams P = FramesTest.params(Cipher.AES_256_GCM);
+  static final FrameParams P = FramesTest.params(TestCiphers.AES);
 
   static byte[] stream(FrameParams p, byte[] plain, int chunk) throws IOException {
     ByteArrayOutputStream sink = new ByteArrayOutputStream();
@@ -70,9 +70,9 @@ class FramingStreamsTest {
   @Nested
   class Writing {
     @ParameterizedTest
-    @EnumSource(Cipher.class)
-    void streams_match_in_memory_bytes_for_all_sizes(Cipher cipher) throws IOException {
-      FrameParams p = FramesTest.params(cipher);
+    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    void streams_match_in_memory_bytes_for_all_sizes(String id) throws IOException {
+      FrameParams p = FramesTest.params(TestCiphers.of(id));
       for (int n : SIZES) {
         byte[] plain = FramesTest.bytes(n);
         byte[] expected = FrameSealer.sealAll(p, plain);
@@ -135,9 +135,9 @@ class FramingStreamsTest {
   @Nested
   class Reading {
     @ParameterizedTest
-    @EnumSource(Cipher.class)
-    void reads_back_every_size(Cipher cipher) throws IOException {
-      FrameParams p = FramesTest.params(cipher);
+    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    void reads_back_every_size(String id) throws IOException {
+      FrameParams p = FramesTest.params(TestCiphers.of(id));
       for (int n : SIZES) {
         byte[] plain = FramesTest.bytes(n);
         byte[] body = FrameSealer.sealAll(p, plain);

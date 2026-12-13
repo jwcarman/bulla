@@ -1,0 +1,195 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
+import static org.jwcarman.bulla.EngineFixtures.builder;
+
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.internal.header.SignatureSection;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class SignatureSchemeTest {
+
+  private static final String TOY = "TOY-SIG";
+  private static final KeyConfig LOCAL = ConfigFixtures.local("a");
+  private static final byte[] TOY_KEY = new byte[32];
+
+  private static SignerConfig toySigner(String alg) {
+    return new SignerConfig("w", "w-sid", alg, TOY_KEY, Optional.of(TOY_KEY));
+  }
+
+  private static Bulla toyBulla(int signatureLength) {
+    return builder()
+        .key(LOCAL)
+        .signatureScheme(new ToyScheme(TOY, signatureLength))
+        .signer(toySigner(TOY))
+        .sealSigner("w")
+        .build();
+  }
+
+  private static void assertRefused(BullaBuilder builder, String message) {
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessage(message)
+        .hasNoCause();
+  }
+
+  @Nested
+  class Add_on_schemes {
+
+    @Test
+    void sign_and_verify_through_an_add_on_scheme() {
+      var bulla = toyBulla(100);
+
+      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
+
+      assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+    }
+
+    @Test
+    void large_signature_scheme_respects_65519() {
+      var bulla = toyBulla(65519);
+
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+
+      assertThat(Envelopes.header(envelope).signature())
+          .isInstanceOfSatisfying(
+              SignatureSection.Present.class, box -> assertThat(box.encSig()).hasSize(65535));
+      assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+    }
+
+    @Test
+    void a_scheme_whose_signatures_cannot_fit_is_refused() {
+      var builder =
+          builder().key(LOCAL).signatureScheme(new ToyScheme(TOY, 65520)).signer(toySigner(TOY));
+
+      assertRefused(builder, "TOY-SIG: maximum signature length must be from 1 to 65519 bytes");
+    }
+
+    @Test
+    void an_unknown_signer_alg_is_refused() {
+      var builder = builder().key(LOCAL).signer(toySigner("NOPE"));
+
+      assertRefused(builder, "signer 'w': alg NOPE is unknown");
+    }
+
+    @Test
+    void forbid_alg_covers_signature_schemes() {
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      var reader =
+          builder()
+              .key(LOCAL)
+              .signatureScheme(new ToyScheme(TOY, 100))
+              .signer(toySigner(TOY))
+              .forbidAlg(TOY)
+              .build();
+
+      assertOpenFails(reader, envelope, CTX);
+    }
+  }
+
+  @Nested
+  class Scheme_comes_from_configuration {
+
+    @Test
+    void header_sigAlg_must_match_the_configured_signer() {
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      var reader =
+          builder()
+              .key(LOCAL)
+              .signatureScheme(new ToyScheme("OTHER-SIG", 100))
+              .signer(toySigner("OTHER-SIG"))
+              .build();
+
+      assertOpenFails(reader, envelope, CTX);
+    }
+
+    @Test
+    void an_ml_dsa_signer_does_not_verify_a_toy_sigalg_under_its_sid() {
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      var reader =
+          builder()
+              .key(LOCAL)
+              .signer(ConfigFixtures.verifyOnly("w", "w-sid", "ML-DSA-65", EngineFixtures.DSA_65))
+              .build();
+
+      assertOpenFails(reader, envelope, CTX);
+    }
+
+    @Test
+    void an_enc_sig_longer_than_the_configured_scheme_allows_is_refused() {
+      byte[] envelope = toyBulla(200).seal(new byte[] {1}, CTX);
+      var reader =
+          builder()
+              .key(LOCAL)
+              .signatureScheme(new ToyScheme(TOY, 100))
+              .signer(toySigner(TOY))
+              .build();
+
+      assertOpenFails(reader, envelope, CTX);
+    }
+
+    @Test
+    void an_enc_sig_at_the_configured_limit_opens() {
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      var reader =
+          builder()
+              .key(LOCAL)
+              .signatureScheme(new ToyScheme(TOY, 100))
+              .signer(new SignerConfig("r", "w-sid", TOY, TOY_KEY, Optional.empty()))
+              .build();
+
+      assertThat(reader.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+    }
+  }
+
+  @Nested
+  class Startup_key_checks {
+
+    @Test
+    void a_verify_only_signer_has_its_key_decoded_at_startup() {
+      var reader = new SignerConfig("r", "r-sid", "ML-DSA-65", new byte[10], Optional.empty());
+      var builder = builder().key(LOCAL).signer(reader);
+
+      assertRefused(builder, "signer 'r': public-key is not a valid ML-DSA-65 key");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 31, 33})
+    void a_private_key_the_scheme_refuses_is_refused(int length) {
+      var signer =
+          new SignerConfig(
+              "w",
+              "w-sid",
+              "ML-DSA-65",
+              ConfigFixtures.rawPublic(EngineFixtures.DSA_65),
+              Optional.of(new byte[length]));
+      var builder = builder().key(LOCAL).signer(signer);
+
+      assertRefused(builder, "signer 'w': private-key is not a valid ML-DSA-65 key");
+    }
+  }
+}

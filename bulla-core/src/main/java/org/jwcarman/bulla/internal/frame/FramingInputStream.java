@@ -20,7 +20,6 @@ import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Objects;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Aead;
 
 /**
  * Opens STREAM frames from an input stream, one frame at a time. A frame is final exactly when the
@@ -111,16 +110,13 @@ public final class FramingInputStream extends InputStream {
       last = lookahead == NO_LOOKAHEAD;
     }
     long index = nextIndex;
-    if (have < FrameParams.TAG_LENGTH
-        || (last && index > 0 && have == FrameParams.TAG_LENGTH)
-        || !FrameParams.indexInRange(index)) {
+    int tag = params.tagLength();
+    if (have < tag || (last && index > 0 && have == tag) || !FrameParams.indexInRange(index)) {
       throw fail();
     }
     byte[] frame = Arrays.copyOf(raw, have);
     try {
-      plain =
-          Aead.open(
-              params.cipher(), params.encKey(), params.nonce(index, last), frame, params.dataAAD());
+      plain = params.open(index, last, frame);
     } catch (EnvelopeOpenException e) {
       failed = true;
       throw e;

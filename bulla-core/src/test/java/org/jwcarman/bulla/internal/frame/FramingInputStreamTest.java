@@ -26,11 +26,12 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingInputStreamTest {
 
-  private static final FrameParams P = FramesTest.params(org.jwcarman.bulla.Cipher.AES_256_GCM);
+  private static final FrameParams P = FramesTest.params(TestCiphers.AES);
 
   private static FramingInputStream over(byte[] sealed) {
     return new FramingInputStream(new ByteArrayInputStream(sealed), P);

@@ -17,18 +17,25 @@ package org.jwcarman.bulla.internal.header;
 
 import java.util.Arrays;
 import java.util.Objects;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
-/** The data section of a header (§6.2): how the body frames were produced. */
+/**
+ * The data section of a header (§6.2): how the body frames were produced.
+ *
+ * @param dataVersion the data format version
+ * @param enc the data cipher id, which need not be known here
+ * @param frameSize the plaintext bytes per non-final frame
+ * @param noncePrefix the 7-byte nonce prefix
+ * @param commit the 32-byte key commitment
+ */
 public record DataSection(
-    int dataVersion, Cipher cipher, int frameSize, byte[] noncePrefix, byte[] commit) {
+    int dataVersion, String enc, int frameSize, byte[] noncePrefix, byte[] commit) {
 
   static final int NONCE_PREFIX_LENGTH = 7;
   static final int COMMIT_LENGTH = 32;
 
   public DataSection {
-    Objects.requireNonNull(cipher);
+    Objects.requireNonNull(enc);
     if (noncePrefix.length != NONCE_PREFIX_LENGTH) {
       throw new IllegalArgumentException("noncePrefix must be 7 bytes");
     }
@@ -53,7 +60,7 @@ public record DataSection(
   public byte[] encode() {
     return new ByteWriter()
         .u8(dataVersion)
-        .str8(cipher.id())
+        .str8(enc)
         .u32(frameSize)
         .raw(noncePrefix)
         .raw(commit)
@@ -67,7 +74,7 @@ public record DataSection(
 
   private boolean sameAs(DataSection that) {
     return dataVersion == that.dataVersion
-        && cipher == that.cipher
+        && enc.equals(that.enc)
         && frameSize == that.frameSize
         && Arrays.equals(noncePrefix, that.noncePrefix)
         && Arrays.equals(commit, that.commit);
@@ -76,15 +83,15 @@ public record DataSection(
   @Override
   public int hashCode() {
     return Objects.hash(
-        dataVersion, cipher, frameSize, Arrays.hashCode(noncePrefix), Arrays.hashCode(commit));
+        dataVersion, enc, frameSize, Arrays.hashCode(noncePrefix), Arrays.hashCode(commit));
   }
 
   @Override
   public String toString() {
     return "DataSection[dataVersion="
         + dataVersion
-        + ", cipher="
-        + cipher
+        + ", enc="
+        + enc
         + ", frameSize="
         + frameSize
         + "]";

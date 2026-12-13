@@ -16,11 +16,10 @@
 package org.jwcarman.bulla.internal.sig;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Aead;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -53,7 +52,7 @@ public final class SignatureBox {
     byte[] key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
     byte[] nonce = Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
     try {
-      byte[] encSig = Aead.seal(Cipher.AES_256_GCM, key, nonce, sig, aad(sigAlg, sid));
+      byte[] encSig = KeyLayerAead.seal(key, nonce, sig, aad(sigAlg, sid));
       return new SignatureSection.Present(sigAlg, sid, salt, encSig);
     } finally {
       Arrays.fill(material, (byte) 0);
@@ -73,7 +72,7 @@ public final class SignatureBox {
     byte[] key = Arrays.copyOfRange(material, 0, KEY_LENGTH);
     byte[] nonce = Arrays.copyOfRange(material, KEY_LENGTH, MATERIAL_LENGTH);
     try {
-      return Aead.open(Cipher.AES_256_GCM, key, nonce, box.encSig(), aad(box.sigAlg(), box.sid()));
+      return KeyLayerAead.open(key, nonce, box.encSig(), aad(box.sigAlg(), box.sid()));
     } finally {
       Arrays.fill(material, (byte) 0);
       Arrays.fill(key, (byte) 0);

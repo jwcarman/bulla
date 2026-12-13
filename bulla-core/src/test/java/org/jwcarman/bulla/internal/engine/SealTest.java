@@ -23,8 +23,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SealTest {
@@ -32,7 +32,7 @@ class SealTest {
   @Test
   void seal_copies_its_keys() {
     var keys = new ArrayList<>(List.of(ConfigFixtures.local("a")));
-    var seal = new Seal(Cipher.AES_256_GCM, 4096, keys, Optional.empty());
+    var seal = new Seal(TestCiphers.AES, 4096, keys, Optional.empty());
     keys.clear();
 
     assertThat(seal.keys()).hasSize(1);

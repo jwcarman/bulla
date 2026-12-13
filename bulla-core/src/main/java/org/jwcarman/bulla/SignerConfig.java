@@ -15,41 +15,71 @@
  */
 package org.jwcarman.bulla;
 
-import java.security.PrivateKey;
-import java.security.PublicKey;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
-import org.jwcarman.bulla.internal.sig.MlDsa;
 
 /**
- * A trusted writer: a name, the signer id stored in envelopes, an ML-DSA parameter set and its
- * keys. A verify-only signer has no private key.
+ * A trusted writer: a name, the signer id stored in envelopes, a signature scheme id and its
+ * encoded keys. A verify-only signer has no private key. The key encodings are the scheme's; for
+ * the built-in ML-DSA schemes ({@link SignatureSchemes}) the public key is the raw FIPS 204
+ * encoding and the private key the 32-byte seed. The builder checks {@code alg} against the
+ * available schemes and decodes both keys at startup.
  *
  * @param name a human label for configuration and logs
  * @param sid the signer id written in clear in the envelope header
- * @param alg {@code ML-DSA-44}, {@code ML-DSA-65} (the usual choice) or {@code ML-DSA-87}
- * @param publicKey the verification key
- * @param privateKey the signing key, absent for a verify-only signer
+ * @param alg the signature scheme id, such as {@code ML-DSA-65} (the usual choice)
+ * @param publicKey the encoded verification key
+ * @param privateKey the encoded signing key, absent for a verify-only signer
  */
 public record SignerConfig(
-    String name, String sid, String alg, PublicKey publicKey, Optional<PrivateKey> privateKey) {
+    String name, String sid, String alg, byte[] publicKey, Optional<byte[]> privateKey) {
 
   /**
-   * @throws NullPointerException if any component is null
-   * @throws BullaConfigurationException if {@code alg} is not a supported ML-DSA parameter set
+   * Copies the keys.
+   *
+   * @throws NullPointerException if any component, or a present private key, is null
    */
   public SignerConfig {
     Objects.requireNonNull(name, "name");
     Objects.requireNonNull(sid, "sid");
     Objects.requireNonNull(alg, "alg");
-    Objects.requireNonNull(publicKey, "publicKey");
-    Objects.requireNonNull(privateKey, "privateKey");
-    if (!MlDsa.isSupported(alg)) {
-      throw new BullaConfigurationException(
-          "signer alg must be one of ML-DSA-44, ML-DSA-65, ML-DSA-87");
-    }
+    publicKey = Objects.requireNonNull(publicKey, "publicKey").clone();
+    privateKey = Objects.requireNonNull(privateKey, "privateKey").map(byte[]::clone);
   }
 
+  /** Returns a copy of the encoded public key. */
+  @Override
+  public byte[] publicKey() {
+    return publicKey.clone();
+  }
+
+  /** Returns a copy of the encoded private key, if any. */
+  @Override
+  public Optional<byte[]> privateKey() {
+    return privateKey.map(byte[]::clone);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof SignerConfig that && sameAs(that);
+  }
+
+  private boolean sameAs(SignerConfig that) {
+    return name.equals(that.name)
+        && sid.equals(that.sid)
+        && alg.equals(that.alg)
+        && Arrays.equals(publicKey, that.publicKey)
+        && Arrays.equals(privateKey.orElse(null), that.privateKey.orElse(null));
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash(
+        name, sid, alg, Arrays.hashCode(publicKey), privateKey.map(Arrays::hashCode).orElse(0));
+  }
+
+  /** Never prints either key. */
   @Override
   public String toString() {
     return "SignerConfig[name=" + name + ", sid=" + sid + ", alg=" + alg + "]";

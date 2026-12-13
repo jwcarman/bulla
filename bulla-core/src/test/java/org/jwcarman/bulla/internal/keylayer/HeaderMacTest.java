@@ -29,7 +29,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.format.Hex;
@@ -56,7 +55,7 @@ class HeaderMacTest {
 
     @Test
     void the_header_key_is_derived_from_the_dek_as_the_independent_value() {
-      try (DataKeys keys = DataKeys.derive(seq(0x40, 32), Cipher.AES_256_GCM)) {
+      try (DataKeys keys = DataKeys.derive(seq(0x40, 32), "AES-256-GCM", 32)) {
         assertThat(keys.hdrKey()).isEqualTo(hdrKey);
       }
     }

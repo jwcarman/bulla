@@ -16,11 +16,13 @@
 package org.jwcarman.bulla.internal.engine;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import org.jwcarman.bulla.Cipher;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 
 /**
  * The validated, immutable policy of one {@code Bulla}: what new data uses, what old data may still
@@ -30,9 +32,10 @@ public final class Policy {
 
   private final String deployment;
   private final List<KeyConfig> keys;
-  private final List<SignerConfig> signers;
+  private final List<TrustedSigner> signers;
   private final Seal seal;
   private final Forbidden forbidden;
+  private final Map<String, CheckedCipher> ciphers;
 
   /**
    * Creates a policy from already validated parts.
@@ -42,18 +45,24 @@ public final class Policy {
    * @param signers the trusted signers
    * @param seal what new envelopes use
    * @param forbidden the forbid lists
+   * @param ciphers the enabled data ciphers; a forbidden one is never used
    */
   public Policy(
       String deployment,
       List<KeyConfig> keys,
-      List<SignerConfig> signers,
+      List<TrustedSigner> signers,
       Seal seal,
-      Forbidden forbidden) {
+      Forbidden forbidden,
+      List<CheckedCipher> ciphers) {
     this.deployment = deployment;
     this.keys = List.copyOf(keys);
     this.signers = List.copyOf(signers);
     this.seal = seal;
     this.forbidden = forbidden;
+    this.ciphers =
+        ciphers.stream()
+            .filter(cipher -> !forbidden.ciphers().contains(cipher.id()))
+            .collect(Collectors.toUnmodifiableMap(CheckedCipher::id, Function.identity()));
   }
 
   /**
@@ -94,7 +103,7 @@ public final class Policy {
   }
 
   /** Returns whether a signer is refused: by its signer id or by its algorithm. */
-  private boolean signerForbidden(SignerConfig signer) {
+  private boolean signerForbidden(TrustedSigner signer) {
     return forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg());
   }
 
@@ -116,7 +125,7 @@ public final class Policy {
    *
    * @return the cipher
    */
-  public Cipher sealCipher() {
+  public CheckedCipher sealCipher() {
     return seal.cipher();
   }
 
@@ -134,7 +143,7 @@ public final class Policy {
    *
    * @return the signer, or empty when new envelopes are unsigned
    */
-  public Optional<SignerConfig> sealSigner() {
+  public Optional<TrustedSigner> sealSigner() {
     return seal.signer();
   }
 
@@ -144,7 +153,7 @@ public final class Policy {
    * @param sid the signer id from an envelope
    * @return the signer
    */
-  public Optional<SignerConfig> trustedSigner(String sid) {
+  public Optional<TrustedSigner> trustedSigner(String sid) {
     return signers.stream()
         .filter(signer -> signer.sid().equals(sid))
         .filter(signer -> !signerForbidden(signer))
@@ -152,13 +161,13 @@ public final class Policy {
   }
 
   /**
-   * Returns whether envelopes may use a cipher.
+   * Returns the data cipher envelopes may use under an id: built-in or allowed, and not forbidden.
    *
-   * @param cipher the cipher
-   * @return false if it is forbidden
+   * @param id the cipher id, for example from an envelope header
+   * @return the cipher, or empty when the id is unknown, not enabled or forbidden
    */
-  public boolean cipherAllowed(Cipher cipher) {
-    return !forbidden.ciphers().contains(cipher);
+  public Optional<CheckedCipher> cipher(String id) {
+    return Optional.ofNullable(ciphers.get(id));
   }
 
   /**

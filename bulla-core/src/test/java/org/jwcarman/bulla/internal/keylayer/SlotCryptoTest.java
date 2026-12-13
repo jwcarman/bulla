@@ -33,7 +33,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
@@ -67,7 +66,7 @@ class SlotCryptoTest {
   }
 
   private static DataSection data(byte[] noncePrefix, byte[] commit) {
-    return new DataSection(1, Cipher.AES_256_GCM, 65536, noncePrefix, commit);
+    return new DataSection(1, "AES-256-GCM", 65536, noncePrefix, commit);
   }
 
   private static DataSection fixedData() {
@@ -283,7 +282,7 @@ class SlotCryptoTest {
     }
 
     private byte[] slotIdFor(byte[] dataKey) {
-      try (DataKeys keys = DataKeys.derive(dataKey, Cipher.AES_256_GCM)) {
+      try (DataKeys keys = DataKeys.derive(dataKey, "AES-256-GCM", 32)) {
         return SlotCrypto.slotId(1, data(filled(7, 0x11), keys.commit()), "FIXED", "kid");
       }
     }

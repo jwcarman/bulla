@@ -27,21 +27,21 @@ class FrameSealerLimitsTest {
 
   @Test
   void output_size_adds_one_tag_per_frame() {
-    assertThat(FrameSealer.outputSize(0, 16)).isEqualTo(16);
-    assertThat(FrameSealer.outputSize(33, 16)).isEqualTo(33 + 3 * 16);
+    assertThat(FrameSealer.outputSize(0, 16, 16)).isEqualTo(16);
+    assertThat(FrameSealer.outputSize(33, 16, 16)).isEqualTo(33 + 3 * 16);
   }
 
   @Test
   void more_than_2_pow_32_frames_is_refused() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> FrameSealer.outputSize((1L << 32) + 1, 1))
+        .isThrownBy(() -> FrameSealer.outputSize((1L << 32) + 1, 1, 16))
         .withMessage("plaintext too large");
   }
 
   @Test
   void a_sealed_size_beyond_the_array_limit_is_refused() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> FrameSealer.outputSize(Integer.MAX_VALUE, 65536))
+        .isThrownBy(() -> FrameSealer.outputSize(Integer.MAX_VALUE, 65536, 16))
         .withMessage("plaintext too large");
   }
 }

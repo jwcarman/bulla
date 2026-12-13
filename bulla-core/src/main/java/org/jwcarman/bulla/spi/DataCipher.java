@@ -1,0 +1,111 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.spi;
+
+import java.util.ServiceLoader;
+import org.jwcarman.bulla.BullaConfigurationException;
+
+/**
+ * A nonce-based AEAD that encrypts the data frames of an envelope.
+ *
+ * <p>Implementations are discovered with {@link ServiceLoader} or registered explicitly, and an
+ * add-on cipher is usable only once configuration allows its id (or names it as the seal cipher):
+ * adding a jar never widens what a service accepts. The built-in {@code AES-256-GCM} and {@code
+ * ChaCha20-Poly1305} are part of core and cannot be replaced.
+ *
+ * <p>Contract:
+ *
+ * <ul>
+ *   <li>Secure for arbitrary distinct nonces, including predictable and adjacent ones, for up to
+ *       2<sup>32</sup> messages per key, each up to 4 MiB of plaintext and about 200 bytes of AAD;
+ *       empty plaintext with non-empty AAD must work. Schemes that need random or unpredictable
+ *       IVs, or that use the nonce directly as a block counter, must not be exposed. Misuse
+ *       resistance and key commitment are not required: core guarantees nonce uniqueness per key
+ *       and commits the key itself.
+ *   <li>{@link #seal} returns exactly {@code plaintext.length + tagLength()} bytes, in the cipher's
+ *       own layout; {@link #open} takes that output and returns exactly {@code ciphertext.length -
+ *       tagLength()} bytes.
+ *   <li>{@link #open} throws {@link AuthenticationException} on any authentication failure and on a
+ *       ciphertext shorter than the tag. A key or nonce of the wrong length is a core bug and may
+ *       be an {@link IllegalArgumentException}.
+ *   <li>Stateless and thread-safe; never retains or logs its arguments and never mutates them.
+ *   <li>Never registers JCE providers globally ({@code Security.addProvider} or {@code
+ *       insertProviderAt}), anywhere; use a provider instance or a non-JCE API.
+ *   <li>The lengths are constants of the instance. They are checked once at registration: key 32 to
+ *       64 bytes, nonce 12 to 32, tag 16 to 32; out of range is a {@link
+ *       BullaConfigurationException} naming the id.
+ * </ul>
+ *
+ * <p>Core derives the key, builds every nonce and the AAD, passes fresh copies on each call, checks
+ * every output length and runs no cipher code before the header MAC of an envelope verifies. An
+ * enabled add-on cipher must also pass a startup self-test.
+ */
+public interface DataCipher {
+
+  /**
+   * The id written into the envelope header as {@code enc}: characters {@code [A-Za-z0-9._+-]}, 1
+   * to 64 bytes, unique across every kind of algorithm. An id permanently fixes the algorithm, its
+   * parameters and all of its lengths.
+   *
+   * @return the id
+   */
+  String id();
+
+  /**
+   * The key length.
+   *
+   * @return bytes, 32 to 64
+   */
+  int keyLength();
+
+  /**
+   * The nonce length.
+   *
+   * @return bytes, 12 to 32
+   */
+  int nonceLength();
+
+  /**
+   * The tag length: how much longer a sealed frame is than its plaintext.
+   *
+   * @return bytes, 16 to 32
+   */
+  int tagLength();
+
+  /**
+   * Encrypts and authenticates.
+   *
+   * @param key the key, {@link #keyLength()} bytes
+   * @param nonce the nonce, {@link #nonceLength()} bytes, never reused under one key
+   * @param plaintext the plaintext, possibly empty
+   * @param aad the additional authenticated data
+   * @return exactly {@code plaintext.length + tagLength()} bytes
+   */
+  byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad);
+
+  /**
+   * Authenticates and decrypts.
+   *
+   * @param key the key, {@link #keyLength()} bytes
+   * @param nonce the nonce, {@link #nonceLength()} bytes
+   * @param ciphertext the output of {@link #seal}
+   * @param aad the additional authenticated data
+   * @return exactly {@code ciphertext.length - tagLength()} bytes
+   * @throws AuthenticationException if the input does not authenticate or is shorter than the tag
+   */
+  byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
+      throws AuthenticationException;
+}

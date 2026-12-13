@@ -237,15 +237,14 @@ class LocalHkdfKeyWrapperTest {
   class Discovery {
 
     @Test
-    void service_loader_finds_it() {
+    void it_is_not_a_service_provider_because_core_constructs_it() {
       var found =
           ServiceLoader.load(KeyWrapper.class).stream()
               .map(ServiceLoader.Provider::get)
               .filter(LocalHkdfKeyWrapper.class::isInstance)
               .toList();
 
-      assertThat(found).hasSize(1);
-      assertThat(found.getFirst().alg()).isEqualTo(ALG);
+      assertThat(found).isEmpty();
     }
   }
 }

@@ -39,6 +39,8 @@ a rewrap, the first choice isn't permanent.
 
 It can be. [ML-KEM](backends/ml-kem.md) keys (FIPS 203) wrap data keys with a post-quantum
 KEM, and [writer signatures](concepts/signatures.md) use ML-DSA (FIPS 204), both from JDK 25.
+Other post-quantum signature schemes (such as SLH-DSA) can be added as `SignatureScheme`
+modules.
 Moving existing data onto ML-KEM is a rewrap (or, for unsigned data, a
 [migrate](operations.md#migrate)). The data layer uses 256-bit symmetric ciphers.
 

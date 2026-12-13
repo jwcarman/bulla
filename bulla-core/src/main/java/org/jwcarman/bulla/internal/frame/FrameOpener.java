@@ -18,7 +18,6 @@ package org.jwcarman.bulla.internal.frame;
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Aead;
 
 /** Opens a whole STREAM body held in memory (spec section 6.5). */
 public final class FrameOpener {
@@ -38,11 +37,11 @@ public final class FrameOpener {
       throw new EnvelopeOpenException();
     }
     long lastLength = body.length - (frames - 1) * full;
-    if (lastLength < FrameParams.TAG_LENGTH
-        || (frames > 1 && lastLength == FrameParams.TAG_LENGTH)) {
+    int tag = p.tagLength();
+    if (lastLength < tag || (frames > 1 && lastLength == tag)) {
       throw new EnvelopeOpenException();
     }
-    long plaintextLength = body.length - frames * FrameParams.TAG_LENGTH;
+    long plaintextLength = body.length - frames * tag;
     if (plaintextLength > maxPlaintext) {
       throw new IllegalStateException("envelope exceeds maxBytes");
     }
@@ -52,7 +51,7 @@ public final class FrameOpener {
       int offset = (int) (i * full);
       int length = last ? (int) lastLength : full;
       byte[] frame = Arrays.copyOfRange(body, offset, offset + length);
-      out.writeBytes(Aead.open(p.cipher(), p.encKey(), p.nonce(i, last), frame, p.dataAAD()));
+      out.writeBytes(p.open(i, last, frame));
     }
     return out.toByteArray();
   }

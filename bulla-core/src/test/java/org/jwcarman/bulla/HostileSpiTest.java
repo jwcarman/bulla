@@ -1,0 +1,318 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
+import static org.jwcarman.bulla.EngineFixtures.builder;
+
+import java.util.Arrays;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.jwcarman.bulla.internal.header.Header;
+import org.jwcarman.bulla.spi.AuthenticationException;
+import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.SignatureScheme;
+
+/** Add-ons that misbehave after startup: core must contain every failure. */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class HostileSpiTest {
+
+  private static final KeyConfig LOCAL = ConfigFixtures.local("a");
+  private static final String CIPHER = "HOSTILE";
+  private static final String SCHEME = "HOSTILE-SIG";
+  private static final byte[] KEY = new byte[32];
+
+  /** How a hostile call misbehaves. */
+  enum Misbehaviour {
+    THROWS,
+    WRONG_LENGTH,
+    NULL
+  }
+
+  /** A correct toy cipher until told to misbehave. */
+  private static final class HostileCipher implements DataCipher {
+
+    private final ToyCipher toy = ToyCipher.wide(CIPHER);
+    private volatile Misbehaviour onSeal;
+    private volatile Misbehaviour onOpen;
+
+    @Override
+    public String id() {
+      return CIPHER;
+    }
+
+    @Override
+    public int keyLength() {
+      return toy.keyLength();
+    }
+
+    @Override
+    public int nonceLength() {
+      return toy.nonceLength();
+    }
+
+    @Override
+    public int tagLength() {
+      return toy.tagLength();
+    }
+
+    @Override
+    public byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
+      return misbehave(onSeal, toy.seal(key, nonce, plaintext, aad));
+    }
+
+    @Override
+    public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
+        throws AuthenticationException {
+      return misbehave(onOpen, toy.open(key, nonce, ciphertext, aad));
+    }
+  }
+
+  /** A correct toy scheme until told to misbehave. */
+  private static final class HostileScheme implements SignatureScheme {
+
+    private final ToyScheme toy = new ToyScheme(SCHEME, 64);
+    private final AtomicInteger verifies = new AtomicInteger();
+    private volatile Misbehaviour onSign;
+    private volatile Misbehaviour onVerify;
+    private volatile boolean refuseVerify;
+    private volatile boolean nullSigner;
+    private volatile boolean throwingVerifier;
+
+    @Override
+    public String alg() {
+      return SCHEME;
+    }
+
+    @Override
+    public int maxSignatureLength() {
+      return 64;
+    }
+
+    @Override
+    public Signer signer(byte[] encodedPrivateKey) {
+      if (nullSigner) {
+        return null;
+      }
+      var signer = toy.signer(encodedPrivateKey);
+      return message -> misbehave(onSign, signer.sign(message));
+    }
+
+    @Override
+    public Verifier verifier(byte[] encodedPublicKey) {
+      if (throwingVerifier) {
+        throw new IllegalStateException("hostile");
+      }
+      var verifier = toy.verifier(encodedPublicKey);
+      return (message, signature) -> {
+        verifies.incrementAndGet();
+        if (onVerify == Misbehaviour.THROWS) {
+          throw new IllegalStateException("hostile");
+        }
+        return !refuseVerify && verifier.verify(message, signature);
+      };
+    }
+  }
+
+  private static byte[] misbehave(Misbehaviour misbehaviour, byte[] result) {
+    if (misbehaviour == null) {
+      return result;
+    }
+    return switch (misbehaviour) {
+      case THROWS -> throw new IllegalStateException("hostile");
+      case WRONG_LENGTH -> Arrays.copyOf(result, result.length + 1);
+      case NULL -> null;
+    };
+  }
+
+  private static SignerConfig signer() {
+    return new SignerConfig("w", "w-sid", SCHEME, KEY, Optional.of(KEY));
+  }
+
+  private static BullaBuilder hostile(HostileCipher cipher, HostileScheme scheme) {
+    return builder()
+        .key(LOCAL)
+        .dataCipher(cipher)
+        .sealCipher(CIPHER)
+        .signatureScheme(scheme)
+        .signer(signer())
+        .sealSigner("w");
+  }
+
+  private static void assertRefused(BullaBuilder builder, String message) {
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessage(message)
+        .hasNoCause();
+  }
+
+  @Nested
+  class Data_ciphers {
+
+    @ParameterizedTest
+    @EnumSource(Misbehaviour.class)
+    void hostile_cipher_exceptions_and_lengths_fail_generically(Misbehaviour misbehaviour) {
+      var cipher = new HostileCipher();
+      var bulla = hostile(cipher, new HostileScheme()).build();
+      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
+      cipher.onOpen = misbehaviour;
+
+      assertOpenFails(bulla, envelope, CTX);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"WRONG_LENGTH", "NULL"})
+    void a_wrong_seal_output_is_an_illegal_state_naming_the_cipher(Misbehaviour misbehaviour) {
+      var cipher = new HostileCipher();
+      var bulla = hostile(cipher, new HostileScheme()).build();
+      cipher.onSeal = misbehaviour;
+      byte[] plaintext = {1, 2, 3};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("data cipher HOSTILE returned the wrong length")
+          .hasNoCause();
+    }
+  }
+
+  @Nested
+  class Signature_schemes {
+
+    @Test
+    void a_throwing_verifier_fails_generically() {
+      var scheme = new HostileScheme();
+      var bulla = hostile(new HostileCipher(), scheme).build();
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      scheme.onVerify = Misbehaviour.THROWS;
+
+      assertOpenFails(bulla, envelope, CTX);
+    }
+
+    @Test
+    void a_refusing_verifier_fails_generically() {
+      var scheme = new HostileScheme();
+      var bulla = hostile(new HostileCipher(), scheme).build();
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      scheme.refuseVerify = true;
+
+      assertOpenFails(bulla, envelope, CTX);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"WRONG_LENGTH", "NULL"})
+    void a_wrong_signature_on_seal_is_an_illegal_state(Misbehaviour misbehaviour) {
+      var scheme = new HostileScheme();
+      var bulla = hostile(new HostileCipher(), scheme).build();
+      scheme.onSign = misbehaviour;
+      byte[] plaintext = {1};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("signature scheme HOSTILE-SIG returned a signature of the wrong length")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Misbehaviour.class)
+    void a_misbehaving_startup_probe_is_a_key_mismatch(Misbehaviour misbehaviour) {
+      var scheme = new HostileScheme();
+      scheme.onSign = misbehaviour;
+
+      assertRefused(
+          hostile(new HostileCipher(), scheme),
+          "signer 'w': private-key does not match public-key");
+    }
+
+    @Test
+    void a_probe_that_does_not_verify_is_a_key_mismatch() {
+      var scheme = new HostileScheme();
+      scheme.refuseVerify = true;
+
+      assertRefused(
+          hostile(new HostileCipher(), scheme),
+          "signer 'w': private-key does not match public-key");
+    }
+
+    @Test
+    void a_null_signer_is_an_invalid_private_key() {
+      var scheme = new HostileScheme();
+      scheme.nullSigner = true;
+
+      assertRefused(
+          hostile(new HostileCipher(), scheme),
+          "signer 'w': private-key is not a valid HOSTILE-SIG key");
+    }
+
+    @Test
+    void a_throwing_verifier_factory_is_an_invalid_public_key() {
+      var scheme = new HostileScheme();
+      scheme.throwingVerifier = true;
+
+      assertRefused(
+          hostile(new HostileCipher(), scheme),
+          "signer 'w': public-key is not a valid HOSTILE-SIG key");
+    }
+  }
+
+  @Nested
+  class Ordering {
+
+    @Test
+    void no_add_on_code_runs_before_header_mac() {
+      var toy = ToyCipher.wide(CIPHER);
+      var scheme = new HostileScheme();
+      var bulla =
+          builder()
+              .key(LOCAL)
+              .dataCipher(toy)
+              .sealCipher(CIPHER)
+              .signatureScheme(scheme)
+              .signer(signer())
+              .sealSigner("w")
+              .build();
+      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
+      Header header = Envelopes.header(envelope);
+      byte[] broken =
+          Envelopes.withHeader(
+              envelope,
+              new Header(
+                  header.headerVersion(),
+                  header.data(),
+                  header.slots(),
+                  header.signature(),
+                  Envelopes.flip(header.hdrMac(), 0)));
+      int cipherCalls = toy.calls();
+      int verifies = scheme.verifies.get();
+
+      assertOpenFails(bulla, broken, CTX);
+      assertThat(toy.calls()).isEqualTo(cipherCalls);
+      assertThat(scheme.verifies).hasValue(verifies);
+    }
+  }
+}

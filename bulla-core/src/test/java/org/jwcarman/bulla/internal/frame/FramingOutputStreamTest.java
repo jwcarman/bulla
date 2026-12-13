@@ -25,12 +25,12 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingOutputStreamTest {
 
-  private static final FrameParams P = FramesTest.params(Cipher.AES_256_GCM);
+  private static final FrameParams P = FramesTest.params(TestCiphers.AES);
 
   @Nested
   class Flushing {

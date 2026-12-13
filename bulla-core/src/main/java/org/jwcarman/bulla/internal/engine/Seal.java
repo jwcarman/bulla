@@ -17,9 +17,8 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 
 /**
  * What new envelopes use.
@@ -30,7 +29,7 @@ import org.jwcarman.bulla.SignerConfig;
  * @param signer the writer signer, if any
  */
 public record Seal(
-    Cipher cipher, int frameSize, List<KeyConfig> keys, Optional<SignerConfig> signer) {
+    CheckedCipher cipher, int frameSize, List<KeyConfig> keys, Optional<TrustedSigner> signer) {
 
   /** Copies the keys. */
   public Seal {

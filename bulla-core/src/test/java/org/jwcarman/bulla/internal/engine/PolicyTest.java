@@ -32,25 +32,34 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.jwcarman.bulla.Cipher;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PolicyTest {
 
   private static final Forbidden NOTHING = new Forbidden(Set.of(), Set.of(), Set.of(), Set.of());
 
+  private static final List<CheckedCipher> BUILT_INS = List.of(TestCiphers.AES, TestCiphers.CHACHA);
+
   private static Policy policy(List<KeyConfig> keys, Forbidden forbidden) {
     return new Policy(
         "prod",
         keys,
         List.of(),
-        new Seal(Cipher.AES_256_GCM, 65_536, keys.subList(0, 1), Optional.empty()),
-        forbidden);
+        new Seal(TestCiphers.AES, 65_536, keys.subList(0, 1), Optional.empty()),
+        forbidden,
+        BUILT_INS);
+  }
+
+  private static TrustedSigner trusted(SignerConfig config) {
+    return new TrustedSigner(config, 3309, (message, signature) -> false, Optional.empty());
   }
 
   private static KeyConfig aws(String name, String kid, List<String> equivalents) {
@@ -154,7 +163,8 @@ class PolicyTest {
   @Nested
   class Signers_and_ciphers {
 
-    private final SignerConfig api = signer("api", "api-sid", "ML-DSA-65", pair("ML-DSA-65"));
+    private final TrustedSigner api =
+        trusted(signer("api", "api-sid", "ML-DSA-65", pair("ML-DSA-65")));
 
     private Policy withSigner(Forbidden forbidden) {
       var keys = List.of(local("a"));
@@ -162,8 +172,9 @@ class PolicyTest {
           "prod",
           keys,
           List.of(api),
-          new Seal(Cipher.AES_256_GCM, 65_536, keys, Optional.of(api)),
-          forbidden);
+          new Seal(TestCiphers.AES, 65_536, keys, Optional.of(api)),
+          forbidden,
+          BUILT_INS);
     }
 
     @Test
@@ -191,18 +202,23 @@ class PolicyTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Cipher.class)
-    void every_cipher_is_allowed_unless_forbidden(Cipher cipher) {
-      assertThat(withSigner(NOTHING).cipherAllowed(cipher)).isTrue();
+    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    void every_enabled_cipher_is_usable_unless_forbidden(String id) {
+      assertThat(withSigner(NOTHING).cipher(id)).containsSame(TestCiphers.of(id));
     }
 
     @Test
-    void a_forbidden_cipher_is_not_allowed() {
+    void a_forbidden_cipher_is_not_usable() {
       var policy =
-          withSigner(new Forbidden(Set.of(), Set.of(), Set.of(Cipher.CHACHA20_POLY1305), Set.of()));
+          withSigner(new Forbidden(Set.of(), Set.of(), Set.of("ChaCha20-Poly1305"), Set.of()));
 
-      assertThat(policy.cipherAllowed(Cipher.CHACHA20_POLY1305)).isFalse();
-      assertThat(policy.cipherAllowed(Cipher.AES_256_GCM)).isTrue();
+      assertThat(policy.cipher("ChaCha20-Poly1305")).isEmpty();
+      assertThat(policy.cipher("AES-256-GCM")).containsSame(TestCiphers.AES);
+    }
+
+    @Test
+    void a_cipher_that_is_not_enabled_is_not_usable() {
+      assertThat(withSigner(NOTHING).cipher("XChaCha20-Poly1305")).isEmpty();
     }
   }
 
@@ -212,17 +228,18 @@ class PolicyTest {
     @Test
     void the_seal_settings_are_exposed() {
       var a = local("a");
-      var signer = signer("api", "api-sid", "ML-DSA-44", pair("ML-DSA-44"));
+      var signer = trusted(signer("api", "api-sid", "ML-DSA-44", pair("ML-DSA-44")));
       var policy =
           new Policy(
               "prod",
               List.of(a),
               List.of(signer),
-              new Seal(Cipher.CHACHA20_POLY1305, 8192, List.of(a), Optional.of(signer)),
-              NOTHING);
+              new Seal(TestCiphers.CHACHA, 8192, List.of(a), Optional.of(signer)),
+              NOTHING,
+              BUILT_INS);
 
       assertThat(policy.deployment()).isEqualTo("prod");
-      assertThat(policy.sealCipher()).isEqualTo(Cipher.CHACHA20_POLY1305);
+      assertThat(policy.sealCipher()).isSameAs(TestCiphers.CHACHA);
       assertThat(policy.frameSize()).isEqualTo(8192);
       assertThat(policy.sealKeys()).containsExactly(a);
       assertThat(policy.sealSigner()).containsSame(signer);

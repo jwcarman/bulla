@@ -136,7 +136,7 @@ final class Envelopes {
     }
     Header unsigned =
         new Header(HEADER_VERSION, data, List.of(slot), signature, new byte[MAC_LENGTH]);
-    try (DataKeys keys = DataKeys.derive(dek, data.cipher())) {
+    try (DataKeys keys = DataKeys.derive(dek, data.enc(), 32)) {
       byte[] mac =
           HeaderMac.compute(
               keys.hdrKey(), HEADER_VERSION, unsigned.bytesBeforeMac(), ctx.encoded());

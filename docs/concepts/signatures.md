@@ -10,7 +10,9 @@ as genuine. That's the point of a public key, but it means a reader can't tell y
 data from data someone else planted. A writer signature closes that gap. Elsewhere (local
 keys, KMS keys) it is optional.
 
-Signatures use ML-DSA-65 by default, the post-quantum signature scheme in the JDK.
+Signatures use ML-DSA (FIPS 204, `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`), the post-quantum
+signature scheme in the JDK. Other schemes, such as SLH-DSA, plug in as `SignatureScheme`
+modules with signatures of up to 65519 bytes.
 
 ## What is signed
 
@@ -68,7 +70,10 @@ bulla:
 ```
 
 Like a key's `kid`, a signer's `sid` is explicit and permanent; the entry name can change.
-A reader only needs the public key.
+A reader only needs the public key. Keys are base64: for ML-DSA, the raw public key and the
+32-byte private seed. A reader verifies with the scheme its configuration names for the
+`sid`, never the one the envelope names, so a public-key holder can't claim a weaker
+scheme.
 
 ## Operations that touch signatures
 

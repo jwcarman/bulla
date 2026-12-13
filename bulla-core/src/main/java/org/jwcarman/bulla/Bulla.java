@@ -16,8 +16,8 @@
 package org.jwcarman.bulla;
 
 import java.util.Objects;
+import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
-import org.jwcarman.bulla.internal.engine.KeyWrapperRegistry;
 import org.jwcarman.bulla.internal.engine.Policy;
 
 /**
@@ -27,13 +27,13 @@ import org.jwcarman.bulla.internal.engine.Policy;
 public final class Bulla {
 
   private final Policy policy;
-  private final KeyWrapperRegistry registry;
+  private final Algorithms algorithms;
   private final Engine engine;
 
-  Bulla(Policy policy, KeyWrapperRegistry registry) {
+  Bulla(Policy policy, Algorithms algorithms) {
     this.policy = policy;
-    this.registry = registry;
-    this.engine = new Engine(policy, registry);
+    this.algorithms = algorithms;
+    this.engine = new Engine(policy, algorithms);
   }
 
   /**
@@ -85,7 +85,7 @@ public final class Bulla {
     return policy;
   }
 
-  KeyWrapperRegistry registry() {
-    return registry;
+  Algorithms algorithms() {
+    return algorithms;
   }
 }

@@ -167,14 +167,14 @@ class MlKemKeyWrapperTest {
   }
 
   @Test
-  void both_variants_are_registered_as_services() {
+  void neither_variant_is_a_service_provider_because_core_constructs_them() {
     var algs =
         ServiceLoader.load(KeyWrapper.class).stream()
             .map(ServiceLoader.Provider::get)
             .map(KeyWrapper::alg)
             .toList();
 
-    assertThat(algs).contains("ML-KEM-768", "ML-KEM-1024");
+    assertThat(algs).doesNotContain("ML-KEM-768", "ML-KEM-1024");
   }
 
   @ParameterizedTest

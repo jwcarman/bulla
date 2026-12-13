@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
@@ -42,7 +41,7 @@ public final class HeaderCodec {
   private static final int MAX_KID_BYTES = 2048;
   private static final int MAX_FIELDS = 16;
   private static final int MAX_FIELD_VALUE = 16384;
-  private static final int MAX_ENC_SIG = 65552;
+  private static final int MAX_ENC_SIG = 65535;
   private static final int EK_LENGTH = 48;
 
   private HeaderCodec() {}
@@ -117,12 +116,12 @@ public final class HeaderCodec {
 
   private static DataSection readData(ByteReader reader) {
     refuseUnless(reader.u8() == DATA_VERSION);
-    Cipher cipher = Cipher.fromId(reader.ascii8()).orElseThrow(EnvelopeOpenException::new);
+    String enc = reader.ascii8();
     long frameSize = reader.u32();
     refuseUnless(frameSize >= MIN_FRAME_SIZE && frameSize <= MAX_FRAME_SIZE);
     byte[] noncePrefix = reader.raw(DataSection.NONCE_PREFIX_LENGTH);
     byte[] commit = reader.raw(DataSection.COMMIT_LENGTH);
-    return new DataSection(DATA_VERSION, cipher, (int) frameSize, noncePrefix, commit);
+    return new DataSection(DATA_VERSION, enc, (int) frameSize, noncePrefix, commit);
   }
 
   private static Slot readSlot(ByteReader reader) {

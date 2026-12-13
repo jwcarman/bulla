@@ -17,10 +17,9 @@ package org.jwcarman.bulla.internal.keylayer;
 
 import java.util.Arrays;
 import java.util.Optional;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.internal.crypto.Aead;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
+import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -107,7 +106,7 @@ public final class SlotCrypto {
     byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
     byte[] wrapNonce = Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     try {
-      return Aead.seal(Cipher.AES_256_GCM, wrapKey, wrapNonce, dek, slotAad);
+      return KeyLayerAead.seal(wrapKey, wrapNonce, dek, slotAad);
     } finally {
       Arrays.fill(material, (byte) 0);
       Arrays.fill(wrapKey, (byte) 0);
@@ -128,7 +127,7 @@ public final class SlotCrypto {
     byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);
     byte[] wrapNonce = Arrays.copyOfRange(material, WRAP_KEY_LENGTH, WRAP_MATERIAL_LENGTH);
     try {
-      return Aead.open(Cipher.AES_256_GCM, wrapKey, wrapNonce, ek, slotAad);
+      return KeyLayerAead.open(wrapKey, wrapNonce, ek, slotAad);
     } finally {
       Arrays.fill(material, (byte) 0);
       Arrays.fill(wrapKey, (byte) 0);

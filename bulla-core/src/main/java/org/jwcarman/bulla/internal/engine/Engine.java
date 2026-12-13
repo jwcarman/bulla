@@ -18,7 +18,6 @@ package org.jwcarman.bulla.internal.engine;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.jwcarman.bulla.Cipher;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
@@ -26,8 +25,8 @@ import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Entropy;
@@ -45,7 +44,6 @@ import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
-import org.jwcarman.bulla.internal.sig.MlDsa;
 import org.jwcarman.bulla.internal.sig.SigInput;
 import org.jwcarman.bulla.internal.sig.SignatureBox;
 import org.jwcarman.bulla.spi.Fields;
@@ -61,11 +59,13 @@ import org.jwcarman.bulla.spi.NewKwk;
  * build {@code slotAAD} from the returned key version and fields, wrap; serialize the header;
  * compute {@code hdrMac}; seal the frames.
  *
- * <p>Open: parse with limits; allowlist the cipher; select a slot ({@code recoverKwk}, unwrap);
- * verify {@code hdrMac} with the caller's context; check {@code commit}; decrypt and verify the
- * signature and apply signature policy; open the frames. Every failure is a bare {@link
- * EnvelopeOpenException}, except that slot selection may surface {@link
- * KeyServiceUnavailableException} or {@link KeyUnusableException} when no slot failed generically.
+ * <p>Open: parse with limits; look up the cipher among the enabled ones; select a slot ({@code
+ * recoverKwk}, unwrap); verify {@code hdrMac} with the caller's context; check {@code commit};
+ * decrypt and verify the signature and apply signature policy; open the frames. No data cipher or
+ * signature scheme code runs before the header MAC verifies: the cipher's lengths were read at
+ * startup. Every failure is a bare {@link EnvelopeOpenException}, except that slot selection may
+ * surface {@link KeyServiceUnavailableException} or {@link KeyUnusableException} when no slot
+ * failed generically.
  *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
@@ -78,9 +78,10 @@ public final class Engine {
   private static final int NONCE_PREFIX_LENGTH = 7;
   private static final int MAC_LENGTH = 32;
   private static final int EK_LENGTH = 48;
+  private static final int BOX_TAG_LENGTH = 16;
 
   private final Policy policy;
-  private final KeyWrapperRegistry registry;
+  private final Algorithms algorithms;
   private final Entropy entropy;
   private final SlotSelector selector;
 
@@ -89,18 +90,18 @@ public final class Engine {
    * secure random source.
    *
    * @param policy the validated policy
-   * @param registry the key wrappers
+   * @param algorithms the key wrappers, data ciphers and signature schemes
    */
-  public Engine(Policy policy, KeyWrapperRegistry registry) {
-    this(policy, registry, Entropy.secure());
+  public Engine(Policy policy, Algorithms algorithms) {
+    this(policy, algorithms, Entropy.secure());
   }
 
   /** Test seam only: a deterministic {@code entropy} must never reach production. */
-  Engine(Policy policy, KeyWrapperRegistry registry, Entropy entropy) {
+  Engine(Policy policy, Algorithms algorithms, Entropy entropy) {
     this.policy = policy;
-    this.registry = registry;
+    this.algorithms = algorithms;
     this.entropy = entropy;
-    this.selector = new SlotSelector(policy, registry);
+    this.selector = new SlotSelector(policy, algorithms);
   }
 
   /**
@@ -115,10 +116,11 @@ public final class Engine {
   public byte[] seal(byte[] plaintext, Context ctx) {
     byte[] dek = random(DEK_LENGTH);
     byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
-    Cipher cipher = policy.sealCipher();
-    try (DataKeys keys = DataKeys.derive(dek, cipher)) {
+    CheckedCipher cipher = policy.sealCipher();
+    try (DataKeys keys = DataKeys.derive(dek, cipher.id(), cipher.keyLength())) {
       var data =
-          new DataSection(DATA_VERSION, cipher, policy.frameSize(), noncePrefix, keys.commit());
+          new DataSection(
+              DATA_VERSION, cipher.id(), policy.frameSize(), noncePrefix, keys.commit());
       byte[] ctxBytes = ctx.encoded();
       SignatureSection signature = sign(dek, data, ctxBytes);
       List<Slot> slots = new ArrayList<>();
@@ -126,7 +128,7 @@ public final class Engine {
         slots.add(wrapSlot(key, dek, data));
       }
       byte[] headerBytes = sealHeader(keys, data, slots, signature, ctxBytes);
-      return Containers.attached(headerBytes, sealFrames(keys, data, plaintext));
+      return Containers.attached(headerBytes, sealFrames(cipher, keys, data, plaintext));
     } finally {
       Arrays.fill(dek, (byte) 0);
     }
@@ -165,28 +167,21 @@ public final class Engine {
   }
 
   /**
-   * Authenticates a parsed header: allowlist, slot selection and unwrap, header MAC, commitment,
-   * then signature and signature policy. The body is not read.
+   * Authenticates a parsed header: cipher enablement, slot selection and unwrap, header MAC,
+   * commitment, then signature and signature policy. The body is not read.
    */
   Unwrapped authenticate(Parsed parsed, Context ctx) {
     Header header = parsed.header();
     DataSection data = header.data();
-    if (!policy.cipherAllowed(data.cipher())) {
-      throw new EnvelopeOpenException();
-    }
+    CheckedCipher cipher = policy.cipher(data.enc()).orElseThrow(EnvelopeOpenException::new);
     byte[] ctxBytes = ctx.encoded();
     try (Selection selection = selector.select(header)) {
-      byte[] dek = selection.dek();
-      try {
-        try (DataKeys keys = DataKeys.derive(dek, data.cipher())) {
-          verifyMac(keys, header, parsed.headerBytes(), ctxBytes);
-          verifyCommit(keys, data);
-        }
-        Writer writer = verifySignature(selection.key(), header, dek, ctxBytes);
-        return new Unwrapped(header, dek, selection.key(), selection.keyVersion(), writer);
-      } finally {
-        Arrays.fill(dek, (byte) 0);
+      try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
+        verifyMac(keys, header, parsed.headerBytes(), ctxBytes);
+        verifyCommit(keys, data);
       }
+      Writer writer = verifySignature(selection, header, ctxBytes);
+      return new Unwrapped(header, cipher, selection.copy(), writer);
     }
   }
 
@@ -204,9 +199,13 @@ public final class Engine {
   }
 
   private SignatureSection.Present signWith(
-      SignerConfig signer, byte[] dek, DataSection data, byte[] ctxBytes) {
+      TrustedSigner signer, byte[] dek, DataSection data, byte[] ctxBytes) {
     byte[] input = SigInput.build(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
-    byte[] sig = MlDsa.sign(signer.alg(), signer.privateKey().orElseThrow(), input);
+    byte[] sig = signer.signer().orElseThrow().sign(input);
+    if (sig == null || sig.length > signer.maxSignatureLength()) {
+      throw new IllegalStateException(
+          "signature scheme " + signer.alg() + " returned a signature of the wrong length");
+    }
     try {
       return SignatureBox.seal(dek, signer.alg(), signer.sid(), sig, entropy);
     } finally {
@@ -215,7 +214,7 @@ public final class Engine {
   }
 
   private Slot wrapSlot(KeyConfig key, byte[] dek, DataSection data) {
-    KeyWrapper wrapper = registry.forAlg(key.alg()).orElseThrow();
+    KeyWrapper wrapper = algorithms.wrapper(key.alg()).orElseThrow();
     byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, key.alg(), key.kid());
     NewKwk fresh = wrapper.newKwk(SlotSelector.keyRef(key), SlotCrypto.bindHash(slotId));
     try (Kwk kwk = fresh.kwk()) {
@@ -247,10 +246,11 @@ public final class Engine {
     }
   }
 
-  private static byte[] sealFrames(DataKeys keys, DataSection data, byte[] plaintext) {
+  private static byte[] sealFrames(
+      CheckedCipher cipher, DataKeys keys, DataSection data, byte[] plaintext) {
     byte[] encKey = keys.encKey();
     try {
-      return FrameSealer.sealAll(frameParams(encKey, data), plaintext);
+      return FrameSealer.sealAll(frameParams(cipher, encKey, data), plaintext);
     } finally {
       Arrays.fill(encKey, (byte) 0);
     }
@@ -258,24 +258,22 @@ public final class Engine {
 
   private static byte[] openFrames(Unwrapped unwrapped, byte[] body) {
     DataSection data = unwrapped.header().data();
-    byte[] dek = unwrapped.dek();
-    try (DataKeys keys = DataKeys.derive(dek, data.cipher())) {
+    CheckedCipher cipher = unwrapped.cipher();
+    try (DataKeys keys = unwrapped.selection().keys(cipher.id(), cipher.keyLength())) {
       byte[] encKey = keys.encKey();
       try {
-        return FrameOpener.openAll(frameParams(encKey, data), body, Long.MAX_VALUE);
+        return FrameOpener.openAll(frameParams(cipher, encKey, data), body, Long.MAX_VALUE);
       } finally {
         Arrays.fill(encKey, (byte) 0);
       }
-    } finally {
-      Arrays.fill(dek, (byte) 0);
     }
   }
 
-  private static FrameParams frameParams(byte[] encKey, DataSection data) {
+  private static FrameParams frameParams(CheckedCipher cipher, byte[] encKey, DataSection data) {
     byte[] dataAad =
         FrameSealer.dataAAD(
-            data.dataVersion(), data.cipher(), data.frameSize(), data.noncePrefix(), data.commit());
-    return new FrameParams(data.cipher(), encKey, data.noncePrefix(), data.frameSize(), dataAad);
+            data.dataVersion(), data.enc(), data.frameSize(), data.noncePrefix(), data.commit());
+    return new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad);
   }
 
   /** Verifies the MAC over the header bytes exactly as stored, in constant time. */
@@ -304,13 +302,14 @@ public final class Engine {
   /**
    * Applies signature policy, which follows the key whose slot opened the envelope: an unsigned
    * envelope opens only under {@code OPTIONAL}; a signature must come from a trusted, non-forbidden
-   * signer of the stated algorithm, decrypt under the DEK and verify over this deployment, data
-   * section and context, whatever the key's policy.
+   * signer whose configured scheme is the header's {@code sigAlg}, fit that scheme's length limit,
+   * decrypt under the DEK and verify over this deployment, data section and context, whatever the
+   * key's policy. The scheme always comes from configuration, never from the header.
    */
-  private Writer verifySignature(KeyConfig openedWith, Header header, byte[] dek, byte[] ctx) {
+  private Writer verifySignature(Selection selection, Header header, byte[] ctx) {
     return switch (header.signature()) {
-      case SignatureSection.Absent _ -> unsigned(openedWith);
-      case SignatureSection.Present present -> verified(present, header.data(), dek, ctx);
+      case SignatureSection.Absent _ -> unsigned(selection.key());
+      case SignatureSection.Present present -> verified(present, header.data(), selection, ctx);
     };
   }
 
@@ -322,22 +321,33 @@ public final class Engine {
   }
 
   private Writer verified(
-      SignatureSection.Present present, DataSection data, byte[] dek, byte[] ctx) {
-    SignerConfig signer =
+      SignatureSection.Present present, DataSection data, Selection selection, byte[] ctx) {
+    TrustedSigner signer =
         policy
             .trustedSigner(present.sid())
             .filter(candidate -> candidate.alg().equals(present.sigAlg()))
+            .filter(candidate ->
+                present.encSig().length <= candidate.maxSignatureLength() + BOX_TAG_LENGTH)
             .orElseThrow(EnvelopeOpenException::new);
-    byte[] sig = SignatureBox.open(dek, present);
+    byte[] sig = selection.openSignature(present);
     try {
       byte[] input =
           SigInput.build(policy.deployment(), present.sigAlg(), present.sid(), data, ctx);
-      if (!MlDsa.verify(signer.alg(), signer.publicKey(), input, sig)) {
+      if (!verifies(signer, input, sig)) {
         throw new EnvelopeOpenException();
       }
     } finally {
       Arrays.fill(sig, (byte) 0);
     }
     return new Writer.Signed(present.sid(), present.sigAlg());
+  }
+
+  /** Any exception from a scheme's verifier counts as a failed verification. */
+  private static boolean verifies(TrustedSigner signer, byte[] input, byte[] sig) {
+    try {
+      return signer.verifier().verify(input, sig);
+    } catch (RuntimeException _) {
+      return false;
+    }
   }
 }
