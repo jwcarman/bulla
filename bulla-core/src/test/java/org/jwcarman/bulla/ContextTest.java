@@ -80,6 +80,11 @@ class ContextTest {
     }
 
     @Test
+    void is_not_equal_to_null_or_another_type() {
+      assertThat(Context.of("a", "b")).isNotEqualTo(null).isNotEqualTo("a");
+    }
+
+    @Test
     void toString_omits_values() {
       Context context = Context.of("table", "t", "id", "12345");
       assertThat(context).hasToString("Context[keys=[id, table]]");

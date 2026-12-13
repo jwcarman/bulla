@@ -16,11 +16,13 @@
 package org.jwcarman.bulla.internal.frame;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.util.Arrays;
 import java.util.HexFormat;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Cipher;
 
@@ -41,6 +43,122 @@ class FrameParamsTest {
   @Test
   void different_key_content_is_not_equal() {
     assertThat(with((byte) 0x5A)).isNotEqualTo(with((byte) 0x5B)).isNotEqualTo(null);
+  }
+
+  @Nested
+  class Validation {
+
+    @Test
+    void short_key_is_refused() {
+      byte[] key = new byte[31];
+      byte[] prefix = new byte[7];
+      byte[] aad = new byte[0];
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new FrameParams(Cipher.AES_256_GCM, key, prefix, 1, aad))
+          .withMessage("encKey must be 32 bytes");
+    }
+
+    @Test
+    void short_nonce_prefix_is_refused() {
+      byte[] key = new byte[32];
+      byte[] prefix = new byte[6];
+      byte[] aad = new byte[0];
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new FrameParams(Cipher.AES_256_GCM, key, prefix, 1, aad))
+          .withMessage("noncePrefix must be 7 bytes");
+    }
+
+    @Test
+    void zero_frame_size_is_refused() {
+      byte[] key = new byte[32];
+      byte[] prefix = new byte[7];
+      byte[] aad = new byte[0];
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new FrameParams(Cipher.AES_256_GCM, key, prefix, 0, aad))
+          .withMessage("frameSize must be positive");
+    }
+
+    @Test
+    void frame_size_of_one_is_accepted() {
+      byte[] key = new byte[32];
+      byte[] prefix = new byte[7];
+      byte[] aad = new byte[0];
+      assertThat(new FrameParams(Cipher.AES_256_GCM, key, prefix, 1, aad).fullFrameLength())
+          .isEqualTo(17);
+    }
+  }
+
+  @Nested
+  class Defensive_copies {
+
+    @Test
+    void accessors_return_copies() {
+      FrameParams params = with((byte) 1);
+
+      params.encKey()[0] = 99;
+      params.noncePrefix()[0] = 99;
+      params.dataAAD()[0] = 99;
+
+      assertThat(params).isEqualTo(with((byte) 1));
+    }
+  }
+
+  @Nested
+  class Equality {
+
+    private final byte[] key = new byte[32];
+    private final byte[] prefix = new byte[7];
+    private final byte[] aad = {1, 2};
+    private final FrameParams base = new FrameParams(Cipher.AES_256_GCM, key, prefix, 4096, aad);
+
+    @Test
+    void the_same_instance_is_equal() {
+      assertThat(base).isEqualTo(base);
+    }
+
+    @Test
+    void a_different_cipher_is_not_equal() {
+      assertThat(base)
+          .isNotEqualTo(new FrameParams(Cipher.CHACHA20_POLY1305, key, prefix, 4096, aad));
+    }
+
+    @Test
+    void a_different_frame_size_is_not_equal() {
+      assertThat(base).isNotEqualTo(new FrameParams(Cipher.AES_256_GCM, key, prefix, 4097, aad));
+    }
+
+    @Test
+    void a_different_nonce_prefix_is_not_equal() {
+      byte[] other = {1, 0, 0, 0, 0, 0, 0};
+      assertThat(base).isNotEqualTo(new FrameParams(Cipher.AES_256_GCM, key, other, 4096, aad));
+    }
+
+    @Test
+    void a_different_aad_is_not_equal() {
+      byte[] other = {1, 3};
+      assertThat(base).isNotEqualTo(new FrameParams(Cipher.AES_256_GCM, key, prefix, 4096, other));
+    }
+
+    @Test
+    void another_type_is_not_equal() {
+      assertThat(base).isNotEqualTo("FrameParams");
+    }
+  }
+
+  @Nested
+  class Frame_index_range {
+
+    @Test
+    void zero_and_the_last_32_bit_index_are_in_range() {
+      assertThat(FrameParams.indexInRange(0)).isTrue();
+      assertThat(FrameParams.indexInRange(0xFFFFFFFFL)).isTrue();
+    }
+
+    @Test
+    void negative_and_2_pow_32_are_out_of_range() {
+      assertThat(FrameParams.indexInRange(-1)).isFalse();
+      assertThat(FrameParams.indexInRange(1L << 32)).isFalse();
+    }
   }
 
   @Test

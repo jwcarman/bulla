@@ -541,13 +541,11 @@ class HeaderCodecTest {
 
     @Test
     void wrong_length_mac_is_an_illegal_argument() {
-      assertThatThrownBy(() ->
-              new Header(
-                  1,
-                  HeaderFixtures.data(),
-                  List.of(slot("A", "k")),
-                  new SignatureSection.Absent(),
-                  new byte[31]))
+      DataSection data = HeaderFixtures.data();
+      List<Slot> slots = List.of(slot("A", "k"));
+      SignatureSection signature = new SignatureSection.Absent();
+      byte[] shortMac = new byte[31];
+      assertThatThrownBy(() -> new Header(1, data, slots, signature, shortMac))
           .isExactlyInstanceOf(IllegalArgumentException.class);
     }
 

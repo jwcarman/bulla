@@ -62,12 +62,19 @@ public record DataSection(
 
   @Override
   public boolean equals(Object other) {
-    return other instanceof DataSection that
-        && dataVersion == that.dataVersion
-        && cipher == that.cipher
-        && frameSize == that.frameSize
-        && Arrays.equals(noncePrefix, that.noncePrefix)
-        && Arrays.equals(commit, that.commit);
+    return other
+            instanceof
+            DataSection(
+                var otherVersion,
+                var otherCipher,
+                var otherFrameSize,
+                var otherPrefix,
+                var otherCommit)
+        && dataVersion == otherVersion
+        && cipher == otherCipher
+        && frameSize == otherFrameSize
+        && Arrays.equals(noncePrefix, otherPrefix)
+        && Arrays.equals(commit, otherCommit);
   }
 
   @Override

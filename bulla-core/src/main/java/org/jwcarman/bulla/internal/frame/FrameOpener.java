@@ -34,7 +34,7 @@ public final class FrameOpener {
   public static byte[] openAll(FrameParams p, byte[] body, long maxPlaintext) {
     int full = p.fullFrameLength();
     long frames = ((long) body.length + full - 1) / full;
-    if (frames == 0 || !FrameParams.indexInRange(frames - 1)) {
+    if (frames == 0) {
       throw new EnvelopeOpenException();
     }
     long lastLength = body.length - (frames - 1) * full;

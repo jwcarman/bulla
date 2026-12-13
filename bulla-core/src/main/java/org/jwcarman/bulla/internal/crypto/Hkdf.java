@@ -15,7 +15,6 @@
  */
 package org.jwcarman.bulla.internal.crypto;
 
-import java.security.GeneralSecurityException;
 import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
 
@@ -29,14 +28,14 @@ public final class Hkdf {
    * HashLen zero bytes; the JDK applies exactly that when no salt is supplied.
    */
   public static byte[] derive(byte[] ikm, byte[] salt, byte[] info, int length) {
-    try {
-      HKDFParameterSpec.Builder extract = HKDFParameterSpec.ofExtract().addIKM(ikm);
-      if (salt != null) {
-        extract = extract.addSalt(salt);
-      }
-      return KDF.getInstance("HKDF-SHA256").deriveData(extract.thenExpand(info, length));
-    } catch (GeneralSecurityException e) {
-      throw new IllegalStateException("HKDF-SHA256 unavailable", e);
-    }
+    return Jce.call(
+        "HKDF-SHA256 unavailable",
+        () -> {
+          HKDFParameterSpec.Builder extract = HKDFParameterSpec.ofExtract().addIKM(ikm);
+          if (salt != null) {
+            extract = extract.addSalt(salt);
+          }
+          return KDF.getInstance("HKDF-SHA256").deriveData(extract.thenExpand(info, length));
+        });
   }
 }

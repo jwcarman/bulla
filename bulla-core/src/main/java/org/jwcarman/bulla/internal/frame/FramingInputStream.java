@@ -44,9 +44,15 @@ public final class FramingInputStream extends InputStream {
   private boolean closed;
 
   public FramingInputStream(InputStream source, FrameParams params) {
+    this(source, params, 0);
+  }
+
+  /** Test seam: starts at {@code firstIndex} so the frame-index limit is reachable. */
+  FramingInputStream(InputStream source, FrameParams params, long firstIndex) {
     this.source = source;
     this.params = params;
     this.raw = new byte[params.fullFrameLength()];
+    this.nextIndex = firstIndex;
   }
 
   @Override
@@ -108,7 +114,7 @@ public final class FramingInputStream extends InputStream {
     if (have < FrameParams.TAG_LENGTH
         || (last && index > 0 && have == FrameParams.TAG_LENGTH)
         || !FrameParams.indexInRange(index)) {
-      fail();
+      throw fail();
     }
     byte[] frame = Arrays.copyOf(raw, have);
     try {
@@ -124,8 +130,8 @@ public final class FramingInputStream extends InputStream {
     sawFinal = last;
   }
 
-  private void fail() {
+  private EnvelopeOpenException fail() {
     failed = true;
-    throw new EnvelopeOpenException();
+    return new EnvelopeOpenException();
   }
 }

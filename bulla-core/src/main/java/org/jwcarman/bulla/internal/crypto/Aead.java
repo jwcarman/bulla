@@ -33,11 +33,9 @@ public final class Aead {
   public static byte[] seal(
       Cipher cipher, byte[] key, byte[] nonce12, byte[] plaintext, byte[] aad) {
     requireSizes(key, nonce12);
-    try {
-      return JceCiphers.run(true, cipher == Cipher.AES_256_GCM, key, nonce12, plaintext, aad);
-    } catch (GeneralSecurityException e) {
-      throw new IllegalStateException("AEAD seal failed", e);
-    }
+    return Jce.call(
+        "AEAD seal failed",
+        () -> JceCiphers.run(true, cipher == Cipher.AES_256_GCM, key, nonce12, plaintext, aad));
   }
 
   /**

@@ -30,6 +30,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
@@ -151,38 +153,17 @@ class ContainersTest {
       assertThat(Arrays.copyOfRange(input, parsed.bodyOffset(), input.length)).isEqualTo(BODY);
     }
 
-    @Test
-    void wrong_magic_refused() {
+    @ParameterizedTest(name = "byte {0} set to {1}")
+    @CsvSource({
+      "0, 65", // wrong magic
+      "0, 9", // seven-bit-stripped magic
+      "4, 2", // unknown version
+      "4, 0", // version zero
+      "5, 3" // unknown form
+    })
+    void corrupted_prefix_byte_refused(int index, int value) {
       byte[] input = Containers.attached(headerBytes, BODY);
-      input[0] = 0x41;
-      assertRefused(input);
-    }
-
-    @Test
-    void seven_bit_stripped_magic_refused() {
-      byte[] input = Containers.attached(headerBytes, BODY);
-      input[0] = 0x09;
-      assertRefused(input);
-    }
-
-    @Test
-    void unknown_version_refused() {
-      byte[] input = Containers.attached(headerBytes, BODY);
-      input[4] = 2;
-      assertRefused(input);
-    }
-
-    @Test
-    void version_zero_refused() {
-      byte[] input = Containers.attached(headerBytes, BODY);
-      input[4] = 0;
-      assertRefused(input);
-    }
-
-    @Test
-    void unknown_form_refused() {
-      byte[] input = Containers.attached(headerBytes, BODY);
-      input[5] = 3;
+      input[index] = (byte) value;
       assertRefused(input);
     }
 
@@ -333,6 +314,26 @@ class ContainersTest {
           };
       assertThatThrownBy(() -> Containers.parseHeaderPrefix(broken))
           .isExactlyInstanceOf(UncheckedIOException.class);
+    }
+
+    @Test
+    void io_failure_while_checking_for_trailing_bytes_is_not_reported_as_malformed() {
+      ByteArrayInputStream bytes = new ByteArrayInputStream(Containers.detachedHeader(headerBytes));
+      InputStream broken =
+          new InputStream() {
+            @Override
+            public int read() throws IOException {
+              throw new IOException("disk on fire");
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) {
+              return bytes.read(b, off, len);
+            }
+          };
+      assertThatThrownBy(() -> Containers.parseHeaderPrefix(broken))
+          .isExactlyInstanceOf(UncheckedIOException.class)
+          .hasMessageContaining("disk on fire");
     }
   }
 

@@ -150,25 +150,29 @@ public final class Context {
     return new Context(writer.toByteArray(), List.copyOf(keys));
   }
 
-  /** Holds raw bytes; equality is by content and {@code toString} never prints values. */
-  private record Entry(String key, byte[] keyBytes, byte[] valueBytes) {
+  /** Holds a validated entry; never compared or printed, so values cannot leak. */
+  private static final class Entry {
 
-    @Override
-    public boolean equals(Object o) {
-      return o instanceof Entry other
-          && key.equals(other.key)
-          && Arrays.equals(keyBytes, other.keyBytes)
-          && Arrays.equals(valueBytes, other.valueBytes);
+    private final String key;
+    private final byte[] keyBytes;
+    private final byte[] valueBytes;
+
+    private Entry(String key, byte[] keyBytes, byte[] valueBytes) {
+      this.key = key;
+      this.keyBytes = keyBytes;
+      this.valueBytes = valueBytes;
     }
 
-    @Override
-    public int hashCode() {
-      return 31 * (31 * key.hashCode() + Arrays.hashCode(keyBytes)) + Arrays.hashCode(valueBytes);
+    String key() {
+      return key;
     }
 
-    @Override
-    public String toString() {
-      return "Entry[key=" + key + "]";
+    byte[] keyBytes() {
+      return keyBytes;
+    }
+
+    byte[] valueBytes() {
+      return valueBytes;
     }
   }
 }

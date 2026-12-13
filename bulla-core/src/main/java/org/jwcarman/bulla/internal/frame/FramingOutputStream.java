@@ -34,9 +34,15 @@ public final class FramingOutputStream extends FilterOutputStream {
   private boolean closed;
 
   public FramingOutputStream(OutputStream target, FrameParams params) {
+    this(target, params, 0);
+  }
+
+  /** Test seam: starts at {@code firstIndex} so the frame-index limit is reachable. */
+  FramingOutputStream(OutputStream target, FrameParams params, long firstIndex) {
     super(target);
     this.params = params;
     this.buffer = new byte[params.frameSize()];
+    this.nextIndex = firstIndex;
   }
 
   @Override
