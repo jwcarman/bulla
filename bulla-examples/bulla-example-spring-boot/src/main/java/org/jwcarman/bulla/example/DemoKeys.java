@@ -32,10 +32,12 @@ import org.springframework.context.annotation.Profile;
 @Profile("demo")
 class DemoKeys {
 
+  private static final SecureRandom RANDOM = new SecureRandom();
+
   @Bean
   BullaBuilderCustomizer demoKey() {
     byte[] secret = new byte[32];
-    new SecureRandom().nextBytes(secret);
+    RANDOM.nextBytes(secret);
     var key = KeyConfig.local("main", "demo-main", Base64.getEncoder().encodeToString(secret));
     return builder -> builder.key(key);
   }

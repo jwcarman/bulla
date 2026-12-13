@@ -29,6 +29,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -108,8 +110,12 @@ class DocsExamplesTest {
     String fetch(String name);
   }
 
-  /** The plain-Java example on docs/secrets.md: the lines between the marker comments. */
-  static Bulla withoutSpring(Secrets secrets, String kemPublicKey, String signerPublicKey) {
+  /**
+   * The plain-Java example on docs/secrets.md: the lines between the marker comments. The built
+   * instance goes to {@code app}, standing in for whatever the application does with it.
+   */
+  static void withoutSpring(
+      Secrets secrets, String kemPublicKey, String signerPublicKey, Consumer<Bulla> app) {
     // secrets.md without Spring: begin
     Base64.Decoder base64 = Base64.getDecoder();
     Bulla bulla =
@@ -134,7 +140,7 @@ class DocsExamplesTest {
             .sealSigner("app")
             .build();
     // secrets.md without Spring: end
-    return bulla;
+    app.accept(bulla);
   }
 
   /** The marked lines of {@link #withoutSpring}, without the method's indentation. */
@@ -403,11 +409,13 @@ class DocsExamplesTest {
               "bulla/main-secret", TestKeys.localSecret(),
               "bulla/kem-private-key", TestKeys.pkcs8(TestKeys.ML_KEM_768),
               "bulla/app-seed", TestKeys.seed(TestKeys.ML_DSA_65));
-      var bulla =
-          withoutSpring(
-              stored::get,
-              TestKeys.rawPublic(TestKeys.ML_KEM_768),
-              TestKeys.rawPublic(TestKeys.ML_DSA_65));
+      AtomicReference<Bulla> built = new AtomicReference<>();
+      withoutSpring(
+          stored::get,
+          TestKeys.rawPublic(TestKeys.ML_KEM_768),
+          TestKeys.rawPublic(TestKeys.ML_DSA_65),
+          built::set);
+      var bulla = built.get();
 
       var envelope = bulla.seal(RECORD, CTX);
       var opened = bulla.open(envelope, CTX);
