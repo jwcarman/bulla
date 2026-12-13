@@ -24,7 +24,7 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 - [ ] Rule on `-Xlint:all,-processing` for the autoconfigure main compile (`bulla-autoconfigure/pom.xml:170-181`). Task 21 concerns
 - [x] SPI defaults approved by James 2026-12-13: `canOpen` true and `checkAvailable` no-op stay; `describe` defaults to empty (Task 30).
 - [ ] Scorecard process alerts CodeReview, Maintained and BranchProtection are still open. Task 23 ledger
-- [ ] Building now needs Docker (Testcontainers). Add a contributor opt-out property, or keep it required? Task 25 concerns
+- [x] Docker (Testcontainers) stays required for builds: James, 2026-12-13.
 - [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams, in 0.2.0. The approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
 - [ ] Roadmap: a PKCS#11 HSM backend. Conversation
