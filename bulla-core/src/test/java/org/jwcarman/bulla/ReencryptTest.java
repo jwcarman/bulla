@@ -28,12 +28,19 @@ import static org.jwcarman.bulla.EngineFixtures.withState;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.ScriptedKeyWrapper.Outcome;
 import org.jwcarman.bulla.Staleness.Fix;
+import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -107,6 +114,29 @@ class ReencryptTest {
       assertThat(bulla.open(fresh, CTX).staleness()).isEqualTo(CURRENT);
     }
 
+    static Stream<Arguments> sealFailures() {
+      return Stream.of(
+          Arguments.of(Outcome.UNAVAILABLE, KeyServiceUnavailableException.class),
+          Arguments.of(Outcome.UNUSABLE, KeyUnusableException.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sealFailures")
+    void a_key_service_failure_while_wrapping_surfaces_unchanged(
+        Outcome outcome, Class<? extends Throwable> expected) {
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var backend = new ScriptedKeyWrapper().failOnSeal(outcome);
+      var bulla =
+          builder()
+              .key(A)
+              .key(ScriptedKeyWrapper.key("s"))
+              .sealKeys("s")
+              .keyWrapper(backend)
+              .build();
+
+      assertThatThrownBy(() -> bulla.reencrypt(envelope, CTX)).isExactlyInstanceOf(expected);
+    }
+
     @Test
     void a_tampered_body_fails_generically() {
       var bulla = builder().key(A).build();
@@ -151,6 +181,21 @@ class ReencryptTest {
     }
 
     @Test
+    void foreign_slots_are_only_reported_after_the_header_authenticates() {
+      byte[] tampered = Envelopes.flip(envelope, 10);
+
+      assertGeneric(() -> bulla.reencrypt(envelope, OTHER_CTX));
+      assertGeneric(() -> bulla.reencrypt(tampered, CTX));
+    }
+
+    @Test
+    void a_sorted_option_set_works() {
+      byte[] fresh = bulla.reencrypt(envelope, CTX, new TreeSet<>(Set.of(Slots.DROP_FOREIGN)));
+
+      assertThat(header(fresh).slots()).extracting(Slot::kid).containsExactly("a-kid");
+    }
+
+    @Test
     void drop_foreign_lets_it_through() {
       byte[] fresh = bulla.reencrypt(envelope, CTX, Set.of(Slots.DROP_FOREIGN));
 
@@ -190,6 +235,26 @@ class ReencryptTest {
       var bulla = builder().key(A).signer(OTHER).sealSigner("other").build();
 
       assertGeneric(() -> bulla.reencrypt(signed, CTX));
+    }
+
+    @Test
+    void a_stale_cipher_on_a_service_without_a_seal_signer_reports_reencrypt_that_is_refused() {
+      byte[] oldCipher =
+          builder()
+              .key(A)
+              .signer(writer())
+              .sealSigner("writer")
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
+              .build()
+              .seal(PLAINTEXT, CTX);
+      var bulla = builder().key(A).signer(writer()).build();
+
+      assertThat(bulla.open(oldCipher, CTX).staleness())
+          .isEqualTo(new Staleness(true, Fix.REENCRYPT, Set.of(Reason.CIPHER)));
+      assertThatThrownBy(() -> bulla.reencrypt(oldCipher, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("a signed envelope cannot be reencrypted without a seal signer")
+          .hasNoCause();
     }
 
     @Test

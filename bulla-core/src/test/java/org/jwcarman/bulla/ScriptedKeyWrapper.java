@@ -60,7 +60,7 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   private final AtomicInteger newKwkCalls = new AtomicInteger();
   private volatile Optional<String> sealVersion = Optional.empty();
   private volatile Optional<String> recoverVersion = Optional.empty();
-  private volatile boolean unavailableOnSeal;
+  private volatile Outcome sealOutcome = Outcome.RECOVER;
 
   /** A configured key named {@code name} with kid {@code name-kid}. */
   public static KeyConfig key(String name) {
@@ -89,7 +89,12 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
 
   /** Makes every {@link #newKwk} call fail as unavailable. */
   public ScriptedKeyWrapper unavailableOnSeal() {
-    unavailableOnSeal = true;
+    return failOnSeal(Outcome.UNAVAILABLE);
+  }
+
+  /** Makes every {@link #newKwk} call fail as {@code UNAVAILABLE} or {@code UNUSABLE}. */
+  public ScriptedKeyWrapper failOnSeal(Outcome outcome) {
+    sealOutcome = outcome;
     return this;
   }
 
@@ -111,8 +116,11 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   @Override
   public NewKwk newKwk(KeyRef key, BindHash bind) {
     newKwkCalls.incrementAndGet();
-    if (unavailableOnSeal) {
+    if (sealOutcome == Outcome.UNAVAILABLE) {
       throw new KeyServiceUnavailableException(key.name(), new IllegalStateException("x"));
+    }
+    if (sealOutcome == Outcome.UNUSABLE) {
+      throw new KeyUnusableException(key.name(), new IllegalStateException("x"));
     }
     return new NewKwk(kwkFor(key), Fields.of(Map.of(FIELD, FIELD_VALUE)), sealVersion);
   }

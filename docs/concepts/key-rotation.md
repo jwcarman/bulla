@@ -64,7 +64,10 @@ open, never header values, so editing a stored header cannot hide stale data.
 The staleness report names one fix, the one for the most serious reason, but its reasons
 may need more than one operation. A rewrap keeps the old signature, for example, so an
 envelope stale for both its slots and its signer reports a rewrap and still needs a resign
-afterwards. A reencrypt fixes every reason. Open the result again to see what is left.
+afterwards. A reencrypt fixes every reason, but a signed envelope must be re-signed, so on
+a service with no `seal.signer` reencrypt refuses it rather than drop the signature:
+configure a `seal.signer`, or the envelope can't be reencrypted. Open the result again to
+see what is left.
 
 **Coming with v1:** the exact shape of the stale report on the opened result.
 

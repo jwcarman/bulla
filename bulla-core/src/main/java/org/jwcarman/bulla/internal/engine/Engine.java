@@ -362,7 +362,8 @@ public final class Engine {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-    byte[] header = rewrapped(parsed, ctx, options, unwrapped -> verifyFrames(unwrapped, frames));
+    byte[] header =
+        rewrapped(parsed, ctx, Choices.of(options), unwrapped -> verifyFrames(unwrapped, frames));
     return Containers.attached(header, frames);
   }
 
@@ -395,7 +396,8 @@ public final class Engine {
     Parsed parsed = Containers.parse(header);
     require(parsed, Form.DETACHED_HEADER);
     return Containers.detachedHeader(
-        rewrapped(parsed, ctx, options, unwrapped -> verifyBody(parsed, body, unwrapped)));
+        rewrapped(
+            parsed, ctx, Choices.of(options), unwrapped -> verifyBody(parsed, body, unwrapped)));
   }
 
   /**
@@ -446,6 +448,7 @@ public final class Engine {
    *     a signed envelope has no seal signer to re-sign it
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
+    boolean dropForeign = options.stream().anyMatch(Slots.DROP_FOREIGN::equals);
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
@@ -453,7 +456,7 @@ public final class Engine {
     byte[] plaintext;
     try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
       Header header = unwrapped.header();
-      if (!options.contains(Slots.DROP_FOREIGN) && !foreignSlots(header).isEmpty()) {
+      if (!dropForeign && !foreignSlots(header).isEmpty()) {
         throw new IllegalStateException(
             "the envelope has slots for keys not configured here, which a new data key would lose;"
                 + " pass Slots.DROP_FOREIGN to drop them");
@@ -476,17 +479,14 @@ public final class Engine {
    * sealing keys, then the kept foreign slots, the signature section unchanged, a new MAC.
    */
   private byte[] rewrapped(
-      Parsed parsed,
-      Context ctx,
-      Set<? extends RewrapOption> options,
-      Consumer<Unwrapped> bodyCheck) {
+      Parsed parsed, Context ctx, Choices choices, Consumer<Unwrapped> bodyCheck) {
     byte[] ctxBytes = ctx.encoded();
     try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      if (options.contains(Verify.BODY)) {
+      if (choices.verifyBody()) {
         bodyCheck.accept(unwrapped);
       }
       Header header = unwrapped.header();
-      List<Slot> kept = options.contains(Slots.DROP_FOREIGN) ? List.of() : foreignSlots(header);
+      List<Slot> kept = choices.dropForeign() ? List.of() : foreignSlots(header);
       requireSignedOnto(header.signature(), "rewrapped");
       int slotCount = policy.sealKeys().size() + kept.size();
       if (slotCount > MAX_SLOTS) {
@@ -602,6 +602,19 @@ public final class Engine {
     @Override
     public void close() {
       // The caller owns the stream.
+    }
+  }
+
+  /**
+   * The rewrap options, read once: a snapshot of a set the caller might change, and safe for any
+   * set, including a sorted one whose {@code contains} would fail on an option of the other type.
+   */
+  private record Choices(boolean dropForeign, boolean verifyBody) {
+
+    static Choices of(Set<? extends RewrapOption> options) {
+      return new Choices(
+          options.stream().anyMatch(Slots.DROP_FOREIGN::equals),
+          options.stream().anyMatch(Verify.BODY::equals));
     }
   }
 

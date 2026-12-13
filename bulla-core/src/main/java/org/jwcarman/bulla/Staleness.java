@@ -27,7 +27,10 @@ import java.util.Set;
  * <p>{@link #fix()} is a single operation, the one for the most serious reason. The {@link
  * #reasons()} may need more than one: a rewrap keeps the old signature, for example, so an envelope
  * that is stale for both {@link Reason#SLOT_SET} and {@link Reason#SIGNER} reports {@link
- * Fix#REWRAP} and still needs a resign afterwards. Open the result again to see what is left.
+ * Fix#REWRAP} and still needs a resign afterwards. Open the result again to see what is left. A
+ * signed envelope reported {@link Fix#REENCRYPT} on a service with no seal signer cannot be
+ * re-encrypted there: reencrypt refuses rather than drop the signature, so configure a seal signer
+ * first.
  *
  * @param stale whether anything about the envelope differs from current policy
  * @param fix the cheapest operation that addresses the most serious reason; {@link Fix#NONE} when
@@ -43,7 +46,11 @@ public record Staleness(boolean stale, Fix fix, Set<Reason> reasons) {
     NONE,
     /** Rewrap onto the current sealing keys; the data layer is untouched. */
     REWRAP,
-    /** Re-encrypt under a new data key and the current cipher; fixes every reason. */
+    /**
+     * Re-encrypt under a new data key and the current cipher; fixes every reason. A signed envelope
+     * must be re-signed, so on a service with no seal signer reencrypt refuses it: configure a seal
+     * signer, or the envelope cannot be re-encrypted.
+     */
     REENCRYPT,
     /** Re-sign with the current signer. */
     RESIGN

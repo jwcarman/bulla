@@ -38,6 +38,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -47,7 +48,9 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.ScriptedKeyWrapper.Outcome;
 import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -155,6 +158,20 @@ class RewrapTest {
     }
   }
 
+  /** Eight LOCAL keys k0..k7, all sealing keys. */
+  private static List<KeyConfig> eightKeys() {
+    return IntStream.range(0, 8).mapToObj(i -> ConfigFixtures.local("k" + i)).toList();
+  }
+
+  private static byte[] sealedUnderEight(List<KeyConfig> eight) {
+    var sealer = builder();
+    eight.forEach(sealer::key);
+    return sealer
+        .sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7")
+        .build()
+        .seal(PLAINTEXT, CTX);
+  }
+
   @Nested
   class Moving_keys {
 
@@ -242,6 +259,23 @@ class RewrapTest {
       assertThat(bulla.open(rewrapped, CTX).staleness()).isEqualTo(CURRENT);
     }
 
+    static Stream<Arguments> sealFailures() {
+      return Stream.of(
+          Arguments.of(Outcome.UNAVAILABLE, KeyServiceUnavailableException.class),
+          Arguments.of(Outcome.UNUSABLE, KeyUnusableException.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sealFailures")
+    void a_key_service_failure_while_wrapping_surfaces_unchanged(
+        Outcome outcome, Class<? extends Throwable> expected) {
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var backend = new ScriptedKeyWrapper().failOnSeal(outcome);
+      var bulla = builder().key(A).key(SCRIPTED).sealKeys("s").keyWrapper(backend).build();
+
+      assertThatThrownBy(() -> bulla.rewrap(envelope, CTX)).isExactlyInstanceOf(expected);
+    }
+
     @Test
     void the_header_mac_is_recomputed_for_the_same_context() {
       byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
@@ -286,16 +320,27 @@ class RewrapTest {
     }
 
     @Test
+    void a_sorted_option_set_works() {
+      byte[] rewrapped = bulla.rewrap(envelope, CTX, new TreeSet<>(Set.of(Slots.DROP_FOREIGN)));
+
+      assertThat(kids(rewrapped)).containsExactly("c-kid", "a-kid");
+    }
+
+    @Test
+    void too_many_slots_is_only_reported_after_the_header_authenticates() {
+      List<KeyConfig> eight = eightKeys();
+      byte[] full = sealedUnderEight(eight);
+      byte[] tampered = Envelopes.flip(full, 10);
+      var rewrapper = builder().key(eight.getFirst()).key(C).sealKeys("k0", "c").build();
+
+      assertGeneric(() -> rewrapper.rewrap(full, OTHER_CTX));
+      assertGeneric(() -> rewrapper.rewrap(tampered, CTX));
+    }
+
+    @Test
     void more_than_eight_slots_is_refused_before_any_backend_call() {
-      List<KeyConfig> eight =
-          IntStream.range(0, 8).mapToObj(i -> ConfigFixtures.local("k" + i)).toList();
-      var sealer = builder();
-      eight.forEach(sealer::key);
-      byte[] full =
-          sealer
-              .sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7")
-              .build()
-              .seal(PLAINTEXT, CTX);
+      List<KeyConfig> eight = eightKeys();
+      byte[] full = sealedUnderEight(eight);
       var backend = new ScriptedKeyWrapper();
       var rewrapper =
           builder()
@@ -341,6 +386,37 @@ class RewrapTest {
                   + " attest or migrate")
           .hasNoCause();
       assertThat(backend.newKwkCalls()).isZero();
+    }
+
+    @Test
+    void unsigned_onto_required_is_only_reported_after_the_header_authenticates() {
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] tampered = Envelopes.flip(unsigned, 10);
+      var bulla =
+          builder()
+              .key(A)
+              .key(withSignatures(SCRIPTED, SignaturePolicy.REQUIRED))
+              .sealKeys("s")
+              .keyWrapper(new ScriptedKeyWrapper())
+              .signer(writer())
+              .sealSigner("writer")
+              .build();
+
+      assertGeneric(() -> bulla.rewrap(unsigned, OTHER_CTX));
+      assertGeneric(() -> bulla.rewrap(tampered, CTX));
+    }
+
+    @Test
+    void a_verify_only_service_rewraps_a_signed_envelope_and_keeps_the_signature() {
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      var bulla = builder().key(A).key(B).sealKeys("b").signer(writer()).build();
+
+      byte[] rewrapped = bulla.rewrap(signed, CTX);
+
+      assertThat(kids(rewrapped)).containsExactly("b-kid");
+      assertDataUntouched(signed, rewrapped);
+      assertThat(bulla.open(rewrapped, CTX).writer())
+          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -406,6 +482,35 @@ class RewrapTest {
       assertThat(Envelopes.header(kept).slots())
           .extracting(Slot::kid)
           .containsExactly("b-kid", "x-kid");
+      assertThat(Envelopes.header(dropped).slots()).extracting(Slot::kid).containsExactly("b-kid");
+    }
+
+    @Test
+    void verify_body_and_drop_foreign_combine_on_a_detached_header() {
+      Detached twoSlots =
+          builder().key(A).key(X).sealKeys("a", "x").build().sealDetached(PLAINTEXT, CTX);
+      byte[] rewrapped;
+      try (var body = new OneByteInputStream(twoSlots.body())) {
+        rewrapped =
+            bulla.rewrapHeader(
+                twoSlots.header(), body, CTX, Set.of(Verify.BODY, Slots.DROP_FOREIGN));
+
+        assertThat(body.remaining()).isZero();
+      }
+
+      assertThat(Envelopes.header(rewrapped).slots())
+          .extracting(Slot::kid)
+          .containsExactly("b-kid");
+      assertThat(bulla.openDetached(rewrapped, twoSlots.body(), CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void a_sorted_slots_set_works_for_a_detached_header() {
+      byte[] twoSlots =
+          builder().key(A).key(X).sealKeys("a", "x").build().sealDetached(PLAINTEXT, CTX).header();
+
+      byte[] dropped = bulla.rewrapHeader(twoSlots, CTX, new TreeSet<>(Set.of(Slots.DROP_FOREIGN)));
+
       assertThat(Envelopes.header(dropped).slots()).extracting(Slot::kid).containsExactly("b-kid");
     }
 

@@ -138,6 +138,15 @@ class RecontextTest {
 
       assertGeneric(() -> bulla.rewrap(envelope, CTX, OTHER_CTX));
     }
+
+    @Test
+    void a_missing_seal_signer_is_only_reported_after_the_header_authenticates() {
+      var bulla = builder().key(A).signer(writer()).build();
+      byte[] tampered = Envelopes.flip(envelope, 10);
+
+      assertGeneric(() -> bulla.rewrap(envelope, OTHER_CTX, CTX));
+      assertGeneric(() -> bulla.rewrap(tampered, CTX, OTHER_CTX));
+    }
   }
 
   @Nested
