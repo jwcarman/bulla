@@ -1,9 +1,5 @@
 name: CI with Maven
 
-# Static analysis is SonarQube Cloud's automatic analysis (its GitHub integration), which
-# needs no token and no step here. Don't add a CI-based `sonar:sonar` step: SonarQube Cloud
-# refuses CI analysis while automatic analysis is on.
-
 on:
   push:
     branches: [ "main" ]
@@ -20,9 +16,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job request a GitHub OIDC token for secretless SonarQube Cloud analysis
     steps:
     - name: Checkout Code
       uses: actions/checkout@v7
+      with:
+        fetch-depth: 0 # full history, so SonarQube Cloud can attribute new code
 
     - name: Set up JDK 25
       uses: actions/setup-java@v6
@@ -33,3 +34,14 @@ jobs:
 
     - name: Build with Maven
       run: mvn -Pci -B verify
+
+    # Fork PRs get no id-token permission, so they skip the analysis instead of failing the build.
+    - name: SonarQube Cloud auth
+      id: auth
+      if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
+
+    # The auth step exports a short-lived, project-scoped SONAR_TOKEN; the Maven scanner reads it.
+    - name: Analyze with SonarQube Cloud
+      if: steps.auth.outcome == 'success'
+      run: mvn -Pci -B sonar:sonar
