@@ -372,7 +372,7 @@ class DocsExamplesTest {
       assertThat(failure)
           .rootCause()
           .isInstanceOf(BullaConfigurationException.class)
-          .hasMessage("allow-ciphers: cipher AES-256-GCM-SIV is unknown");
+          .hasMessage("allow.ciphers: cipher AES-256-GCM-SIV is unknown");
     }
   }
 

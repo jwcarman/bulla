@@ -613,7 +613,7 @@ class BullaBuilderTest {
     void two_active_keys_without_seal_keys_refused() {
       var builder = Bulla.builder().key(local("a")).key(local("b"));
 
-      assertRefused(builder, "seal-keys", "exactly one key is ACTIVE");
+      assertRefused(builder, "seal.keys", "exactly one key is ACTIVE");
     }
 
     @Test
@@ -644,7 +644,7 @@ class BullaBuilderTest {
 
       assertThatThrownBy(() -> builder.sealKeys("a", null))
           .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("seal-keys must not contain null");
+          .hasMessage("seal.keys must not contain null");
     }
 
     @Test
@@ -670,28 +670,28 @@ class BullaBuilderTest {
       }
       builder.sealKeys(names.toArray(String[]::new));
 
-      assertRefused(builder, "seal-keys", "more than 8");
+      assertRefused(builder, "seal.keys", "more than 8");
     }
 
     @Test
     void an_unknown_seal_key_is_refused() {
       var builder = Bulla.builder().key(local("a")).sealKeys("ghost");
 
-      assertRefused(builder, "seal-keys", "key 'ghost'", "not a configured key");
+      assertRefused(builder, "seal.keys", "key 'ghost'", "not a configured key");
     }
 
     @Test
     void a_seal_key_listed_twice_is_refused() {
       var builder = Bulla.builder().key(local("a")).sealKeys("a", "a");
 
-      assertRefused(builder, "seal-keys", "key 'a'", "listed twice");
+      assertRefused(builder, "seal.keys", "key 'a'", "listed twice");
     }
 
     @Test
     void decrypt_only_key_cannot_be_sealing_key() {
       var builder = Bulla.builder().key(local("a")).key(decryptOnly("old")).sealKeys("a", "old");
 
-      assertRefused(builder, "seal-keys", "key 'old'", "DECRYPT_ONLY");
+      assertRefused(builder, "seal.keys", "key 'old'", "DECRYPT_ONLY");
     }
 
     @Test
@@ -699,21 +699,21 @@ class BullaBuilderTest {
       var builder =
           Bulla.builder().key(local("a")).key(local("b")).sealKeys("a").forbidKid("a-kid");
 
-      assertRefused(builder, "seal-keys", "key 'a'", "forbidden");
+      assertRefused(builder, "seal.keys", "key 'a'", "forbidden");
     }
 
     @Test
     void the_only_active_key_being_forbidden_is_refused() {
       var builder = Bulla.builder().key(local("a")).forbidKid("a-kid");
 
-      assertRefused(builder, "seal-keys", "key 'a'", "forbidden");
+      assertRefused(builder, "seal.keys", "key 'a'", "forbidden");
     }
 
     @Test
     void a_seal_key_with_a_forbidden_alg_is_refused() {
       var builder = Bulla.builder().key(local("a")).forbidAlg(ConfigFixtures.LOCAL_ALG);
 
-      assertRefused(builder, "seal-keys", "key 'a'", "forbidden");
+      assertRefused(builder, "seal.keys", "key 'a'", "forbidden");
     }
 
     @Test
@@ -736,7 +736,7 @@ class BullaBuilderTest {
     void the_seal_cipher_may_not_be_forbidden() {
       var builder = Bulla.builder().key(local("a")).forbidCipher(Ciphers.AES_256_GCM);
 
-      assertRefused(builder, "seal-cipher", "forbidden");
+      assertRefused(builder, "seal.cipher", "forbidden");
     }
 
     @Test
@@ -759,7 +759,7 @@ class BullaBuilderTest {
     void frame_sizes_out_of_range_refused(int size) {
       var builder = Bulla.builder().key(local("a")).frameSize(size);
 
-      assertRefused(builder, "frame-size", "4096", "4194304");
+      assertRefused(builder, "seal.frame-size", "4096", "4194304");
     }
   }
 
@@ -770,14 +770,14 @@ class BullaBuilderTest {
     void required_seal_key_without_signer_refused() {
       var builder = Bulla.builder().key(required("a"));
 
-      assertRefused(builder, "seal-signer", "key 'a'", "requires signatures");
+      assertRefused(builder, "seal.signer", "key 'a'", "requires signatures");
     }
 
     @Test
     void mlkem_defaults_to_required() {
       var builder = Bulla.builder().key(kemKey(Optional.empty()));
 
-      assertRefused(builder, "seal-signer", "key 'kem'", "requires signatures");
+      assertRefused(builder, "seal.signer", "key 'kem'", "requires signatures");
     }
 
     @Test
@@ -802,7 +802,7 @@ class BullaBuilderTest {
               .keyWrapper(StubKeyWrapper.publicKey(ADD_ON_KEM))
               .key(key("frodo", ADD_ON_KEM, "frodo-kid", KeyState.ACTIVE, Optional.empty()));
 
-      assertRefused(builder, "seal-signer", "key 'frodo'", "requires signatures");
+      assertRefused(builder, "seal.signer", "key 'frodo'", "requires signatures");
     }
 
     @Test
@@ -840,7 +840,7 @@ class BullaBuilderTest {
     void an_unknown_seal_signer_is_refused() {
       var builder = Bulla.builder().key(local("a")).sealSigner("ghost");
 
-      assertRefused(builder, "seal-signer", "'ghost'", "not a configured signer");
+      assertRefused(builder, "seal.signer", "'ghost'", "not a configured signer");
     }
 
     @Test
@@ -852,7 +852,7 @@ class BullaBuilderTest {
               .signer(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65))
               .sealSigner("reader");
 
-      assertRefused(builder, "seal-signer", "'reader'", "no private-key");
+      assertRefused(builder, "seal.signer", "'reader'", "no private-key");
     }
 
     @Test
@@ -865,7 +865,7 @@ class BullaBuilderTest {
               .sealSigner("api")
               .forbidSid("api-sid");
 
-      assertRefused(builder, "seal-signer", "'api'", "forbidden");
+      assertRefused(builder, "seal.signer", "'api'", "forbidden");
     }
 
     @Test
@@ -878,7 +878,7 @@ class BullaBuilderTest {
               .sealSigner("api")
               .forbidAlg("ML-DSA-65");
 
-      assertRefused(builder, "seal-signer", "'api'", "forbidden");
+      assertRefused(builder, "seal.signer", "'api'", "forbidden");
     }
 
     @Test

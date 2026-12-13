@@ -161,18 +161,18 @@ class AddOnCipherTest {
       var builder =
           builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).sealCipher(TOY).forbidCipher(TOY);
 
-      assertRefused(builder, "seal-cipher TOY-AEAD is forbidden");
+      assertRefused(builder, "seal.cipher TOY-AEAD is forbidden");
     }
 
     @Test
     void allowing_an_unknown_cipher_fails_at_startup() {
       assertRefused(
-          builder().key(LOCAL).allowCipher("NOPE"), "allow-ciphers: cipher NOPE is unknown");
+          builder().key(LOCAL).allowCipher("NOPE"), "allow.ciphers: cipher NOPE is unknown");
     }
 
     @Test
     void sealing_with_an_unknown_cipher_fails_at_startup() {
-      assertRefused(builder().key(LOCAL).sealCipher("NOPE"), "seal-cipher: cipher NOPE is unknown");
+      assertRefused(builder().key(LOCAL).sealCipher("NOPE"), "seal.cipher: cipher NOPE is unknown");
     }
 
     @Test

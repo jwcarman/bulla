@@ -149,7 +149,7 @@ public final class BullaBuilder {
    */
   public BullaBuilder sealKeys(String... names) {
     for (String name : names) {
-      Objects.requireNonNull(name, "seal-keys must not contain null");
+      Objects.requireNonNull(name, "seal.keys must not contain null");
     }
     sealKeys.clear();
     sealKeys.addAll(Arrays.asList(names));
@@ -616,15 +616,15 @@ public final class BullaBuilder {
 
   private void checkSealing() {
     if (forbidCiphers.contains(sealCipher)) {
-      throw new BullaConfigurationException("seal-cipher " + sealCipher + " is forbidden");
+      throw new BullaConfigurationException("seal.cipher " + sealCipher + " is forbidden");
     }
     if (frameSize < MIN_FRAME_SIZE || frameSize > MAX_FRAME_SIZE) {
       throw new BullaConfigurationException(
-          "frame-size must be from " + MIN_FRAME_SIZE + " to " + MAX_FRAME_SIZE);
+          "seal.frame-size must be from " + MIN_FRAME_SIZE + " to " + MAX_FRAME_SIZE);
     }
   }
 
-  // Built-ins are enabled by default; an add-on only through allow-ciphers or seal-cipher. A
+  // Built-ins are enabled by default; an add-on only through allow.ciphers or seal.cipher. A
   // forbidden cipher stays in the list for the policy to drop, and is not self-tested.
   private Map<String, CheckedCipher> enabledCiphers(Algorithms algorithms) {
     var enabled = new LinkedHashMap<String, CheckedCipher>();
@@ -632,9 +632,9 @@ public final class BullaBuilder {
       enabled.put(id, algorithms.cipher(id).orElseThrow());
     }
     for (String id : allowCiphers) {
-      enabled.put(id, known(algorithms, id, "allow-ciphers"));
+      enabled.put(id, known(algorithms, id, "allow.ciphers"));
     }
-    enabled.put(sealCipher, known(algorithms, sealCipher, "seal-cipher"));
+    enabled.put(sealCipher, known(algorithms, sealCipher, "seal.cipher"));
     enabled.values().stream()
         .filter(cipher -> !algorithms.builtinCipher(cipher.id()))
         .filter(cipher -> !forbidCiphers.contains(cipher.id()))
@@ -652,7 +652,7 @@ public final class BullaBuilder {
   private List<KeyConfig> resolveSealKeys(Forbidden forbidden) {
     var names = sealKeys.isEmpty() ? onlyActiveKey() : List.copyOf(sealKeys);
     if (names.size() > MAX_SEAL_KEYS) {
-      throw new BullaConfigurationException("seal-keys lists more than " + MAX_SEAL_KEYS + " keys");
+      throw new BullaConfigurationException("seal.keys lists more than " + MAX_SEAL_KEYS + " keys");
     }
     var selected = new ArrayList<KeyConfig>();
     for (String name : names) {
@@ -680,13 +680,13 @@ public final class BullaBuilder {
     }
     if (active.size() > 1) {
       throw new BullaConfigurationException(
-          "seal-keys must be set unless exactly one key is ACTIVE");
+          "seal.keys must be set unless exactly one key is ACTIVE");
     }
     return List.of(active.getFirst().name());
   }
 
   private static BullaConfigurationException sealKeyError(String name, String problem) {
-    return new BullaConfigurationException("seal-keys: key '" + name + "' " + problem);
+    return new BullaConfigurationException("seal.keys: key '" + name + "' " + problem);
   }
 
   private Optional<TrustedSigner> resolveSealSigner(
@@ -703,7 +703,7 @@ public final class BullaBuilder {
               .findFirst();
       if (needsSigner.isPresent()) {
         throw new BullaConfigurationException(
-            "seal-signer must be set because key '"
+            "seal.signer must be set because key '"
                 + needsSigner.get().name()
                 + "' requires signatures");
       }
@@ -715,14 +715,14 @@ public final class BullaBuilder {
             .findFirst()
             .orElseThrow(() ->
                 new BullaConfigurationException(
-                    "seal-signer: '" + sealSigner + "' is not a configured signer"));
+                    "seal.signer: '" + sealSigner + "' is not a configured signer"));
     if (signer.signer().isEmpty()) {
       throw new BullaConfigurationException(
-          "seal-signer: signer '" + sealSigner + "' has no private-key");
+          "seal.signer: signer '" + sealSigner + "' has no private-key");
     }
     if (forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg())) {
       throw new BullaConfigurationException(
-          "seal-signer: signer '" + sealSigner + "' is forbidden");
+          "seal.signer: signer '" + sealSigner + "' is forbidden");
     }
     return Optional.of(signer);
   }

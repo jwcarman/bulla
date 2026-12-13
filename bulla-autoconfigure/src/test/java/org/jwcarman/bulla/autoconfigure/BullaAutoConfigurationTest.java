@@ -185,23 +185,23 @@ class BullaAutoConfigurationTest {
           Arguments.of(localKey("bulla.keys.main.state=decrypt-only"), "ACTIVE key"),
           Arguments.of(
               localKey("bulla.keys.main.signatures=required"),
-              "seal-signer must be set because key 'main' requires signatures"),
+              "seal.signer must be set because key 'main' requires signatures"),
           Arguments.of(
               localKey("bulla.keys.main.equivalents=other"),
               "equivalents are not allowed for alg LOCAL-HKDF-SHA256"),
           Arguments.of(
               localKey("bulla.keys.main.extra.secret=" + SECRET),
               "key 'main': setting secret is set both directly and under extra"),
-          Arguments.of(localKey("bulla.seal.cipher=Nope-1"), "seal-cipher: cipher Nope-1"),
-          Arguments.of(localKey("bulla.seal.frame-size=10"), "frame-size must be from"),
-          Arguments.of(localKey("bulla.seal.keys=nope"), "seal-keys: key 'nope'"),
-          Arguments.of(localKey("bulla.allow.ciphers=Nope-2"), "allow-ciphers: cipher Nope-2"),
+          Arguments.of(localKey("bulla.seal.cipher=Nope-1"), "seal.cipher: cipher Nope-1"),
+          Arguments.of(localKey("bulla.seal.frame-size=10"), "seal.frame-size must be from"),
+          Arguments.of(localKey("bulla.seal.keys=nope"), "seal.keys: key 'nope'"),
+          Arguments.of(localKey("bulla.allow.ciphers=Nope-2"), "allow.ciphers: cipher Nope-2"),
           Arguments.of(
-              localKey("bulla.forbid.ciphers=AES-256-GCM"), "seal-cipher AES-256-GCM is forbidden"),
+              localKey("bulla.forbid.ciphers=AES-256-GCM"), "seal.cipher AES-256-GCM is forbidden"),
           Arguments.of(
-              localKey("bulla.forbid.keys=main-2026"), "seal-keys: key 'main' is forbidden"),
+              localKey("bulla.forbid.keys=main-2026"), "seal.keys: key 'main' is forbidden"),
           Arguments.of(
-              localKey("bulla.forbid.algs=" + LOCAL), "seal-keys: key 'main' is forbidden"),
+              localKey("bulla.forbid.algs=" + LOCAL), "seal.keys: key 'main' is forbidden"),
           Arguments.of(
               localKey("bulla.forbid.algs=ChaCha20-Poly1305"),
               "forbid.algs: ChaCha20-Poly1305 is a data cipher id"),
@@ -214,7 +214,7 @@ class BullaAutoConfigurationTest {
               "deployment is longer than"),
           Arguments.of(
               localKey(concat(signer, "bulla.deployment=prod", "bulla.seal.signer=nope")),
-              "seal-signer: 'nope' is not a configured signer"),
+              "seal.signer: 'nope' is not a configured signer"),
           Arguments.of(
               localKey(
                   concat(
@@ -222,7 +222,7 @@ class BullaAutoConfigurationTest {
                       "bulla.deployment=prod",
                       "bulla.seal.signer=api",
                       "bulla.forbid.signers=api-2026")),
-              "seal-signer: signer 'api' is forbidden"),
+              "seal.signer: signer 'api' is forbidden"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
