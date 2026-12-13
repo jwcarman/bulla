@@ -3,6 +3,7 @@
 name = tamper-signature-stripped
 description = The signature section removed (present = 0) under an optional key.
 expect = fail
+fails-at = header-mac
 reproduce = false
 deployment = test
 enc = AES-256-GCM

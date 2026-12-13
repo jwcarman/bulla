@@ -92,9 +92,14 @@ class VectorTest {
     @MethodSource("openVectors")
     void open_to_their_plaintext_and_writer(VectorFile vector) {
       Writer writer =
-          vector.has("seal.signer")
-              ? new Writer.Signed(vector.get("signer.1.sid"), vector.get("signer.1.alg"))
-              : new Writer.Unsigned();
+          vector
+              .optional("seal.signer")
+              .flatMap(name ->
+                  Vectors.signers(vector).stream()
+                      .filter(signer -> signer.name().equals(name))
+                      .findFirst())
+              .<Writer>map(signer -> new Writer.Signed(signer.sid(), signer.alg()))
+              .orElseGet(Writer.Unsigned::new);
 
       Opened opened = Vectors.open(vector);
 

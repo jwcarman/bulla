@@ -18,6 +18,10 @@ package org.jwcarman.bulla;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -29,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -65,17 +70,30 @@ class TamperTest {
   @Nested
   class Every_header_byte {
 
-    @Test
-    void changing_any_byte_before_the_body_of_a_signed_two_slot_envelope_fails_generically() {
-      VectorFile twoSlot = openVector("two-slot-local-mlkem768");
+    /** The committed two-slot vector, exactly as published. */
+    private static VectorFile committedTwoSlot() {
+      try (InputStream in =
+          TamperTest.class.getResourceAsStream("/vectors/two-slot-local-mlkem768.vec")) {
+        return VectorFile.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    @ParameterizedTest(name = "xor 0x{0}")
+    @ValueSource(strings = {"ff", "01"})
+    void changing_any_byte_before_the_body_of_the_committed_two_slot_vector_fails_generically(
+        String mask) {
+      VectorFile twoSlot = committedTwoSlot();
       Bulla bulla = Vectors.opener(twoSlot);
       Context ctx = Vectors.context(twoSlot);
-      byte[] envelope = bulla.seal(twoSlot.hex("plaintext"), ctx);
+      byte[] envelope = twoSlot.hex("envelope");
       int bodyOffset = Containers.parse(envelope).bodyOffset();
+      byte xor = (byte) Integer.parseInt(mask, 16);
 
       for (int i = 0; i < bodyOffset; i++) {
         byte[] tampered = envelope.clone();
-        tampered[i] ^= (byte) 0xff;
+        tampered[i] ^= xor;
         assertGenericFailure(bulla, tampered, ctx);
       }
       assertThat(bulla.open(envelope, ctx).bytes()).isEqualTo(twoSlot.hex("plaintext"));
@@ -83,9 +101,7 @@ class TamperTest {
 
     @Test
     void the_envelope_it_tampers_with_is_signed_and_has_two_slots() {
-      VectorFile twoSlot = openVector("two-slot-local-mlkem768");
-      Header header =
-          Envelopes.header(Vectors.opener(twoSlot).seal(new byte[0], Vectors.context(twoSlot)));
+      Header header = Envelopes.header(committedTwoSlot().hex("envelope"));
 
       assertThat(header.slots()).hasSize(2);
       assertThat(header.signature()).isInstanceOf(SignatureSection.Present.class);
@@ -131,7 +147,8 @@ class TamperTest {
               "tamper-wrong-context",
               "tamper-detached-splice",
               "tamper-detached-body-data-version",
-              "tamper-text-form-non-canonical",
+              "tamper-text-form-padding",
+              "tamper-text-form-trailing-bits",
               "tamper-unconfigured-kid",
               "tamper-forbidden-key",
               "tamper-forbidden-alg",
@@ -148,11 +165,11 @@ class TamperTest {
               "tamper-slot-added",
               "tamper-slot-removed",
               "tamper-slot-reordered",
-              "tamper-slot-duplicated",
               "tamper-slot-count-zero",
-              "tamper-slot-count-nine",
               "tamper-garbage-slot-configured-key",
               "tamper-slot-from-other-envelope",
+              "tamper-slot-duplicated",
+              "tamper-slot-count-nine",
               "tamper-commitment-two-headers-one-body",
               "tamper-local-salt-33-bytes",
               "tamper-fields-unsorted",
@@ -178,6 +195,21 @@ class TamperTest {
           new Tampers.Forger(unsigned)
               .forge(envelope, h.data(), h.slots().getFirst().fields(), Envelopes.body(envelope));
 
+      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).bytes())
+          .isEqualTo(unsigned.hex("plaintext"));
+    }
+
+    @Test
+    void eight_forged_slots_with_distinct_kids_open() {
+      VectorFile unsigned = openVector("aes256gcm-local-unsigned-attached");
+      byte[] envelope = unsigned.hex("envelope");
+      Header h = Envelopes.header(envelope);
+      var forger = new Tampers.Forger(unsigned);
+      var drafts = Tampers.slotDrafts(forger, h.slots().getFirst().fields(), 8);
+
+      byte[] forged = forger.forgeSlots(envelope, h.data(), drafts, Envelopes.body(envelope));
+
+      assertThat(Envelopes.header(forged).slots()).hasSize(8);
       assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).bytes())
           .isEqualTo(unsigned.hex("plaintext"));
     }

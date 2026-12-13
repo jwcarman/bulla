@@ -3,6 +3,7 @@
 name = tamper-slot-added
 description = A slot for an unconfigured key appended; the header MAC fails.
 expect = fail
+fails-at = header-mac
 reproduce = false
 deployment = test
 enc = AES-256-GCM

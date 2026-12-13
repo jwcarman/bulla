@@ -3,6 +3,7 @@
 name = tamper-local-salt-33-bytes
 description = The LOCAL salt extended to 33 bytes (salt || 00, which HKDF maps to the same KWK), with a valid slot and header MAC.
 expect = fail
+fails-at = fields
 reproduce = false
 deployment = test
 enc = AES-256-GCM

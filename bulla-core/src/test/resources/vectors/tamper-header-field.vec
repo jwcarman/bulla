@@ -3,6 +3,7 @@
 name = tamper-header-field
 description = One bit of the second slot's kemct field flipped; the header MAC fails.
 expect = fail
+fails-at = header-mac
 reproduce = false
 deployment = test
 enc = AES-256-GCM

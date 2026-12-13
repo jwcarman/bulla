@@ -3,6 +3,7 @@
 name = tamper-frame-duplicate
 description = Frame 0 duplicated.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

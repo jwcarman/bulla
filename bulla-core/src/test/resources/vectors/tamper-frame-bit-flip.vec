@@ -3,6 +3,7 @@
 name = tamper-frame-bit-flip
 description = One bit of frame 1's ciphertext flipped.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

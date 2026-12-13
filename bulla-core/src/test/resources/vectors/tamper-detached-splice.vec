@@ -3,6 +3,7 @@
 name = tamper-detached-splice
 description = A detached header with the body of another envelope under the same key.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

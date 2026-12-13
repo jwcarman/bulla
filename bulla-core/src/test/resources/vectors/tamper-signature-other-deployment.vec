@@ -3,6 +3,7 @@
 name = tamper-signature-other-deployment
 description = Sealed and signed in deployment 'other', opened in deployment 'test'; the header MAC verifies but the signature does not.
 expect = fail
+fails-at = signature
 reproduce = false
 deployment = test
 enc = AES-256-GCM

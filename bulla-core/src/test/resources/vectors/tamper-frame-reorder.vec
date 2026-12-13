@@ -3,6 +3,7 @@
 name = tamper-frame-reorder
 description = Frames 0 and 1 swapped.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

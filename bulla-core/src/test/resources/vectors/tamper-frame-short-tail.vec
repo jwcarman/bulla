@@ -3,6 +3,7 @@
 name = tamper-frame-short-tail
 description = The final frame cut to 10 bytes, shorter than a tag.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

@@ -3,6 +3,7 @@
 name = tamper-fields-duplicate
 description = The salt field twice, with a valid slot and header MAC.
 expect = fail
+fails-at = parse
 reproduce = false
 deployment = test
 enc = AES-256-GCM

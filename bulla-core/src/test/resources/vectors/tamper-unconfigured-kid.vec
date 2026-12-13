@@ -3,6 +3,7 @@
 name = tamper-unconfigured-kid
 description = The configured key has another kid; no slot names a configured key.
 expect = fail
+fails-at = policy
 reproduce = false
 deployment = test
 enc = AES-256-GCM

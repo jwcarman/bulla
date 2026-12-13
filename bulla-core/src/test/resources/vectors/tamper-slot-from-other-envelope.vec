@@ -3,6 +3,7 @@
 name = tamper-slot-from-other-envelope
 description = A valid slot for the same key copied from another envelope; its slotId differs.
 expect = fail
+fails-at = slot-unwrap
 reproduce = false
 deployment = test
 enc = AES-256-GCM

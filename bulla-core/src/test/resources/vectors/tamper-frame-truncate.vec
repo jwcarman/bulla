@@ -3,6 +3,7 @@
 name = tamper-frame-truncate
 description = The final frame removed: the body ends after a full non-final frame.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

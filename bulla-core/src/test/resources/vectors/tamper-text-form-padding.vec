@@ -1,8 +1,9 @@
 # Bulla format test vector (headerVersion 1, dataVersion 1).
 # File format: docs/format/vectors.md. Generated; do not edit.
-name = tamper-text-form-non-canonical
-description = The text form with a non-zero trailing bit in its last character; it decodes to the same bytes but is not canonical.
+name = tamper-text-form-padding
+description = The canonical text form with a '=' padding character appended.
 expect = fail
+fails-at = container
 reproduce = false
 deployment = test
 enc = AES-256-GCM

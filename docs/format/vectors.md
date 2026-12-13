@@ -14,8 +14,8 @@ This page describes the file format precisely enough to write a reader in any la
 
 - A file is UTF-8 text; in practice every byte is printable ASCII. Lines end with `\n`.
 - A line starting with `#` is a comment. Blank lines are ignored.
-- Every other line is `key = value`: split at the **first** `=`, then strip spaces from both
-  sides of the key and of the value. A value may be empty (`plaintext =`).
+- Every other line is `key = value`: split at the **first** `=`, then strip all leading and
+  trailing whitespace from the key and from the value. A value may be empty (`plaintext =`).
 - Keys match `[a-z0-9][a-z0-9.-]*` and appear at most once per file. Field order carries no
   meaning.
 
@@ -37,6 +37,7 @@ Value types used below:
 | `name` | text | The vector's name; also the file name without `.vec`. |
 | `description` | text | What the vector exercises (informational). |
 | `expect` | `open` or `fail` | `open`: must open to `plaintext`. `fail`: must be refused. |
+| `fails-at` | text | `fail` vectors only, informational: the first check that refuses the vector in the Java implementation ([below](#fails-at)). |
 | `reproduce` | `true` or `false` | `true`: sealing with the recorded random values ([below](#reproducible-vectors)) gives exactly the stored bytes. |
 | `plaintext` | hex | For `open`, the exact plaintext. For `fail`, the plaintext of the envelope the tampering started from (informational). |
 | `context` | hex | `ctxBytes` (§6.3) to open with, exactly as encoded. A decoder can use these bytes directly; it never needs to build them. |
@@ -65,7 +66,7 @@ signatures).
 | `key.N.*` | | Configured key `N`; `N` counts from 1 with no gaps. See [Keys](#keys). |
 | `signer.N.*` | | Trusted signer `N`; `N` counts from 1. See [Signers](#signers). |
 | `seal.keys` | list | Key names (`key.N.name`) that seal, in slot order. For reproducible vectors, these are exactly the envelope's slots. |
-| `seal.signer` | text | Signer name (`signer.N.name`) that signs on seal; absent = unsigned. In an `open` vector it is present exactly when the envelope is signed, by that signer. |
+| `seal.signer` | text | Signer name (`signer.N.name`) that signs on seal; absent = unsigned. In an `open` vector it is present exactly when the envelope is signed, by that signer. In a `fail` vector it describes only the configuration, not the envelope: it may be present for an unsigned envelope and absent for a signed one. |
 | `forbid.kids` | list | Forbidden key ids (§8). |
 | `forbid.algs` | list | Forbidden key algorithm ids. |
 | `forbid.ciphers` | list | Forbidden data cipher ids. |
@@ -80,7 +81,7 @@ vector; for opening, ignore them.
 |---|---|---|
 | `key.N.name` | text | Configuration name. |
 | `key.N.alg` | text | `LOCAL-HKDF-SHA256`, `ML-KEM-768` or `ML-KEM-1024`. |
-| `key.N.kid` | text | The configured `kid`; a slot is for this key when its `alg` and `kid` equal these bytes. |
+| `key.N.kid` | text | The configured `kid`; a slot is for this key when its `alg` and `kid` equal these bytes. The built-in wrappers report no key version, so every slot they write has an empty `keyVersion` (`str8` of length 0). |
 | `key.N.state` | `active` or `decrypt-only` | Whether the key may seal (all vectors use `active`). |
 | `key.N.signatures` | `required` or `optional` | The key's signature policy (§9): an envelope opened through this key's slot must be signed when `required`. |
 | `key.N.secret` | hex | `LOCAL-HKDF-SHA256` only: the 32-byte master key. |
@@ -130,6 +131,11 @@ vector is reproducible: they are edits of sealed envelopes.
 Signature verification never needs `sig-rnd`: a reader that cannot sign deterministically can
 still open every signed vector.
 
+The Java generator reproduces these values through the JDK, and relies on the JDK drawing the
+ML-KEM encapsulation randomness `m` and the ML-DSA signing randomness `rnd` each as a single
+32-byte request to its random source. Those are the FIPS 203 and FIPS 204 values themselves, so
+another implementation that takes `m` and `rnd` as inputs is unaffected.
+
 ## The vectors
 
 ### `open`
@@ -151,8 +157,8 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 
 | Vector | Class |
 |---|---|
-| `tamper-header-frame-size` | Header byte: `frameSize` 4096 → 4097. |
-| `tamper-header-nonce-prefix` | Header byte: one bit of `noncePrefix`. |
+| `tamper-header-frame-size` | Header byte: `frameSize` 4096 → 4097 (it is in `slotId`, so the slot unwrap fails). |
+| `tamper-header-nonce-prefix` | Header byte: one bit of `noncePrefix` (in `slotId`; the slot unwrap fails). |
 | `tamper-header-kid` | Header byte: the second slot's `kid` (the first slot still unwraps). |
 | `tamper-header-field` | Header byte: one bit of the second slot's `kemct`. |
 | `tamper-header-present` | Header byte: `present` 1 → 0 (no longer parses). |
@@ -168,7 +174,8 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 | `tamper-wrong-context` | Opened with another context. |
 | `tamper-detached-splice` | Detached header with another envelope's body. |
 | `tamper-detached-body-data-version` | Detached body's `dataVersion` 1 → 2. |
-| `tamper-text-form-non-canonical` | Text form whose last character has a non-zero padding bit. |
+| `tamper-text-form-padding` | The canonical text form with `=` appended. |
+| `tamper-text-form-trailing-bits` | The text form of an envelope whose length is not a multiple of 3, with the lowest (padding) bit of its last character set: it decodes to the same bytes but is not canonical. |
 | `tamper-unconfigured-kid` | The configured key has a different `kid`. |
 | `tamper-forbidden-key` | The envelope's `kid` is forbidden. |
 | `tamper-forbidden-alg` | The envelope's key algorithm is forbidden. |
@@ -185,9 +192,9 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 | `tamper-slot-added` | A slot for an unconfigured key appended. |
 | `tamper-slot-removed` | Second slot removed. |
 | `tamper-slot-reordered` | Slots swapped. |
-| `tamper-slot-duplicated` | A slot repeated (same `alg`, `kid`). |
+| `tamper-slot-duplicated` | *Forged*: the configured key's slot twice (same `alg`, `kid`), both valid. |
 | `tamper-slot-count-zero` | `slotCount` 0. |
-| `tamper-slot-count-nine` | `slotCount` 9. |
+| `tamper-slot-count-nine` | *Forged*: `slotCount` 9, the configured key's slot plus eight more for other `kid`s, all valid. |
 | `tamper-garbage-slot-configured-key` | The configured key's slot with a garbage `ek`. |
 | `tamper-slot-from-other-envelope` | A valid slot for the same key copied from another envelope. |
 | `tamper-commitment-two-headers-one-body` | *Forged* header under another DEK over this body and its `commit`: only the commitment check refuses it. |
@@ -195,6 +202,25 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 | `tamper-fields-unsorted` | *Forged* slot fields `salt`, `aaa` (not sorted). |
 | `tamper-fields-duplicate` | *Forged* slot field `salt` twice. |
 | `tamper-fields-unknown` | *Forged* slot fields `extra`, `salt` (unknown field). |
+
+### `fails-at`
+
+Each `fail` vector names the first check that refuses it in the Java implementation. The field
+is informational: a conforming decoder must refuse the vector, but need not refuse it at the
+same stage (for example, a decoder may check limits in another order). The Java tests do not
+assert it, because the stage is not observable through the API.
+
+| Value | Stage (§6.4 open order) |
+|---|---|
+| `container` | Container or text-form decoding (§6.1): magic, versions, forms, strict text form. |
+| `parse` | The header grammar and its limits (§6.2). |
+| `policy` | Configuration: unconfigured or forbidden keys, ciphers and signers, and signature policy. |
+| `fields` | The key algorithm's exact field set and lengths (§7.3), before any backend call. |
+| `slot-unwrap` | The slot AEAD that unwraps the DEK. |
+| `header-mac` | The header MAC. |
+| `commit` | The key commitment. |
+| `signature` | Signature decryption and verification. |
+| `frames` | The frames (§6.5). |
 
 In `fail` vectors, signer private keys and `seal.*` settings are present only so the Java test
 can build a valid configuration; a decoder can ignore them.

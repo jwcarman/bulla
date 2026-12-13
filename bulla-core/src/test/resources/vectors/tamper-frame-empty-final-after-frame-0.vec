@@ -3,6 +3,7 @@
 name = tamper-frame-empty-final-after-frame-0
 description = Re-framed with valid tags as two full non-final frames and an empty final frame 2.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

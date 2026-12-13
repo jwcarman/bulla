@@ -3,6 +3,7 @@
 name = tamper-header-present
 description = The signature section's present byte changed from 1 to 0; the header no longer parses.
 expect = fail
+fails-at = parse
 reproduce = false
 deployment = test
 enc = AES-256-GCM

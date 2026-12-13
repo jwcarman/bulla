@@ -31,8 +31,10 @@ import java.util.regex.Pattern;
 final class VectorFile {
 
   private static final String HEADER =
-      "# Bulla format test vector (headerVersion 1, dataVersion 1).\n"
-          + "# File format: docs/format/vectors.md. Generated; do not edit.\n";
+      """
+      # Bulla format test vector (headerVersion 1, dataVersion 1).
+      # File format: docs/format/vectors.md. Generated; do not edit.
+      """;
   private static final Pattern KEY = Pattern.compile("[a-z0-9][a-z0-9.-]*");
   private static final Pattern HEX = Pattern.compile("(?:[0-9a-f]{2})*");
   private static final Pattern PRINTABLE = Pattern.compile("[\\x20-\\x7e]*");
@@ -78,14 +80,24 @@ final class VectorFile {
     return put(key, HEX_FORMAT.formatHex(value));
   }
 
-  /** Replaces a field's value in place, or adds it at the end. */
-  VectorFile set(String key, String value) {
-    fields.remove(key);
-    return put(key, value);
-  }
-
-  VectorFile setHex(String key, byte[] value) {
-    return set(key, HEX_FORMAT.formatHex(value));
+  /** Adds a field directly after {@code after}, which must exist. */
+  VectorFile putAfter(String after, String key, String value) {
+    if (!fields.containsKey(after)) {
+      throw new IllegalArgumentException("missing key: " + after);
+    }
+    var tail = new LinkedHashMap<String, String>();
+    boolean found = false;
+    for (var it = fields.entrySet().iterator(); it.hasNext(); ) {
+      var entry = it.next();
+      if (found) {
+        tail.put(entry.getKey(), entry.getValue());
+        it.remove();
+      }
+      found |= entry.getKey().equals(after);
+    }
+    put(key, value);
+    fields.putAll(tail);
+    return this;
   }
 
   /** Replaces a field's value keeping its position; the field must exist. */

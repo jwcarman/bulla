@@ -1,8 +1,9 @@
 # Bulla format test vector (headerVersion 1, dataVersion 1).
 # File format: docs/format/vectors.md. Generated; do not edit.
 name = tamper-header-nonce-prefix
-description = One bit of noncePrefix flipped; the header MAC fails.
+description = One bit of noncePrefix flipped; the slot unwrap fails.
 expect = fail
+fails-at = slot-unwrap
 reproduce = false
 deployment = test
 enc = AES-256-GCM

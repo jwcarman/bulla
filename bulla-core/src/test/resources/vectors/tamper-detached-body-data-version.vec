@@ -3,6 +3,7 @@
 name = tamper-detached-body-data-version
 description = The detached body's dataVersion byte changed from 1 to 2.
 expect = fail
+fails-at = container
 reproduce = false
 deployment = test
 enc = AES-256-GCM

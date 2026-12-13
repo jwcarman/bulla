@@ -3,6 +3,7 @@
 name = tamper-garbage-slot-configured-key
 description = The slot names the configured key but its ek is garbage; the unwrap fails.
 expect = fail
+fails-at = slot-unwrap
 reproduce = false
 deployment = test
 enc = AES-256-GCM

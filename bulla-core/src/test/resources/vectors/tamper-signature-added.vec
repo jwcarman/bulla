@@ -3,6 +3,7 @@
 name = tamper-signature-added
 description = A signature section from another envelope added to an unsigned one, under an optional key.
 expect = fail
+fails-at = header-mac
 reproduce = false
 deployment = test
 enc = AES-256-GCM

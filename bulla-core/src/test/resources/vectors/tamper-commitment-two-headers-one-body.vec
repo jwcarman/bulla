@@ -3,6 +3,7 @@
 name = tamper-commitment-two-headers-one-body
 description = A reader's header under another DEK, with a valid slot and header MAC, over this body and its commit; the commitment check fails.
 expect = fail
+fails-at = commit
 reproduce = false
 deployment = test
 enc = AES-256-GCM

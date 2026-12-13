@@ -3,6 +3,7 @@
 name = tamper-frame-trailing-bytes
 description = One byte appended after the final frame.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

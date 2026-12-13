@@ -3,6 +3,7 @@
 name = tamper-header-kid
 description = The second slot's kid edited; the first slot unwraps and the header MAC fails.
 expect = fail
+fails-at = header-mac
 reproduce = false
 deployment = test
 enc = AES-256-GCM

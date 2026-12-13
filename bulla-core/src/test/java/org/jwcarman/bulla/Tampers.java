@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,6 +65,12 @@ final class Tampers {
   private static final String REPRODUCTION_FIELDS =
       "dek|nonce-prefix|sig-salt|sig-rnd|salt\\.\\d+|kem-m\\.\\d+";
 
+  /**
+   * The first check that refuses each vector in the Java implementation (informational; another
+   * decoder may refuse at another stage).
+   */
+  private static final Map<String, String> FAILS_AT = failsAt();
+
   private final Map<String, VectorFile> open;
   private final VectorFile unsigned;
   private final VectorFile signed;
@@ -104,12 +111,12 @@ final class Tampers {
         attached(
             unsigned,
             "tamper-header-frame-size",
-            "frameSize changed from 4096 to 4097 (still in range); the header MAC fails.",
+            "frameSize changed from 4096 to 4097 (still in range); the slot unwrap fails.",
             Envelopes.flip(envelope, Envelopes.noncePrefixOffset(envelope) - 1)),
         attached(
             unsigned,
             "tamper-header-nonce-prefix",
-            "One bit of noncePrefix flipped; the header MAC fails.",
+            "One bit of noncePrefix flipped; the slot unwrap fails.",
             Envelopes.tamperedNonce(envelope)),
         attached(
             twoSlot,
@@ -257,13 +264,20 @@ final class Tampers {
     byte[] body = detached.hex("body");
     body[BODY_VERSION_OFFSET] = 2;
     byte[] donorBody = donor(detached, "aes256gcm-local-unsigned-detached-donor").hex("body");
-    VectorFile text =
+    VectorFile padding =
         fail(
             unsigned,
-            "tamper-text-form-non-canonical",
-            "The text form with a non-zero trailing bit in its last character; it decodes to the"
-                + " same bytes but is not canonical.");
-    text.remove("envelope").put("text", nonCanonicalText(envelope(unsigned)));
+            "tamper-text-form-padding",
+            "The canonical text form with a '=' padding character appended.");
+    padding.remove("envelope").put("text", Envelope.toText(envelope(unsigned)) + "=");
+    VectorFile trailingBits =
+        fail(
+            signed,
+            "tamper-text-form-trailing-bits",
+            "The text form of an envelope whose length is not a multiple of 3, with the lowest"
+                + " (padding) bit of its last character set; it decodes to the same bytes but is"
+                + " not canonical.");
+    trailingBits.remove("envelope").put("text", trailingBitText(envelope(signed)));
     return List.of(
         fail(unsigned, "tamper-wrong-context", "Opened with a context other than the sealed one.")
             .replaceHex("context", VectorCatalog.OTHER_CTX.encoded()),
@@ -277,17 +291,26 @@ final class Tampers {
                 "tamper-detached-body-data-version",
                 "The detached body's dataVersion byte changed from 1 to 2.")
             .replaceHex("body", body),
-        text);
+        padding,
+        trailingBits);
   }
 
-  /** Sets the lowest bit of the last character, which carries only padding bits. */
-  private static String nonCanonicalText(byte[] envelope) {
-    String text = Envelope.toText(envelope);
+  /**
+   * Sets the lowest bit of the last character, which for a length that is not a multiple of 3 is
+   * always a padding bit.
+   *
+   * @throws IllegalStateException if the length is a multiple of 3: there are no padding bits
+   */
+  private static String trailingBitText(byte[] envelope) {
     if (envelope.length % 3 == 0) {
-      return text + "=";
+      throw new IllegalStateException("a length that is a multiple of 3 has no trailing bits");
     }
+    String text = Envelope.toText(envelope);
     char last = text.charAt(text.length() - 1);
     char tweaked = BASE64URL.charAt(BASE64URL.indexOf(last) | 1);
+    if (tweaked == last) {
+      throw new IllegalStateException("the trailing bit is already set");
+    }
     return text.substring(0, text.length() - 1) + tweaked;
   }
 
@@ -402,10 +425,6 @@ final class Tampers {
         Envelopes.header(envelope(donor(unsigned, "aes256gcm-local-unsigned-attached-donor")))
             .slots()
             .getFirst();
-    var nine = new ArrayList<>(h.slots());
-    for (int i = 1; i <= 8; i++) {
-      nine.add(garbageSlot("extra-" + i));
-    }
     return List.of(
         attached(
             unsigned,
@@ -436,19 +455,9 @@ final class Tampers {
             Envelopes.withSlots(twoSlotEnvelope, slots -> List.of(slots.get(1), slots.get(0)))),
         attached(
             unsigned,
-            "tamper-slot-duplicated",
-            "The slot repeated: two slots with the same (alg, kid) do not parse.",
-            withRawSlots(envelope, List.of(slot, slot))),
-        attached(
-            unsigned,
             "tamper-slot-count-zero",
             "slotCount 0: no slots.",
             withRawSlots(envelope, List.of())),
-        attached(
-            unsigned,
-            "tamper-slot-count-nine",
-            "slotCount 9: eight garbage slots appended.",
-            withRawSlots(envelope, nine)),
         attached(
             unsigned,
             "tamper-garbage-slot-configured-key",
@@ -501,7 +510,24 @@ final class Tampers {
     byte[] donorEnvelope = envelope(donor);
     List<Field> donorFields = Envelopes.header(donorEnvelope).slots().getFirst().fields();
     var forger = new Forger(unsigned);
+    List<Field> saltField = List.of(new Field(SALT, salt));
     return List.of(
+        attached(
+            unsigned,
+            "tamper-slot-duplicated",
+            "The configured key's slot twice, each a valid wrap of the DEK, with a valid header"
+                + " MAC: only the rule against two slots with the same (alg, kid) refuses it.",
+            forger.forgeSlots(
+                envelope,
+                h.data(),
+                List.of(forger.draft("local-kid", saltField), forger.draft("local-kid", saltField)),
+                body)),
+        attached(
+            unsigned,
+            "tamper-slot-count-nine",
+            "slotCount 9: the configured key's slot and eight more, every one a valid wrap of the"
+                + " DEK, with a valid header MAC: only the limit of 8 slots refuses it.",
+            forger.forgeSlots(envelope, h.data(), slotDrafts(forger, saltField, 9), body)),
         attached(
             unsigned,
             "tamper-commitment-two-headers-one-body",
@@ -542,6 +568,19 @@ final class Tampers {
   }
 
   /**
+   * Drafts {@code count} LOCAL slots: the configured {@code local-kid} first, then {@code extra-1},
+   * {@code extra-2}, ...
+   */
+  static List<Slot> slotDrafts(Forger forger, List<Field> fields, int count) {
+    var drafts = new ArrayList<Slot>();
+    drafts.add(forger.draft("local-kid", fields));
+    for (int i = 1; i < count; i++) {
+      drafts.add(forger.draft("extra-" + i, fields));
+    }
+    return drafts;
+  }
+
+  /**
    * A reader who knows the LOCAL key: recovers the DEK of an envelope, writes one slot for the key
    * with the given stored fields (the KWK comes from the envelope's own salt), and a valid header
    * MAC for the vector's context. Nothing is checked, so it can write what the codec refuses.
@@ -557,28 +596,42 @@ final class Tampers {
     }
 
     byte[] forge(byte[] source, DataSection data, List<Field> fields, byte[] body) {
+      return forgeSlots(source, data, List.of(draft(key.kid(), fields)), body);
+    }
+
+    /** A slot for {@code kid} with the key's algorithm and the given stored fields, not wrapped. */
+    Slot draft(String kid, List<Field> fields) {
+      return new Slot(key.alg(), kid, Optional.empty(), fields, new byte[EK_LENGTH]);
+    }
+
+    /**
+     * Wraps the DEK into each drafted slot under the LOCAL key's KWK for the source's salt, then
+     * writes a valid header MAC. The slots' kids need not be configured.
+     */
+    byte[] forgeSlots(byte[] source, DataSection data, List<Slot> drafts, byte[] body) {
       byte[] dek = Envelopes.dek(source, key);
       byte[] salt = Envelopes.header(source).slots().getFirst().fields().getFirst().value();
-      byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, key.alg(), key.kid());
-      var ref = new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
-      var draft = new Slot(key.alg(), key.kid(), Optional.empty(), fields, new byte[EK_LENGTH]);
-      byte[] aad = SlotCrypto.slotAad(slotId, Optional.empty(), draft.fieldBytes());
-      Slot slot;
-      try (Kwk kwk =
-          new LocalHkdfKeyWrapper()
-              .recoverKwk(ref, Fields.of(Map.of(SALT, salt)), SlotCrypto.bindHash(slotId))
-              .kwk()) {
-        slot = Envelopes.withEk(draft, SlotCrypto.wrap(kwk, slotId, aad, dek));
-      }
+      List<Slot> slots = drafts.stream().map(draft -> wrap(draft, data, salt, dek)).toList();
       var signature = new SignatureSection.Absent();
-      Header draftHeader =
-          new Header(HEADER_VERSION, data, List.of(slot), signature, new byte[MAC_LENGTH]);
+      Header draftHeader = new Header(HEADER_VERSION, data, slots, signature, new byte[MAC_LENGTH]);
       try (DataKeys keys = DataKeys.derive(dek, data.enc(), 32)) {
         byte[] mac =
             HeaderMac.compute(
                 keys.hdrKey(), HEADER_VERSION, draftHeader.bytesBeforeMac(), ctx.encoded());
-        Header header = new Header(HEADER_VERSION, data, List.of(slot), signature, mac);
+        Header header = new Header(HEADER_VERSION, data, slots, signature, mac);
         return Containers.attached(raw(header), body);
+      }
+    }
+
+    private Slot wrap(Slot draft, DataSection data, byte[] salt, byte[] dek) {
+      byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, draft.alg(), draft.kid());
+      var ref = new KeyRef(key.name(), key.alg(), draft.kid(), key.settings());
+      byte[] aad = SlotCrypto.slotAad(slotId, Optional.empty(), draft.fieldBytes());
+      try (Kwk kwk =
+          new LocalHkdfKeyWrapper()
+              .recoverKwk(ref, Fields.of(Map.of(SALT, salt)), SlotCrypto.bindHash(slotId))
+              .kwk()) {
+        return Envelopes.withEk(draft, SlotCrypto.wrap(kwk, slotId, aad, dek));
       }
     }
   }
@@ -596,12 +649,90 @@ final class Tampers {
     return v.hex("envelope");
   }
 
+  private static Map<String, String> failsAt() {
+    var stages = new HashMap<String, String>();
+    stage(
+        stages,
+        "parse",
+        "header-present",
+        "slot-count-zero",
+        "slot-count-nine",
+        "slot-duplicated",
+        "fields-unsorted",
+        "fields-duplicate");
+    stage(
+        stages,
+        "container",
+        "text-form-padding",
+        "text-form-trailing-bits",
+        "detached-body-data-version");
+    stage(
+        stages,
+        "policy",
+        "unconfigured-kid",
+        "forbidden-key",
+        "forbidden-alg",
+        "forbidden-cipher",
+        "forbidden-signer",
+        "unsigned-under-required");
+    stage(stages, "fields", "local-salt-33-bytes", "fields-unknown");
+    stage(
+        stages,
+        "slot-unwrap",
+        "header-frame-size",
+        "header-nonce-prefix",
+        "edited-key-version",
+        "garbage-slot-configured-key",
+        "slot-from-other-envelope");
+    stage(
+        stages,
+        "header-mac",
+        "header-kid",
+        "header-field",
+        "wrong-context",
+        "signature-stripped",
+        "signature-added",
+        "signature-swapped",
+        "edited-sig-alg",
+        "edited-sid",
+        "slot-added",
+        "slot-removed",
+        "slot-reordered");
+    stage(stages, "commit", "commitment-two-headers-one-body");
+    stage(stages, "signature", "signature-other-deployment");
+    stage(
+        stages,
+        "frames",
+        "frame-reorder",
+        "frame-drop",
+        "frame-duplicate",
+        "frame-truncate",
+        "frame-bit-flip",
+        "frame-trailing-bytes",
+        "frame-zero-frames",
+        "frame-short-tail",
+        "frame-empty-final-after-frame-0",
+        "detached-splice");
+    return Map.copyOf(stages);
+  }
+
+  private static void stage(Map<String, String> stages, String stage, String... names) {
+    for (String name : names) {
+      stages.put("tamper-" + name, stage);
+    }
+  }
+
   /** A fail vector from {@code base}: same configuration, no reproduction values. */
   private static VectorFile fail(VectorFile base, String name, String description) {
+    String stage = FAILS_AT.get(name);
+    if (stage == null) {
+      throw new IllegalStateException("no fails-at stage for " + name);
+    }
     return base.copy()
         .replace("name", name)
         .replace("description", description)
         .replace("expect", "fail")
+        .putAfter("expect", "fails-at", stage)
         .replace("reproduce", "false")
         .removeMatching(REPRODUCTION_FIELDS);
   }

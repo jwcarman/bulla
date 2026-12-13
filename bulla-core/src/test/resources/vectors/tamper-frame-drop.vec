@@ -3,6 +3,7 @@
 name = tamper-frame-drop
 description = Frame 0 dropped.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

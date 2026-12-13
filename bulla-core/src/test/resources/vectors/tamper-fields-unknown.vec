@@ -3,6 +3,7 @@
 name = tamper-fields-unknown
 description = An unknown field extra beside salt, with a valid slot and header MAC.
 expect = fail
+fails-at = fields
 reproduce = false
 deployment = test
 enc = AES-256-GCM

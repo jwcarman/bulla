@@ -3,6 +3,7 @@
 name = tamper-unsigned-under-required
 description = An unsigned envelope opened by a key that requires signatures.
 expect = fail
+fails-at = policy
 reproduce = false
 deployment = test
 enc = AES-256-GCM

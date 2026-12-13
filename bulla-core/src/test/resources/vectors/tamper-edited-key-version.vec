@@ -3,6 +3,7 @@
 name = tamper-edited-key-version
 description = The slot's keyVersion edited from absent to "1".
 expect = fail
+fails-at = slot-unwrap
 reproduce = false
 deployment = test
 enc = AES-256-GCM

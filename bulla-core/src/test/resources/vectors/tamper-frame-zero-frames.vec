@@ -3,6 +3,7 @@
 name = tamper-frame-zero-frames
 description = The body is empty.
 expect = fail
+fails-at = frames
 reproduce = false
 deployment = test
 enc = AES-256-GCM

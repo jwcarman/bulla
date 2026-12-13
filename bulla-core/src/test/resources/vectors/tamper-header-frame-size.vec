@@ -1,8 +1,9 @@
 # Bulla format test vector (headerVersion 1, dataVersion 1).
 # File format: docs/format/vectors.md. Generated; do not edit.
 name = tamper-header-frame-size
-description = frameSize changed from 4096 to 4097 (still in range); the header MAC fails.
+description = frameSize changed from 4096 to 4097 (still in range); the slot unwrap fails.
 expect = fail
+fails-at = slot-unwrap
 reproduce = false
 deployment = test
 enc = AES-256-GCM

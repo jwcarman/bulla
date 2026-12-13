@@ -3,6 +3,7 @@
 name = tamper-forbidden-key
 description = The envelope's key id is forbidden.
 expect = fail
+fails-at = policy
 reproduce = false
 deployment = test
 enc = AES-256-GCM
