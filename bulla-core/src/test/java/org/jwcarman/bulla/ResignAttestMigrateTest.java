@@ -134,16 +134,36 @@ class ResignAttestMigrateTest {
     return (SignatureSection.Present) header(envelope).signature();
   }
 
-  /** The audit line expected for an envelope attested by {@code sid}. */
-  private static String auditLine(String sid, byte[] envelope) {
+  /** The hex SHA-256 of an envelope's header as stored, without its MAC. */
+  private static String digest(byte[] envelope) {
     byte[] headerBytes = Containers.parse(envelope).headerBytes();
-    byte[] beforeMac = Arrays.copyOf(headerBytes, headerBytes.length - 32);
+    return Hex.encode(Sha256.digest(Arrays.copyOf(headerBytes, headerBytes.length - 32)));
+  }
+
+  /** The audit line expected for {@code in} attested by {@code sid} into {@code out}. */
+  private static String auditLine(String sid, byte[] in, byte[] out) {
     return "attest sid="
         + sid
-        + " reason="
-        + REASON
         + " header="
-        + Hex.encode(Sha256.digest(beforeMac));
+        + digest(in)
+        + " out="
+        + digest(out)
+        + " reason=\""
+        + REASON
+        + "\"";
+  }
+
+  private Level auditLevel;
+
+  /** Makes the audit logger drop INFO, as a misconfigured deployment might. */
+  private void silenceAudit() {
+    auditLevel = auditLogger.getLevel();
+    auditLogger.setLevel(Level.WARNING);
+  }
+
+  @AfterEach
+  void restoreAuditLevel() {
+    auditLogger.setLevel(auditLevel);
   }
 
   /**
@@ -361,7 +381,7 @@ class ResignAttestMigrateTest {
             assertThat(entry.getLoggerName()).isEqualTo(AUDIT_LOGGER);
             assertThat(entry.getLevel()).isEqualTo(Level.INFO);
             assertThat(entry.getMessage())
-                .isEqualTo(auditLine("writer-sid", unsigned))
+                .isEqualTo(auditLine("writer-sid", unsigned, attested))
                 .doesNotContain("patients", "table");
             assertThat(entry.getParameters()).isNull();
             assertThat(entry.getThrown()).isNull();
@@ -405,7 +425,7 @@ class ResignAttestMigrateTest {
       assertThat(audit.records)
           .singleElement()
           .extracting(LogRecord::getMessage)
-          .isEqualTo(auditLine("other-sid", signed));
+          .isEqualTo(auditLine("other-sid", signed, attested));
     }
 
     @Test
@@ -480,12 +500,83 @@ class ResignAttestMigrateTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"two\nlines", "carriage\rreturn", "tab\there", "nul\u0000"})
-    void a_reason_with_control_characters_is_refused(String reason) {
+    @ValueSource(
+        strings = {
+          "two\nlines",
+          "carriage\rreturn",
+          "tab\there",
+          "nul\u0000",
+          "next\u0085line",
+          "ok\u2028attest sid=someone-else",
+          "ok\u2029paragraph",
+          "bidi\u202Eoverride",
+          "zero\u200Bwidth",
+          "bom\uFEFF"
+        })
+    void a_reason_with_control_format_or_separator_characters_is_refused(String reason) {
       assertThatThrownBy(() -> attester.attest(unsigned, CTX, reason))
           .isExactlyInstanceOf(IllegalArgumentException.class)
-          .hasMessage("reason must be one line without control characters")
+          .hasMessage("reason must be one line without control, format or separator characters")
           .hasNoCause();
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void a_reason_that_imitates_fields_comes_last_and_quoted() {
+      String spoof = "ok header=" + "0".repeat(64) + " sid=someone-else";
+
+      byte[] attested = attester.attest(unsigned, CTX, spoof);
+
+      String line = audit.records.getFirst().getMessage();
+      assertThat(line)
+          .isEqualTo(
+              "attest sid=writer-sid header="
+                  + digest(unsigned)
+                  + " out="
+                  + digest(attested)
+                  + " reason=\""
+                  + spoof
+                  + "\"");
+      assertThat(line.substring(line.indexOf("header=") + 7, line.indexOf(" out=")))
+          .isEqualTo(digest(unsigned));
+      assertThat(line.substring(line.indexOf("sid=") + 4, line.indexOf(" header=")))
+          .isEqualTo("writer-sid");
+    }
+
+    @Test
+    void quotes_and_backslashes_in_the_reason_are_escaped() {
+      byte[] attested = attester.attest(unsigned, CTX, "said \"done\" \\ \\\"");
+
+      assertThat(audit.records.getFirst().getMessage())
+          .endsWith(" out=" + digest(attested) + " reason=\"said \\\"done\\\" \\\\ \\\\\\\"\"");
+    }
+
+    @Test
+    void the_out_digest_matches_the_returned_envelope() {
+      byte[] attested = attester.attest(unsigned, CTX, REASON);
+      byte[] again = attester.attest(attested, CTX, REASON);
+
+      assertThat(audit.records)
+          .extracting(LogRecord::getMessage)
+          .containsExactly(
+              auditLine("writer-sid", unsigned, attested),
+              auditLine("writer-sid", attested, again));
+    }
+
+    @Test
+    void attest_is_refused_when_the_audit_logger_drops_info() {
+      var backend = new ScriptedKeyWrapper();
+      byte[] scripted = builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX);
+      var bulla =
+          builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
+      silenceAudit();
+
+      assertThatThrownBy(() -> bulla.attest(scripted, CTX, REASON))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "the audit logger org.jwcarman.bulla.audit must allow INFO to attest or migrate")
+          .hasNoCause();
+      assertThat(backend.recoveries()).isEmpty();
       assertThat(audit.records).isEmpty();
     }
   }
@@ -513,7 +604,48 @@ class ResignAttestMigrateTest {
       assertThat(audit.records)
           .singleElement()
           .extracting(LogRecord::getMessage)
-          .isEqualTo(auditLine("writer-sid", unsigned));
+          .isEqualTo(
+              "migrate sid=writer-sid target=k-kid header="
+                  + digest(unsigned)
+                  + " out="
+                  + digest(migrated)
+                  + " reason=\""
+                  + REASON
+                  + "\"");
+    }
+
+    @Test
+    void a_target_outside_seal_keys_is_undone_by_the_next_rewrap() {
+      byte[] migrated = migrator.migrate(unsigned, CTX, "k", REASON);
+
+      byte[] rewrapped = migrator.rewrap(migrated, CTX);
+
+      assertThat(migrator.open(migrated, CTX).staleness().reasons())
+          .containsExactly(Reason.SLOT_SET);
+      assertThat(kids(rewrapped)).containsExactly("a-kid");
+    }
+
+    @Test
+    void migrate_is_refused_when_the_audit_logger_drops_info() {
+      var backend = new ScriptedKeyWrapper();
+      var bulla =
+          builder()
+              .key(A)
+              .key(SCRIPTED)
+              .keyWrapper(backend)
+              .sealKeys("a")
+              .signer(writer())
+              .sealSigner("writer")
+              .build();
+      silenceAudit();
+
+      assertThatThrownBy(() -> bulla.migrate(unsigned, CTX, "s", REASON))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              "the audit logger org.jwcarman.bulla.audit must allow INFO to attest or migrate")
+          .hasNoCause();
+      assertThat(backend.newKwkCalls()).isZero();
+      assertThat(audit.records).isEmpty();
     }
 
     @Test

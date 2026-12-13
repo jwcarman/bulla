@@ -472,12 +472,26 @@ public final class Bulla {
    * asserts a provenance that <strong>you</strong> established out of band, so Bulla never calls it
    * on its own; run it deliberately, with a reason.
    *
+   * <p><strong>Warning: attest signs any envelope whose header MAC verifies under {@code
+   * ctx}.</strong> That includes content forged by anyone who can make such an envelope (a
+   * public-key holder of an ML-KEM key, or a former reader who still knows a data key), envelopes
+   * with an invalid or unknown signature, and envelopes sealed in another deployment. Bulla cannot
+   * tell these from genuine data: the operator's reason and the audit record are the only control.
+   * Attest only what you have vouched for some other way.
+   *
    * <p>It runs an attest-open first: every check of an open (allowlist, slot unwrap, header MAC
    * under {@code ctx}, key commitment and every frame) except signature policy, the thing being
    * replaced. Every slot, the data section and the body are kept byte for byte. On success one
-   * {@code INFO} record is logged on the {@code org.jwcarman.bulla.audit} logger: the new signer's
-   * {@code sid}, the reason and a SHA-256 digest of the attested header, never the context or the
-   * content.
+   * {@code INFO} record is logged on the {@code org.jwcarman.bulla.audit} logger:
+   *
+   * <pre>
+   * attest sid=&lt;sid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
+   * </pre>
+   *
+   * <p>{@code header} and {@code out} are the hex SHA-256 of the attested and the returned
+   * envelope's headers without their MACs; the reason comes last, quoted, with {@code \} and {@code
+   * "} escaped. The record never holds the context or the content. If that logger does not record
+   * {@code INFO}, attest refuses before reading anything.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
@@ -487,8 +501,10 @@ public final class Bulla {
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
-   * @throws IllegalArgumentException if {@code reason} is blank or holds a control character
-   * @throws IllegalStateException if no seal signer is configured
+   * @throws IllegalArgumentException if {@code reason} is blank or holds a control, format, line
+   *     separator or paragraph separator character
+   * @throws IllegalStateException if no seal signer is configured, or the audit logger does not
+   *     record {@code INFO}
    */
   public byte[] attest(byte[] envelope, Context ctx, String reason) {
     Objects.requireNonNull(envelope, "envelope");
@@ -509,6 +525,13 @@ public final class Bulla {
    * byte, and one audit record is logged, as for {@link #attest}. The data cipher is not changed:
    * reencrypt the result if it is stale for its cipher.
    *
+   * <p>The target should already be in the sealing keys. One that is not is reported stale and
+   * dropped again by the next ordinary rewrap; add it to the sealing keys first, then migrate.
+   *
+   * <p>The warning on {@link #attest} applies in full: migrate signs any envelope whose header MAC
+   * verifies under {@code ctx}. Its audit record is {@code migrate sid=<sid> target=<kid>
+   * header=<in> out=<out> reason="<reason>"}.
+   *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
    * @param targetKeyName the configured key to move it onto
@@ -518,10 +541,12 @@ public final class Bulla {
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalArgumentException if {@code reason} is blank or holds a control character, or
-   *     {@code targetKeyName} is not a configured, active, non-forbidden key
-   * @throws IllegalStateException if no seal signer is configured, or the result would have more
-   *     than 8 slots (attest, then rewrap with {@link Slots#DROP_FOREIGN})
+   * @throws IllegalArgumentException if {@code reason} is blank or holds a control, format, line
+   *     separator or paragraph separator character, or {@code targetKeyName} is not a configured,
+   *     active, non-forbidden key
+   * @throws IllegalStateException if no seal signer is configured, the audit logger does not record
+   *     {@code INFO}, or the result would have more than 8 slots (attest, then rewrap with {@link
+   *     Slots#DROP_FOREIGN})
    */
   public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
     Objects.requireNonNull(envelope, "envelope");

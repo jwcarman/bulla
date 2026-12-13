@@ -230,6 +230,14 @@ run by library automation and always takes a reason.
 byte[] attested = bulla.attest(env, ctx, "restored from the 2026-11 audited backup");
 ```
 
+!!! danger "Attest signs whatever it is given"
+    Attest signs **any** envelope whose header MAC verifies under the context you pass. That
+    includes content forged by anyone who can make such an envelope (a holder of an ML-KEM
+    public key, or a former reader who still knows a data key), envelopes whose signature is
+    invalid or from an unknown signer, and envelopes sealed in another deployment. Bulla
+    can't tell these from genuine data. Your reason and the audit record are the only
+    control: attest only what you have vouched for some other way.
+
 Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, header MAC,
 commitment, every frame) except signature policy, which is the thing being replaced. The
 old signature section is authenticated by the header MAC but never trusted. Every slot, the
@@ -239,13 +247,25 @@ only the signature (with a fresh salt) and the header MAC change.
 On success it logs one `INFO` record on the `org.jwcarman.bulla.audit` logger:
 
 ```
-attest sid=api-svc-2026 reason=restored from the 2026-11 audited backup header=3f9a…
+attest sid=api-svc-2026 header=3f9a… out=81c0… reason="restored from the 2026-11 audited backup"
 ```
 
-`header` is the hex SHA-256 of the attested envelope's header bytes before its MAC, as
-stored. The record never contains the context or the content. The reason must be one
-non-blank line (no control characters), so it can't forge another record. Without a
-`seal.signer`, attest is refused with `IllegalStateException` before anything is read.
+`header` and `out` are the hex SHA-256 of the attested envelope's header and of the returned
+envelope's header, each without its MAC, so a stored envelope can be matched to the record
+that produced it. The record never contains the context or the content.
+
+The reason must be non-blank and may not contain control, format, line-separator or
+paragraph-separator characters, so the record is always a single line. It is always the
+last field, in double quotes, with `\` and `"` escaped as `\\` and `\"`. Every field before it
+is written by Bulla, so a reason can't change what `sid`, `header` or `out` say to a parser
+that reads the fields in order and the reason as a quoted string. It can still contain text
+that looks like fields (`reason="ok sid=x"`), so don't match fields by searching the whole
+line.
+
+Attest refuses with `IllegalStateException`, before anything is read or any key service is
+called, when there is no `seal.signer`, or when the `org.jwcarman.bulla.audit` logger
+doesn't record `INFO`: the record is what accounts for bypassing signature policy, so attest
+never runs without it.
 
 **Signer compromise:** forbid the signer (its envelopes stop opening), then attest the
 envelopes whose provenance you can re-establish.
@@ -263,9 +283,20 @@ It runs the same attest-open as `attest`, then rebuilds the slots as a rewrap wo
 the target key added to `seal.keys` for this call: a fresh slot for each sealing key and
 then the target, followed by foreign slots, unchanged. Slots for other configured keys are
 dropped. The data section and the body are kept byte for byte, the envelope is signed by
-the current `seal.signer`, and one audit record is logged, exactly as for `attest` (nothing
-is logged if a key service fails). The data cipher is not changed: reencrypt the result if
-it is stale for its cipher.
+the current `seal.signer`, and one audit record is logged, as for `attest` (nothing is
+logged if a key service fails), naming the target key's `kid`:
+
+```
+migrate sid=api-svc-2026 target=intake-kem-2026 header=3f9a… out=5d27… reason="legacy intake, verified in OPS-7"
+```
+
+The data cipher is not changed: reencrypt the result if it is stale for its cipher. The
+warning on [`attest`](#attest) applies in full: migrate signs any envelope whose header MAC
+verifies under the context.
+
+The target should already be in `seal.keys`. A target that isn't is reported stale for its
+slot set, and the next ordinary rewrap drops its slot again; add the key to `seal.keys`
+first, then migrate.
 
 The target must be a configured key that is active and not forbidden, else
 `IllegalArgumentException`, before anything is read. A result with more than 8 slots is

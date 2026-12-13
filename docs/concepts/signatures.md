@@ -91,7 +91,9 @@ scheme.
 - [`attest`](../operations.md#attest) and [`migrate`](../operations.md#migrate) sign
   unsigned data whose provenance you have established some other way. They check
   everything an open does except signature policy, every frame included, and log an audit
-  record on `org.jwcarman.bulla.audit` naming the signer, the reason and a header digest.
+  record on `org.jwcarman.bulla.audit` naming the signer, the reason and digests of the
+  input and output headers. They sign anything that is MAC-valid under the context, so the
+  reason and that record are the only control.
 
 Bulla never signs, attests or rewraps data it has not authenticated, and no library
 automation ever attests.

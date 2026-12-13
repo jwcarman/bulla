@@ -16,15 +16,27 @@
 package org.jwcarman.bulla.internal.engine;
 
 import java.lang.System.Logger.Level;
-import java.util.Arrays;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.Hex;
 
 /**
- * The audit record of every attest (spec section 9): one {@code INFO} line on the {@code
- * org.jwcarman.bulla.audit} logger, {@code attest sid=<sid> reason=<reason> header=<digest>}, where
- * the digest is the hex SHA-256 of the attested envelope's header bytes before the MAC, as stored.
- * It names the signer that vouched and the envelope it vouched for, never the context or content.
+ * The audit record of every attest and migrate (spec section 9): one {@code INFO} line on the
+ * {@code org.jwcarman.bulla.audit} logger.
+ *
+ * <pre>
+ * attest sid=&lt;sid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
+ * migrate sid=&lt;sid&gt; target=&lt;kid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
+ * </pre>
+ *
+ * <p>{@code header} and {@code out} are the hex SHA-256 of the attested envelope's header and of
+ * the new envelope's header, each as stored and without its MAC. The record names the signer that
+ * vouched, the envelope it vouched for and the envelope it produced, never the context or the
+ * content. The reason is the last field, in double quotes with {@code \} and {@code "} escaped, and
+ * may not hold a line or paragraph separator, a control or a format character, so every field
+ * before it is Bulla's own and the record stays one line.
+ *
+ * <p>Attest and migrate bypass signature policy, and this record is what accounts for that, so they
+ * refuse to run when it would not be written ({@link #requireRecording}).
  *
  * @param logger where the records go
  */
@@ -33,25 +45,45 @@ record AuditLog(System.Logger logger) {
   /** The name of the audit logger. */
   static final String NAME = "org.jwcarman.bulla.audit";
 
-  private static final int MAC_LENGTH = 32;
-
   /** The audit log through the platform's logging. */
   static AuditLog system() {
     return new AuditLog(System.getLogger(NAME));
   }
 
   /**
-   * Checks an attest reason before anything else happens: it is required, and one line, so it can
-   * neither be omitted nor forge another audit record.
+   * Checks an attest reason before anything else happens: it is required, and one line of plain
+   * text, so it can be neither omitted nor made to look like another record.
    *
-   * @throws IllegalArgumentException if the reason is blank or holds a control character
+   * @throws IllegalArgumentException if the reason is blank, or holds a control, format, line
+   *     separator or paragraph separator character
    */
   static void requireReason(String reason) {
     if (reason.isBlank()) {
       throw new IllegalArgumentException("reason must not be blank");
     }
-    if (reason.chars().anyMatch(Character::isISOControl)) {
-      throw new IllegalArgumentException("reason must be one line without control characters");
+    if (reason.codePoints().anyMatch(AuditLog::unprintable)) {
+      throw new IllegalArgumentException(
+          "reason must be one line without control, format or separator characters");
+    }
+  }
+
+  private static boolean unprintable(int codePoint) {
+    int type = Character.getType(codePoint);
+    return Character.isISOControl(codePoint)
+        || type == Character.LINE_SEPARATOR
+        || type == Character.PARAGRAPH_SEPARATOR
+        || type == Character.FORMAT;
+  }
+
+  /**
+   * Refuses, before anything is read or signed, when the audit logger would drop the record.
+   *
+   * @throws IllegalStateException if the logger does not record {@code INFO}
+   */
+  void requireRecording() {
+    if (!logger.isLoggable(Level.INFO)) {
+      throw new IllegalStateException(
+          "the audit logger " + NAME + " must allow INFO to attest or migrate");
     }
   }
 
@@ -59,18 +91,38 @@ record AuditLog(System.Logger logger) {
    * Records an attest.
    *
    * @param sid the signer id of the new signature
+   * @param in the attested envelope's header, as stored, without its MAC
+   * @param out the new envelope's header, without its MAC
    * @param reason the operator's reason, already checked by {@link #requireReason}
-   * @param headerBytes the attested envelope's header, as stored and authenticated
    */
-  void attested(String sid, String reason, byte[] headerBytes) {
-    byte[] beforeMac = Arrays.copyOf(headerBytes, headerBytes.length - MAC_LENGTH);
-    logger.log(
-        Level.INFO,
-        "attest sid="
-            + sid
-            + " reason="
-            + reason
-            + " header="
-            + Hex.encode(Sha256.digest(beforeMac)));
+  void attested(String sid, byte[] in, byte[] out, String reason) {
+    log("attest sid=" + sid + digests(in, out, reason));
+  }
+
+  /**
+   * Records a migrate.
+   *
+   * @param sid the signer id of the new signature
+   * @param target the {@code kid} of the key migrated onto
+   * @param in the migrated envelope's header, as stored, without its MAC
+   * @param out the new envelope's header, without its MAC
+   * @param reason the operator's reason, already checked by {@link #requireReason}
+   */
+  void migrated(String sid, String target, byte[] in, byte[] out, String reason) {
+    log("migrate sid=" + sid + " target=" + target + digests(in, out, reason));
+  }
+
+  private void log(String line) {
+    logger.log(Level.INFO, line);
+  }
+
+  private static String digests(byte[] in, byte[] out, String reason) {
+    return " header="
+        + Hex.encode(Sha256.digest(in))
+        + " out="
+        + Hex.encode(Sha256.digest(out))
+        + " reason=\""
+        + reason.replace("\\", "\\\\").replace("\"", "\\\"")
+        + "\"";
   }
 }

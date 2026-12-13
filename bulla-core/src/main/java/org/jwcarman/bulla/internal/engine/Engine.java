@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -96,7 +97,10 @@ import org.jwcarman.bulla.spi.NewKwk;
  * MAC, commitment and signature policy have passed. Attest and migrate run an attest-open instead:
  * every check of an open, every frame included, except signature policy, which they replace. Their
  * own refusals (an operator error, not an open failure) are {@link IllegalStateException}s, raised
- * only after authentication when they depend on the envelope.
+ * only after authentication when they depend on the envelope. Attest and migrate also refuse bad
+ * arguments (a blank or multi-line reason, a migration target that is unknown, decrypt-only or
+ * forbidden) with {@link IllegalArgumentException}s, before anything is parsed or any backend is
+ * called.
  *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
@@ -496,12 +500,19 @@ public final class Engine {
    * @return the attested envelope
    * @throws EnvelopeOpenException for any malformed or unauthentic envelope, or a wrong context
    * @throws IllegalArgumentException if the reason is blank or not a single line
-   * @throws IllegalStateException if no seal signer is configured
+   * @throws IllegalStateException if no seal signer is configured, or the audit logger does not
+   *     record {@code INFO}
    */
   public byte[] attest(byte[] envelope, Context ctx, String reason) {
     AuditLog.requireReason(reason);
+    audit.requireRecording();
     TrustedSigner signer = attestingSigner("attested");
-    return attested(envelope, ctx, reason, signer, header -> (_, _) -> header.slots());
+    return attested(
+        envelope,
+        ctx,
+        signer,
+        header -> (_, _) -> header.slots(),
+        (in, out) -> audit.attested(signer.sid(), in, out, reason));
   }
 
   /**
@@ -520,11 +531,12 @@ public final class Engine {
    * @throws EnvelopeOpenException for any malformed or unauthentic envelope, or a wrong context
    * @throws IllegalArgumentException if the reason is blank or not a single line, or the target is
    *     not a configured, active, non-forbidden key
-   * @throws IllegalStateException if no seal signer is configured, or the result would have more
-   *     than eight slots
+   * @throws IllegalStateException if no seal signer is configured, the audit logger does not record
+   *     {@code INFO}, or the result would have more than eight slots
    */
   public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
     AuditLog.requireReason(reason);
+    audit.requireRecording();
     TrustedSigner signer = attestingSigner("migrated");
     KeyConfig target = migrationTarget(targetKeyName);
     List<KeyConfig> onto =
@@ -534,13 +546,13 @@ public final class Engine {
     return attested(
         envelope,
         ctx,
-        reason,
         signer,
         header -> {
           List<Slot> kept = foreignSlots(header);
           requireRoom(onto.size() + kept.size(), "migrated", "; attest it, then rewrap it");
           return (dek, data) -> wrapSlots(onto, kept, dek, data);
-        });
+        },
+        (in, out) -> audit.migrated(signer.sid(), target.kid(), in, out, reason));
   }
 
   /** The seal signer that attests, or a refusal before anything else happens. */
@@ -573,15 +585,15 @@ public final class Engine {
   /**
    * Attest-opens an attached envelope, then builds its new header: the slots {@code planFor}
    * decides (it may refuse, after authentication and before any new key is made), a new signature
-   * by {@code signer} and a new MAC, all under the same data key and context. Logs the attest once
-   * the new envelope is built.
+   * by {@code signer} and a new MAC, all under the same data key and context. Once the new envelope
+   * is built, hands {@code record} the attested and the new header, each without its MAC.
    */
   private byte[] attested(
       byte[] envelope,
       Context ctx,
-      String reason,
       TrustedSigner signer,
-      Function<Header, SlotPlan> planFor) {
+      Function<Header, SlotPlan> planFor,
+      BiConsumer<byte[], byte[]> record) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] headerBytes = parsed.headerBytes();
@@ -606,7 +618,7 @@ public final class Engine {
                           signWith(signer, dek, data, ctxBytes),
                           ctxBytes));
             });
-    audit.attested(signer.sid(), reason, headerBytes);
+    record.accept(beforeMac(headerBytes), beforeMac(attested));
     return Containers.attached(attested, frames);
   }
 
@@ -1063,9 +1075,14 @@ public final class Engine {
     }
   }
 
+  /** The header bytes, as stored, without the trailing MAC. */
+  private static byte[] beforeMac(byte[] headerBytes) {
+    return Arrays.copyOf(headerBytes, headerBytes.length - MAC_LENGTH);
+  }
+
   /** Verifies the MAC over the header bytes exactly as stored, in constant time. */
   private static void verifyMac(DataKeys keys, Header header, byte[] headerBytes, byte[] ctx) {
-    byte[] beforeMac = Arrays.copyOf(headerBytes, headerBytes.length - MAC_LENGTH);
+    byte[] beforeMac = beforeMac(headerBytes);
     byte[] hdrKey = keys.hdrKey();
     try {
       HeaderMac.verify(hdrKey, header.headerVersion(), beforeMac, ctx, header.hdrMac());
