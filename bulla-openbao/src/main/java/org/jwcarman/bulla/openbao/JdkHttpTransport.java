@@ -21,13 +21,24 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
- * {@link HttpTransport} over the JDK {@link HttpClient}. Redirects are never followed, each request
- * has a timeout, and a response body larger than {@link #MAX_RESPONSE_BYTES} is refused unread.
+ * {@link HttpTransport} over the JDK {@link HttpClient}. Redirects are never followed, a response
+ * body larger than {@link #MAX_RESPONSE_BYTES} is refused, and each exchange has one deadline
+ * covering everything from connecting to the last byte of the body: {@code HttpRequest.timeout}
+ * alone stops at the response headers, so a server that sends headers and then stalls the body
+ * would otherwise hold the caller indefinitely. On the deadline the exchange is cancelled and
+ * {@link HttpTimeoutException} thrown.
+ *
+ * <p>The default client is built on first use, so a wrapper that is constructed but never called
+ * starts no HTTP client.
  */
 final class JdkHttpTransport implements HttpTransport {
 
@@ -39,16 +50,21 @@ final class JdkHttpTransport implements HttpTransport {
    */
   static final int MAX_RESPONSE_BYTES = 1 << 20;
 
-  private final HttpClient client;
   private final Duration requestTimeout;
+  private HttpClient client;
+
+  /** A transport over the default client, built on first use. */
+  JdkHttpTransport(Duration requestTimeout) {
+    this.requestTimeout = requestTimeout;
+  }
 
   JdkHttpTransport(HttpClient client) {
     this(client, REQUEST_TIMEOUT);
   }
 
   JdkHttpTransport(HttpClient client, Duration requestTimeout) {
+    this(requestTimeout);
     this.client = Objects.requireNonNull(client, "client");
-    this.requestTimeout = requestTimeout;
     if (client.followRedirects() != HttpClient.Redirect.NEVER) {
       throw new IllegalArgumentException("the HttpClient must not follow redirects");
     }
@@ -62,26 +78,42 @@ final class JdkHttpTransport implements HttpTransport {
         .build();
   }
 
+  /** Whether the client exists yet; for tests. */
+  synchronized boolean started() {
+    return client != null;
+  }
+
+  private synchronized HttpClient client() {
+    if (client == null) {
+      client = defaultClient();
+    }
+    return client;
+  }
+
   @Override
   public Response send(String method, URI uri, Map<String, String> headers, byte[] body)
       throws IOException {
     var request =
-        HttpRequest.newBuilder(uri)
-            .timeout(requestTimeout)
-            .method(method, HttpRequest.BodyPublishers.ofByteArray(body));
+        HttpRequest.newBuilder(uri).method(method, HttpRequest.BodyPublishers.ofByteArray(body));
     headers.forEach(request::header);
+    var exchange =
+        client()
+            .sendAsync(
+                request.build(),
+                HttpResponse.BodyHandlers.limiting(
+                    HttpResponse.BodyHandlers.ofByteArray(), MAX_RESPONSE_BYTES));
     try {
-      var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-      try (var in = response.body()) {
-        var bytes = in.readNBytes(MAX_RESPONSE_BYTES + 1);
-        if (bytes.length > MAX_RESPONSE_BYTES) {
-          throw new IOException("response larger than " + MAX_RESPONSE_BYTES + " bytes");
-        }
-        return new Response(response.statusCode(), bytes);
-      }
+      var response = exchange.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
+      return new Response(response.statusCode(), response.body());
+    } catch (TimeoutException _) {
+      exchange.cancel(true);
+      throw new HttpTimeoutException("no complete response within " + requestTimeout);
     } catch (InterruptedException _) {
+      exchange.cancel(true);
       Thread.currentThread().interrupt();
       throw new InterruptedIOException("interrupted while waiting for OpenBao");
+    } catch (ExecutionException e) {
+      throw new IOException("request to OpenBao failed", e.getCause());
     }
   }
 }

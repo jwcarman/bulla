@@ -182,9 +182,12 @@ final class TransitClient {
     }
     if (response.status() / 100 != 2) {
       if (response.status() == FORBIDDEN) {
-        connection.auth().invalidate(token);
+        connection.auth().invalidate(token, clock);
       }
-      throw onError.map(keyName, response.status(), Json.errors(response.body()));
+      throw onError.map(
+          keyName,
+          response.status(),
+          OpenBaoErrors.redact(Json.errors(response.body()), List.of(token)));
     }
     return response;
   }

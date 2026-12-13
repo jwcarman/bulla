@@ -36,7 +36,9 @@ import tools.jackson.core.json.JsonFactory;
  * databind). Parsing is strict and total: standard JSON only (no comments, single quotes, unquoted
  * names, NaN, leading zeros or raw control characters), duplicate names refused, exactly one
  * top-level object with nothing after it, at most {@link #MAX_DOCUMENT_BYTES} bytes and 16 levels
- * deep. Anything else, including bytes that are not UTF-8, parses to empty; parsing never throws.
+ * deep. Anything else parses to empty; parsing never throws. Jackson detects the encoding of a byte
+ * array itself, so a UTF-16 or UTF-32 document (with or without a byte-order mark) is read too;
+ * invalid UTF-8 is refused. OpenBao always sends UTF-8.
  */
 final class Json {
 
@@ -175,6 +177,12 @@ final class Json {
         case Long number -> OptionalLong.of(number);
         case null, default -> OptionalLong.empty();
       };
+    }
+
+    /** Names only: values can be a data key or a token. */
+    @Override
+    public String toString() {
+      return "JsonObject" + values.keySet();
     }
 
     /** An array member whose elements are all strings; empty if absent or any is not. */

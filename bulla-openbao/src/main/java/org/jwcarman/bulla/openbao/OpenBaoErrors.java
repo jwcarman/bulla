@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.openbao;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -53,7 +54,11 @@ import org.jwcarman.bulla.KeyUnusableException;
  */
 final class OpenBaoErrors {
 
-  /** Lowercase fragments of OpenBao 400 messages that refuse the key, not the ciphertext. */
+  /**
+   * Lowercase fragments of OpenBao 400 messages that refuse the key, not the ciphertext. The first
+   * three were observed on OpenBao 2.7.3. {@code "is disabled"} was not observed: it is taken from
+   * the spec's wording ("key is disabled for this operation" style refusals) and is speculative.
+   */
   static final List<String> KEY_LEVEL =
       List.of(
           "encryption key not found",
@@ -123,6 +128,28 @@ final class OpenBaoErrors {
    */
   static KeyServiceUnavailableException unavailable(String keyName, IOException e) {
     return new KeyServiceUnavailableException(keyName, e);
+  }
+
+  /**
+   * Removes credentials from OpenBao's error messages before they reach an exception cause, in case
+   * a server echoes what it was sent.
+   *
+   * @param errors OpenBao's error messages
+   * @param secrets values to remove, such as the token, secret id or JWT sent; empty ones ignored
+   * @return the messages with every occurrence of each secret replaced by {@code [redacted]}
+   */
+  static List<String> redact(List<String> errors, Collection<String> secrets) {
+    return errors.stream()
+        .map(message -> {
+          var redacted = message;
+          for (var secret : secrets) {
+            if (!secret.isEmpty()) {
+              redacted = redacted.replace(secret, "[redacted]");
+            }
+          }
+          return redacted;
+        })
+        .toList();
   }
 
   private static boolean retryable(int status) {

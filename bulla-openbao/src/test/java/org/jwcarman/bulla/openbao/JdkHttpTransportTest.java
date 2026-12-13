@@ -29,16 +29,23 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.spi.BindHash;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeySettings;
 
 /** The JDK transport against a real HTTP server on the loopback interface. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -48,6 +55,7 @@ class JdkHttpTransportTest {
   record Seen(String method, String path, String token, String contentType, String body) {}
 
   private final List<Seen> seen = new CopyOnWriteArrayList<>();
+  private final CountDownLatch release = new CountDownLatch(1);
   private HttpServer server;
   private URI base;
 
@@ -78,13 +86,33 @@ class JdkHttpTransportTest {
           }
           respond(exchange, 200, "late");
         });
+    server.createContext(
+        "/v1/transit",
+        exchange -> {
+          try (exchange) {
+            exchange.getRequestBody().readAllBytes();
+            exchange.sendResponseHeaders(200, 1000);
+            exchange.getResponseBody().write("{\"data\":".getBytes(UTF_8));
+            exchange.getResponseBody().flush();
+            awaitQuietly(release);
+          }
+        });
     server.start();
     base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
   }
 
   @AfterEach
   void stop() {
+    release.countDown();
     server.stop(0);
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await(20, TimeUnit.SECONDS);
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private void respond(HttpExchange exchange, int status, String body) throws IOException {
@@ -172,7 +200,7 @@ class JdkHttpTransportTest {
 
         assertThatThrownBy(() -> transport.send("POST", uri, headers, body))
             .isInstanceOf(IOException.class)
-            .hasMessageContaining("larger than");
+            .hasCauseInstanceOf(IOException.class);
       }
     }
 
@@ -190,6 +218,39 @@ class JdkHttpTransportTest {
     }
 
     @Test
+    void the_deadline_covers_a_body_that_stalls_after_the_headers() {
+      try (var client = client()) {
+        var transport = new JdkHttpTransport(client, Duration.ofMillis(500));
+        var uri = base.resolve("/v1/transit/datakey/plaintext/bulla");
+        var body = new byte[0];
+        var headers = Map.<String, String>of();
+        var started = System.nanoTime();
+
+        assertThatThrownBy(() -> transport.send("POST", uri, headers, body))
+            .isInstanceOf(HttpTimeoutException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+      }
+    }
+
+    @Test
+    void a_stalled_body_makes_the_wrapper_report_the_service_unavailable() {
+      try (var client = client()) {
+        var transport = new JdkHttpTransport(client, Duration.ofMillis(500));
+        var wrapper = new OpenBaoTransitKeyWrapper(transport, Clock.systemUTC());
+        var settings =
+            Map.of("address", base.toString(), "key", "bulla", "auth", "token", "token", "t");
+        var ref = new KeyRef("bao", "OPENBAO-TRANSIT", "kid", KeySettings.of(settings));
+        var bind = BindHash.of(new byte[BindHash.LENGTH]);
+        var started = System.nanoTime();
+
+        assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
+            .isInstanceOf(KeyServiceUnavailableException.class)
+            .hasCauseInstanceOf(HttpTimeoutException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+      }
+    }
+
+    @Test
     void a_refused_connection_is_an_io_exception() {
       server.stop(0);
       try (var client = client()) {
@@ -199,7 +260,8 @@ class JdkHttpTransportTest {
         var headers = Map.<String, String>of();
 
         assertThatThrownBy(() -> transport.send("POST", uri, headers, body))
-            .isInstanceOf(ConnectException.class);
+            .isInstanceOf(IOException.class)
+            .hasCauseInstanceOf(ConnectException.class);
       }
     }
 
@@ -239,12 +301,16 @@ class JdkHttpTransportTest {
     }
 
     @Test
-    void jdk_builds_a_transport_over_the_default_client() throws IOException {
-      var transport = HttpTransport.jdk();
+    void jdk_builds_the_default_client_only_on_first_use() throws IOException {
+      var transport = (JdkHttpTransport) HttpTransport.jdk();
+      var before = transport.started();
       var response = transport.send("POST", base.resolve("/echo"), Map.of(), new byte[0]);
+      var reused = transport.send("POST", base.resolve("/echo"), Map.of(), new byte[0]);
 
-      assertThat(transport).isInstanceOf(JdkHttpTransport.class);
+      assertThat(before).isFalse();
+      assertThat(transport.started()).isTrue();
       assertThat(response.status()).isEqualTo(200);
+      assertThat(reused.status()).isEqualTo(200);
     }
 
     @Test

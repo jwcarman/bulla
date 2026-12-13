@@ -51,11 +51,14 @@ sealed interface OpenBaoAuth
 
   /**
    * Tells the auth that OpenBao refused {@code token} (403), so the next {@link #token} gets a
-   * fresh one: a new login, or a re-read of the token file.
+   * fresh one: a re-read of the token file, or a new login if the login token is at least {@link
+   * Login#MIN_AGE_TO_INVALIDATE} old (so a policy denial costs at most one login per 30 seconds,
+   * not one per call).
    *
    * @param token the refused token
+   * @param clock the clock that measures the token's age
    */
-  void invalidate(String token);
+  void invalidate(String token, Clock clock);
 
   /**
    * A fixed token: inline, or read from a file that is re-read whenever its modification time
@@ -91,7 +94,7 @@ sealed interface OpenBaoAuth
     }
 
     @Override
-    public synchronized void invalidate(String token) {
+    public synchronized void invalidate(String token, Clock clock) {
       readAt = null;
     }
 
@@ -128,8 +131,8 @@ sealed interface OpenBaoAuth
     }
 
     @Override
-    public void invalidate(String token) {
-      login.invalidate(token);
+    public void invalidate(String token, Clock clock) {
+      login.invalidate(token, clock);
     }
 
     @Override
@@ -173,8 +176,8 @@ sealed interface OpenBaoAuth
     }
 
     @Override
-    public void invalidate(String token) {
-      login.invalidate(token);
+    public void invalidate(String token, Clock clock) {
+      login.invalidate(token, clock);
     }
 
     @Override

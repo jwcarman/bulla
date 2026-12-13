@@ -28,6 +28,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -128,7 +131,7 @@ class OpenBaoAuthTest {
       var first = auth.token(bao, clock);
       write("token", "s.second\n");
       Files.setLastModifiedTime(file, stamp);
-      auth.invalidate(first);
+      auth.invalidate(first, clock);
 
       assertThat(auth.token(bao, clock)).isEqualTo("s.second");
     }
@@ -136,7 +139,7 @@ class OpenBaoAuthTest {
     @Test
     void invalidating_a_configured_token_changes_nothing() {
       var auth = auth(Map.of("auth", "token", "token", "s.configured"));
-      auth.invalidate("s.configured");
+      auth.invalidate("s.configured", clock);
 
       assertThat(auth.token(bao, clock)).isEqualTo("s.configured");
     }
@@ -220,10 +223,11 @@ class OpenBaoAuthTest {
     }
 
     @Test
-    void invalidating_the_current_token_forces_a_new_login() {
+    void invalidating_a_token_30_seconds_old_forces_a_new_login() {
       var auth = appRole();
       var first = auth.token(bao, clock);
-      auth.invalidate(first);
+      clock.advance(Duration.ofSeconds(30));
+      auth.invalidate(first, clock);
       var second = auth.token(bao, clock);
 
       assertThat(second).isNotEqualTo(first);
@@ -231,10 +235,53 @@ class OpenBaoAuthTest {
     }
 
     @Test
+    void invalidating_a_younger_token_keeps_it_so_a_policy_denial_costs_no_logins() {
+      var auth = appRole();
+      var first = auth.token(bao, clock);
+      clock.advance(Duration.ofSeconds(29));
+      auth.invalidate(first, clock);
+
+      assertThat(auth.token(bao, clock)).isEqualTo(first);
+      assertThat(bao.logins()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrent_callers_share_one_login() throws InterruptedException {
+      var auth = appRole();
+      var threads = 16;
+      var start = new CountDownLatch(1);
+      var tokens = new ConcurrentLinkedQueue<String>();
+      try (var pool = Executors.newFixedThreadPool(threads)) {
+        for (int i = 0; i < threads; i++) {
+          pool.execute(() -> {
+            awaitQuietly(start);
+            tokens.add(auth.token(bao, clock));
+          });
+        }
+        start.countDown();
+      }
+
+      assertThat(tokens).hasSize(threads).containsOnly(tokens.peek());
+      assertThat(bao.logins()).isEqualTo(1);
+    }
+
+    @Test
+    void credentials_echoed_in_a_login_error_are_redacted() {
+      var echo = "{\"errors\":[\"bad role " + ROLE_ID + " or secret " + SECRET_ID + "\"]}";
+      bao.script(APPROLE_LOGIN, 400, echo);
+      var auth = appRole();
+
+      assertThatThrownBy(() -> auth.token(bao, clock))
+          .isInstanceOf(KeyUnusableException.class)
+          .satisfies(e ->
+              assertThat(messages(e)).doesNotContain(SECRET_ID, ROLE_ID).contains("[redacted]"));
+    }
+
+    @Test
     void invalidating_another_token_keeps_the_current_one() {
       var auth = appRole();
       var first = auth.token(bao, clock);
-      auth.invalidate("s.stale");
+      auth.invalidate("s.stale", clock);
 
       assertThat(auth.token(bao, clock)).isEqualTo(first);
       assertThat(bao.logins()).isEqualTo(1);
@@ -243,7 +290,7 @@ class OpenBaoAuthTest {
     @Test
     void invalidating_before_any_login_is_harmless() {
       var auth = appRole();
-      auth.invalidate("s.any");
+      auth.invalidate("s.any", clock);
 
       assertThat(bao.logins()).isZero();
     }
@@ -421,7 +468,8 @@ class OpenBaoAuthTest {
           auth(
               Map.of("auth", "kubernetes", "role", "app", "service-account-token-file", file + ""));
       var first = auth.token(bao, clock);
-      auth.invalidate(first);
+      clock.advance(Duration.ofSeconds(30));
+      auth.invalidate(first, clock);
 
       assertThat(auth.token(bao, clock)).isNotEqualTo(first);
       assertThat(bao.logins()).isEqualTo(2);
@@ -467,6 +515,14 @@ class OpenBaoAuthTest {
               assertThat(text)
                   .doesNotContain("s.configured-token", "s.file-token", SECRET_ID, "s.fake-")
                   .doesNotContain(ROLE_ID));
+    }
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
     }
   }
 

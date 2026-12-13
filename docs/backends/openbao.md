@@ -74,6 +74,8 @@ bulla:
 :   The OpenBao server, `https://host[:port]`. Plain `http` is allowed only for loopback
     hosts: `localhost` or a loopback IP literal (`127.0.0.1`, `[::1]`); no name is resolved
     to decide. No path, query, fragment or credentials. A trailing `/` is ignored.
+    (An address with a path prefix, for OpenBao behind a reverse proxy at a sub-path, is
+    refused today; support for it is a possible later addition.)
 
 `mount`
 :   The Transit mount path. Default `transit`; nested mounts such as `team/transit` are
@@ -132,8 +134,11 @@ startup without calling OpenBao.
 
 Login tokens are cached until **30 seconds before their lease ends**
 (`auth.lease_duration`), then renewed by logging in again. A token with no lease is kept.
-When OpenBao answers a Transit call with 403, the cached login token is dropped and the next
-call logs in again (a `token-file` is re-read). Tokens, secret ids and JWTs never appear in
+When OpenBao answers a Transit call with 403, a `token-file` is re-read on the next call, and
+a cached login token is dropped so the next call logs in again, but only once the token is at
+least 30 seconds old. A 403 for a fresher token is a policy denial that a new login would
+not fix, so repeated denials cost at most one login every 30 seconds rather than one per
+call (each AppRole login can use up a `secret_id` use). Tokens, secret ids and JWTs never appear in
 exception messages or `toString`, and the module logs nothing.
 
 ## How it works
@@ -216,8 +221,12 @@ nothing.
 ## HTTP client and TLS
 
 The default wrapper uses one JDK `HttpClient` with a **10-second connect timeout**, a
-**30-second timeout per request**, and **redirects off**. Responses over 1 MiB are refused
-unread. The client lives for the life of the JVM.
+**30-second deadline per request**, and **redirects off**. The deadline covers the whole
+exchange, up to the last byte of the response body, so a server that sends headers and then
+stalls can't hold a caller (or, during a login, every caller of that key) past it; the
+exchange is cancelled and the call fails with `KeyServiceUnavailableException`. Responses
+over 1 MiB are refused. The client is built on first use and then lives for the life of the
+JVM.
 
 TLS is the JDK's default. JDK 25 offers the hybrid post-quantum key exchange
 `X25519MLKEM768` first by default, so the connection that carries each key-wrapping key is
@@ -238,7 +247,7 @@ Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 ```
 
 `HttpTransport.of` refuses a client that follows redirects. Each request still gets the
-30-second timeout. You own the client and close it. `HttpTransport` is a one-method
+30-second deadline. You own the client and close it. `HttpTransport` is a one-method
 interface, so any other HTTP stack can be plugged in too.
 
 ## Testing

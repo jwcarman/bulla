@@ -175,8 +175,9 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void the_no_arg_constructor_needs_no_server() {
       var lazy = new OpenBaoTransitKeyWrapper();
+      var ref = key();
 
-      assertThatCode(() -> lazy.validate(key())).doesNotThrowAnyException();
+      assertThatCode(() -> lazy.validate(ref)).doesNotThrowAnyException();
     }
   }
 
@@ -756,11 +757,29 @@ class OpenBaoTransitKeyWrapperTest {
       var ref = key(settings);
       var fields = wrapper.newKwk(ref, BIND).fields();
       bao.revoke(bao.issuedTokens().getFirst());
+      clock.advance(Duration.ofSeconds(30));
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
       assertThat(wrapper.recoverKwk(ref, fields, BIND).kwk().bytes()).hasSize(32);
       assertThat(bao.logins()).isEqualTo(2);
+    }
+
+    @Test
+    void repeated_permission_denials_within_30_seconds_cost_no_new_logins() {
+      var settings = new HashMap<>(tokenSettings("bulla"));
+      settings.remove("token");
+      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
+      var ref = key(settings);
+      var fields = wrapper.newKwk(ref, BIND).fields();
+      bao.script(DECRYPT, 403, "{\"errors\":[\"permission denied\"]}");
+      for (int i = 0; i < 5; i++) {
+        clock.advance(Duration.ofSeconds(5));
+        assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
+            .isExactlyInstanceOf(EnvelopeOpenException.class);
+      }
+
+      assertThat(bao.logins()).isEqualTo(1);
     }
 
     @Test
@@ -1060,19 +1079,26 @@ class OpenBaoTransitKeyWrapperTest {
       failures.add(catchNewKwk(approle));
       failures.add(catchValidate(with("token", TOKEN + " x")));
       failures.add(catchValidate(with("namespace", TOKEN + "/..")));
-      bao.script("/v1/auth/approle/login", 400, "{\"errors\":[\"no\"]}");
+      var issued = bao.issuedTokens();
+      bao.script(DATA_KEY, 403, "{\"errors\":[\"token " + String.join(" ", issued) + "\"]}");
+      failures.add(catchNewKwk(approle));
+      bao.script(DATA_KEY, 404, "{\"errors\":[\"" + TOKEN + "\"]}");
+      failures.add(catchNewKwk(with("token", TOKEN)));
+      bao.script("/v1/auth/approle/login", 400, "{\"errors\":[\"no r2 s3cr3t-value\"]}");
       clock.advance(Duration.ofHours(2));
       failures.add(catchNewKwk(approle));
 
-      assertThat(failures).hasSize(15).doesNotContainNull();
-      var issued = bao.issuedTokens();
+      assertThat(failures).hasSize(17).doesNotContainNull();
       assertThat(failures)
           .allSatisfy(failure ->
               assertThat(messages(failure))
                   .doesNotContain("s3cr3t-value", TOKEN, plaintextB64, stored)
                   .doesNotContain(issued.toArray(String[]::new)));
+      var parsed = Json.parse(dataKeyBody(plaintextB64, stored, 1).getBytes(UTF_8)).orElseThrow();
       assertThat(
               Stream.of(
+                  parsed,
+                  parsed.object("data").orElseThrow(),
                   wrapper,
                   approle,
                   created,

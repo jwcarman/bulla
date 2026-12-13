@@ -187,6 +187,18 @@ class OpenBaoErrorsTest {
   }
 
   @Nested
+  class Redact {
+
+    @Test
+    void every_occurrence_of_each_secret_is_replaced_and_empty_secrets_are_ignored() {
+      var errors = List.of("token s.abc refused for s.abc", "secret xyz", "plain");
+
+      assertThat(OpenBaoErrors.redact(errors, List.of("s.abc", "", "xyz")))
+          .containsExactly("token [redacted] refused for [redacted]", "secret [redacted]", "plain");
+    }
+  }
+
+  @Nested
   class Causes {
 
     @Test

@@ -60,8 +60,9 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
  * 32 bytes, else the generic {@link EnvelopeOpenException}. The key version reported on seal and
  * open is {@code N}, from the ciphertext prefix. {@link RecoveredKwk#kid()} is the configured
  * {@code kid} (core ignores it). Errors map per {@link OpenBaoErrors}; a 403 also drops a cached
- * login token so the next call logs in again. Tokens, secret ids, JWTs and key bytes never appear
- * in exception messages, {@code toString} or logs (this module logs nothing).
+ * login token at least 30 seconds old so the next call logs in again. Tokens, secret ids, JWTs and
+ * key bytes never appear in exception messages, {@code toString} or logs (this module logs
+ * nothing).
  *
  * <p><b>Verified (2026-12-13)</b> against the OpenBao docs (openbao.org/docs/api/secret/transit,
  * /docs/api/auth/approle, /docs/api/auth/kubernetes, /docs/api, /docs/concepts/namespaces, via
@@ -91,7 +92,8 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
  * </ul>
  *
  * <p><b>HTTP</b> goes through {@link HttpTransport}, by default the JDK {@code HttpClient} with a
- * 10-second connect timeout, a 30-second request timeout, redirects off and the JDK's default TLS.
+ * 10-second connect timeout, a 30-second deadline per request covering the whole response body (the
+ * client is built on first use), redirects off and the JDK's default TLS.
  *
  * <p>Instances are thread-safe.
  */

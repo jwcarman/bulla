@@ -40,6 +40,9 @@ final class Login {
 
   static final Duration RENEW_BEFORE = Duration.ofSeconds(30);
 
+  /** A 403 drops the login token only once it is at least this old. */
+  static final Duration MIN_AGE_TO_INVALIDATE = Duration.ofSeconds(30);
+
   /** Builds a login request body; may read a credential file. */
   @FunctionalInterface
   interface Body {
@@ -51,6 +54,7 @@ final class Login {
   private final Map<String, String> headers;
   private String token;
   private Instant renewAt = Instant.MIN;
+  private Instant issuedAt = Instant.MIN;
 
   Login(String keyName, URI uri, Map<String, String> headers) {
     this.keyName = keyName;
@@ -64,12 +68,13 @@ final class Login {
       return token;
     }
     token = null;
-    byte[] request;
+    Map<String, Object> fields;
     try {
-      request = Json.write(body.fields());
+      fields = body.fields();
     } catch (IOException e) {
       throw OpenBaoErrors.unavailable(keyName, e);
     }
+    var request = Json.write(fields);
     HttpTransport.Response response;
     try {
       response = transport.send("POST", uri, headers, request);
@@ -80,7 +85,11 @@ final class Login {
     }
     try {
       if (response.status() / 100 != 2) {
-        throw OpenBaoErrors.onLogin(keyName, response.status(), Json.errors(response.body()));
+        var secrets = fields.values().stream().map(String::valueOf).toList();
+        throw OpenBaoErrors.onLogin(
+            keyName,
+            response.status(),
+            OpenBaoErrors.redact(Json.errors(response.body()), secrets));
       }
       if (!accept(response.body(), now)) {
         throw new KeyServiceUnavailableException(
@@ -104,6 +113,7 @@ final class Login {
       return false;
     }
     token = issued.get();
+    issuedAt = now;
     renewAt =
         lease.getAsLong() == 0
             ? Instant.MAX
@@ -111,9 +121,13 @@ final class Login {
     return true;
   }
 
-  /** Drops the cached token if it is {@code rejected}, so the next call logs in again. */
-  synchronized void invalidate(String rejected) {
-    if (rejected.equals(token)) {
+  /**
+   * Drops the cached token if it is {@code rejected} and at least {@link #MIN_AGE_TO_INVALIDATE}
+   * old, so the next call logs in again. A younger token is kept: a 403 for a fresh token is a
+   * policy denial that a new login would not fix, and each login can use up an AppRole secret id.
+   */
+  synchronized void invalidate(String rejected, Clock clock) {
+    if (rejected.equals(token) && !clock.instant().isBefore(issuedAt.plus(MIN_AGE_TO_INVALIDATE))) {
       token = null;
     }
   }
