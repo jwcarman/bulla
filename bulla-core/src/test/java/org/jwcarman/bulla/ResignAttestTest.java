@@ -31,7 +31,6 @@ import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.kem;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
-import static org.jwcarman.bulla.EngineFixtures.withState;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.security.GeneralSecurityException;
@@ -46,7 +45,6 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
-import java.util.stream.IntStream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,7 +66,7 @@ import org.jwcarman.bulla.internal.sig.BodyHash;
 import org.jwcarman.bulla.internal.sig.SigInput;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class ResignAttestMigrateTest {
+class ResignAttestTest {
 
   private static final byte[] PLAINTEXT = plaintext(10_000);
   private static final String AUDIT_LOGGER = "org.jwcarman.bulla.audit";
@@ -292,7 +290,7 @@ class ResignAttestMigrateTest {
 
       assertThatThrownBy(() -> bulla.resign(unsigned, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("an unsigned envelope cannot be re-signed; use attest or migrate")
+          .hasMessage("an unsigned envelope cannot be re-signed; use attest")
           .hasNoCause();
     }
 
@@ -597,8 +595,7 @@ class ResignAttestMigrateTest {
 
       assertThatThrownBy(() -> bulla.attest(scripted, CTX, REASON))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(
-              "the audit logger org.jwcarman.bulla.audit must allow INFO to attest or migrate")
+          .hasMessage("the audit logger org.jwcarman.bulla.audit must allow INFO to attest")
           .hasNoCause();
       assertThat(backend.recoveries()).isEmpty();
       assertThat(audit.records).isEmpty();
@@ -606,241 +603,35 @@ class ResignAttestMigrateTest {
   }
 
   @Nested
-  class Migrate {
-
-    private final byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
-    private final Bulla migrator =
-        builder().key(A).key(KEM).sealKeys("a").signer(writer()).sealSigner("writer").build();
+  class Attest_then_rewrap {
 
     @Test
-    void migrate_moves_unsigned_onto_required_mlkem_key() {
+    void moves_an_unsigned_envelope_onto_a_required_mlkem_key() {
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var bulla =
+          builder()
+              .key(A)
+              .key(KEM)
+              .sealKeys("a", "k")
+              .signer(writer())
+              .sealSigner("writer")
+              .build();
       var kemReader = builder().key(KEM).signer(writer()).sealSigner("writer").build();
 
-      byte[] migrated = migrator.migrate(unsigned, CTX, "k", REASON);
+      byte[] moved = bulla.rewrap(bulla.attest(unsigned, CTX, REASON), CTX);
 
-      assertThat(kids(migrated)).containsExactly("a-kid", "k-kid");
-      assertThat(header(migrated).data()).isEqualTo(header(unsigned).data());
-      assertThat(Envelopes.frames(migrated)).isEqualTo(Envelopes.body(unsigned));
-      Opened opened = kemReader.open(migrated, CTX);
+      assertThat(kids(moved)).containsExactly("a-kid", "k-kid");
+      assertThat(Envelopes.frames(moved)).isEqualTo(Envelopes.body(unsigned));
+      Opened opened = kemReader.open(moved, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
-      assertThat(opened.keyName()).isEqualTo("k");
-      assertThat(audit.records)
-          .singleElement()
-          .extracting(LogRecord::getMessage)
-          .isEqualTo(
-              "migrate sid=writer-sid target=k-kid header="
-                  + digest(unsigned)
-                  + " out="
-                  + digest(migrated)
-                  + " reason=\""
-                  + REASON
-                  + "\"");
-    }
-
-    @Test
-    void a_target_outside_seal_keys_is_undone_by_the_next_rewrap() {
-      byte[] migrated = migrator.migrate(unsigned, CTX, "k", REASON);
-
-      byte[] rewrapped = migrator.rewrap(migrated, CTX);
-
-      assertThat(migrator.open(migrated, CTX).staleness().reasons())
-          .containsExactly(Reason.SLOT_SET);
-      assertThat(kids(rewrapped)).containsExactly("a-kid");
-    }
-
-    @Test
-    void migrate_is_refused_when_the_audit_logger_drops_info() {
-      var backend = new ScriptedKeyWrapper();
-      var bulla =
-          builder()
-              .key(A)
-              .key(SCRIPTED)
-              .keyWrapper(backend)
-              .sealKeys("a")
-              .signer(writer())
-              .sealSigner("writer")
-              .build();
-      silenceAudit();
-
-      assertThatThrownBy(() -> bulla.migrate(unsigned, CTX, "s", REASON))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(
-              "the audit logger org.jwcarman.bulla.audit must allow INFO to attest or migrate")
-          .hasNoCause();
-      assertThat(backend.newKwkCalls()).isZero();
-      assertThat(audit.records).isEmpty();
-    }
-
-    @Test
-    void migrate_onto_a_sealing_key_adds_no_second_slot() {
-      byte[] migrated = migrator.migrate(unsigned, CTX, "a", REASON);
-
-      assertThat(kids(migrated)).containsExactly("a-kid");
-      assertThat(migrator.open(migrated, CTX).staleness()).isEqualTo(CURRENT);
-    }
-
-    @Test
-    void migrate_keeps_foreign_slots_and_drops_other_configured_ones() {
-      byte[] envelope =
-          builder().key(A).key(B).key(X).sealKeys("a", "b", "x").build().seal(PLAINTEXT, CTX);
-      var bulla =
-          builder()
-              .key(A)
-              .key(B)
-              .key(KEM)
-              .sealKeys("a")
-              .signer(writer())
-              .sealSigner("writer")
-              .build();
-
-      byte[] migrated = bulla.migrate(envelope, CTX, "k", REASON);
-
-      assertThat(kids(migrated)).containsExactly("a-kid", "k-kid", "x-kid");
-      assertThat(header(migrated).slots().getLast()).isEqualTo(header(envelope).slots().getLast());
-    }
-
-    @Test
-    void migrate_still_checks_every_frame() {
-      byte[] badLastFrame = Envelopes.flip(unsigned, unsigned.length - 1);
-
-      assertGeneric(() -> migrator.migrate(badLastFrame, CTX, "k", REASON));
-      assertThat(audit.records).isEmpty();
-    }
-
-    @Test
-    void migrate_refuses_a_wrong_context_and_a_tampered_header() {
-      byte[] tampered = Envelopes.tamperedNonce(unsigned);
-
-      assertGeneric(() -> migrator.migrate(unsigned, OTHER_CTX, "k", REASON));
-      assertGeneric(() -> migrator.migrate(tampered, CTX, "k", REASON));
-      assertThat(audit.records).isEmpty();
-    }
-
-    @Test
-    void too_many_slots_is_refused_after_authentication_and_before_any_new_key() {
-      List<KeyConfig> eight =
-          IntStream.range(0, 8).mapToObj(i -> ConfigFixtures.local("k" + i)).toList();
-      var sealer = builder();
-      eight.forEach(sealer::key);
-      byte[] full =
-          sealer
-              .sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7")
-              .build()
-              .seal(PLAINTEXT, CTX);
-      byte[] tampered = Envelopes.tamperedNonce(full);
-      var backend = new ScriptedKeyWrapper();
-      var bulla =
-          builder()
-              .key(eight.getFirst())
-              .key(SCRIPTED)
-              .keyWrapper(backend)
-              .sealKeys("k0")
-              .signer(writer())
-              .sealSigner("writer")
-              .build();
-
-      assertThatThrownBy(() -> bulla.migrate(full, CTX, "s", REASON))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(
-              "the migrated envelope would have 9 slots, more than 8; attest it, then rewrap it"
-                  + " with Slots.DROP_FOREIGN")
-          .hasNoCause();
-      assertGeneric(() -> bulla.migrate(full, OTHER_CTX, "s", REASON));
-      assertGeneric(() -> bulla.migrate(tampered, CTX, "s", REASON));
-      assertThat(backend.newKwkCalls()).isZero();
-      assertThat(audit.records).isEmpty();
-    }
-
-    @Test
-    void an_unavailable_target_backend_logs_nothing() {
-      var backend = new ScriptedKeyWrapper().unavailableOnSeal();
-      var bulla =
-          builder()
-              .key(A)
-              .key(SCRIPTED)
-              .keyWrapper(backend)
-              .sealKeys("a")
-              .signer(writer())
-              .sealSigner("writer")
-              .build();
-
-      assertThatThrownBy(() -> bulla.migrate(unsigned, CTX, "s", REASON))
-          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
-      assertThat(audit.records).isEmpty();
-    }
-
-    @Test
-    void an_unknown_target_is_refused_before_any_backend_call() {
-      var backend = new ScriptedKeyWrapper();
-      var bulla =
-          builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
-      byte[] scripted = bulla.seal(PLAINTEXT, CTX);
-
-      assertThatThrownBy(() -> bulla.migrate(scripted, CTX, "nope", REASON))
-          .isExactlyInstanceOf(IllegalArgumentException.class)
-          .hasMessage("no key named 'nope' is configured")
-          .hasNoCause();
-      assertThat(backend.recoveries()).isEmpty();
-    }
-
-    @Test
-    void a_decrypt_only_target_is_refused() {
-      var bulla =
-          builder()
-              .key(A)
-              .key(withState(B, KeyState.DECRYPT_ONLY))
-              .sealKeys("a")
-              .signer(writer())
-              .sealSigner("writer")
-              .build();
-
-      assertThatThrownBy(() -> bulla.migrate(unsigned, CTX, "b", REASON))
-          .isExactlyInstanceOf(IllegalArgumentException.class)
-          .hasMessage("key 'b' is decrypt-only and cannot be migrated onto")
-          .hasNoCause();
-    }
-
-    @Test
-    void a_forbidden_target_is_refused() {
-      var bulla =
-          builder()
-              .key(A)
-              .key(B)
-              .sealKeys("a")
-              .signer(writer())
-              .sealSigner("writer")
-              .forbidKid("b-kid")
-              .build();
-
-      assertThatThrownBy(() -> bulla.migrate(unsigned, CTX, "b", REASON))
-          .isExactlyInstanceOf(IllegalArgumentException.class)
-          .hasMessage("key 'b' is forbidden and cannot be migrated onto")
-          .hasNoCause();
-    }
-
-    @Test
-    void migrate_without_a_seal_signer_is_refused() {
-      var bulla = builder().key(A).key(B).sealKeys("a").signer(writer()).build();
-
-      assertThatThrownBy(() -> bulla.migrate(unsigned, CTX, "b", REASON))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("an envelope cannot be migrated without a seal signer")
-          .hasNoCause();
-    }
-
-    @Test
-    void a_blank_reason_is_refused() {
-      assertThatThrownBy(() -> migrator.migrate(unsigned, CTX, "k", " "))
-          .isExactlyInstanceOf(IllegalArgumentException.class)
-          .hasMessage("reason must not be blank")
-          .hasNoCause();
+      assertThat(audit.records).hasSize(1);
     }
   }
 
   /**
-   * What attest and migrate do with the signature already there: check it over the body when its
-   * signer is trusted here, drop it unread when the signer is retired (unknown or forbidden).
+   * What attest does with the signature already there: check it over the body when its signer is
+   * trusted here, drop it unread when the signer is retired (unknown or forbidden).
    */
   @Nested
   class Existing_signature {
@@ -889,12 +680,6 @@ class ResignAttestMigrateTest {
     }
 
     @Test
-    void migrate_refuses_a_forgery_under_a_trusted_signer() {
-      assertGeneric(() -> trusting.migrate(forged, CTX, "k", REASON));
-      assertThat(audit.records).isEmpty();
-    }
-
-    @Test
     void attest_refuses_a_trusted_signers_bad_signature_even_over_the_real_body() {
       byte[] flippedTrailer =
           Envelopes.withTrailer(envelope, Envelopes.flip(Envelopes.trailer(envelope), 9));
@@ -915,30 +700,12 @@ class ResignAttestMigrateTest {
     }
 
     @Test
-    void migrate_of_an_honest_signed_envelope_still_works() {
-      byte[] migrated = trusting.migrate(envelope, CTX, "k", REASON);
-
-      assertThat(kids(migrated)).containsSubsequence("a-kid", "k-kid");
-      Opened opened = trusting.open(migrated, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
-    }
-
-    @Test
     void an_unknown_signers_envelope_is_attested_unchecked() {
       byte[] attested = forgetting.attest(forged, CTX, REASON);
 
       Opened opened = forgetting.open(attested, CTX);
       assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
-    }
-
-    @Test
-    void an_unknown_signers_envelope_is_migrated_unchecked() {
-      byte[] migrated = forgetting.migrate(forged, CTX, "k", REASON);
-
-      assertThat(kids(migrated)).containsSubsequence("a-kid", "k-kid");
-      assertThat(forgetting.open(migrated, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
     }
 
     @Test
@@ -950,14 +717,6 @@ class ResignAttestMigrateTest {
       Opened opened = forbidding.open(attested, CTX);
       assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
-    }
-
-    @Test
-    void a_forbidden_signers_envelope_is_migrated_unchecked() {
-      byte[] migrated = forbidding.migrate(forged, CTX, "k", REASON);
-
-      assertThat(kids(migrated)).containsSubsequence("a-kid", "k-kid");
-      assertThat(forbidding.open(migrated, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
     }
 
     @Test
@@ -996,7 +755,6 @@ class ResignAttestMigrateTest {
               .build();
 
       assertGeneric(() -> bulla.attest(envelope, CTX, REASON));
-      assertGeneric(() -> bulla.migrate(envelope, CTX, "k", REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -1006,7 +764,6 @@ class ResignAttestMigrateTest {
       var longer = toySigner(100);
 
       assertGeneric(() -> longer.attest(toySigned, CTX, REASON));
-      assertGeneric(() -> longer.migrate(toySigned, CTX, "k", REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -1046,14 +803,14 @@ class ResignAttestMigrateTest {
       assertThatThrownBy(() -> strict.rewrap(unsigned, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
-              "unsigned envelope cannot be rewrapped onto a key that requires signatures; use"
-                  + " attest or migrate")
+              "unsigned envelope cannot be rewrapped onto a key that requires signatures; attest"
+                  + " it first")
           .hasNoCause();
       assertThatThrownBy(() -> strict.reencrypt(unsigned, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
-              "unsigned envelope cannot be reencrypted onto a key that requires signatures; use"
-                  + " attest or migrate")
+              "unsigned envelope cannot be reencrypted onto a key that requires signatures;"
+                  + " attest it first")
           .hasNoCause();
       assertThat(strict.open(unsigned, CTX).writer()).isEqualTo(new Writer.Unsigned());
       assertThat(audit.records).isEmpty();
@@ -1094,22 +851,6 @@ class ResignAttestMigrateTest {
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("ctx");
       assertThatThrownBy(() -> bulla.attest(envelope, CTX, null))
-          .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("reason");
-    }
-
-    @Test
-    void migrate_refuses_nulls() {
-      assertThatThrownBy(() -> bulla.migrate(null, CTX, "a", REASON))
-          .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("envelope");
-      assertThatThrownBy(() -> bulla.migrate(envelope, null, "a", REASON))
-          .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("ctx");
-      assertThatThrownBy(() -> bulla.migrate(envelope, CTX, null, REASON))
-          .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("targetKeyName");
-      assertThatThrownBy(() -> bulla.migrate(envelope, CTX, "a", null))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("reason");
     }

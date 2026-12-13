@@ -28,7 +28,6 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.stream.Stream;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
@@ -37,7 +36,6 @@ import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.RewrapOption;
@@ -109,16 +107,15 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * MAC, commitment and signature policy have passed. Re-signing (resign, the re-context of a signed
  * envelope) and reencrypt also verify the existing signature over the body first; rewrap carries it
  * over unread unless asked to verify the body, or unless the opening key requires signatures and a
- * sealing key does not. Attest and migrate run an attest-open instead: every check of an open,
- * every frame included, except signature policy, which they replace. Their own refusals (an
- * operator error, not an open failure) are {@link IllegalStateException}s, raised only after
- * authentication when they depend on the envelope. Attest and migrate also refuse bad arguments (a
- * blank or multi-line reason, a migration target that is unknown, decrypt-only or forbidden) with
- * {@link IllegalArgumentException}s, before anything is parsed or any backend is called.
+ * sealing key does not. Attest runs an attest-open instead: every check of an open, every frame
+ * included, except signature policy, which it replaces. Their own refusals (an operator error, not
+ * an open failure) are {@link IllegalStateException}s, raised only after authentication when they
+ * depend on the envelope. Attest also refuses a blank or multi-line reason with an {@link
+ * IllegalArgumentException}, before anything is parsed or any backend is called.
  *
  * <p>Under an open-only policy every operation that produces an envelope (seal in each form,
- * rewrap, re-context, reencrypt, resign, attest and migrate) refuses with an {@link
- * IllegalStateException} before anything else happens, and an opened envelope has no staleness.
+ * rewrap, re-context, reencrypt, resign and attest) refuses with an {@link IllegalStateException}
+ * before anything else happens, and an opened envelope has no staleness.
  *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
@@ -505,8 +502,7 @@ public final class Engine {
         ctx,
         signature -> {
           if (signature instanceof SignatureSection.Absent) {
-            throw new IllegalStateException(
-                "an unsigned envelope cannot be re-signed; use attest or migrate");
+            throw new IllegalStateException("an unsigned envelope cannot be re-signed; use attest");
           }
           return resigning(signature, "re-signed");
         });
@@ -610,136 +606,51 @@ public final class Engine {
     policy.requireSealing();
     AuditLog.requireReason(reason);
     audit.requireRecording();
-    TrustedSigner signer = attestingSigner("attested");
-    return attested(
-        envelope,
-        ctx,
-        signer,
-        header -> (_, _) -> header.slots(),
-        (in, out) -> audit.attested(signer.sid(), in, out, reason));
-  }
-
-  /**
-   * Migrates an attached envelope (spec section 9): an attest and a rewrap in one step, with {@code
-   * targetKeyName} added to the sealing keys for this call. After the attest-open, the slots are
-   * rebuilt as a rewrap would build them (a fresh slot for each sealing key and then the target,
-   * and the slots for keys not configured here, unchanged), the envelope is signed by the current
-   * seal signer and one audit record is logged. The data section and the frames are kept byte for
-   * byte. An existing signature is checked first, or dropped unread, exactly as {@link #attest}
-   * does: a signer that is unknown here or forbidden is a retired signer's, and the operator
-   * vouches for its envelopes unchecked.
-   *
-   * @param envelope the attached envelope
-   * @param ctx the context it was sealed with
-   * @param targetKeyName the configured key to move it onto
-   * @param reason why its provenance is trusted, recorded in the audit log
-   * @return the migrated envelope
-   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, a wrong context, or a
-   *     signature from a trusted, non-forbidden signer that is not of its configured scheme or does
-   *     not verify over the body
-   * @throws IllegalArgumentException if the reason is blank or not a single line, or the target is
-   *     not a configured, active, non-forbidden key
-   * @throws IllegalStateException if no seal signer is configured, the audit logger does not record
-   *     {@code INFO}, or the result would have more than eight slots
-   */
-  public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
-    policy.requireSealing();
-    AuditLog.requireReason(reason);
-    audit.requireRecording();
-    TrustedSigner signer = attestingSigner("migrated");
-    KeyConfig target = migrationTarget(targetKeyName);
-    List<KeyConfig> onto =
-        policy.sealKeys().contains(target)
-            ? policy.sealKeys()
-            : Stream.concat(policy.sealKeys().stream(), Stream.of(target)).toList();
-    return attested(
-        envelope,
-        ctx,
-        signer,
-        header -> {
-          List<Slot> kept = foreignSlots(header);
-          requireRoom(onto.size() + kept.size(), "migrated", "; attest it, then rewrap it");
-          return (dek, data) -> wrapSlots(onto, kept, dek, data);
-        },
-        (in, out) -> audit.migrated(signer.sid(), target.kid(), in, out, reason));
-  }
-
-  /** The seal signer that attests, or a refusal before anything else happens. */
-  private TrustedSigner attestingSigner(String operation) {
-    return policy
-        .sealSigner()
-        .orElseThrow(() ->
-            new IllegalStateException(
-                "an envelope cannot be " + operation + " without a seal signer"));
-  }
-
-  /** The key a migration moves onto: configured, active and not forbidden. */
-  private KeyConfig migrationTarget(String name) {
-    KeyConfig key =
+    TrustedSigner signer =
         policy
-            .key(name)
-            .orElseThrow(
-                () -> new IllegalArgumentException("no key named '" + name + "' is configured"));
-    if (key.state() == KeyState.DECRYPT_ONLY) {
-      throw new IllegalArgumentException(
-          "key '" + name + "' is decrypt-only and cannot be migrated onto");
-    }
-    if (policy.slotForbidden(key.alg(), key.kid())) {
-      throw new IllegalArgumentException(
-          "key '" + name + "' is forbidden and cannot be migrated onto");
-    }
-    return key;
+            .sealSigner()
+            .orElseThrow(() ->
+                new IllegalStateException("an envelope cannot be attested without a seal signer"));
+    byte[] attested = attested(envelope, ctx, signer);
+    audit.attested(
+        signer.sid(),
+        beforeMac(Containers.parse(envelope).headerBytes()),
+        beforeMac(Containers.parse(attested).headerBytes()),
+        reason);
+    return attested;
   }
 
   /**
    * Attest-opens an attached envelope (checking an existing signature from a trusted, non-forbidden
-   * signer over the body, and dropping any other unread), then builds its new header: the slots
-   * {@code planFor} decides (it may refuse, after authentication and before any new key is made), a
-   * new signature by {@code signer} and a new MAC, all under the same data key and context. Once
-   * the new envelope is built, hands {@code onAttested} the attested and the new header, each
-   * without its MAC.
+   * signer over the body, and dropping any other unread), then builds the attested envelope: the
+   * same slots, data section and frames, a new signature by {@code signer} and a new MAC, all under
+   * the same data key and context.
    */
-  private byte[] attested(
-      byte[] envelope,
-      Context ctx,
-      TrustedSigner signer,
-      Function<Header, SlotPlan> planFor,
-      BiConsumer<byte[], byte[]> onAttested) {
+  private byte[] attested(byte[] envelope, Context ctx, TrustedSigner signer) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     Header header = parsed.header();
     byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
     byte[] frames = framesOf(header, body);
-    byte[] attested =
-        unlock(
-            parsed,
-            ctx,
-            (cipher, selection, ctxBytes) -> {
-              DataSection data = header.data();
-              Optional<PendingSignature> vouched = vouchedSignature(header, ctxBytes);
-              verifyAttested(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
-              SlotPlan plan = planFor.apply(header);
-              return withDataKey(
-                  cipher,
-                  selection,
-                  (dek, keys) ->
-                      sealed(
-                          keys,
-                          data,
-                          plan.slots(dek, data),
-                          signWith(signer, dek, data, ctxBytes),
-                          ctxBytes,
-                          frames));
-            });
-    onAttested.accept(
-        beforeMac(parsed.headerBytes()), beforeMac(Containers.parse(attested).headerBytes()));
-    return attested;
-  }
-
-  /** Builds the slots of a header being resealed, under its data key. */
-  @FunctionalInterface
-  private interface SlotPlan {
-    List<Slot> slots(byte[] dek, DataSection data);
+    return unlock(
+        parsed,
+        ctx,
+        (cipher, selection, ctxBytes) -> {
+          DataSection data = header.data();
+          Optional<PendingSignature> vouched = vouchedSignature(header, ctxBytes);
+          verifyAttested(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
+          return withDataKey(
+              cipher,
+              selection,
+              (dek, keys) ->
+                  sealed(
+                      keys,
+                      data,
+                      header.slots(),
+                      signWith(signer, dek, data, ctxBytes),
+                      ctxBytes,
+                      frames));
+        });
   }
 
   /**
@@ -799,10 +710,7 @@ public final class Engine {
       Header header = unwrapped.header();
       List<Slot> kept = choices.dropForeign() ? List.of() : foreignSlots(header);
       requireSignedOnto(header.signature(), "rewrapped");
-      requireRoom(
-          policy.sealKeys().size() + kept.size(),
-          "rewrapped",
-          "; drop the slots for keys not configured here");
+      requireRoom(policy.sealKeys().size() + kept.size());
       DataSection data = header.data();
       return withDataKey(
           unwrapped,
@@ -831,17 +739,14 @@ public final class Engine {
   }
 
   /** Refuses a rebuilt key section of more than eight slots, with a hint at the way out. */
-  private static void requireRoom(int slotCount, String operation, String hint) {
+  private static void requireRoom(int slotCount) {
     if (slotCount > MAX_SLOTS) {
       throw new IllegalStateException(
-          "the "
-              + operation
-              + " envelope would have "
+          "the rewrapped envelope would have "
               + slotCount
               + " slots, more than "
               + MAX_SLOTS
-              + hint
-              + " with Slots.DROP_FOREIGN");
+              + "; drop the slots for keys not configured here with Slots.DROP_FOREIGN");
     }
   }
 
@@ -894,7 +799,7 @@ public final class Engine {
       throw new IllegalStateException(
           "unsigned envelope cannot be "
               + operation
-              + " onto a key that requires signatures; use attest or migrate");
+              + " onto a key that requires signatures; attest it first");
     }
   }
 
@@ -1020,8 +925,8 @@ public final class Engine {
    * <p>A signature naming a signer that is not configured here, is forbidden, whose configured
    * scheme is not the header's {@code sigAlg}, or whose {@code encSigLength} is not that scheme's
    * is refused before any slot is tried, so no backend is called for it (spec invariant 6). The
-   * check after the MAC stays authoritative. Attest and migrate go through {@link #unlock}
-   * directly: replacing such a signature is their purpose.
+   * check after the MAC stays authoritative. Attest goes through {@link #unlock} directly:
+   * replacing such a signature is its purpose.
    */
   Unwrapped authenticate(Parsed parsed, Context ctx) {
     Header header = parsed.header();
@@ -1087,10 +992,7 @@ public final class Engine {
       return Handoff.closingOnFailure(
           footer.trailer(),
           () -> {
-            List<Slot> slots = new ArrayList<>();
-            for (KeyConfig key : policy.sealKeys()) {
-              slots.add(wrapSlot(key, dek, data));
-            }
+            List<Slot> slots = wrapSlots(policy.sealKeys(), List.of(), dek, data);
             byte[] headerBytes = sealHeader(keys, data, slots, footer.section(), ctxBytes);
             return finish.apply(headerBytes, frameParams(cipher, keys, data), footer.trailer());
           });
@@ -1359,11 +1261,11 @@ public final class Engine {
   }
 
   /**
-   * The signature an attest or migrate checks before it replaces it: one that names a trusted,
-   * non-forbidden signer, checked exactly as {@link #pendingSignature} would, so one whose header
-   * {@code sigAlg} or {@code encSigLength} is not that signer's configured scheme is refused. A
-   * signature from any other signer, unknown or forbidden, is a retired signer's: it is dropped
-   * unread, and the operator vouches for the envelope.
+   * The signature an attest checks before it replaces it: one that names a trusted, non-forbidden
+   * signer, checked exactly as {@link #pendingSignature} would, so one whose header {@code sigAlg}
+   * or {@code encSigLength} is not that signer's configured scheme is refused. A signature from any
+   * other signer, unknown or forbidden, is a retired signer's: it is dropped unread, and the
+   * operator vouches for the envelope.
    */
   private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx) {
     return switch (header.signature()) {

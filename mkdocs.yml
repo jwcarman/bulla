@@ -117,7 +117,7 @@ plugins:
           - backends/index.md: key backends and the KeyWrapper SPI
           - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, IAM permissions and errors
           - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, policy and errors
-          - operations.md: rewrap, recontext, reencrypt, resign, attest, migrate
+          - operations.md: rewrap, recontext, reencrypt, resign, attest
           - security.md: the security model, guarantees and accepted limits
           - format/spec.md: the design and byte-format specification
           - format/vectors.md: the published test vectors and their file format

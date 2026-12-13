@@ -497,8 +497,7 @@ class OpenOnlyTest {
               "reencrypt with options",
               b -> b.reencrypt(envelope, CTX, Set.of(Slots.DROP_FOREIGN))),
           named("resign", b -> b.resign(envelope, CTX)),
-          named("attest", b -> b.attest(envelope, CTX, "checked by hand")),
-          named("migrate", b -> b.migrate(envelope, CTX, "intake", "checked by hand")));
+          named("attest", b -> b.attest(envelope, CTX, "checked by hand")));
     }
 
     @ParameterizedTest

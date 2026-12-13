@@ -116,12 +116,11 @@ bulla:
 - [`resign`](../operations.md#resign) is for planned signer or algorithm rotation. It
   re-signs only an envelope whose existing signature verifies under a trusted,
   non-forbidden signer, over the body as stored, and refuses an unsigned one.
-- [`attest`](../operations.md#attest) and [`migrate`](../operations.md#migrate) sign
-  unsigned data whose provenance you have established some other way. They check
-  everything an open does except signature policy, every frame included, and log an audit
-  record on `org.jwcarman.bulla.audit` naming the signer, the reason and digests of the
-  input and output headers. They sign anything that is MAC-valid under the context, so the
-  reason and that record are the only control.
+- [`attest`](../operations.md#attest) signs unsigned data whose provenance you have
+  established some other way. It checks everything an open does except signature policy,
+  every frame included, and logs an audit record on `org.jwcarman.bulla.audit` naming the
+  signer, the reason and digests of the input and output headers. It signs anything that is
+  MAC-valid under the context, so the reason and that record are the only control.
 
 Bulla never signs or attests data it has not authenticated, and no library automation ever
 attests.

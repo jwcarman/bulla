@@ -44,8 +44,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * Spec invariant 6: a signed envelope naming a signer that is not configured here, is forbidden, or
  * whose configured scheme is not the header's {@code sigAlg} is refused before any backend call, on
- * every path that verifies signer policy. Attest and migrate replace such signatures, so they still
- * reach the backend.
+ * every path that verifies signer policy. Attest replaces such signatures, so it still reach the
+ * backend.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SignerAllowlistTest {

@@ -172,10 +172,10 @@ Invariants (enforced by the API, tested):
    DEK holders (readers) can produce a valid header MAC; a signature, which covers the body
    as well (§9), is what stops a reader from re-bodying a signed envelope.
 6. **Only configured keys and signers are used.** A slot for anything else is never tried,
-   and an envelope with no usable slot, or (outside `attest`/`migrate`, §9) one signed by a
+   and an envelope with no usable slot, or (outside `attest`, §9) one signed by a
    signer that is not configured, is forbidden, or whose configured scheme is not the
    header's `sigAlg` or does not give the header's `encSigLength`, is refused before any
-   backend call. (`attest` and `migrate` drop such a retired signer's signature unread, §9;
+   backend call. (`attest` drops such a retired signer's signature unread, §9;
    a signer that passes the allowlist is verified there too.) The signature itself is verified only after the last frame (§6.4). Backends are always called with
    the *configured* key identifier, never the header's text (§8).
 7. **Decisions use recovered values, never header values.** Stale status, `Opened`'s
@@ -379,9 +379,9 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   forbidden; and, if a signature is present, its `sid` is a configured, non-forbidden signer
   whose configured `alg` equals `sigAlg` and is not forbidden, and `encSigLength` is exactly
   that scheme's `2 + maxSignatureLength + 16` (§9). The signer part does not
-  refuse the attest-open of `attest` and `migrate` (§9): an unknown or forbidden signer is a
-  retired one, and replacing its signature is their purpose; they still apply the rest of the
-  allowlist, and verify a signature from a signer that does pass it. Signature *policy* (an
+  refuse the attest-open of `attest` (§9): an unknown or forbidden signer is a retired one,
+  and replacing its signature is its purpose; it still applies the rest of the allowlist,
+  and verifies a signature from a signer that does pass it. Signature *policy* (an
   unsigned envelope under a key that requires signatures) depends on the slot that opened;
   an unsigned envelope under such a key is refused right after `commit`, before any frame.
   Before `recoverKwk`, the selected slot's fields are checked against its `alg`'s exact
@@ -845,8 +845,7 @@ the rest (local and KMS).
   body still fails under a `required` key and gains nothing under an `optional` one, which
   already accepted unsigned envelopes. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is **refused** (it would be
-  unopenable, and auto-signing would launder it); the error points to `attest` and
-  `migrate`.
+  unopenable, and auto-signing would launder it); the error points to `attest`.
 - `reencrypt` changes the DEK and therefore `commit`, so the old signature can't survive:
   a signed envelope is re-signed by the current `seal.signer` only if its existing
   signature verified under a trusted signer (the new signature names the re-encrypting
@@ -880,10 +879,9 @@ the rest (local and KMS).
   The frames are the body minus the old trailer (by the header's `encSigLength`); they are
   kept byte for byte, and the new signature covers them. It logs signer, `sid`, reason and a
   header digest (never content or context).
-- `migrate(env, ctx, targetKey, reason)` is `attest` plus `rewrap` in one step, for moving
-  unsigned legacy data onto a key that requires signatures (the main post-quantum
-  migration). It treats an existing signature exactly as `attest` does: verified when its
-  signer is configured and allowed, dropped unread (vouched for unchecked) when it is not. It may be run in bulk, but only by an operator-invoked tool that records the
+- Moving unsigned legacy data onto a key that requires signatures (the main post-quantum
+  migration) is `rewrap(attest(env, ctx, reason), ctx)`, with the key already in
+  `seal.keys`. It may be run in bulk, but only by an operator-invoked tool that records the
   reason; it is never invoked by library automation (stale handling on read, add-on
   modules' implicit paths).
 
@@ -897,7 +895,6 @@ byte[]  moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign i
 byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
 byte[]  signed = bulla.resign(env, ctx);            // §9
 byte[]  att    = bulla.attest(env, ctx, reason);    // §9, deliberate only
-byte[]  mig    = bulla.migrate(env, ctx, key, reason); // §9, operator-run migration
 HeaderView h = Envelope.header(env); // no keys; unauthenticated view (inv. 7)
 
 Bulla bulla = Bulla.builder()
@@ -932,7 +929,7 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
   detached multi-GB body is never read to change keys; the body, and the signature over it,
   are checked on every open. `rewrap(…, Verify.BODY)` also reads and authenticates the body
   and verifies the signature, for migrations that want proof before retiring a key.
-  `resign`, the re-context of a signed envelope, `reencrypt`, `attest` and `migrate` always read
+  `resign`, the re-context of a signed envelope, `reencrypt` and `attest` always read
   the whole body.
 - **Streaming caveat:** `opening()` releases plaintext frame by frame; truncation, and in a
   signed envelope the writer signature, are only checked at the end. The final frame and the
@@ -965,7 +962,7 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
     is wiped.
 - **Open-only refusal:** on an open-only instance (§8) every operation that produces an
   envelope (`seal`, `sealDetached`, `sealing`, `sealingDetached`, `rewrap`, `rewrapHeader`,
-  `recontext`, `reencrypt`, `resign`, `attest`, `migrate`) throws
+  `recontext`, `reencrypt`, `resign`, `attest`) throws
   `IllegalStateException("this Bulla instance is open-only")`, the operator-refusal class
   these operations already use, before anything is parsed or any backend is called. A
   sealing stream's target is closed. `Opened.staleness()` throws the same exception.

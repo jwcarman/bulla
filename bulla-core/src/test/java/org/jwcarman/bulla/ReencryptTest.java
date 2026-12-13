@@ -284,8 +284,8 @@ class ReencryptTest {
       assertThatThrownBy(() -> bulla.reencrypt(unsigned, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
-              "unsigned envelope cannot be reencrypted onto a key that requires signatures; use"
-                  + " attest or migrate")
+              "unsigned envelope cannot be reencrypted onto a key that requires signatures;"
+                  + " attest it first")
           .hasNoCause();
       assertThat(backend.newKwkCalls()).isZero();
     }

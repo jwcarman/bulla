@@ -71,12 +71,11 @@ make a slot for the first key (any holder of an ML-KEM public key) could fake a 
 have it moved onto the second key, strip it, and open the result as unsigned. In every other
 case the body is read only when asked (`Verify.BODY`), and a forged body that is carried
 over gains nothing: it still fails under a key that requires signatures, and a key that does
-not already accepted unsigned envelopes. `attest` and
-`migrate`, which are operator-run, verify an existing signature over the body before they
-replace it when its signer is configured and not forbidden, so a reader's re-bodied forgery
-under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
+not already accepted unsigned envelopes. `attest`, which is operator-run, verifies an
+existing signature over the body before it replaces it when its signer is configured and not
+forbidden, so a reader's re-bodied forgery under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
 signed by a retired signer (unknown here, or forbidden) has its signature dropped unread, so
-the operator who attests or migrates it vouches for it unchecked.
+the operator who attests it vouches for it unchecked.
 
 ## Accepted limits
 

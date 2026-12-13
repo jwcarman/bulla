@@ -22,10 +22,10 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Fuzzes the other public methods that parse untrusted envelopes: the detached and streaming opens,
- * rewrap, rewrapHeader, recontext, reencrypt, resign, attest and migrate. In the normal build
- * Jazzer replays the committed inputs (regression mode); with {@code JAZZER_FUZZ=1} (the {@code
- * fuzz} profile) it fuzzes for real. Each input reaches every entry point, so the longer {@code
- * maxDuration} gives each of them about a minute.
+ * rewrap, rewrapHeader, recontext, reencrypt, resign and attest. In the normal build Jazzer replays
+ * the committed inputs (regression mode); with {@code JAZZER_FUZZ=1} (the {@code fuzz} profile) it
+ * fuzzes for real. Each input reaches every entry point, so the longer {@code maxDuration} gives
+ * each of them about a minute.
  *
  * <p>Kept in its own class because jazzer-junit fuzzes only the first {@code @FuzzTest} it finds
  * per JVM; the {@code fuzz} profile forks a JVM per class.

@@ -125,8 +125,8 @@ ML-KEM-768 slot adds about 1.2 KB to the header.
 
 Rewrapping signed data onto an ML-KEM key is an ordinary [rewrap](../operations.md#rewrap).
 Rewrapping **unsigned** legacy data onto a key that requires signatures is refused, because
-it would be unopenable; use [`migrate`](../operations.md#migrate), an operator-run step that
-attests the data's provenance and rewraps it in one go.
+it would be unopenable; [attest it, then rewrap it](../operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures),
+an operator-run step that vouches for the data's provenance.
 
 ## Not in v1
 

@@ -341,8 +341,8 @@ public final class Bulla {
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned and a
-   *     sealing key requires signatures (use attest or migrate), or the result would have more than
-   *     8 slots
+   *     sealing key requires signatures (attest it first), or the result would have more than 8
+   *     slots
    */
   public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -486,7 +486,7 @@ public final class Bulla {
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException if this instance is open-only; if the envelope has foreign slots
    *     and {@link Slots#DROP_FOREIGN} is not given, if it is unsigned and a sealing key requires
-   *     signatures (use attest or migrate), or if it is signed and no seal signer is configured
+   *     signatures (attest it first), or if it is signed and no seal signer is configured
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -515,7 +515,7 @@ public final class Bulla {
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned (use
-   *     attest or migrate), or no seal signer is configured
+   *     attest), or no seal signer is configured
    */
   public byte[] resign(byte[] envelope, Context ctx) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -534,6 +534,9 @@ public final class Bulla {
    * with an invalid or unknown signature, and envelopes sealed in another deployment. Bulla cannot
    * tell these from genuine data: the operator's reason and the audit record are the only control.
    * Attest only what you have vouched for some other way.
+   *
+   * <p>To move unsigned data onto a key that requires signatures, such as an ML-KEM key, attest it,
+   * then rewrap it: {@code bulla.rewrap(bulla.attest(envelope, ctx, reason), ctx)}.
    *
    * <p>It runs an attest-open first: every check of an open (allowlist, slot unwrap, header MAC
    * under {@code ctx}, key commitment and every frame) except signature policy, the thing being
@@ -568,49 +571,6 @@ public final class Bulla {
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(reason, "reason");
     return engine.attest(envelope, ctx, reason);
-  }
-
-  /**
-   * Attests an envelope and rewraps it onto {@code targetKeyName} in one step: the way to move
-   * unsigned legacy data onto a key that requires signatures, such as an ML-KEM key. Like {@link
-   * #attest}, it is for an operator-run tool that records the reason, never for automation.
-   *
-   * <p>After the attest-open, the slots are rebuilt as {@link #rewrap(byte[], Context)} would, with
-   * {@code targetKeyName} added to the sealing keys for this call: a fresh slot for each sealing
-   * key and then the target, followed by the slots for keys not configured here, unchanged. The
-   * envelope is signed by the current seal signer, the data section and the frames are kept byte
-   * for byte, and one audit record is logged, as for {@link #attest}. The data cipher is not
-   * changed: reencrypt the result if it is stale for its cipher.
-   *
-   * <p>The target should already be in the sealing keys. One that is not is reported stale and
-   * dropped again by the next ordinary rewrap; add it to the sealing keys first, then migrate.
-   *
-   * <p>The warning on {@link #attest} applies in full: migrate signs any envelope whose header MAC
-   * verifies under {@code ctx}. Its audit record is {@code migrate sid=<sid> target=<kid>
-   * header=<in> out=<out> reason="<reason>"}.
-   *
-   * @param envelope the envelope
-   * @param ctx the context it was sealed with
-   * @param targetKeyName the configured key to move it onto
-   * @param reason why its provenance is trusted, for the audit log; one non-blank line
-   * @return the migrated envelope
-   * @throws EnvelopeOpenException for any malformed or unauthentic envelope or body, or a wrong
-   *     context; it carries no detail
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalArgumentException if {@code reason} is blank or holds a control, format, line
-   *     separator or paragraph separator character, or {@code targetKeyName} is not a configured,
-   *     active, non-forbidden key
-   * @throws IllegalStateException if this instance is open-only; if no seal signer is configured,
-   *     the audit logger does not record {@code INFO}, or the result would have more than 8 slots
-   *     (attest, then rewrap with {@link Slots#DROP_FOREIGN})
-   */
-  public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
-    Objects.requireNonNull(envelope, ENVELOPE);
-    Objects.requireNonNull(ctx, "ctx");
-    Objects.requireNonNull(targetKeyName, "targetKeyName");
-    Objects.requireNonNull(reason, "reason");
-    return engine.migrate(envelope, ctx, targetKeyName, reason);
   }
 
   Policy policy() {

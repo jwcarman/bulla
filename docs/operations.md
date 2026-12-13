@@ -1,6 +1,6 @@
 # Operations
 
-Beyond seal and open, Bulla has six operations for changing how stored data is protected.
+Beyond seal and open, Bulla has five operations for changing how stored data is protected.
 Each takes an envelope and the context it was sealed under, and returns a new envelope to
 store in place of the old one. [`Envelope.header`](#reading-a-header-without-keys) reads
 what protects an envelope without any key, to plan them.
@@ -13,7 +13,6 @@ byte[]  moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign i
 byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
 byte[]  signed = bulla.resign(env, ctx);
 byte[]  att    = bulla.attest(env, ctx, reason);    // deliberate only
-byte[]  mig    = bulla.migrate(env, ctx, key, reason); // operator-run migration
 HeaderView h   = Envelope.header(env);              // no keys; unauthenticated view
 ```
 
@@ -24,7 +23,6 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
 | [`reencrypt`](#reencrypt) | Change the data cipher | Yes | Yes |
 | [`resign`](#resign) | Rotate the signer | No | No |
 | [`attest`](#attest) | Sign unsigned data | No | Yes |
-| [`migrate`](#migrate) | `attest` + `rewrap` | No | Yes |
 
 !!! note "Open-only services"
     An [open-only](configuration.md#open-only-services) instance opens envelopes and never
@@ -36,7 +34,7 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
 
 !!! note "Detached envelopes"
     In 0.1.0 only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
-    `resign`, `attest` and `migrate` take attached envelopes only; detached variants are
+    `resign` and `attest` take attached envelopes only; detached variants are
     planned.
 
 ## Seal and open
@@ -182,7 +180,7 @@ Rewrap keeps an existing signature, which stays valid because the signature cove
 section, the context and the body, not the slots; the body and the signature after it are
 carried over unchanged. Rewrapping an **unsigned** envelope onto a key that
 requires signatures is refused with `IllegalStateException`: it would be unopenable, and
-signing it automatically would launder it. Use [`attest`](#attest) or [`migrate`](#migrate).
+signing it automatically would launder it. [Attest it first](#moving-unsigned-data-onto-a-key-that-requires-signatures).
 A rewrap whose result would have more than 8 slots is refused the same way; drop the
 foreign slots with `Slots.DROP_FOREIGN`.
 
@@ -252,7 +250,7 @@ are kept byte for byte, and no key service is called. The new signature covers t
 data, context and frames, under a fresh salt, and names the current signer.
 
 Resigning an **unsigned** envelope is refused with `IllegalStateException` (use
-[`attest`](#attest) or [`migrate`](#migrate)), and so is resigning without a `seal.signer`.
+[`attest`](#attest)), and so is resigning without a `seal.signer`.
 Both refusals come only after the header authenticates.
 
 It cannot recover from a compromised signer: that would re-sign the attacker's forgeries
@@ -325,43 +323,19 @@ appender.
 envelopes whose provenance you can re-establish. Because a forbidden signer's signature is
 dropped unread, this is exactly the case where attest vouches for the body unchecked.
 
-## Migrate
+## Moving unsigned data onto a key that requires signatures
 
-`attest` plus `rewrap` in one step, for moving unsigned legacy data onto a key that requires
-signatures: the main post-quantum migration path (local or KMS keys onto ML-KEM).
+A rewrap refuses to put an unsigned envelope onto a key that requires signatures, such as an
+ML-KEM key: this is the main post-quantum migration path (local or KMS keys onto ML-KEM).
+Add the key to `seal.keys`, then attest each envelope and rewrap the result:
 
 ```java
-byte[] migrated = bulla.migrate(env, ctx, "intake-kem", "legacy intake, verified in OPS-7");
+byte[] moved = bulla.rewrap(bulla.attest(env, ctx, "legacy intake, verified in OPS-7"), ctx);
 ```
 
-It runs the same attest-open as `attest`, then rebuilds the slots as a rewrap would, with
-the target key added to `seal.keys` for this call: a fresh slot for each sealing key and
-then the target, followed by foreign slots, unchanged. Slots for other configured keys are
-dropped. An existing signature is checked or dropped unread exactly as for `attest`: verified
-when its signer is configured and not forbidden, vouched for unchecked when the signer is
-retired. The data section and the frames are kept byte for byte, the envelope is signed by
-the current `seal.signer`, and one audit record is logged, as for `attest` (nothing is
-logged if a key service fails), naming the target key's `kid`:
-
-```
-migrate sid=api-svc-2026 target=intake-kem-2026 header=3f9a… out=5d27… reason="legacy intake, verified in OPS-7"
-```
-
-The data cipher is not changed: reencrypt the result if it is stale for its cipher. The
-warning on [`attest`](#attest) applies in full: migrate signs any envelope whose header MAC
-verifies under the context, and takes a retired signer's envelopes on trust.
-
-The target should already be in `seal.keys`. A target that isn't is reported stale for its
-slot set, and the next ordinary rewrap drops its slot again; add the key to `seal.keys`
-first, then migrate.
-
-The target must be a configured key that is active and not forbidden, else
-`IllegalArgumentException`, before anything is read. A result with more than 8 slots is
-refused with `IllegalStateException`; attest first, then rewrap with `Slots.DROP_FOREIGN`.
-
-It may be run in bulk, but only by an operator-invoked tool that records the reason. It is
-never invoked by library automation, such as stale handling on read or an add-on module's
-implicit paths.
+The warning on [`attest`](#attest) applies in full. Run it only from an operator-invoked tool
+that records the reason; it is never invoked by library automation, such as stale handling
+on read.
 
 ## Reading a header without keys
 

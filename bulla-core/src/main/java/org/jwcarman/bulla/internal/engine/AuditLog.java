@@ -20,12 +20,11 @@ import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.Hex;
 
 /**
- * The audit record of every attest and migrate (spec section 9): one {@code INFO} line on the
- * {@code org.jwcarman.bulla.audit} logger.
+ * The audit record of every attest (spec section 9): one {@code INFO} line on the {@code
+ * org.jwcarman.bulla.audit} logger.
  *
  * <pre>
  * attest sid=&lt;sid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
- * migrate sid=&lt;sid&gt; target=&lt;kid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
  * </pre>
  *
  * <p>{@code header} and {@code out} are the hex SHA-256 of the attested envelope's header and of
@@ -35,8 +34,8 @@ import org.jwcarman.bulla.internal.format.Hex;
  * may not hold a line or paragraph separator, a control or a format character, so every field
  * before it is Bulla's own and the record stays one line.
  *
- * <p>Attest and migrate bypass signature policy, and this record is what accounts for that, so they
- * refuse to run when it would not be written ({@link #requireRecording}).
+ * <p>Attest bypasses signature policy, and this record is what accounts for that, so it refuses to
+ * run when it would not be written ({@link #requireRecording}).
  *
  * @param logger where the records go
  */
@@ -82,8 +81,7 @@ record AuditLog(System.Logger logger) {
    */
   void requireRecording() {
     if (!logger.isLoggable(Level.INFO)) {
-      throw new IllegalStateException(
-          "the audit logger " + NAME + " must allow INFO to attest or migrate");
+      throw new IllegalStateException("the audit logger " + NAME + " must allow INFO to attest");
     }
   }
 
@@ -97,19 +95,6 @@ record AuditLog(System.Logger logger) {
    */
   void attested(String sid, byte[] in, byte[] out, String reason) {
     log("attest sid=" + sid + digests(in, out, reason));
-  }
-
-  /**
-   * Records a migrate.
-   *
-   * @param sid the signer id of the new signature
-   * @param target the {@code kid} of the key migrated onto
-   * @param in the migrated envelope's header, as stored, without its MAC
-   * @param out the new envelope's header, without its MAC
-   * @param reason the operator's reason, already checked by {@link #requireReason}
-   */
-  void migrated(String sid, String target, byte[] in, byte[] out, String reason) {
-    log("migrate sid=" + sid + " target=" + target + digests(in, out, reason));
   }
 
   private void log(String line) {

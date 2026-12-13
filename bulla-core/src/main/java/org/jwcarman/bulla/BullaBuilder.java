@@ -184,9 +184,9 @@ public final class BullaBuilder {
    * unchanged.
    *
    * <p>On the instance built, every operation that produces an envelope (seal in each form, rewrap,
-   * re-context, reencrypt, resign, attest and migrate) throws {@link IllegalStateException}, and
-   * {@link Opened#staleness()} does too, since staleness is measured against seal configuration.
-   * Every open works as usual.
+   * re-context, reencrypt, resign and attest) throws {@link IllegalStateException}, and {@link
+   * Opened#staleness()} does too, since staleness is measured against seal configuration. Every
+   * open works as usual.
    *
    * @return this builder
    */

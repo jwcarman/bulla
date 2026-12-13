@@ -44,8 +44,8 @@ It can be. [ML-KEM](backends/ml-kem.md) keys (FIPS 203) wrap data keys with a po
 KEM, and [writer signatures](concepts/signatures.md) use ML-DSA (FIPS 204), both from JDK 25.
 Other post-quantum signature schemes (such as SLH-DSA) can be added as `SignatureScheme`
 modules.
-Moving existing data onto ML-KEM is a rewrap (or, for unsigned data, a
-[migrate](operations.md#migrate)). The data layer uses 256-bit symmetric ciphers.
+Moving existing data onto ML-KEM is a rewrap (unsigned data is
+[attested first](operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures)). The data layer uses 256-bit symmetric ciphers.
 
 ## Why do ML-KEM keys require signatures?
 

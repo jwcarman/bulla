@@ -39,8 +39,9 @@ by the published test vectors.
 - **Detached and text forms:** header and body stored apart (`sealDetached`,
   `sealingDetached`, `openDetached`, `openingDetached`, `rewrapHeader`), the `bulla1.` text
   form, and `Envelope.header()` to inspect an envelope without keys.
-- **Maintenance operations:** `rewrap` (data untouched), `recontext`, `reencrypt`, `resign`,
-  `attest` and `migrate`.
+- **Maintenance operations:** `rewrap` (data untouched), `recontext`, `reencrypt`, `resign`
+  and `attest`. Moving unsigned data onto a key that requires signatures is
+  `rewrap(attest(...))`.
 - **Open-only mode:** `BullaBuilder.openOnly()` and `bulla.open-only: true` configure a
   service that opens envelopes and never seals one, such as an ML-KEM reader holding only
   its writer's ML-DSA public key. No seal setting may be set, no key need be `active`,
@@ -156,8 +157,8 @@ by the published test vectors.
     unaffected. `sealing()` signs on `SealingStream.finish()`.
   - `rewrap` stays header-only and carries the signature over without verifying it;
     `Verify.BODY` verifies it. `resign` and the re-context of a signed envelope now read the
-    body and refuse one the old signature does not cover; `reencrypt`, `attest` and `migrate`
-    keep the frames and sign over them.
+    body and refuse one the old signature does not cover; `reencrypt` and `attest` keep the
+    frames and sign over them.
   - The accepted limits shrink to forwarding (a reader can rewrap the writer's exact content
     onto another configured key) and replay.
 
@@ -175,10 +176,10 @@ by the published test vectors.
   and a pasted ARN would have reached the startup summary.
 - Specification clarified, no format change: a signed envelope whose signer is not
   configured, is forbidden, or whose configured scheme is not the header's `sigAlg` is refused
-  before any backend call (invariant 6, §6.4), except by the attest-open of `attest` and
-  `migrate`. The core now does this; it used to look the signer up only after the header MAC.
-  `attest` and `migrate` verify the existing signature of a trusted signer before replacing
-  it, and refuse with the generic error one whose header `sigAlg` or `encSigLength` is not
+  before any backend call (invariant 6, §6.4), except by the attest-open of `attest`. The
+  core now does this; it used to look the signer up only after the header MAC.
+  `attest` verifies the existing signature of a trusted signer before replacing
+  it, and refuses with the generic error one whose header `sigAlg` or `encSigLength` is not
   that signer's configured scheme, instead of dropping it unread as a retired signer's.
   Also spelled out: the 128 KiB header limit is the container's `bytes32` header length.
 - Format limit raised before the freeze: a slot field value may now be up to 65535 bytes,

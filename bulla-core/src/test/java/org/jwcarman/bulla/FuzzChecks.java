@@ -46,13 +46,12 @@ final class FuzzChecks {
   private static final Fixture DETACHED = Fixture.load("aes256gcm-mlkem768-signed-detached.vec");
 
   /**
-   * Attest and migrate refuse unless the audit logger records INFO. Held here because {@link
-   * Logger} keeps only weak references to its loggers, which would drop the level.
+   * Attest refuses unless the audit logger records INFO. Held here because {@link Logger} keeps
+   * only weak references to its loggers, which would drop the level.
    */
   private static final Logger AUDIT = auditAtInfo();
 
   private static final String REASON = "fuzzing a fixed test vector";
-  private static final String MIGRATE_TARGET = "kem768";
   private static final Context OTHER_CTX = Context.of(Map.of("id", "other"));
 
   /** Which container form a mutation is applied to; the fuzzer picks it first. */
@@ -143,14 +142,14 @@ final class FuzzChecks {
    * <p>The oracle is the same as on open, with no allowance for the documented {@code
    * IllegalStateException} and {@code IllegalArgumentException} refusals. Those can only follow a
    * successful authentication, and under these fixtures none can: both configurations have a seal
-   * signer, every key requires signatures, the audit logger records INFO, the reason and the
-   * migrate target are valid, and the only input that authenticates is the fixture's own envelope,
-   * which is signed and has no foreign slots, so every operation on it succeeds. A refusal escaping
-   * here would therefore mean one was raised before authentication, and is a finding.
+   * signer, every key requires signatures, the audit logger records INFO, the reason is valid, and
+   * the only input that authenticates is the fixture's own envelope, which is signed and has no
+   * foreign slots, so every operation on it succeeds. A refusal escaping here would therefore mean
+   * one was raised before authentication, and is a finding.
    */
   static void reachEveryEntryPoint(byte[] input) {
     if (!AUDIT.isLoggable(Level.INFO)) {
-      throw new IllegalStateException("the audit logger must record INFO for attest and migrate");
+      throw new IllegalStateException("the audit logger must record INFO for attest");
     }
     reachDetachedOpens(input);
     reachAttachedOperations(input);
@@ -177,7 +176,6 @@ final class FuzzChecks {
     allowGenericFailure(() -> bulla.reencrypt(input, ctx));
     allowGenericFailure(() -> bulla.resign(input, ctx));
     allowGenericFailure(() -> bulla.attest(input, ctx, REASON));
-    allowGenericFailure(() -> bulla.migrate(input, ctx, MIGRATE_TARGET, REASON));
   }
 
   private static void reachHeaderOperations(byte[] input) {

@@ -261,7 +261,7 @@ expected to configure a key, or to define its own `Bulla` bean.
 
 ## The audit logger
 
-`attest` and `migrate` refuse to run unless the `org.jwcarman.bulla.audit` logger records
+`attest` refuses to run unless the `org.jwcarman.bulla.audit` logger records
 `INFO` (see [Attest](operations.md#attest)). Bulla logs through `System.Logger`, which
 Spring Boot's default Logback setup receives through its `java.util.logging` bridge, and
 Spring Boot passes the level you set on to that bridge. Bulla's tests check that, with
