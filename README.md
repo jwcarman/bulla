@@ -163,7 +163,16 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 
 See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.
 For a runnable application to copy from, with a sealed database column, key rotation and
-OpenBao, see the [Spring Boot example](examples/spring-boot/README.md).
+OpenBao, see the [Spring Boot example](examples/spring-boot/README.md). With Java 25 and
+nothing else, it is a post-quantum demo you can try in 60 seconds:
+
+```bash
+./mvnw -B install -DskipTests
+./mvnw -pl examples/spring-boot spring-boot:run
+```
+
+Then follow [Try it in 60 seconds](examples/spring-boot/README.md#try-it-in-60-seconds), or
+open <http://localhost:8080/> to explore the envelopes.
 
 ## Modules
 

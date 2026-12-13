@@ -69,12 +69,17 @@ by the published test vectors.
 - **Spring Boot** (`bulla-autoconfigure`, `bulla-spring-boot-starter`): `bulla.*`
   properties bound into one `Bulla` bean, backends on the classpath, failure analysis for
   misspelled properties, audit logging. `bulla-bom` for version alignment.
-- **A runnable Spring Boot example** (`bulla-examples/bulla-example-spring-boot`, never
+- **A runnable Spring Boot example** (`examples/spring-boot`, never
   published): access tokens sealed in a database column and bound to their row, key, cipher
   and signer rotation driven by the staleness report, and two OpenBao profiles on a Docker
   Compose dev server: Transit as a key service, and KV as a secrets manager through Spring
   Cloud Vault. No profile has a key in its configuration. Both OpenBao profiles are tested end
   to end against a real OpenBao with Testcontainers.
+  With no profile chosen it runs a zero-setup demo: a local key, an ML-KEM-768 key pair and
+  an ML-DSA-65 signer generated in memory at startup, a "Try it in 60 seconds" walkthrough
+  (envelope inspection, context binding, tampering, restart), and an explorer page that
+  draws each envelope's header, slots, signature and frames. The production-shaped
+  configuration is the explicit `env` profile.
 - **Where secrets live** (`docs/secrets.md`): keeping secrets and private keys out of
   configuration with Spring Cloud Vault (OpenBao or Vault KV), Spring Cloud AWS, `configtree:`
   mounted secrets or environment variables, with tested examples. No documentation example
