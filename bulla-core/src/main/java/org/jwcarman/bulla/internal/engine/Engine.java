@@ -357,26 +357,29 @@ public final class Engine {
 
   /**
    * Reads a whole attached envelope from {@code source}, verifies all of it and only then returns
-   * the plaintext. {@code source} is read up to the end of the envelope, or less: reading stops as
-   * soon as the body is certainly too long or a read fails. It is never closed.
+   * the result, as {@link #open} does. {@code source} is read up to the end of the envelope, or
+   * less: reading stops as soon as the body is certainly too long or a read fails. It is never
+   * closed.
    *
    * @param source the envelope
    * @param ctx the context it was sealed with
    * @param maxBytes the largest plaintext accepted, never more than the largest array
-   * @return the plaintext
+   * @return the verified result
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if the plaintext would exceed {@code maxBytes}
    * @throws UncheckedIOException if reading fails
    */
-  public byte[] openVerified(InputStream source, Context ctx, long maxBytes) {
+  public Opened openVerified(InputStream source, Context ctx, long maxBytes) {
     Parsed parsed = Containers.parseHeaderPrefix(source);
     require(parsed, Form.ATTACHED);
-    try (BodyKeys keys = bodyKeys(parsed, ctx)) {
-      byte[] body =
-          readBody(
-              source, FrameOpener.maxBodyLength(keys.params(), maxBytes, keys.trailer().length()));
-      return FrameOpener.openAll(keys.params(), body, maxBytes, keys.trailer());
-    }
+    return opened(
+        parsed,
+        ctx,
+        maxBytes,
+        keys ->
+            readBody(
+                source,
+                FrameOpener.maxBodyLength(keys.params(), maxBytes, keys.trailer().length())));
   }
 
   /**
@@ -1063,9 +1066,16 @@ public final class Engine {
   }
 
   private Opened opened(Parsed parsed, byte[] body, Context ctx) {
+    return opened(parsed, ctx, Long.MAX_VALUE, _ -> body);
+  }
+
+  /** Authenticates the header, then opens the body {@code bodyFor} gives under its keys. */
+  private Opened opened(
+      Parsed parsed, Context ctx, long maxBytes, Function<BodyKeys, byte[]> bodyFor) {
     try (Unwrapped unwrapped = authenticate(parsed, ctx);
         BodyKeys keys = bodyKeys(unwrapped)) {
-      byte[] plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
+      byte[] plaintext =
+          FrameOpener.openAll(keys.params(), bodyFor.apply(keys), maxBytes, keys.trailer());
       try {
         return new Opened(
             plaintext,

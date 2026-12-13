@@ -381,9 +381,10 @@ class StreamingTest {
       byte[] plaintext = plaintext(size);
       byte[] envelope = bulla.seal(plaintext, CTX);
 
-      byte[] opened = bulla.openVerified(new OneByteInputStream(envelope), CTX, size);
+      Opened opened = bulla.openVerified(new OneByteInputStream(envelope), CTX, size);
 
-      assertThat(opened).isEqualTo(plaintext);
+      assertThat(opened).isEqualTo(bulla.open(envelope, CTX));
+      assertThat(opened.bytes()).isEqualTo(plaintext);
     }
 
     @ParameterizedTest(name = "{0} bytes")
@@ -402,7 +403,7 @@ class StreamingTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX);
       var source = new ByteArrayInputStream(envelope);
 
-      assertThat(bulla.openVerified(source, CTX, Long.MAX_VALUE)).isEqualTo(plaintext(10));
+      assertThat(bulla.openVerified(source, CTX, Long.MAX_VALUE).bytes()).isEqualTo(plaintext(10));
     }
 
     @Test

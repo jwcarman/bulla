@@ -28,7 +28,8 @@ by the published test vectors.
   sign-then-encrypt in a trailer after the final frame, kept valid across rewraps, with
   per-key signature policy (required by default for ML-KEM).
 - **Streaming:** framed `sealing()` and `opening()` with truncation detection, and
-  `openVerified()` for a fully verified buffered read. `sealing()` returns a
+  `openVerified()` for a fully verified buffered read, which returns an `Opened` as `open`
+  does. `sealing()` returns a
   `SealingStream`: only its `finish()` writes the final frame and any writer signature.
   Closing it without `finish()` (for example when the value's source throws inside
   try-with-resources) abandons the envelope, so an aborted write never leaves a truncated

@@ -447,7 +447,7 @@ class OpenOnlyTest {
       byte[] envelope = writer().seal(PLAINTEXT, CTX);
       var source = new ByteArrayInputStream(envelope);
 
-      assertThat(reader().openVerified(source, CTX, 1024)).isEqualTo(PLAINTEXT);
+      assertThat(reader().openVerified(source, CTX, 1024).bytes()).isEqualTo(PLAINTEXT);
     }
 
     @Test

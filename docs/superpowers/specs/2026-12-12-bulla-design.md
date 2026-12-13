@@ -907,7 +907,7 @@ Bulla bulla = Bulla.builder()
 
 try (SealingStream out = bulla.sealing(target, ctx)) { …; out.finish(); } // close alone abandons
 try (InputStream in  = bulla.opening(source, ctx)) { … }        // see caveat
-byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
+Opened all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
 // detached variants take/return header and body separately
 ```
 

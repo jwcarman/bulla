@@ -78,7 +78,7 @@ try (InputStream in = bulla.opening(Files.newInputStream(path), ctx)) {
   in.transferTo(sink);                                          // see caveat
 }
 
-byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
+Opened all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
 ```
 
 `sealing` makes every key service call before it returns, and writes nothing to the target

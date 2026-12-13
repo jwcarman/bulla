@@ -267,16 +267,16 @@ public final class Bulla {
   }
 
   /**
-   * Reads an envelope from a stream, verifies all of it, and only then returns the plaintext: the
-   * safe default for anything that fits in memory. Reading stops as soon as the envelope is
-   * certainly larger than {@code maxBytes}, or a read fails; otherwise it is read to the end of the
-   * envelope. {@code source} is never closed: the caller owns it.
+   * Reads an envelope from a stream, verifies all of it exactly as {@link #open} does, and only
+   * then returns: the safe default for anything that fits in memory. Reading stops as soon as the
+   * envelope is certainly larger than {@code maxBytes}, or a read fails; otherwise it is read to
+   * the end of the envelope. {@code source} is never closed: the caller owns it.
    *
    * @param source the envelope
    * @param ctx the context it was sealed with
    * @param maxBytes the largest plaintext to accept; values beyond the largest array are capped
    *     there
-   * @return the plaintext
+   * @return the plaintext with its verified writer, which key opened it and whether it is stale
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
    *     context; it carries no detail
    * @throws IllegalStateException if the plaintext is larger than {@code maxBytes}
@@ -285,7 +285,7 @@ public final class Bulla {
    * @throws KeyUnusableException as for {@link #open}
    * @throws UncheckedIOException if reading fails
    */
-  public byte[] openVerified(InputStream source, Context ctx, long maxBytes) {
+  public Opened openVerified(InputStream source, Context ctx, long maxBytes) {
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(ctx, "ctx");
     if (maxBytes < 0) {

@@ -219,7 +219,7 @@ final class FuzzChecks {
 
   private static byte[] openVerified(byte[] bytes) {
     try (InputStream in = new ByteArrayInputStream(bytes)) {
-      return ATTACHED.bulla.openVerified(in, ATTACHED.ctx, MAX_PLAINTEXT);
+      return ATTACHED.bulla.openVerified(in, ATTACHED.ctx, MAX_PLAINTEXT).bytes();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
