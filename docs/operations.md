@@ -222,11 +222,11 @@ byte[] signed = bulla.resign(env, ctx);
 ```
 
 Resign authenticates the header first exactly as an open would: it unwraps the data key,
-verifies the header MAC under the given context, checks the key commitment and verifies the
-existing signature, which must come from a trusted, non-forbidden signer. It then reads the
-body and verifies the existing signature over it. Anything else (an untrusted, forbidden or
-invalid signature, a changed body, a wrong context, a tampered header) fails with the
-generic `EnvelopeOpenException`.
+verifies the header MAC under the given context and checks the key commitment and that the
+existing signature names a trusted, non-forbidden signer. It then reads the body and
+verifies the existing signature over it. Anything else (an untrusted, forbidden or invalid
+signature, a changed body, a wrong context, a tampered header) fails with the generic
+`EnvelopeOpenException`.
 
 Only the signature and the header MAC change. Every slot, the data section and the frames
 are kept byte for byte, and no key service is called. The new signature covers the same
@@ -241,7 +241,7 @@ too. For that, see [attest](#attest).
 
 ## Attest
 
-Signs a previously unsigned envelope (or one from a forbidden signer) with the current
+Signs a previously unsigned envelope (or one from a retired signer) with the current
 `seal.signer`. It asserts provenance that **you** established out of band, so it is never
 run by library automation and always takes a reason.
 
@@ -252,17 +252,26 @@ byte[] attested = bulla.attest(env, ctx, "restored from the 2026-11 audited back
 !!! danger "Attest signs whatever it is given"
     Attest signs **any** envelope whose header MAC verifies under the context you pass. That
     includes content forged by anyone who can make such an envelope (a holder of an ML-KEM
-    public key, or a former reader who still knows a data key), envelopes whose signature is
-    invalid or from an unknown signer, and envelopes sealed in another deployment. Bulla
-    can't tell these from genuine data. Your reason and the audit record are the only
+    public key), envelopes sealed in another deployment, and envelopes signed by a **retired
+    signer** (one that is unknown here or forbidden): their signature is dropped unread, so
+    Bulla can't tell them from genuine data. Your reason and the audit record are the only
     control: attest only what you have vouched for some other way.
 
 Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, header MAC,
-commitment, every frame) except signature policy, which is the thing being replaced. The
-old signature section is authenticated by the header MAC but never trusted, and its trailer
-is dropped unread. Every slot, the data section and the frames are kept byte for byte, and no
-key service is asked for a new key; only the signature (with a fresh salt, over the same
-frames) and the header MAC change.
+commitment, every frame) except signature policy, which is the thing being replaced. What
+happens to the old signature depends on who signed it:
+
+- **A signer configured here and not forbidden** (nor its algorithm): the signature is
+  verified over the body as it stands before it is replaced. A body that fails, such as one a
+  reader re-bodied under a trusted writer's header, is refused with the generic
+  `EnvelopeOpenException`; attest does not launder it.
+- **A retired signer** (unknown here, or forbidden): the trailer is dropped unread. Nothing
+  checks that the body is what that signer signed, so you are vouching for it unchecked.
+- **No signature:** the envelope is signed as it is.
+
+Every slot, the data section and the frames are kept byte for byte, and no key service is
+asked for a new key; only the signature (with a fresh salt, over the same frames) and the
+header MAC change.
 
 On success it logs one `INFO` record on the `org.jwcarman.bulla.audit` logger:
 
@@ -293,7 +302,8 @@ Route the `org.jwcarman.bulla.audit` logger to durable storage: Bulla can only c
 appender.
 
 **Signer compromise:** forbid the signer (its envelopes stop opening), then attest the
-envelopes whose provenance you can re-establish.
+envelopes whose provenance you can re-establish. Because a forbidden signer's signature is
+dropped unread, this is exactly the case where attest vouches for the body unchecked.
 
 ## Migrate
 
@@ -307,7 +317,9 @@ byte[] migrated = bulla.migrate(env, ctx, "intake-kem", "legacy intake, verified
 It runs the same attest-open as `attest`, then rebuilds the slots as a rewrap would, with
 the target key added to `seal.keys` for this call: a fresh slot for each sealing key and
 then the target, followed by foreign slots, unchanged. Slots for other configured keys are
-dropped. The data section and the body are kept byte for byte, the envelope is signed by
+dropped. An existing signature is checked or dropped unread exactly as for `attest`: verified
+when its signer is configured and not forbidden, vouched for unchecked when the signer is
+retired. The data section and the frames are kept byte for byte, the envelope is signed by
 the current `seal.signer`, and one audit record is logged, as for `attest` (nothing is
 logged if a key service fails), naming the target key's `kid`:
 
@@ -317,7 +329,7 @@ migrate sid=api-svc-2026 target=intake-kem-2026 header=3f9a… out=5d27… reaso
 
 The data cipher is not changed: reencrypt the result if it is stale for its cipher. The
 warning on [`attest`](#attest) applies in full: migrate signs any envelope whose header MAC
-verifies under the context.
+verifies under the context, and takes a retired signer's envelopes on trust.
 
 The target should already be in `seal.keys`. A target that isn't is reported stale for its
 slot set, and the next ordinary rewrap drops its slot again; add the key to `seal.keys`

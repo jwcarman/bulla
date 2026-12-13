@@ -65,7 +65,12 @@ envelope.
 **No automation launders data.** The library never signs or attests data it has not
 authenticated, header and body. A rewrap authenticates the header and carries an existing
 signature over unchanged without reading the body; it never creates one, so a forged body
-still fails wherever it is opened (`Verify.BODY` checks it during the rewrap).
+still fails wherever it is opened (`Verify.BODY` checks it during the rewrap). `attest` and
+`migrate`, which are operator-run, verify an existing signature over the body before they
+replace it when its signer is configured and not forbidden, so a reader's re-bodied forgery
+under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
+signed by a retired signer (unknown here, or forbidden) has its signature dropped unread, so
+the operator who attests or migrates it vouches for it unchecked.
 
 ## Accepted limits
 
