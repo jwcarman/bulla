@@ -164,9 +164,11 @@ Invariants (enforced by the API, tested):
    structural: checked exactly; attached/detached conversion is allowed by design. Only
    DEK holders (readers) can produce a valid header MAC; that is the same accepted limit as
    for signatures (§9).
-6. **Only configured keys and signers are used.** A header naming anything else is refused
-   before any backend call. Backends are always called with the *configured* key
-   identifier, never the header's text (§8).
+6. **Only configured keys and signers are used.** A slot for anything else is never tried,
+   and an envelope with no usable slot, or (outside `attest`/`migrate`, §9) one signed by a
+   signer that is not configured, is forbidden, or whose configured scheme is not the
+   header's `sigAlg`, is refused before any backend call. Backends are always called with
+   the *configured* key identifier, never the header's text (§8).
 7. **Decisions use recovered values, never header values.** Stale status, `Opened`'s
    reported key and key version, and any automation use what was authenticated on open
    and what the backend reports it used. Header-only inventory (`Envelope.header`, which
@@ -346,7 +348,10 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   The allowlist step covers everything the header names (inv. 6): `enc` is enabled and not
   forbidden; a slot is usable only if its (`alg`, `kid`) is configured and neither is
   forbidden; and, if a signature is present, its `sid` is a configured, non-forbidden signer
-  whose configured `alg` equals `sigAlg` and is not forbidden. Signature *policy* (an
+  whose configured `alg` equals `sigAlg` and is not forbidden. The signer part does not
+  apply to the attest-open of `attest` and `migrate` (§9), which skip signature policy
+  because replacing such a signature is their purpose; they still apply the rest of the
+  allowlist. Signature *policy* (an
   unsigned envelope under a key that requires signatures) depends on the slot that opened
   and is applied after the signature step. Before `recoverKwk`, the selected slot's fields
   are checked against its `alg`'s exact field set and lengths (§7.3).
@@ -684,8 +689,9 @@ and KMS `optional`.
   envelopes whose provenance is re-established out of band.
 - `attest(env, ctx, reason)` signs a previously unsigned (or forbidden-signer) envelope. It
   asserts provenance established out of band. It runs an **attest-open**: every check of a
-  normal open (allowlist, unwrap, commitment, every frame) *except* signature policy, which
-  is the thing being replaced. It logs signer, `sid`, reason and a header digest (never
+  normal open (cipher and key allowlist, unwrap, header MAC, commitment, every frame)
+  *except* the signer allowlist and signature policy, which are the thing being replaced: an
+  unknown or forbidden signer does not stop an attest-open (inv. 6). It logs signer, `sid`, reason and a header digest (never
   content or context).
 - `migrate(env, ctx, targetKey, reason)` is `attest` plus `rewrap` in one step, for moving
   unsigned legacy data onto a key that requires signatures (the main post-quantum
