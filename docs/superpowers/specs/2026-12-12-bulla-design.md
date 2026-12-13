@@ -295,7 +295,7 @@ header MAC
 - **Slots for keys not configured here** (e.g. a disaster-recovery key another team holds)
   are parsed structurally only (generic field grammar and limits; no per-`alg` field
   checks) and are opaque but authenticated.
-- Parser limits (refuse beyond): header ≤ 128 KiB (131072 bytes, the container's `bytes32`
+- Parser limits (refuse beyond): header ≤ 512 KiB (524288 bytes, the container's `bytes32`
   header length: the §6.2 header including `hdrMac`); ≤ 8 slots; ≤ 16 fields per slot,
   each value ≤ 65535 bytes, the `bytes16` maximum (room for one FrodoKEM-1344 ciphertext,
   21,696 bytes, as a single field);

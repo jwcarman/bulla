@@ -32,7 +32,7 @@ import org.jwcarman.bulla.internal.format.Utf8;
 public final class HeaderCodec {
 
   /** The largest header, in bytes, that any reader accepts. */
-  public static final int MAX_HEADER_BYTES = 131072;
+  public static final int MAX_HEADER_BYTES = 524288;
 
   static final int HEADER_VERSION = 1;
   private static final int DATA_VERSION = 1;

@@ -195,12 +195,16 @@ releases until 1.0. The design and the code have not been independently audited.
   `attest` verifies the existing signature of a trusted signer before replacing
   it, and refuses with the generic error one whose header `sigAlg` or `encSigLength` is not
   that signer's configured scheme, instead of dropping it unread as a retired signer's.
-  Also spelled out: the 128 KiB header limit is the container's `bytes32` header length.
+  Also spelled out: the header limit is the container's `bytes32` header length.
 - Format limit raised before the freeze: a slot field value may now be up to 65535 bytes,
   the `bytes16` maximum (it was 16 KiB), so a planned FrodoKEM key wrapper can store a
-  FrodoKEM-1344 ciphertext (21,696 bytes) in one field. The 128 KiB header limit is
-  unchanged. No envelope that opened before is refused now; every published `open` vector is
-  byte-identical, and the new `limit-large-field` vector pins the limit.
+  FrodoKEM-1344 ciphertext (21,696 bytes) in one field. No envelope that opened before is
+  refused now; every published `open` vector is byte-identical, and the new
+  `limit-large-field` vector pins the limit.
+- Format limit raised before the freeze: a header may now be up to 512 KiB (524288 bytes;
+  it was 128 KiB). The declared length is still checked before anything is allocated, and
+  `encode` refuses a larger header. No envelope that opened before is refused now, and no
+  vector changes.
 - Specification clarified, no format change: §6 now names the two inputs that are not
   length-prefixed (`headerBytesBeforeMac` in the header MAC, and the data section's bytes in
   `slotId`, `dataAAD` and `sigInput`) and why that is safe.

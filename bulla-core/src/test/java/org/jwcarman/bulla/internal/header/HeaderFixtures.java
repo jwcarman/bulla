@@ -60,6 +60,35 @@ final class HeaderFixtures {
     return new Header(1, data(), slots, signature, filled(32, 0x77));
   }
 
+  /** The header cap, 512 KiB. */
+  static final int CAP = 524288;
+
+  /** A well-formed one-slot unsigned header that encodes to exactly {@code size} bytes. */
+  static Header headerOfSize(int size) {
+    int[] lengths = new int[9];
+    int remaining = size - (HeaderCodec.encodeBeforeMac(withFieldsOf(lengths)).length + 32);
+    for (int i = 0; i < lengths.length; i++) {
+      lengths[i] = Math.min(remaining, 65535);
+      remaining -= lengths[i];
+    }
+    return withFieldsOf(lengths);
+  }
+
+  /** The bytes of {@link #headerOfSize}, assembled without {@code encode}'s own check. */
+  static byte[] headerBytesOfSize(int size) {
+    Header header = headerOfSize(size);
+    return concat(HeaderCodec.encodeBeforeMac(header), header.hdrMac());
+  }
+
+  private static Header withFieldsOf(int[] lengths) {
+    List<Field> fields = new ArrayList<>();
+    for (int i = 0; i < lengths.length; i++) {
+      fields.add(new Field("f" + i, new byte[lengths[i]]));
+    }
+    Slot slot = new Slot("LOCAL", "big", Optional.empty(), fields, filled(48, 0x33));
+    return new Header(1, data(), List.of(slot), new SignatureSection.Absent(), filled(32, 0x77));
+  }
+
   // ---- raw assembly -------------------------------------------------------
 
   static byte[] rawData(int dataVersion, String enc, long frameSize) {

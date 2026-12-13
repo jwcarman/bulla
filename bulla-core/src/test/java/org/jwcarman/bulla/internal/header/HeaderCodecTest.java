@@ -18,9 +18,12 @@ package org.jwcarman.bulla.internal.header;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.ABSENT_SIGNATURE;
+import static org.jwcarman.bulla.internal.header.HeaderFixtures.CAP;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.fieldBytes;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.filled;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.header;
+import static org.jwcarman.bulla.internal.header.HeaderFixtures.headerBytesOfSize;
+import static org.jwcarman.bulla.internal.header.HeaderFixtures.headerOfSize;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.rawData;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.rawHeader;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.rawSignature;
@@ -368,9 +371,12 @@ class HeaderCodecTest {
     }
 
     @Test
-    void two_maximal_values_exceed_the_header_cap_and_are_refused() {
-      assertRefused(
-          withFields(fieldBytes(new Field("a", new byte[65535]), new Field("b", new byte[65535]))));
+    void eight_maximal_values_exceed_the_header_cap_and_are_refused() {
+      Field[] fields = new Field[8];
+      for (int i = 0; i < fields.length; i++) {
+        fields[i] = new Field("f" + i, new byte[65535]);
+      }
+      assertRefused(withFields(fieldBytes(fields)));
     }
 
     @Test
@@ -450,8 +456,19 @@ class HeaderCodecTest {
     }
 
     @Test
-    void header_over_131072_bytes_refused() {
-      assertRefused(new byte[131073]);
+    void a_header_of_exactly_512_kib_is_accepted() {
+      byte[] bytes = headerBytesOfSize(CAP);
+
+      assertThat(bytes).hasSize(CAP);
+      assertThat(HeaderCodec.decode(bytes)).isEqualTo(headerOfSize(CAP));
+    }
+
+    @Test
+    void a_header_one_byte_over_512_kib_is_refused() {
+      byte[] bytes = headerBytesOfSize(CAP + 1);
+
+      assertThat(bytes).hasSize(CAP + 1);
+      assertRefused(bytes);
     }
 
     @Test
@@ -498,6 +515,19 @@ class HeaderCodecTest {
       Header header = withSlots(slots);
       assertThatThrownBy(() -> HeaderCodec.encode(header))
           .isExactlyInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void a_header_of_exactly_512_kib_encodes() {
+      assertThat(HeaderCodec.encode(headerOfSize(CAP))).hasSize(CAP);
+    }
+
+    @Test
+    void a_header_one_byte_over_512_kib_is_an_illegal_argument() {
+      Header header = headerOfSize(CAP + 1);
+      assertThatThrownBy(() -> HeaderCodec.encode(header))
+          .isExactlyInstanceOf(IllegalArgumentException.class)
+          .hasMessage("header violates the envelope format limits");
     }
 
     @Test

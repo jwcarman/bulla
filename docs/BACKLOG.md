@@ -48,7 +48,7 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 
 Code:
 
-- [ ] A rewrap can exceed the 128 KiB header cap after KWKs are issued; it is refused only at encode (`Engine.java:1036`, `HeaderCodec.java:64`). Task 14 review
+- [ ] A rewrap can exceed the 512 KiB header cap after KWKs are issued; it is refused only at encode (`Engine.java:1036`, `HeaderCodec.java:64`). Task 14 review
 - [ ] Large detached envelopes have no attest path; recontext, reencrypt and resign are attached-only too (`Bulla.java:543,585`, `operations.md:38`). Task 15 ledger
 - [ ] The `canOpen` guard replaces a wrapper's `BullaConfigurationException` message with "validation failed" (`BullaBuilder.java:399-404`). Task 26a review
 - [ ] The forbidden-signer message: the open-only refusal says a signer "must be configured" even when one is configured but forbidden (`BullaBuilder.java:425`). Task 26a review
@@ -75,7 +75,7 @@ Tests:
 - [ ] `ContextTest`: no two-entry byte layout, no `none().toString()`, and no 33 entries through varargs. Task 2 review
 - [ ] `ByteReaderTest`: no `str16` invalid-UTF-8 or overlong-length case. Task 1 review
 - [ ] `ByteWriterTest.toByteArray_returns_a_copy` mixes camelCase into the name (`ByteWriterTest.java:163`). Task 1 review
-- [ ] `HeaderCodecTest`: no accepted 131072-byte header; corruption that still parses doesn't assert re-encode equals input (`:446,459`). Task 5 review
+- [ ] `HeaderCodecTest`: corruption that still parses doesn't assert re-encode equals input (`:446,459`). Task 5 review
 - [ ] `TextFormTest` has no `@Nested` grouping (`TextFormTest.java:28`). Task 5 review
 - [ ] Stream-level refusal tests lack "empty final after frame 0" and "dropped full-length final" (`FramingStreamsTest.java:185`). Task 4 review
 - [ ] `FramesTest` "largest array that fits" uses a magic number, not the exact boundary (`FramesTest.java:112`). Task 4 review

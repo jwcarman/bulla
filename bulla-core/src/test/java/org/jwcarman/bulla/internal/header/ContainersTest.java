@@ -17,9 +17,12 @@ package org.jwcarman.bulla.internal.header;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jwcarman.bulla.internal.header.HeaderFixtures.CAP;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.concat;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.filled;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.header;
+import static org.jwcarman.bulla.internal.header.HeaderFixtures.headerBytesOfSize;
+import static org.jwcarman.bulla.internal.header.HeaderFixtures.headerOfSize;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -195,8 +198,20 @@ class ContainersTest {
     }
 
     @Test
-    void header_length_over_131072_refused() {
-      assertRefused(concat(MAGIC, new byte[] {1, 0}, new ByteWriter().u32(131073).toByteArray()));
+    void a_header_of_exactly_512_kib_parses() {
+      byte[] input = Containers.attached(headerBytesOfSize(CAP), BODY);
+
+      assertThat(Containers.parse(input).header()).isEqualTo(headerOfSize(CAP));
+    }
+
+    @Test
+    void a_header_one_byte_over_512_kib_is_refused() {
+      assertRefused(Containers.attached(headerBytesOfSize(CAP + 1), BODY));
+    }
+
+    @Test
+    void a_declared_length_over_512_kib_is_refused_before_reading_it() {
+      assertRefused(concat(MAGIC, new byte[] {1, 0}, new ByteWriter().u32(CAP + 1).toByteArray()));
     }
 
     @Test
@@ -246,6 +261,19 @@ class ContainersTest {
     }
 
     @Test
+    void a_header_of_exactly_512_kib_parses_from_a_stream() {
+      byte[] input = Containers.attached(headerBytesOfSize(CAP), BODY);
+
+      assertThat(Containers.parseHeaderPrefix(new ByteArrayInputStream(input)).header())
+          .isEqualTo(headerOfSize(CAP));
+    }
+
+    @Test
+    void a_header_one_byte_over_512_kib_is_refused_from_a_stream() {
+      assertStreamRefused(Containers.attached(headerBytesOfSize(CAP + 1), BODY));
+    }
+
+    @Test
     void one_byte_per_read_stream_parses_and_reads_exactly_the_header() {
       byte[] input = Containers.attached(headerBytes, BODY);
       Trickle in = new Trickle(input);
@@ -285,7 +313,10 @@ class ContainersTest {
     void oversized_header_length_refused_before_reading_or_allocating_it() {
       byte[] input =
           concat(
-              MAGIC, new byte[] {1, 0}, new ByteWriter().u32(131073).toByteArray(), new byte[1000]);
+              MAGIC,
+              new byte[] {1, 0},
+              new ByteWriter().u32(CAP + 1).toByteArray(),
+              new byte[1000]);
       ByteArrayInputStream in = new ByteArrayInputStream(input);
       assertThatThrownBy(() -> Containers.parseHeaderPrefix(in))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
