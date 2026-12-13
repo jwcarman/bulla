@@ -28,11 +28,31 @@ configuration change:
   truncation detection, context binding, optional writer signatures for post-quantum KEMs,
   and one generic error for every failed check.
 
-## The name
+## What's in a name?
 
-A *bulla* is a Mesopotamian clay envelope from around 3500 BC: tokens sealed inside a
-hollow clay ball, with marks on the outside saying what was inside. It is the oldest known
-self-describing envelope.
+A *bulla* (plural *bullae*) is a clay envelope from ancient Mesopotamia and Elam, used from
+around 3500 BC at sites such as Uruk and Susa. To record a transaction (say, a delivery of
+grain or sheep) people sealed small clay counting tokens inside a hollow clay ball. Before
+the clay dried, they pressed marks into the outside showing what was inside, and rolled
+their cylinder seals across it to show who had sealed it. Anyone could read the outside;
+only breaking the ball open revealed the tokens, and a broken ball couldn't be resealed
+without it showing.
+
+Many archaeologists think those marks on the outside of bullae were one of the steps toward
+writing itself: once the outside said what was inside, the tokens became optional, and the
+marks moved onto flat clay tablets.
+
+That five-thousand-year-old object is this library's design:
+
+| The clay bulla | A Bulla envelope |
+|---|---|
+| Tokens sealed inside | Your data, encrypted |
+| Marks on the outside saying what's inside | A self-describing header: cipher, key-wrapping scheme, key, version |
+| The sealer's cylinder seal rolled across it | An optional writer signature |
+| Can't be opened and resealed unnoticed | Authenticated encryption: any change is detected |
+
+The word itself is Latin for a bubble or knob. It later named the metal seals attached to
+documents, which is how papal decrees came to be called *bulls*.
 
 ## Planned modules
 
