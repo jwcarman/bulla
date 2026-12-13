@@ -696,7 +696,7 @@ byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and
 byte[]  signed = bulla.resign(env, ctx);            // §9
 byte[]  att    = bulla.attest(env, ctx, reason);    // §9, deliberate only
 byte[]  mig    = bulla.migrate(env, ctx, key, reason); // §9, operator-run migration
-Header  h      = Envelope.header(env);              // no keys; advisory view (inv. 7)
+HeaderView h = Envelope.header(env); // no keys; unauthenticated view (inv. 7)
 
 Bulla bulla = Bulla.builder()
     .key(…).signer(new SignerConfig(name, sid, SignatureSchemes.ML_DSA_65, publicKey, seed))

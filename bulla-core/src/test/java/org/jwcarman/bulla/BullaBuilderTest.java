@@ -1183,8 +1183,7 @@ class BullaBuilderTest {
   @Nested
   class Identifier_characters {
 
-    private static final String NOT_ALLOWED =
-        "must not contain whitespace, control, format or separator characters";
+    private static final String NOT_ALLOWED = Identifiers.NOT_PRINTABLE;
 
     static Stream<Arguments> unsafeCharacters() {
       return Stream.of(
@@ -1258,6 +1257,54 @@ class BullaBuilderTest {
           Bulla.builder().deployment("prod").key(local("a")).signer(signerWithSid("api" + bad));
 
       assertRefusedExactly(builder, "signer 'api': sid " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "a key name with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void a_key_name_with_an_unsafe_character_is_refused(String label, String bad) {
+      var builder =
+          Bulla.builder()
+              .key(
+                  key(
+                      "a" + bad,
+                      ConfigFixtures.LOCAL_ALG,
+                      "a-kid",
+                      KeyState.ACTIVE,
+                      Optional.empty()));
+
+      assertRefusedExactly(builder, "a key name " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "a signer name with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void a_signer_name_with_an_unsafe_character_is_refused(String label, String bad) {
+      var signer = signer("api" + bad, "api-sid", "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
+
+      assertRefusedExactly(builder, "a signer name " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "a forbidden kid with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void a_forbidden_kid_with_an_unsafe_character_is_refused(String label, String bad) {
+      var builder = Bulla.builder().key(local("a")).forbidKid("old" + bad + "kid");
+
+      assertRefusedExactly(builder, "forbid.keys: a kid " + NOT_ALLOWED);
+    }
+
+    @ParameterizedTest(name = "a forbidden sid with a {0} is refused")
+    @MethodSource("unsafeCharacters")
+    void a_forbidden_sid_with_an_unsafe_character_is_refused(String label, String bad) {
+      var builder = Bulla.builder().key(local("a")).forbidSid("old" + bad + "sid");
+
+      assertRefusedExactly(builder, "forbid.signers: a sid " + NOT_ALLOWED);
+    }
+
+    @Test
+    void forbidding_unknown_printable_ids_is_accepted() {
+      var builder = Bulla.builder().key(local("a")).forbidKid("gone=kid").forbidSid("gone=sid");
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
     }
 
     @ParameterizedTest(name = "\"{0}\"")

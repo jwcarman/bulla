@@ -53,8 +53,6 @@ import org.jwcarman.bulla.spi.SignatureScheme;
 public final class BullaBuilder {
 
   private static final int MAX_STR8_BYTES = 255;
-  private static final String PRINTABLE_IDENTIFIER =
-      "must not contain whitespace, control, format or separator characters";
   private static final int MAX_KID_BYTES = 2048;
   private static final int MAX_SEAL_KEYS = 8;
   private static final int MIN_FRAME_SIZE = 4096;
@@ -275,6 +273,8 @@ public final class BullaBuilder {
     if (keys.isEmpty()) {
       throw new BullaConfigurationException("at least one key must be configured");
     }
+    checkForbidden(forbidKids, "forbid.keys: a kid ");
+    checkForbidden(forbidSids, "forbid.signers: a sid ");
     var algorithms =
         Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
     var warnings = checkKeys(algorithms);
@@ -307,11 +307,24 @@ public final class BullaBuilder {
         signers.stream().map(SignerConfig::alg).collect(Collectors.toSet()));
   }
 
+  /**
+   * An id that can't be printable can't match a configured one, so it would silently forbid
+   * nothing: refuse it rather than fail open. Forbidding an unknown, printable id stays legal.
+   */
+  private static void checkForbidden(Set<String> ids, String setting) {
+    if (!ids.stream().allMatch(Identifiers::isPrintable)) {
+      throw new BullaConfigurationException(setting + Identifiers.NOT_PRINTABLE);
+    }
+  }
+
   private List<String> checkKeys(Algorithms algorithms) {
     var warnings = new ArrayList<String>();
     var names = new HashSet<String>();
     var kidsByAlg = new HashMap<String, Set<String>>();
     for (KeyConfig key : keys) {
+      if (!Identifiers.isPrintable(key.name())) {
+        throw new BullaConfigurationException("a key name " + Identifiers.NOT_PRINTABLE);
+      }
       var wrapper = wrapperFor(key, algorithms);
       if (!names.add(key.name())) {
         throw new BullaConfigurationException("key '" + key.name() + "': name is used twice");
@@ -337,9 +350,9 @@ public final class BullaBuilder {
   }
 
   private static void checkKid(KeyConfig key, String kid, String setting, Set<String> seen) {
-    if (!isPrintableIdentifier(kid)) {
+    if (!Identifiers.isPrintable(kid)) {
       throw new BullaConfigurationException(
-          "key '" + key.name() + "': " + setting + " " + PRINTABLE_IDENTIFIER);
+          "key '" + key.name() + "': " + setting + " " + Identifiers.NOT_PRINTABLE);
     }
     if (kid.getBytes(UTF_8).length > MAX_KID_BYTES) {
       throw new BullaConfigurationException(
@@ -349,22 +362,6 @@ public final class BullaBuilder {
       throw new BullaConfigurationException(
           "key '" + key.name() + "': " + setting + " is used twice for alg " + key.alg());
     }
-  }
-
-  /**
-   * Whether an id that Bulla writes into audit records and headers is one visible token: no
-   * whitespace or separator (Unicode Zs, Zl, Zp, which with the ISO controls covers every Java
-   * whitespace character), no ISO control and no format character (Cf, such as bidirectional
-   * overrides or zero-width spaces), so it can't split or disguise an audit record's fields.
-   */
-  private static boolean isPrintableIdentifier(String id) {
-    return id.codePoints().noneMatch(BullaBuilder::isUnprintable);
-  }
-
-  private static boolean isUnprintable(int codePoint) {
-    return Character.isSpaceChar(codePoint)
-        || Character.isISOControl(codePoint)
-        || Character.getType(codePoint) == Character.FORMAT;
   }
 
   private static KeyWrapper wrapperFor(KeyConfig key, Algorithms algorithms) {
@@ -399,6 +396,9 @@ public final class BullaBuilder {
     var sids = new HashSet<String>();
     var trusted = new ArrayList<TrustedSigner>();
     for (SignerConfig signer : signers) {
+      if (!Identifiers.isPrintable(signer.name())) {
+        throw new BullaConfigurationException("a signer name " + Identifiers.NOT_PRINTABLE);
+      }
       if (signer.name().getBytes(UTF_8).length > MAX_STR8_BYTES) {
         throw new BullaConfigurationException(
             "signer name is longer than " + MAX_STR8_BYTES + " bytes");
@@ -408,8 +408,8 @@ public final class BullaBuilder {
         throw new BullaConfigurationException(
             label + "sid is longer than " + MAX_STR8_BYTES + " bytes");
       }
-      if (!isPrintableIdentifier(signer.sid())) {
-        throw new BullaConfigurationException(label + "sid " + PRINTABLE_IDENTIFIER);
+      if (!Identifiers.isPrintable(signer.sid())) {
+        throw new BullaConfigurationException(label + "sid " + Identifiers.NOT_PRINTABLE);
       }
       if (!names.add(signer.name())) {
         throw new BullaConfigurationException(label + "name is used twice");

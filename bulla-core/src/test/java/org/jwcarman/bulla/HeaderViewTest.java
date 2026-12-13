@@ -30,7 +30,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -221,22 +220,71 @@ class HeaderViewTest {
           .hasNoCause();
     }
 
+    /** The attached envelope's container prefix and header end where the detached header does. */
+    private static final int HEADER_END = DETACHED_HEADER.length;
+
     @Test
     void every_truncation_of_a_detached_header_is_refused_generically() {
-      IntStream.range(0, DETACHED_HEADER.length)
-          .mapToObj(length -> Arrays.copyOf(DETACHED_HEADER, length))
-          .forEach(HeaderViewTest::assertRefusedOrRead);
+      for (int length = 0; length < DETACHED_HEADER.length; length++) {
+        byte[] prefix = Arrays.copyOf(DETACHED_HEADER, length);
+        assertRefused(prefix);
+      }
     }
 
     @Test
-    void every_single_bit_flip_is_read_or_refused_generically() {
+    void every_truncation_of_an_attached_envelope_inside_its_header_is_refused_generically() {
+      for (int length = 0; length < HEADER_END; length++) {
+        byte[] prefix = Arrays.copyOf(ENVELOPE, length);
+        assertRefused(prefix);
+      }
+    }
+
+    @Test
+    void truncating_an_attached_body_does_not_change_the_view() {
+      for (int length = HEADER_END; length < ENVELOPE.length; length++) {
+        byte[] prefix = Arrays.copyOf(ENVELOPE, length);
+        assertThat(Envelope.header(prefix)).isEqualTo(FOREIGN_VIEW);
+      }
+    }
+
+    @Test
+    void every_single_bit_flip_of_a_detached_header_is_read_or_refused_generically() {
       for (int index = 0; index < DETACHED_HEADER.length; index++) {
         for (int bit = 0; bit < Byte.SIZE; bit++) {
-          byte[] copy = DETACHED_HEADER.clone();
-          copy[index] ^= (byte) (1 << bit);
-          assertRefusedOrRead(copy);
+          assertRefusedOrRead(flipped(DETACHED_HEADER, index, bit));
         }
       }
+    }
+
+    @Test
+    void every_single_bit_flip_of_an_attached_header_is_read_or_refused_generically() {
+      for (int index = 0; index < HEADER_END; index++) {
+        for (int bit = 0; bit < Byte.SIZE; bit++) {
+          assertRefusedOrRead(flipped(ENVELOPE, index, bit));
+        }
+      }
+    }
+
+    @Test
+    void bit_flips_in_an_attached_body_do_not_change_the_view() {
+      for (int index = HEADER_END; index < ENVELOPE.length; index++) {
+        for (int bit = 0; bit < Byte.SIZE; bit++) {
+          assertThat(Envelope.header(flipped(ENVELOPE, index, bit))).isEqualTo(FOREIGN_VIEW);
+        }
+      }
+    }
+
+    private static byte[] flipped(byte[] bytes, int index, int bit) {
+      byte[] copy = bytes.clone();
+      copy[index] ^= (byte) (1 << bit);
+      return copy;
+    }
+
+    private static void assertRefused(byte[] input) {
+      assertThatThrownBy(() -> Envelope.header(input))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
     }
 
     @Test
@@ -256,6 +304,73 @@ class HeaderViewTest {
           .isExactlyInstanceOf(EnvelopeOpenException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
+    }
+  }
+
+  @Nested
+  class Escaping {
+
+    private static final String KID = "a\r\nb\u001B[31m\u0000‮c";
+    private static final String SID = "s\r\n\u001B\u0000‮";
+
+    private static byte[] hostileEnvelope() {
+      var data = new DataSection(1, "ENC\u001B[2J", 4096, filled(7, 1), filled(32, 2));
+      var slot = new Slot("ALG\r\n", KID, Optional.of("v\\1󠀁"), List.of(), filled(48, 3));
+      var signature = new SignatureSection.Present("SIG\u0000", SID, filled(32, 5), filled(100, 6));
+      var header = new Header(1, data, List.of(slot), signature, filled(32, 7));
+      return Containers.attached(HeaderCodec.encode(header), new byte[0]);
+    }
+
+    @Test
+    void to_string_escapes_control_format_and_separator_characters() {
+      HeaderView view = Envelope.header(hostileEnvelope());
+
+      assertThat(view)
+          .hasToString(
+              "HeaderView[headerVersion=1, dataVersion=1, cipher=ENC\\u001B[2J, frameSize=4096,"
+                  + " slots=[SlotView[alg=ALG\\u000D\\u000A,"
+                  + " kid=a\\u000D\\u000Ab\\u001B[31m\\u0000\\u202Ec,"
+                  + " keyVersion=Optional[v\\\\1\\u{E0001}]]],"
+                  + " signer=Optional[SignerView[sid=s\\u000D\\u000A\\u001B\\u0000\\u202E,"
+                  + " sigAlg=SIG\\u0000]]]");
+    }
+
+    @Test
+    void accessors_stay_raw() {
+      HeaderView view = Envelope.header(hostileEnvelope());
+
+      assertThat(view.cipher()).isEqualTo("ENC\u001B[2J");
+      assertThat(view.slots().getFirst())
+          .extracting(SlotView::alg, SlotView::kid, SlotView::keyVersion)
+          .containsExactly("ALG\r\n", KID, Optional.of("v\\1󠀁"));
+      assertThat(view.signer()).contains(new SignerView(SID, "SIG\u0000"));
+    }
+
+    static Stream<Arguments> unprintable() {
+      return Stream.of(
+          Arguments.of("x\uD800", "x\\uD800"),
+          Arguments.of("x\uDC00", "x\\uDC00"),
+          Arguments.of("x͸", "x\\u0378"),
+          Arguments.of("x", "x\\uE000"),
+          Arguments.of("x y", "x\\u0020y"),
+          Arguments.of("x y", "x\\u2028y"),
+          Arguments.of("x󰀀", "x\\u{F0000}"));
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("unprintable")
+    void every_unprintable_kind_is_escaped(String raw, String escaped) {
+      var slot = new SlotView("A", raw, Optional.empty());
+
+      assertThat(slot)
+          .hasToString("SlotView[alg=A, kid=" + escaped + ", keyVersion=Optional.empty]");
+    }
+
+    @Test
+    void printable_text_is_shown_as_is() {
+      var signer = new SignerView("clé=ü-😀/1", "ML-DSA-65");
+
+      assertThat(signer).hasToString("SignerView[sid=clé=ü-😀/1, sigAlg=ML-DSA-65]");
     }
   }
 

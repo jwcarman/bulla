@@ -30,6 +30,13 @@ import java.util.Optional;
  * a slot for a key you want to retire or that use a cipher you want to move away from, and let
  * {@code rewrap}, {@code reencrypt} and {@code open} (which use authenticated values) do the work.
  *
+ * <p>Every string here is <b>attacker-chosen</b> and may hold line breaks, terminal escapes, NULs
+ * or bidirectional overrides: escape it before logging or displaying it. {@link #toString()} (and
+ * that of {@link SlotView} and {@link SignerView}) does this for you, writing each whitespace,
+ * control, format, separator, surrogate, unassigned or private-use code point as {@code \}{@code
+ * uXXXX} ({@code \}{@code u{XXXXX}} beyond the BMP) and doubling backslashes; the accessors return
+ * the raw values.
+ *
  * <p>Names that this deployment doesn't know (a cipher, key algorithm or signature algorithm from a
  * newer version or another team) are shown as they are. Slot contents (wrapped keys, KMS
  * ciphertexts, ML-KEM encapsulations) are not part of the view.
@@ -39,7 +46,7 @@ import java.util.Optional;
  * @param cipher the data cipher id, for example {@code AES-256-GCM}
  * @param frameSize the plaintext bytes per body frame
  * @param slots the key slots in header order; the first is the primary
- * @param signer the writer signature's signer, if the envelope is signed
+ * @param signer the writer signature's signer, if the header names one
  */
 public record HeaderView(
     int headerVersion,
@@ -56,12 +63,30 @@ public record HeaderView(
     Objects.requireNonNull(signer, "signer");
   }
 
+  /** Returns the view with every string escaped as described above. */
+  @Override
+  public String toString() {
+    return "HeaderView[headerVersion="
+        + headerVersion
+        + ", dataVersion="
+        + dataVersion
+        + ", cipher="
+        + Identifiers.escape(cipher)
+        + ", frameSize="
+        + frameSize
+        + ", slots="
+        + slots
+        + ", signer="
+        + signer
+        + "]";
+  }
+
   /**
    * One key slot as the header names it. Unauthenticated, like the rest of the view.
    *
    * @param alg the key wrapper algorithm id, for example {@code AWS-KMS}
    * @param kid the key id the slot was wrapped for
-   * @param keyVersion the key version the backend reported when wrapping, if it reported one
+   * @param keyVersion the header's claimed key version, if it claims one
    */
   public record SlotView(String alg, String kid, Optional<String> keyVersion) {
 
@@ -70,6 +95,18 @@ public record HeaderView(
       Objects.requireNonNull(alg, "alg");
       Objects.requireNonNull(kid, "kid");
       Objects.requireNonNull(keyVersion, "keyVersion");
+    }
+
+    /** Returns the slot with every string escaped, as {@link HeaderView#toString()} describes. */
+    @Override
+    public String toString() {
+      return "SlotView[alg="
+          + Identifiers.escape(alg)
+          + ", kid="
+          + Identifiers.escape(kid)
+          + ", keyVersion="
+          + keyVersion.map(Identifiers::escape)
+          + "]";
     }
   }
 
@@ -86,6 +123,16 @@ public record HeaderView(
     public SignerView {
       Objects.requireNonNull(sid, "sid");
       Objects.requireNonNull(sigAlg, "sigAlg");
+    }
+
+    /** Returns the signer with every string escaped, as {@link HeaderView#toString()} describes. */
+    @Override
+    public String toString() {
+      return "SignerView[sid="
+          + Identifiers.escape(sid)
+          + ", sigAlg="
+          + Identifiers.escape(sigAlg)
+          + "]";
     }
   }
 }

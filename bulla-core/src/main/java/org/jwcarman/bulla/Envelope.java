@@ -72,6 +72,7 @@ public final class Envelope {
    * @return the header's unauthenticated view
    * @throws EnvelopeOpenException if the bytes are not a well-formed attached envelope or detached
    *     header (a detached body has no header), with the usual single message
+   * @throws NullPointerException if {@code envelopeOrDetachedHeader} is null
    */
   public static HeaderView header(byte[] envelopeOrDetachedHeader) {
     Objects.requireNonNull(envelopeOrDetachedHeader, "envelopeOrDetachedHeader");

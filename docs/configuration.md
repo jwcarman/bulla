@@ -89,8 +89,10 @@ to choose and rename.
 `kid`
 :   The key id stored in every envelope's header. Required, explicit and **permanent**: it
     is bound into the key layer, so never change it. At most 2048 bytes, with no whitespace,
-    control, format (such as zero-width or bidirectional) or separator characters, since it
-    appears in audit records; `=` and other printable characters are fine.
+    control, format (such as zero-width or bidirectional), separator, lone surrogate,
+    unassigned or private-use characters, since it appears in audit records; `=` and other
+    printable characters are fine. The same rule applies to `sid`, entry names and the
+    `forbid` lists.
 
 `state`
 :   `active` (default; may seal) or `decrypt-only` (opens, never seals, always reported

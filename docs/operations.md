@@ -333,6 +333,12 @@ rotating, then rewrap, reencrypt or resign them.
     decisions (stale status, the reported key and key version) always use values
     authenticated on open.
 
+    Every string in the view (cipher, `alg`, `kid`, key version, `sid`, signature algorithm)
+    is **attacker-chosen** and may hold line breaks, terminal escapes, NULs or bidirectional
+    overrides: escape it before logging or displaying it. `toString()` on the view, its slots
+    and its signer does this for you, writing such characters as `\uXXXX` (`\u{XXXXX}` beyond
+    the BMP) and doubling backslashes; the accessors return the raw values.
+
 The header is parsed structurally only, without consulting configuration or key services:
 a cipher, key algorithm or signature algorithm this deployment doesn't know (from a newer
 version, or another team's disaster-recovery key) is shown as it is, not refused. Slot
