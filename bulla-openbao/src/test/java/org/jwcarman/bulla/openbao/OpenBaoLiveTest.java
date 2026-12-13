@@ -21,6 +21,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -50,12 +52,13 @@ import org.testcontainers.utility.DockerImageName;
  * Tests against a real OpenBao, through the default JDK transport. By default they start an OpenBao
  * dev server in a container, so they need Docker; they never skip without it.
  *
- * <p>Set {@code BAO_ADDR} to run them against another server instead:
+ * <p>Set {@code BULLA_OPENBAO_ADDR} to run them against another server instead. The variables are
+ * Bulla's own, so an ambient {@code BAO_ADDR} never redirects a build:
  *
  * <ul>
- *   <li>{@code BAO_ADDR}: the server, such as {@code http://127.0.0.1:8200}.
- *   <li>{@code BAO_TOKEN}: a token with {@code update} on the Transit key's {@code
- *       datakey/plaintext} and {@code decrypt} paths (required with {@code BAO_ADDR}).
+ *   <li>{@code BULLA_OPENBAO_ADDR}: the server, such as {@code http://127.0.0.1:8200}.
+ *   <li>{@code BULLA_OPENBAO_TOKEN}: a token with {@code update} on the Transit key's {@code
+ *       datakey/plaintext} and {@code decrypt} paths (required with {@code BULLA_OPENBAO_ADDR}).
  *   <li>{@code BULLA_OPENBAO_KEY}: the Transit key on the {@code transit} mount (default {@code
  *       bulla}); an {@code aes256-gcm96} or {@code chacha20-poly1305} key.
  *   <li>{@code BULLA_OPENBAO_ROLE_ID} and {@code BULLA_OPENBAO_SECRET_ID}: an AppRole whose tokens
@@ -68,7 +71,10 @@ import org.testcontainers.utility.DockerImageName;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoLiveTest {
 
-  /** The image the example's compose.yaml runs, pinned to the same digest. */
+  /**
+   * The image the example's compose.yaml runs, pinned to the same digest. A Dependabot bump of
+   * compose.yaml fails {@link #uses_the_image_the_example_compose_file_runs} until this follows.
+   */
   private static final String IMAGE =
       "openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9";
 
@@ -92,12 +98,12 @@ class OpenBaoLiveTest {
 
   @BeforeAll
   static void startServer() throws IOException, InterruptedException {
-    var address = System.getenv("BAO_ADDR");
+    var address = System.getenv("BULLA_OPENBAO_ADDR");
     if (address != null && !address.isBlank()) {
       server =
           new Server(
               address,
-              env("BAO_TOKEN"),
+              env("BULLA_OPENBAO_TOKEN"),
               Optional.ofNullable(System.getenv("BULLA_OPENBAO_KEY")).orElse("bulla"),
               System.getenv("BULLA_OPENBAO_ROLE_ID"),
               System.getenv("BULLA_OPENBAO_SECRET_ID"));
@@ -144,7 +150,7 @@ class OpenBaoLiveTest {
 
   private static String env(String name) {
     var value = System.getenv(name);
-    assertThat(value).as(name + " must be set with BAO_ADDR").isNotBlank();
+    assertThat(value).as(name + " must be set with BULLA_OPENBAO_ADDR").isNotBlank();
     return value;
   }
 
@@ -168,6 +174,15 @@ class OpenBaoLiveTest {
     var bytes = new byte[BindHash.LENGTH];
     Arrays.fill(bytes, (byte) fill);
     return BindHash.of(bytes);
+  }
+
+  @Test
+  void uses_the_image_the_example_compose_file_runs() throws IOException {
+    var compose =
+        Files.readString(
+            Path.of("../bulla-examples/bulla-example-spring-boot/compose.yaml"), UTF_8);
+
+    assertThat(compose).contains("image: " + IMAGE);
   }
 
   @Test
