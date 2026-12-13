@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -139,6 +140,50 @@ class FramingInputStreamTest {
 
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
       FramesTest.assertWiped(params);
+    }
+  }
+
+  @Nested
+  class A_trailer_that_fails_unexpectedly {
+
+    private static final int TRAILER = 4;
+
+    /** A trailer opener whose check dies with something no scheme is meant to throw. */
+    private static final class Exploding implements TrailerOpener {
+
+      @Override
+      public int length() {
+        return TRAILER;
+      }
+
+      @Override
+      public void update(byte[] bytes, int offset, int length) {
+        // Nothing is hashed.
+      }
+
+      @Override
+      public void verify(byte[] trailer) {
+        throw new IllegalStateException("surprise");
+      }
+
+      @Override
+      public void close() {
+        // Nothing to wipe.
+      }
+    }
+
+    @Test
+    void poisons_the_stream_with_the_generic_failure_and_wipes_the_key() {
+      FrameParams params = params();
+      byte[] frames = FrameSealer.sealAll(params(), new byte[] {1, 2});
+      byte[] sealed = Arrays.copyOf(frames, frames.length + TRAILER);
+      FramingInputStream in =
+          new FramingInputStream(new ByteArrayInputStream(sealed), params, new Exploding());
+
+      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class).hasNoCause();
+      FramesTest.assertWiped(params);
+      assertThat(in.available()).isZero();
+      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
     }
   }
 

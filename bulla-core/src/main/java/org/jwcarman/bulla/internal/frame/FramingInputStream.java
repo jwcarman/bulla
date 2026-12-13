@@ -174,7 +174,8 @@ public final class FramingInputStream extends InputStream {
    * Opens the frame at the start of the window and feeds it to the trailer opener; for the final
    * frame, also checks the trailer that follows it. An authentication failure poisons the stream
    * with the generic failure; a missing algorithm poisons it with that configuration error, which
-   * every later read reports. Either way the keys and any opened plaintext are wiped.
+   * every later read reports. Any other failure poisons it with the generic failure. In every case
+   * the keys and any opened plaintext are wiped.
    */
   private byte[] open(long index, boolean last, int length) {
     byte[] frame = Arrays.copyOf(window, length);
@@ -196,6 +197,11 @@ public final class FramingInputStream extends InputStream {
       unavailable = e;
       closeKeys();
       throw e;
+    } catch (RuntimeException _) {
+      // Anything else escaping the final frame's check must not leave the stream usable: fail it
+      // with the generic failure, which says nothing about what went wrong.
+      wipe(opened);
+      throw fail();
     }
   }
 
