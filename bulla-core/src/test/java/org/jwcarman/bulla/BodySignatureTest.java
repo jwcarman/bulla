@@ -288,17 +288,27 @@ class BodySignatureTest {
 
     @Test
     void the_boundary_shifted_between_the_frames_and_the_trailer_is_refused() {
-      byte[] body = Envelopes.body(envelope);
+      byte[] sealed = envelope;
+      // Swapping two equal bytes changes nothing, so seal again in the 1-in-256 case.
+      while (lastFrameByte(sealed) == Envelopes.trailer(sealed)[0]) {
+        sealed = bulla.seal(plaintext(THREE_FRAMES), CTX);
+      }
+      byte[] body = Envelopes.body(sealed);
+      byte[] own = Envelopes.trailer(sealed);
       byte[] shifted =
           Envelopes.concat(
-              Arrays.copyOf(body, body.length - trailer.length - 1),
-              new byte[] {trailer[0]},
-              Arrays.copyOfRange(
-                  body, body.length - trailer.length - 1, body.length - trailer.length),
-              Arrays.copyOfRange(trailer, 1, trailer.length));
+              Arrays.copyOf(body, body.length - own.length - 1),
+              new byte[] {own[0]},
+              Arrays.copyOfRange(body, body.length - own.length - 1, body.length - own.length),
+              Arrays.copyOfRange(own, 1, own.length));
 
       assertThat(shifted).hasSameSizeAs(body).isNotEqualTo(body);
-      assertRefused(Envelopes.withBody(envelope, shifted));
+      assertRefused(Envelopes.withBody(sealed, shifted));
+    }
+
+    private static byte lastFrameByte(byte[] sealed) {
+      byte[] frames = Envelopes.frames(sealed);
+      return frames[frames.length - 1];
     }
 
     @Test
