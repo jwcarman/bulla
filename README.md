@@ -9,7 +9,15 @@
 
 *Pronounced* **BULL-uh** (/ˈbʊl.ə/), *like "bull" with an "uh" on the end.*
 
+[![CI](https://github.com/jwcarman/bulla/actions/workflows/maven.yml/badge.svg)](https://github.com/jwcarman/bulla/actions/workflows/maven.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Java](https://img.shields.io/badge/dynamic/xml?url=https://raw.githubusercontent.com/jwcarman/bulla/main/pom.xml&query=//*[local-name()='maven.compiler.release']/text()&label=Java&color=orange)](https://openjdk.org/)
+
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
 
 **📖 Documentation: [jwcarman.github.io/bulla](https://jwcarman.github.io/bulla/)**
 
