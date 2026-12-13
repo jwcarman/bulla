@@ -18,11 +18,16 @@ package org.jwcarman.bulla;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
+import org.jwcarman.bulla.internal.engine.Policy;
 
 /**
  * A fully verified envelope: its plaintext, who wrote it, which configured key opened it and
  * whether it is stale. Every value here was authenticated or reported by the backend that opened
  * it; none is read from unauthenticated header text.
+ *
+ * <p>An {@code Opened} from an open-only instance has no staleness: {@link #staleness()} throws, so
+ * a record deconstruction pattern, or a reflective serializer that calls every accessor, throws on
+ * it too.
  *
  * @param bytes the plaintext; copied in and out
  * @param writer the verified writer, or {@link Writer.Unsigned}
@@ -63,7 +68,7 @@ public record Opened(
   @Override
   public Staleness staleness() {
     if (staleness == null) {
-      throw new IllegalStateException("this Bulla instance is open-only");
+      throw new IllegalStateException(Policy.OPEN_ONLY);
     }
     return staleness;
   }
