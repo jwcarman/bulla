@@ -45,21 +45,22 @@ class ByteReaderTest {
 
     @Test
     void short_read_throws_envelope_open_exception() {
-      assertThatThrownBy(() -> new ByteReader(new byte[] {0}).u16())
+      ByteReader reader = new ByteReader(new byte[] {0});
+      assertThatThrownBy(() -> reader.u16())
           .isInstanceOf(EnvelopeOpenException.class)
           .hasMessage(MESSAGE);
     }
 
     @Test
     void u8_on_empty_input_throws() {
-      assertThatThrownBy(() -> new ByteReader(new byte[0]).u8())
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(new byte[0]);
+      assertThatThrownBy(() -> reader.u8()).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void u32_on_three_bytes_throws() {
-      assertThatThrownBy(() -> new ByteReader(new byte[3]).u32())
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(new byte[3]);
+      assertThatThrownBy(() -> reader.u32()).isInstanceOf(EnvelopeOpenException.class);
     }
   }
 
@@ -76,14 +77,14 @@ class ByteReaderTest {
 
     @Test
     void raw_past_the_end_throws() {
-      assertThatThrownBy(() -> new ByteReader(new byte[2]).raw(3))
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(new byte[2]);
+      assertThatThrownBy(() -> reader.raw(3)).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void raw_negative_length_throws() {
-      assertThatThrownBy(() -> new ByteReader(new byte[2]).raw(-1))
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(new byte[2]);
+      assertThatThrownBy(() -> reader.raw(-1)).isInstanceOf(EnvelopeOpenException.class);
     }
   }
 
@@ -115,22 +116,24 @@ class ByteReaderTest {
     void ascii8_rejects_non_ascii() {
       byte[] bytes = new ByteWriter().str8("é").toByteArray();
 
-      assertThatThrownBy(() -> new ByteReader(bytes).ascii8())
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(bytes);
+
+      assertThatThrownBy(() -> reader.ascii8()).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void str8_rejects_invalid_utf8() {
       byte[] bytes = {2, (byte) 0xC0, (byte) 0x80};
 
-      assertThatThrownBy(() -> new ByteReader(bytes).str8())
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(bytes);
+
+      assertThatThrownBy(() -> reader.str8()).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void str8_with_length_beyond_input_throws() {
-      assertThatThrownBy(() -> new ByteReader(new byte[] {5, 'a'}).str8())
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(new byte[] {5, 'a'});
+      assertThatThrownBy(() -> reader.str8()).isInstanceOf(EnvelopeOpenException.class);
     }
   }
 
@@ -148,14 +151,15 @@ class ByteReaderTest {
     void bytes16_over_max_throws() {
       byte[] bytes = new ByteWriter().bytes16(new byte[] {1, 2}).toByteArray();
 
-      assertThatThrownBy(() -> new ByteReader(bytes).bytes16(1))
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(bytes);
+
+      assertThatThrownBy(() -> reader.bytes16(1)).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void bytes16_with_length_beyond_input_throws() {
-      assertThatThrownBy(() -> new ByteReader(new byte[] {0, 5, 1}).bytes16(10))
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(new byte[] {0, 5, 1});
+      assertThatThrownBy(() -> reader.bytes16(10)).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
@@ -169,15 +173,18 @@ class ByteReaderTest {
     void bytes32_over_max_throws() {
       byte[] bytes = new ByteWriter().bytes32(new byte[] {1, 2}).toByteArray();
 
-      assertThatThrownBy(() -> new ByteReader(bytes).bytes32(1))
-          .isInstanceOf(EnvelopeOpenException.class);
+      ByteReader reader = new ByteReader(bytes);
+
+      assertThatThrownBy(() -> reader.bytes32(1)).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void bytes32_with_huge_declared_length_throws_without_allocating() {
       byte[] bytes = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 1};
 
-      assertThatThrownBy(() -> new ByteReader(bytes).bytes32(Long.MAX_VALUE))
+      ByteReader reader = new ByteReader(bytes);
+
+      assertThatThrownBy(() -> reader.bytes32(Long.MAX_VALUE))
           .isInstanceOf(EnvelopeOpenException.class);
     }
   }

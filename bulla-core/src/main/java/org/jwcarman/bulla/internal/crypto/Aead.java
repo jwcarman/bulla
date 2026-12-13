@@ -50,7 +50,7 @@ public final class Aead {
     try {
       return JceCiphers.run(
           false, cipher == Cipher.AES_256_GCM, key, nonce12, ciphertextAndTag, aad);
-    } catch (GeneralSecurityException e) {
+    } catch (GeneralSecurityException _) {
       throw new EnvelopeOpenException();
     }
   }

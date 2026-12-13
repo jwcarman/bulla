@@ -82,7 +82,7 @@ class ContextTest {
     @Test
     void toString_omits_values() {
       Context context = Context.of("table", "t", "id", "12345");
-      assertThat(context.toString()).isEqualTo("Context[keys=[id, table]]");
+      assertThat(context).hasToString("Context[keys=[id, table]]");
       assertThat(context.toString()).doesNotContain("12345");
     }
   }

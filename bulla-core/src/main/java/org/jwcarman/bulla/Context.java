@@ -150,5 +150,28 @@ public final class Context {
     return new Context(writer.toByteArray(), List.copyOf(keys));
   }
 
-  private record Entry(String key, byte[] keyBytes, byte[] valueBytes) {}
+  /** Holds raw bytes, so it is a plain class rather than a record with array components. */
+  private static final class Entry {
+    private final String key;
+    private final byte[] keyBytes;
+    private final byte[] valueBytes;
+
+    private Entry(String key, byte[] keyBytes, byte[] valueBytes) {
+      this.key = key;
+      this.keyBytes = keyBytes;
+      this.valueBytes = valueBytes;
+    }
+
+    private String key() {
+      return key;
+    }
+
+    private byte[] keyBytes() {
+      return keyBytes;
+    }
+
+    private byte[] valueBytes() {
+      return valueBytes;
+    }
+  }
 }

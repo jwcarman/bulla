@@ -15,8 +15,6 @@
  */
 package org.jwcarman.bulla.internal.crypto;
 
-import java.security.SecureRandom;
-
 /** Source of random bytes; internal classes accept one so tests can be deterministic. */
 public interface Entropy {
 
@@ -24,7 +22,6 @@ public interface Entropy {
 
   /** Returns a non-blocking, cryptographically strong source. */
   static Entropy secure() {
-    SecureRandom random = new SecureRandom();
-    return random::nextBytes;
+    return SecureEntropy.INSTANCE;
   }
 }

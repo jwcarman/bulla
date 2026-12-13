@@ -58,7 +58,7 @@ public final class Utf8 {
           .onUnmappableCharacter(CodingErrorAction.REPORT)
           .decode(ByteBuffer.wrap(bytes))
           .toString();
-    } catch (CharacterCodingException e) {
+    } catch (CharacterCodingException _) {
       throw new EnvelopeOpenException();
     }
   }
