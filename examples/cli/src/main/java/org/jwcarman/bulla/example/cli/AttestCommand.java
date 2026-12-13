@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.Writer;
@@ -89,12 +90,12 @@ final class AttestCommand {
               + "; there is nothing to vouch for (refresh re-signs it if its signer changed)");
     }
     var collector = new Collector();
-    Workspace.AUDIT_LOG.addHandler(collector);
+    Logger.getLogger(Workspace.AUDIT_LOGGER).addHandler(collector);
     byte[] attested;
     try {
       attested = ws.bulla().attest(stored.envelope(), Workspace.context(stored.id()), words[1]);
     } finally {
-      Workspace.AUDIT_LOG.removeHandler(collector);
+      Logger.getLogger(Workspace.AUDIT_LOGGER).removeHandler(collector);
       collector.flush();
       collector.close();
     }

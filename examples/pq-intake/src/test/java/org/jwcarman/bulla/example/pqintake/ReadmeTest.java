@@ -185,6 +185,7 @@ class ReadmeTest {
       var stores = List.of(resource(INTAKE_YML), resource(READER_YML));
 
       assertThat(stores)
+          .hasSize(2)
           .allSatisfy(
               yaml -> assertThat(matches(STORE, yaml)).containsExactly("target/submissions"));
       assertThat(commands)

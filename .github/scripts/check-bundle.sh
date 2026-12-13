@@ -61,7 +61,7 @@ fail() {
   exit 1
 }
 
-if [ "$#" -ne 2 ]; then
+if [[ "$#" -ne 2 ]]; then
   echo "usage: $0 <central-bundle.zip> <release-version>" >&2
   exit 2
 fi
@@ -71,13 +71,13 @@ version=$2
 if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$version"; then
   fail "not a release version: '$version'"
 fi
-if [ ! -f "$bundle" ]; then
+if [[ ! -f "$bundle" ]]; then
   fail "no bundle at $bundle"
 fi
 if ! entries=$(unzip -Z1 "$bundle" | LC_ALL=C sort); then
   fail "could not read the bundle at $bundle"
 fi
-if [ -z "$entries" ]; then
+if [[ -z "$entries" ]]; then
   fail "the bundle at $bundle is empty"
 fi
 echo "$entries"
@@ -89,7 +89,7 @@ allowed_re=$(IFS='|'; echo "${ALLOWED[*]}")
 allowed_entry="^${GROUP_PATH}/(${allowed_re})/${version_re}/[^/]+$"
 directory_entry="^(org/|org/jwcarman/|${GROUP_PATH}/|${GROUP_PATH}/(${allowed_re})/|${GROUP_PATH}/(${allowed_re})/${version_re}/)$"
 unexpected=$(grep -Ev -e "$allowed_entry" -e "$directory_entry" <<< "$entries" || true)
-if [ -n "$unexpected" ]; then
+if [[ -n "$unexpected" ]]; then
   while IFS= read -r entry; do
     echo "::error::the bundle contains $entry, which is not a published artifact" >&2
   done <<< "$unexpected"
@@ -114,7 +114,7 @@ bom_entry="${GROUP_PATH}/bulla-bom/${version}/bulla-bom-${version}.pom"
 if ! bom=$(unzip -p "$bundle" "$bom_entry"); then
   fail "could not read $bom_entry from the bundle"
 fi
-if [ -z "$bom" ]; then
+if [[ -z "$bom" ]]; then
   fail "$bom_entry in the bundle is empty"
 fi
 dollar='$'

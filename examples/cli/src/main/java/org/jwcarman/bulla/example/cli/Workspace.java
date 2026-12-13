@@ -24,6 +24,7 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.logging.Level;
@@ -48,20 +49,20 @@ final class Workspace {
   /** Bound into every signature, so a signature from another deployment never verifies here. */
   static final String DEPLOYMENT = "bulla-cli-demo";
 
-  /**
-   * Bulla logs a configuration summary each time an instance is built, and this demo builds one on
-   * every change of setup. The {@code algorithms} and {@code keys} commands show the same summary
-   * on request, so only its warnings are logged. Held here so the setting is never lost to garbage
-   * collection.
-   */
-  static final Logger SUMMARY_LOG = level(Logger.getLogger("org.jwcarman.bulla.config"));
+  /** Bulla's audit log, where {@code attest} records who vouched for what. */
+  static final String AUDIT_LOGGER = "org.jwcarman.bulla.audit";
 
   /**
-   * Bulla's audit log, where {@code attest} records who vouched for what. Bulla refuses to attest
-   * unless it records {@code INFO}. Its records go to {@link AttestCommand}, which shows them,
-   * rather than to standard error.
+   * Bulla's two loggers, set once and held here so the settings are never lost to garbage
+   * collection. The configuration summary logs only warnings: this demo builds an instance on every
+   * change of setup, and the {@code algorithms} and {@code keys} commands show the same summary on
+   * request. The audit log records {@code INFO}, since Bulla refuses to attest otherwise, and sends
+   * its records to {@link AttestCommand}, which shows them, rather than to standard error.
    */
-  static final Logger AUDIT_LOG = audit(Logger.getLogger("org.jwcarman.bulla.audit"));
+  static final List<Logger> BULLA_LOGS =
+      List.of(
+          level(Logger.getLogger("org.jwcarman.bulla.config")),
+          audit(Logger.getLogger(AUDIT_LOGGER)));
 
   /**
    * Where the setup is kept between sessions: names of algorithms and how far each is retired,
