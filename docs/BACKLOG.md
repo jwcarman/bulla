@@ -13,7 +13,6 @@ correct when written; search for the name if the code has moved.
 Release blockers, and anything that is costly to change once 0.1.0 is out.
 
 - [ ] Watch the first run of the release workflow; it has never run (`.github/workflows/maven-publish.yml`). Task 23b concerns
-- [ ] Clear CodeQL alert #7, static IV, in `JdkAeadCipher.java:117`, without dismissing it. The 26f follow-up is editing that file. CodeQL, open at `22a398c`
 - [ ] Task 27: `examples/agility`, the rotation and crypto-agility walk-through. Plan Task 27
 - [ ] Task 27: add a KMS-to-KMS migration step to the rotation example. Conversation
 
