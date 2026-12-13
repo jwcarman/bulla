@@ -150,10 +150,19 @@ def suite_hash_len(enc: str) -> int:
     return hashlib.new(suite_hash(enc)).digest_size
 
 
+_HKDF_HASHES: Final[Mapping[str, Callable[[], hashes.HashAlgorithm]]] = {
+    "sha256": hashes.SHA256,
+    "sha384": hashes.SHA384,
+}
+
+
 def hkdf_with(hash_name: str, ikm: bytes, info: bytes, length: int) -> bytes:
-    """HKDF over a suite's declared hash (a hashlib name), no salt (§6.4)."""
-    algorithm = hashes.SHA384() if hash_name == "sha384" else hashes.SHA256()
-    return HKDF(algorithm=algorithm, length=length, salt=None, info=info).derive(ikm)
+    """HKDF over a suite's declared hash (a hashlib name), no salt (§6.4). There is no default:
+    a name other than ``sha256`` or ``sha384`` is a ValueError."""
+    algorithm = _HKDF_HASHES.get(hash_name)
+    if algorithm is None:
+        raise ValueError(f"no HKDF for hash {hash_name!r}")
+    return HKDF(algorithm=algorithm(), length=length, salt=None, info=info).derive(ikm)
 
 
 def hkdf_suite(enc: str, ikm: bytes, info: bytes, length: int) -> bytes:

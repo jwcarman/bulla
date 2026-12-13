@@ -314,3 +314,33 @@ def test_commit_and_mac_parse_at_any_length_and_open_refuses_a_mismatch(
     with pytest.raises(bd.OpenError) as refused:
         bd.open_detailed(config_of(vector), forged, vector.hex("context"))
     assert refused.value.stage == "parse"
+
+
+def test_hkdf_with_names_its_hash_and_has_no_default() -> None:
+    ikm, info = bytes(32), b"info"
+    assert bd.hkdf_with("sha384", ikm, info, 48) != bd.hkdf_with("sha256", ikm, info, 48)
+    with pytest.raises(ValueError, match="sha512"):
+        bd.hkdf_with("sha512", ikm, info, 32)
+
+
+def test_every_key_alg_names_its_slot_hash() -> None:
+    assert set(bd.KEY_HASH) == set(bd.KEY_FIELDS)
+
+
+def test_an_unknown_slot_alg_is_skipped_and_the_open_refused_cleanly() -> None:
+    vector = next(v for v in OPEN if v.has("envelope") and not v.has("seal.signer"))
+    envelope = vector.hex("envelope")
+    header_length = int.from_bytes(envelope[6:10], "big")
+    header = envelope[10 : 10 + header_length]
+    parsed = bd.parse_header(header)
+    alg_at = len(parsed.data.raw) + 1  # after the data section and slotCount
+    old = bd.str8(parsed.slots[0].alg.encode("ascii"))
+    assert header[alg_at : alg_at + len(old)] == old
+    forged_header = header[:alg_at] + bd.str8(b"UNKNOWN-SHA256") + header[alg_at + len(old) :]
+    forged = (
+        envelope[:6] + bd.u32(len(forged_header)) + forged_header + envelope[10 + header_length :]
+    )
+
+    with pytest.raises(bd.OpenError) as refused:
+        bd.open_detailed(config_of(vector), forged, vector.hex("context"))
+    assert refused.value.stage == "policy"
