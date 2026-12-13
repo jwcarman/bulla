@@ -369,13 +369,18 @@ public interface KeyWrapper {
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
 }
 
-record KeyRef(String alg, String kid, KeySettings settings) {}   // from configuration only
+record KeyRef(String name, String alg, String kid, KeySettings settings) {}   // from configuration only; name = configured key name, used in exceptions
 record NewKwk(Kwk kwk, Fields fields, Optional<String> keyVersion) {}
 record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
 ```
 
-- `Fields`, `Kwk`, `BindHash` are immutable, defensively copied, value-equal, and never
-  print key bytes. `Kwk` is wipeable.
+- `Fields` and `BindHash` are immutable, defensively copied, value-equal, and never print
+  key bytes. `Kwk` is defensively copied, wipeable (`close()`), refuses use after it is
+  wiped, and has identity equality (key material is never compared).
+- Wrappers throw only `EnvelopeOpenException` (bad or unrecoverable fields, generic),
+  `KeyUnusableException` and `KeyServiceUnavailableException` (both built with
+  `KeyRef.name`) from `newKwk`/`recoverKwk`, per each backend's mapping table;
+  `BullaConfigurationException` from `validate`.
 - Backends never see the DEK, the context or plaintext. Every rewrap, including a move
   between backends, is done by core: recover the old KWK, unwrap the DEK, check `commit`,
   get a new KWK from the target, wrap again.
