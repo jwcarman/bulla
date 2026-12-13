@@ -118,7 +118,7 @@ globally registered `KeyFactory`, and expensive key expansion (SLH-DSA, FN-DSA) 
 ```java
 public interface SignatureScheme {
   String alg();                                    // header `sigAlg`; see §7
-  int maxSignatureLength();                        // ≤ 65519
+  int maxSignatureLength();                        // ≤ 65517 (was 65519; see below)
   Signer signer(byte[] encodedPrivateKey);         // BullaConfigurationException if invalid
   Verifier verifier(byte[] encodedPublicKey);      // BullaConfigurationException if invalid
   default void checkAvailable() {}                 // startup lookup of its algorithms (Task 26f)
@@ -265,7 +265,9 @@ default String describe(KeyRef key) { return "kid " + key.kid(); } // startup su
   places).
 - `encSig`: the signature plus the 16-byte tag must fit `bytes16`, so signatures are at most
   65519 bytes (SLH-DSA's largest is 49,856). The v1 parser text "≤ 64 KiB + 16" is wrong and
-  is corrected.
+  is corrected. *Amended by the footer-signature design (2026-12-13):* `encSig` moved to a
+  trailer after the final frame and holds `u16 sigLength ‖ sig ‖ padding`, and the header
+  carries its length as a `u16`, so the limit is now 65517 bytes (2 + 65517 + 16 = 65535).
 - No change to the `headerVersion` or `dataVersion` values: the format is not yet frozen.
 
 ## 7. Algorithm ids
@@ -307,7 +309,8 @@ default String describe(KeyRef key) { return "kid " + key.kid(); } // startup su
 - A test-only add-on cipher with a 24-byte nonce and a 32-byte tag proves the tail-padded
   nonce, tag-length framing, `L = keyLength`, the allow gate for seal and open, and the
   startup self-test (including a deliberately AAD-ignoring cipher that must be refused).
-- A test-only signature scheme with a large signature proves the 65519 limit, the
+- A test-only signature scheme with a large signature proves the 65519 limit (65517 since the
+  footer-signature design), the
   `sigAlg`-must-match-configured-signer rule, and the verify-only startup check.
 - Hostile-SPI tests: wrong `seal`/`open` lengths, null results, runtime exceptions from
   `open`/`verify` → generic failure with no cause; no add-on call before the header MAC.

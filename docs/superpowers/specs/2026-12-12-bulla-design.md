@@ -138,8 +138,10 @@ protects/derives KWK  ──KWK──▶  wrapKey ‖ wrapNonce = HKDF(KWK, labe
                                 encKey  = HKDF(DEK, label(data1/enc)    ‖ enc)
                                 commit  = HKDF(DEK, label(data1/commit) ‖ enc)
                                 frames  = STREAM(encKey, noncePrefix, dataAAD)
-                                sig     = Sign(signer, sigInput)          (optional, §9)
-                                encSig  = AES-256-GCM(sigKey, sigNonce, sig)  (sign-then-encrypt)
+                                bodyHash = SHA-256(label(sig1/body) ‖ every frame as stored)
+                                sig     = Sign(signer, sigInput ‖ bodyHash)   (optional, §9)
+                                encSig  = AES-256-GCM(sigKey, sigNonce, sigPlain)  (sign-then-encrypt;
+                                          the trailer after the final frame)
 ```
 
 Invariants (enforced by the API, tested):
@@ -155,7 +157,11 @@ Invariants (enforced by the API, tested):
    It is in no slot and is never sent to a backend, not even as a hash, so nobody can test
    guesses of the context without the DEK. Changing the context therefore touches no slot.
 4. **The body is bound to exactly one DEK** by `commit` (key commitment) and the frame tags.
-   `commit` is checked in constant time before any frame is decrypted.
+   `commit` is checked in constant time before any frame is decrypted. The frame tags bind
+   the body only against those without the DEK: a DEK holder can write any body. In a signed
+   envelope the body is also bound to the writer: the signature covers `bodyHash`, a hash of
+   every frame as stored (§9), so a DEK holder who changes any body byte makes it fail to
+   open as signed.
 5. **Every header byte is authenticated or provably irrelevant.** The **header MAC** covers
    every header byte from `dataVersion` to the end of the signature section, plus
    `headerVersion` and the context. It is verified right after the DEK is unwrapped,
@@ -163,12 +169,13 @@ Invariants (enforced by the API, tested):
    binds that slot's own bytes to the data section, so the slot used to open is checked
    before the DEK is trusted at all. The magic, form byte and container lengths are
    structural: checked exactly; attached/detached conversion is allowed by design. Only
-   DEK holders (readers) can produce a valid header MAC; that is the same accepted limit as
-   for signatures (§9).
+   DEK holders (readers) can produce a valid header MAC; a signature, which covers the body
+   as well (§9), is what stops a reader from re-bodying a signed envelope.
 6. **Only configured keys and signers are used.** A slot for anything else is never tried,
    and an envelope with no usable slot, or (outside `attest`/`migrate`, §9) one signed by a
    signer that is not configured, is forbidden, or whose configured scheme is not the
-   header's `sigAlg`, is refused before any backend call. Backends are always called with
+   header's `sigAlg` or does not give the header's `encSigLength`, is refused before any
+   backend call. The signature itself is verified only after the last frame (§6.4). Backends are always called with
    the *configured* key identifier, never the header's text (§8).
 7. **Decisions use recovered values, never header values.** Stale status, `Opened`'s
    reported key and key version, and any automation use what was authenticated on open
@@ -223,6 +230,10 @@ Text form:          "bulla1." ‖ base64url(no padding)(any of the above)
   authoritative, and a mismatch is refused.
 - An attached body runs to the end of the input; envelopes are standalone blobs and cannot
   be concatenated or embedded without an outer length.
+- In a signed envelope, attached or detached, the body is the frames followed by the
+  trailer: `encSig`, exactly the header's `encSigLength` bytes (§9). Readers find the
+  trailer by that length, so the frames are the body minus its last `encSigLength` bytes; a
+  body shorter than that is refused. An unsigned body is the frames alone.
 - Text form: `1` is the text-form version, independent of `headerVersion`. Decoding is
   strict: decode, re-encode, and refuse unless the result equals the input (rejects
   padding, whitespace, and non-zero trailing bits).
@@ -251,7 +262,8 @@ signature section
   if 1:  sigAlg  str8
          sid     str8
          sigSalt 32 bytes      random per signature
-         encSig  bytes16       AES-256-GCM(sigKey, sigNonce, sig) = ciphertext ‖ 16-byte tag (§9)
+         encSigLength u16      length of encSig, the trailer after the final frame (§6.1, §9):
+                               2 + maxSignatureLength + 16 for the configured scheme
 header MAC
   hdrMac         32 bytes        §6.4; always the last 32 bytes of the header
 ```
@@ -280,9 +292,9 @@ header MAC
   header length: the §6.2 header including `hdrMac`); ≤ 8 slots; ≤ 16 fields per slot,
   each value ≤ 65535 bytes, the `bytes16` maximum (room for one FrodoKEM-1344 ciphertext,
   21,696 bytes, as a single field);
-  `encSig` ≤ 65535 bytes, the `bytes16` maximum, so a signature is at most 65519 bytes
-  (room for SLH-DSA, whose largest signature is 49,856 bytes; JDK 25 does not yet provide
-  it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
+  `encSigLength` ≤ 65535, the `u16` maximum, so a scheme's `maxSignatureLength` is at most
+  65517 bytes (2 + 65517 + 16 = 65535; room for SLH-DSA, whose largest signature is 49,856
+  bytes; JDK 25 does not yet provide it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
   `sigAlg` parses, and is refused (generically) by policy on open.
 - Decoders refuse invalid UTF-8, and non-ASCII bytes in identifiers (`enc`, `alg`, field
   names, `sigAlg`). Comparisons are bytewise and case-sensitive.
@@ -336,7 +348,7 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
 - The key-layer wrap is always AES-256-GCM with this derivation; it is part of
   `headerVersion` 1. A different wrap construction is a new key-layer version. It does not
   depend on the data cipher registry: forbidding the data cipher `AES-256-GCM` changes
-  neither `ek` nor `encSig`.
+  neither `ek` nor `encSig` (the signature box is AES-256-GCM too, §9).
 - `encKey` is as long as the data cipher's key (32 bytes for both built-ins). Its `info`
   contains `enc`, so keys for different cipher ids are independent.
 - `commit` in `dataAAD` is redundant with the commitment check but harmless; kept so frames
@@ -346,28 +358,38 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   pads short salts with zeros, so a 32-byte salt and the same salt plus a `00` byte derive
   the same key; verified on JDK 25).
 - Order of operations on seal: generate DEK and `noncePrefix`; derive `encKey`, `commit`;
-  sign if configured (the signature doesn't depend on slots); for each sealing key: build
-  `slotId`, call `newKwk(bindHash)`, build `slotAAD` from the returned `keyVersion` and
-  fields, wrap; serialize the header; compute `hdrMac`. No step depends on a later one.
+  draw `sigSalt` if signing (the header needs only it and `encSigLength`, which the
+  configured scheme fixes); for each sealing key: build `slotId`, call `newKwk(bindHash)`,
+  build `slotAAD` from the returned `keyVersion` and fields, wrap; serialize the header;
+  compute `hdrMac`; seal the frames, feeding each into `bodyHash`; then, if signing, sign
+  `sigInput` (which ends with `bodyHash`) and append `encSig` as the trailer. The signature
+  depends on no slot. No step depends on a later one.
 - Because the header MAC (not the slots) covers the signature section and the context,
   stripping, adding or swapping a signature is detected even under `signatures: optional`,
-  and re-context, `resign` and `attest` only recompute the MAC (and the signature): no
-  backend wraps, and every slot, including ones for keys this service can't reach, is
-  preserved.
+  and re-context, `resign` and `attest` only recompute the MAC (and the signature, with the
+  frames kept byte for byte): no backend wraps, and every slot, including ones for keys this
+  service can't reach, is preserved.
 - Open order: parse with limits → allowlist → select a slot → `recoverKwk` → unwrap the DEK
-  (slot AEAD) → verify `hdrMac` with the caller's context → check `commit` → decrypt
-  and verify the signature, and apply signature policy → frames.
+  (slot AEAD) → verify `hdrMac` with the caller's context → check `commit` → frames, each
+  verified and fed into `bodyHash` → at the end of the body, decrypt the trailer `encSig`,
+  check its padding, verify the signature over `sigInput`, and apply signature policy.
   The allowlist step covers everything the header names (inv. 6): `enc` is enabled and not
   forbidden; a slot is usable only if its (`alg`, `kid`) is configured and neither is
   forbidden; and, if a signature is present, its `sid` is a configured, non-forbidden signer
-  whose configured `alg` equals `sigAlg` and is not forbidden, and `encSig` fits that
-  scheme's limit (at most `maxSignatureLength + 16` bytes, §9). The signer part does not
+  whose configured `alg` equals `sigAlg` and is not forbidden, and `encSigLength` is exactly
+  that scheme's `2 + maxSignatureLength + 16` (§9). The signer part does not
   apply to the attest-open of `attest` and `migrate` (§9), which skip signature policy
   because replacing such a signature is their purpose; they still apply the rest of the
   allowlist. Signature *policy* (an
-  unsigned envelope under a key that requires signatures) depends on the slot that opened
-  and is applied after the signature step. Before `recoverKwk`, the selected slot's fields
-  are checked against its `alg`'s exact field set and lengths (§7.3).
+  unsigned envelope under a key that requires signatures) depends on the slot that opened;
+  an unsigned envelope under such a key is refused right after `commit`, before any frame.
+  Before `recoverKwk`, the selected slot's fields are checked against its `alg`'s exact
+  field set and lengths (§7.3).
+- Streaming opens hold back the last `encSigLength` bytes to find the trailer, and release
+  the final frame's plaintext, and report the end of the stream, only after the signature
+  verifies. A single-frame signed value is therefore fully verified before any byte is
+  released; earlier frames of a longer value are released as they authenticate, as for any
+  stream (§10: do not act before the end).
 
 ### 6.5 Frames (STREAM, `dataVersion` 1)
 
@@ -705,16 +727,30 @@ bulla:
 ## 9. Writer signatures
 
 **Why.** With a KEM, anyone holding the public key can seal an envelope that opens as
-genuine. A writer signature proves which trusted writer sealed it. Optional elsewhere.
+genuine. A writer signature proves that a trusted writer sealed this header and this body,
+for this context and deployment. Optional elsewhere.
 
 **Signed content** (ML-DSA-44/65/87 built in, from the JDK; *pure* ML-DSA per FIPS 204 with
 an empty context string; other schemes plug in through the `SignatureScheme` SPI, whose
-`maxSignatureLength` must be at most 65519 so `encSig` fits `bytes16`):
+`maxSignatureLength` must be at most 65517 so `encSigLength` fits a `u16`):
 
 ```
+bodyHash = SHA-256(label(sig1/body) ‖ frame_0 ‖ frame_1 ‖ … ‖ frame_last)
+           (each frame exactly as stored: ciphertext ‖ tag, in order)
 sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
          ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)
+         ‖ bodyHash
 ```
+
+- The hash covers every frame's ciphertext, not only the tags: a DEK holder knows the GHASH
+  and Poly1305 keys, and both MACs are linear, so a frame's ciphertext can be changed while
+  its tag is kept.
+- `commit`, `noncePrefix` and the ciphertext together fix the plaintext. `frameSize` is
+  signed and the exact body bytes are hashed, so the frame count and every frame boundary are
+  fixed without fields of their own.
+- The hash is plain SHA-256: a key derived from the DEK adds nothing against a DEK holder;
+  what is needed is second-preimage resistance.
+- The key slots are not signed, so `rewrap` keeps the signature valid.
 
 **Sign-then-encrypt.** The signature is stored encrypted under a key derived from the DEK,
 as OpenPGP, CMS (SignedData inside EnvelopedData) and nested JWTs do. Otherwise anyone with
@@ -724,9 +760,19 @@ the context offline, one verification per guess.
 ```
 sigKey ‖ sigNonce = HKDF(DEK, no salt, info = label(sig1/enc) ‖ sigSalt, L = 44)
                     (sigKey = first 32 bytes, sigNonce = last 12 bytes)
-encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
+sigPlain = u16 sigLength ‖ sig ‖ zero padding up to maxSignatureLength
+           (2 + maxSignatureLength bytes)
+encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sigPlain,
                       aad = label(sig1/enc) ‖ str8(sigAlg) ‖ str8(sid))
+encSigLength = 2 + maxSignatureLength + 16
 ```
+
+`encSig` is the **trailer**: the last `encSigLength` bytes of the body, right after the final
+frame, in the attached and detached forms (§6.1). The header carries only `encSigLength`
+(§6.2). Padding to the scheme's maximum fixes the length per scheme, so a streaming writer
+knows it before the first frame; ML-DSA signatures are already fixed-length, so ML-DSA pays
+only the 2-byte length prefix. A reader refuses `sigLength > maxSignatureLength` and any
+non-zero padding byte, generically.
 
 - `sigSalt` is fresh for every signature, so `resign`, re-context and `attest` (which
   re-sign under the same DEK) never reuse a (key, nonce) pair: the key and the nonce are
@@ -735,17 +781,18 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
   GCM tag and the header MAC.
 - Only DEK holders can see or check the signature; that is everyone who can open the
   envelope, which is who signature policy is for.
-- `commit` binds the DEK and the frames are authenticated under it, so the signature pins
-  the data without covering the key layer. The DEK never changes on rewrap, so the
-  encrypted signature is untouched. **Rewraps keep signatures valid.**
+- The signature covers `commit` and a hash of every frame, so it pins the data, against DEK
+  holders too, without covering the key layer. The DEK and the body never change on rewrap,
+  so the trailer is carried over untouched. **Rewraps keep signatures valid.**
 - `deployment` stops cross-environment moves.
-- Everything signed is known before the first frame: streams carry the encrypted
-  signature up front, and readers decrypt and verify it after the header MAC and `commit`
-  check and before reading any frame (§6.4 open order).
+- The signature is known only after the last frame: writers sign at the end of the body and
+  append the trailer, and readers verify it at the end of the body, after every frame (§6.4
+  open order). A streaming reader holds back the trailer and releases the final frame's
+  plaintext, and reports the end of the stream, only after the signature verifies.
 - JDK ML-DSA signing is randomized (hedged), so signed test vectors are verify-only unless
   a deterministic test hook is available.
-- On open, an `encSig` longer than the configured scheme's `maxSignatureLength + 16` is
-  refused at the allowlist step, before any backend call or decryption (§6.4 open order).
+- On open, an `encSigLength` other than the configured scheme's `2 + maxSignatureLength + 16`
+  is refused at the allowlist step, before any backend call or decryption (§6.4 open order).
   Exceptions and wrong-length results from an add-on cipher or scheme become the generic
   failure on open, and an `IllegalStateException` naming the algorithm on seal. No add-on
   code runs before the header MAC verifies.
@@ -753,17 +800,26 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
   service doing it.
 
 **Accepted limits (documented):**
-- A reader knows the DEK and could write a different body under a writer's signed header.
-  Signatures stop outsiders and public-key holders, not a compromised reader.
-- The signature does not name the recipient key: a reader of one key can rewrap a signed
-  envelope onto another configured key in the same deployment. Deployments with several
-  tenants or trust domains should put a tenant/domain entry in the context.
+- **Forwarding.** The signature does not name the recipient key: a reader of one key can
+  rewrap the writer's exact content (header data, body and trailer, unchanged) onto another
+  configured key in the same deployment, and it opens there as signed by the writer, as in
+  CMS and OpenPGP. Any change to the body, the context or the deployment makes it fail.
+  Deployments with several tenants or trust domains should put a tenant/domain entry in the
+  context.
+- **Replay and rollback.** A genuine signed envelope stays genuine: anyone who stores
+  envelopes can put back an older one for the same context. Bulla does not track versions.
 - **Former readers.** Anyone who ever held one envelope's DEK (a reader whose access was
   later revoked; rewrap keeps the DEK) can reuse that envelope's genuine slots with a new
   body and any context, because the context is bound by the DEK-keyed header MAC, not at
-  the KMS. That record was already exposed to them. Under `signatures: required` they
-  can't produce an envelope that opens. Binding the context at the KMS instead was
+  the KMS. That record was already exposed to them. Without a signing key they can't make
+  such an envelope open as signed, so under `signatures: required` it does not open; under
+  `signatures: optional` it opens as unsigned. Binding the context at the KMS instead was
   rejected: it leaks a guessable hash of the context into KMS audit logs.
+- **Streaming.** A stream releases every frame but the last as it authenticates, before the
+  signature at the end is checked. Under `signatures: required`, a holder of only the public
+  key (no signing key) can therefore get the frames before the last released before the
+  refusal. The streaming contract (do not act before the end of the stream) covers this;
+  `open` and `openVerified` release nothing before the signature verifies.
 
 **Policy per key:** `signatures: required | optional`. Defaults: `required` for keys whose
 wrapper declares `sealsWithPublicKey()` (§7.1: ML-KEM, and any add-on KEM); `optional` for
@@ -777,7 +833,12 @@ the rest (local and KMS).
 `Opened.writer()` is a sealed type, `Signed(sid, sigAlg)` or `Unsigned`.
 
 **Operations:**
-- `rewrap` keeps an existing signature (only the header MAC is recomputed). Rewrapping an
+- `rewrap` keeps an existing signature (only the header MAC is recomputed). It stays
+  header-only: it checks that the signer is configured and allowed and carries the signature
+  section and the trailer over unchanged, without verifying the signature, which needs the
+  body; `Verify.BODY` reads the body and verifies the frames and the signature. This
+  launders nothing: the signature is carried, not recreated, so a forged body still fails
+  wherever it is opened. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is **refused** (it would be
   unopenable, and auto-signing would launder it); the error points to `attest` and
   `migrate`.
@@ -787,7 +848,10 @@ the rest (local and KMS).
   service, not the original writer; documented). Re-encrypting an unsigned envelope onto a
   `required` key is refused, as for `rewrap`.
 - `resign(env, ctx)` re-signs only an envelope whose existing signature verifies under a
-  trusted, non-forbidden signer, after authenticating the header. It is for **planned**
+  trusted, non-forbidden signer, after authenticating the header; it reads the body and
+  verifies the old signature over the real `bodyHash`, so a forged body is refused. The new
+  signature covers the same frames, which are kept byte for byte. A re-context of a signed
+  envelope does the same. It is for **planned**
   signer or `sigAlg` rotation. It cannot recover from a compromised signer (it would
   re-sign the attacker's forgeries too).
 - Signer compromise: forbid the signer (its envelopes stop opening), then `attest` the
@@ -796,7 +860,9 @@ the rest (local and KMS).
   asserts provenance established out of band. It runs an **attest-open**: every check of a
   normal open (cipher and key allowlist, unwrap, header MAC, commitment, every frame)
   *except* the signer allowlist and signature policy, which are the thing being replaced: an
-  unknown or forbidden signer does not stop an attest-open (inv. 6). It logs signer, `sid`, reason and a header digest (never
+  unknown or forbidden signer does not stop an attest-open (inv. 6). The frames are the body
+  minus the old trailer (by the header's `encSigLength`); they are kept byte for byte, and
+  the new signature covers them. It logs signer, `sid`, reason and a header digest (never
   content or context).
 - `migrate(env, ctx, targetKey, reason)` is `attest` plus `rewrap` in one step, for moving
   unsigned legacy data onto a key that requires signatures (the main post-quantum
@@ -843,14 +909,18 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
   service can't recreate. It refuses when foreign slots are present unless called with
   `Slots.DROP_FOREIGN`, so a disaster-recovery copy is never lost silently. (Writer-only ML-KEM keys configured here *can* be recreated, since
   only the public key is needed.)
-- **Header authentication:** `rewrap` and `resign` recover the KWK, unwrap the DEK, verify
-  the header MAC under the given context (which authenticates every header byte per
-  inv. 5), check `commit` and verify any signature. They don't read the body, so a detached multi-GB body is never
-  read to change keys; the body is checked on every open. `rewrap(…, Verify.BODY)` also
-  reads and authenticates the body, for migrations that want proof before retiring a key.
-  `reencrypt` and `attest` always fully open.
-- **Streaming caveat:** `opening()` releases plaintext frame by frame; truncation is only
-  detected at the end. Callers must not act on partial output. `openVerified` is the
+- **Header authentication:** `rewrap` recovers the KWK, unwraps the DEK, verifies the
+  header MAC under the given context (which authenticates every header byte per inv. 5),
+  checks `commit` and checks that any signer is allowed. It doesn't read the body, so a
+  detached multi-GB body is never read to change keys; the body, and the signature over it,
+  are checked on every open. `rewrap(…, Verify.BODY)` also reads and authenticates the body
+  and verifies the signature, for migrations that want proof before retiring a key.
+  `resign`, the re-context of a signed envelope, `reencrypt` and `attest` always read the
+  whole body.
+- **Streaming caveat:** `opening()` releases plaintext frame by frame; truncation, and in a
+  signed envelope the writer signature, are only checked at the end. The final frame and the
+  end of the stream are released only after both pass. Callers must not act on partial
+  output. `openVerified` is the
   documented default for anything that fits in memory.
 - **Exceptions** (permanent API):
   - `EnvelopeOpenException`: generic. Tampering, wrong context, wrong key, commitment,

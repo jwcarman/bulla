@@ -111,7 +111,10 @@ vector; for opening, ignore them.
    `forbid.*` lists.
 3. Open with `context` as `ctxBytes`, following the open order of §6.4: parse with limits,
    allowlist, select a slot, recover the KWK, unwrap the DEK, verify the header MAC, check
-   `commit`, decrypt and verify the signature and apply signature policy, then the frames.
+   `commit`, refuse an unsigned envelope under a key that requires signatures, then the frames
+   (the body minus the last `encSigLength` bytes when signed), then decrypt the trailer, check
+   its padding and verify the signature over `sigInput`, which ends with the hash of every
+   frame.
 4. For `expect = open`: the result must equal `plaintext`, and the writer must be the signer
    named by `seal.signer` (or unsigned when it is absent).
    For `expect = fail`: the open must be refused. The Java implementation refuses every `fail`
@@ -202,7 +205,16 @@ key: every slot tag and the header MAC are valid, so only the named check can re
 | `tamper-edited-sig-alg` | `sigAlg` ML-DSA-65 → ML-DSA-44, no longer the configured signer's scheme (refused before any backend call). |
 | `tamper-edited-sid` | `sid` edited to one that is not configured (refused before any backend call). |
 | `tamper-edited-sid-configured` | `sid` edited to another configured ML-DSA-65 signer: the signer allowlist passes and the header MAC refuses it. |
-| `tamper-enc-sig-too-long` | `encSig` one byte longer than the configured scheme's limit (`maxSignatureLength + 16`; refused before any backend call). |
+| `tamper-enc-sig-length` | `encSigLength` one more than the configured scheme's fixed `2 + maxSignatureLength + 16`, with one more trailer byte (refused before any backend call). |
+| `tamper-trailer-swapped` | The trailer (`encSig`) replaced by another envelope's, signed by the same signer. |
+| `tamper-trailer-bit-flip` | One bit of the trailer flipped. |
+| `tamper-trailer-dropped` | The trailer removed: the body ends with the final frame. |
+| `tamper-trailer-truncate` | The trailer's last byte removed: the final frame then ends one byte early. |
+| `tamper-trailer-extended` | One byte appended after the trailer: the final frame then takes the trailer's first byte. |
+| `tamper-trailer-sig-length-too-long` | *Forged*: `sigLength` one more than `maxSignatureLength`, under a valid trailer tag. |
+| `tamper-trailer-nonzero-padding` | *Forged*: `sigLength` one less than the signature, so its last byte is non-zero padding, under a valid trailer tag. |
+| `tamper-reader-new-body` | *Forged*: a reader re-seals another plaintext of the same length under the same data key, keeping the writer's header and trailer. Every frame is valid; the signature is not. |
+| `tamper-reader-tag-preserving` | *Forged*: the first two ciphertext blocks of frame 0 changed so that its GCM tag stays valid (`d` and `d · H`). Every frame authenticates; the body hash, over the whole ciphertext, differs. |
 | `tamper-edited-key-version` | Slot `keyVersion` absent → `1`. |
 | `tamper-slot-added` | A slot for an unconfigured key appended. |
 | `tamper-slot-removed` | Second slot removed. |
@@ -229,13 +241,13 @@ assert it, because the stage is not observable through the API.
 |---|---|
 | `container` | Container or text-form decoding (§6.1): magic, versions, forms, strict text form. |
 | `parse` | The header grammar and its limits (§6.2). |
-| `policy` | Configuration, at two points in the open order. First, the allowlist before any backend call (invariant 6): unconfigured or forbidden keys and ciphers, and a signer that is not configured, is forbidden, or whose configured scheme is not the header's `sigAlg`. Second, signature policy after the signature step: an unsigned envelope under a key that requires signatures. |
+| `policy` | Configuration, at two points in the open order. First, the allowlist before any backend call (invariant 6): unconfigured or forbidden keys and ciphers, and a signer that is not configured, is forbidden, or whose configured scheme is not the header's `sigAlg` or does not give its `encSigLength`. Second, signature policy right after `commit`: an unsigned envelope under a key that requires signatures. |
 | `fields` | The key algorithm's exact field set and lengths (§7.3), before any backend call. |
 | `slot-unwrap` | The slot AEAD that unwraps the DEK. |
 | `header-mac` | The header MAC. |
 | `commit` | The key commitment. |
-| `signature` | Signature decryption and verification. |
-| `frames` | The frames (§6.5). |
+| `frames` | The frames (§6.5), and a signed body shorter than its trailer. |
+| `signature` | The trailer, after the last frame: decryption, padding, and verification over the body hash. |
 | `context` | Not used by any vector. A decoder that takes `ctxBytes` from its caller (as the Python decoder does) may refuse bytes that are not a canonical §6.3 encoding before anything else; the Java `Context` API cannot build such bytes. |
 
 In `fail` vectors, signer private keys and `seal.*` settings are present only so the Java test
