@@ -1,0 +1,267 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+"""Runs the independent decoder over every published test vector (docs/format/vectors.md).
+
+- every ``open`` vector opens to ``plaintext``, with the writer ``seal.signer`` names;
+- every ``fail`` vector is refused, and the refusing stage is compared with ``fails-at``;
+- every ``reproduce = true`` vector is sealed again from its recorded random values and must
+  give the stored bytes exactly.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import mlkem
+
+import bulla_decode as bd
+import bulla_seal
+import mlkem_encaps
+
+VECTOR_DIR = Path(__file__).resolve().parents[2] / "bulla-core/src/test/resources/vectors"
+
+# Where this decoder's first failing check differs from the Java implementation's `fails-at`.
+# `fails-at` is informational (both refuse), but each difference is recorded with its reason, and
+# the test fails if an entry goes stale.
+KNOWN_STAGE_DIFFERENCES: Mapping[str, tuple[str, str]] = {
+    # Invariant 6 (§5): a header naming an unconfigured signer is refused before any backend
+    # call, and §8: the header's sigAlg must equal the signer's configured alg. This decoder
+    # applies both in the allowlist step; Java looks the signer up only after the header MAC.
+    "tamper-edited-sid": ("policy", "unknown sid refused before the backend call (inv. 6)"),
+    "tamper-edited-sig-alg": ("policy", "sigAlg mismatch refused before the backend call"),
+}
+
+_KEY = re.compile(r"[a-z0-9][a-z0-9.-]*")
+_HEX = re.compile(r"(?:[0-9a-f]{2})*")
+_HEX_FIELDS = frozenset(
+    {
+        "plaintext",
+        "context",
+        "envelope",
+        "header",
+        "body",
+        "dek",
+        "nonce-prefix",
+        "sig-salt",
+        "sig-rnd",
+    }
+)
+
+
+@dataclass(frozen=True)
+class Vector:
+    path: Path
+    fields: Mapping[str, str]
+
+    @property
+    def name(self) -> str:
+        return self.fields["name"]
+
+    def text(self, key: str, default: str | None = None) -> str:
+        value = self.fields.get(key, default)
+        if value is None:
+            raise KeyError(f"{self.name}: missing {key}")
+        return value
+
+    def hex(self, key: str) -> bytes:
+        return bytes.fromhex(self.text(key))
+
+    def has(self, key: str) -> bool:
+        return key in self.fields
+
+    def items(self, prefix: str) -> list[dict[str, object]]:
+        """``key.N.*`` or ``signer.N.*`` entries, N from 1 with no gaps; key material as bytes."""
+        out: list[dict[str, object]] = []
+        n = 1
+        while self.has(f"{prefix}.{n}.name"):
+            entry: dict[str, object] = {}
+            for full, value in self.fields.items():
+                if full.startswith(f"{prefix}.{n}."):
+                    attr = full[len(f"{prefix}.{n}.") :]
+                    material = attr in ("secret", "public-key", "private-key")
+                    entry[attr] = bytes.fromhex(value) if material else value
+            out.append(entry)
+            n += 1
+        leftovers = [k for k in self.fields if k.startswith(f"{prefix}.{n}.")]
+        assert not leftovers, f"{self.name}: gap before {leftovers}"
+        return out
+
+    def list(self, key: str) -> list[str]:
+        value = self.fields.get(key, "")
+        return [item.strip() for item in value.split(",")] if value else []
+
+
+def parse_vec(path: Path) -> Vector:
+    """The .vec syntax of docs/format/vectors.md, checked strictly."""
+    fields: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        assert sep and _KEY.fullmatch(key), f"{path.name}: bad line {line!r}"
+        assert key not in fields, f"{path.name}: {key} twice"
+        hex_field = key in _HEX_FIELDS or re.fullmatch(r"(salt|kem-m)\.\d+", key)
+        assert not hex_field or _HEX.fullmatch(value), f"{path.name}: {key} is not hex"
+        fields[key] = value
+    vector = Vector(path, fields)
+    assert vector.name == path.stem
+    return vector
+
+
+VECTORS = sorted((parse_vec(p) for p in VECTOR_DIR.glob("*.vec")), key=lambda v: v.name)
+OPEN = [v for v in VECTORS if v.text("expect") == "open"]
+FAIL = [v for v in VECTORS if v.text("expect") == "fail"]
+REPRODUCE = [v for v in VECTORS if v.text("reproduce") == "true"]
+
+
+def config_of(vector: Vector) -> bd.Config:
+    forbid = bd.Forbid(
+        kids=frozenset(vector.list("forbid.kids")),
+        algs=frozenset(vector.list("forbid.algs")),
+        ciphers=frozenset(vector.list("forbid.ciphers")),
+        sids=frozenset(vector.list("forbid.sids")),
+    )
+    return bd.Config.build(
+        vector.items("key"), vector.items("signer"), vector.fields.get("deployment"), forbid
+    )
+
+
+def open_vector(vector: Vector) -> bd.Opened:
+    config = config_of(vector)
+    context = vector.hex("context")
+    if vector.has("envelope"):
+        return bd.open_detailed(config, vector.hex("envelope"), context)
+    if vector.has("text"):
+        return bd.open_detailed(config, vector.text("text").encode("ascii"), context)
+    return bd.open_detailed(config, vector.hex("header"), context, body=vector.hex("body"))
+
+
+def test_the_vector_set_is_present() -> None:
+    assert len(VECTORS) == len(OPEN) + len(FAIL)
+    assert OPEN and FAIL
+    assert all(v.text("reproduce") == "true" for v in OPEN)
+    assert not any(v.text("reproduce") == "true" for v in FAIL)
+    assert all(v.has("fails-at") for v in FAIL)
+
+
+@pytest.mark.parametrize("vector", OPEN, ids=lambda v: v.name)
+def test_open_vector_opens_to_its_plaintext(vector: Vector) -> None:
+    opened = open_vector(vector)
+    assert opened.plaintext == vector.hex("plaintext")
+    if vector.has("seal.signer"):
+        signer = next(s for s in vector.items("signer") if s["name"] == vector.text("seal.signer"))
+        assert opened.writer == bd.Writer(str(signer["sid"]), str(signer["alg"]))
+    else:
+        assert opened.writer is None
+
+
+@pytest.mark.parametrize("vector", OPEN, ids=lambda v: v.name)
+def test_open_vector_opens_through_the_simple_entry_point(vector: Vector) -> None:
+    envelope = vector.hex("envelope") if vector.has("envelope") else vector.hex("header")
+    body = None if vector.has("envelope") else vector.hex("body")
+    plaintext = bd.open_envelope(
+        envelope,
+        vector.hex("context"),
+        vector.items("key"),
+        vector.items("signer"),
+        vector.fields.get("deployment"),
+        body=body,
+    )
+    assert plaintext == vector.hex("plaintext")
+
+
+@pytest.mark.parametrize("vector", FAIL, ids=lambda v: v.name)
+def test_fail_vector_is_refused_at_the_expected_stage(vector: Vector) -> None:
+    with pytest.raises(bd.OpenError) as refused:
+        open_vector(vector)
+    assert str(refused.value) == "envelope could not be opened"
+    assert refused.value.__cause__ is None
+    expected = vector.text("fails-at")
+    if vector.name in KNOWN_STAGE_DIFFERENCES:
+        ours, _reason = KNOWN_STAGE_DIFFERENCES[vector.name]
+        assert expected != ours, f"{vector.name}: stale KNOWN_STAGE_DIFFERENCES entry"
+        expected = ours
+    assert refused.value.stage == expected
+
+
+def _slot_entropy(vector: Vector) -> list[bulla_seal.SlotEntropy]:
+    entropy: list[bulla_seal.SlotEntropy] = []
+    for n in range(1, len(vector.list("seal.keys")) + 1):
+        salt = vector.hex(f"salt.{n}") if vector.has(f"salt.{n}") else None
+        kem_m = vector.hex(f"kem-m.{n}") if vector.has(f"kem-m.{n}") else None
+        entropy.append(bulla_seal.SlotEntropy(salt=salt, kem_m=kem_m))
+    return entropy
+
+
+@pytest.mark.parametrize("vector", REPRODUCE, ids=lambda v: v.name)
+def test_reproducible_vector_reseals_to_the_same_bytes(vector: Vector) -> None:
+    config = config_of(vector)
+    by_name = {k.name: k for k in config.keys}
+    keys = [by_name[name] for name in vector.list("seal.keys")]
+
+    signing = None
+    if vector.has("seal.signer"):
+        # cryptography 51 signs ML-DSA only with fresh randomness (no deterministic or `rnd`
+        # input), so the signature itself cannot be regenerated from `sig-rnd`. Reuse the stored
+        # signature, which the open above verified against exactly this sigInput.
+        assert vector.hex("sig-rnd") == bytes(32)
+        opened = open_vector(vector)
+        assert opened.signature is not None and opened.writer is not None
+        stored_signature = opened.signature
+        signing = bulla_seal.Signing(
+            opened.writer.sig_alg,
+            opened.writer.sid,
+            vector.hex("sig-salt"),
+            lambda _message: stored_signature,
+        )
+
+    sealed = bulla_seal.seal(
+        vector.hex("plaintext"),
+        vector.hex("context"),
+        enc=vector.text("enc"),
+        frame_size=int(vector.text("frame-size")),
+        keys=keys,
+        slot_entropy=_slot_entropy(vector),
+        dek=vector.hex("dek"),
+        nonce_prefix=vector.hex("nonce-prefix"),
+        signing=signing,
+        deployment=vector.fields.get("deployment"),
+    )
+    if vector.has("envelope"):
+        assert sealed.attached() == vector.hex("envelope")
+    else:
+        assert sealed.detached_header() == vector.hex("header")
+        assert sealed.detached_body() == vector.hex("body")
+
+
+@pytest.mark.parametrize(
+    ("alg", "loader"),
+    [("ML-KEM-768", mlkem.MLKEM768PrivateKey), ("ML-KEM-1024", mlkem.MLKEM1024PrivateKey)],
+)
+def test_reference_encapsulation_agrees_with_cryptography(
+    alg: str, loader: type[mlkem.MLKEM768PrivateKey] | type[mlkem.MLKEM1024PrivateKey]
+) -> None:
+    private_key = loader.generate()
+    ek = private_key.public_key().public_bytes_raw()
+    shared_secret, kemct = mlkem_encaps.encaps_internal(alg, ek, os.urandom(32))
+    assert private_key.decapsulate(kemct) == shared_secret

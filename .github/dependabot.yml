@@ -86,6 +86,25 @@ updates:
     reviewers:
       - "jwcarman"
 
+  # The independent Python decoder (requirements.in compiled to a hash-pinned requirements.txt)
+  - package-ecosystem: "pip"
+    directory: "/tools/bulla-py"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+      - "automated"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    reviewers:
+      - "jwcarman"
+
   # ClusterFuzzLite images: the OSS-Fuzz JVM builder and the JDK 25 copied from Temurin, both
   # pinned by digest in .clusterfuzzlite/Dockerfile
   - package-ecosystem: "docker"

@@ -1,0 +1,5 @@
+# The independent decoder's dependencies. Regenerate requirements.txt after changing this file:
+#   uv pip compile tools/bulla-py/requirements.in --generate-hashes --universal --python-version 3.13 -o tools/bulla-py/requirements.txt
+# Needs ML-KEM and ML-DSA with seed-form private keys (cryptography 51.x has both).
+cryptography==51.0.1
+pytest==9.2.0

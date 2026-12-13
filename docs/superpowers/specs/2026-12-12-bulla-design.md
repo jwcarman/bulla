@@ -264,7 +264,8 @@ header MAC
 - **Slots for keys not configured here** (e.g. a disaster-recovery key another team holds)
   are parsed structurally only (generic field grammar and limits; no per-`alg` field
   checks) and are opaque but authenticated.
-- Parser limits (refuse beyond): header ≤ 128 KiB; ≤ 8 slots; ≤ 16 fields per slot, each value ≤ 16 KiB;
+- Parser limits (refuse beyond): header ≤ 128 KiB (131072 bytes, the container's `bytes32`
+  header length: the §6.2 header including `hdrMac`); ≤ 8 slots; ≤ 16 fields per slot, each value ≤ 16 KiB;
   `encSig` ≤ 65535 bytes, the `bytes16` maximum, so a signature is at most 65519 bytes
   (room for SLH-DSA, whose largest signature is 49,856 bytes; JDK 25 does not yet provide
   it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
@@ -342,6 +343,13 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
 - Open order: parse with limits → allowlist → select a slot → `recoverKwk` → unwrap the DEK
   (slot AEAD) → verify `hdrMac` with the caller's context → check `commit` → decrypt
   and verify the signature, and apply signature policy → frames.
+  The allowlist step covers everything the header names (inv. 6): `enc` is enabled and not
+  forbidden; a slot is usable only if its (`alg`, `kid`) is configured and neither is
+  forbidden; and, if a signature is present, its `sid` is a configured, non-forbidden signer
+  whose configured `alg` equals `sigAlg` and is not forbidden. Signature *policy* (an
+  unsigned envelope under a key that requires signatures) depends on the slot that opened
+  and is applied after the signature step. Before `recoverKwk`, the selected slot's fields
+  are checked against its `alg`'s exact field set and lengths (§7.3).
 
 ### 6.5 Frames (STREAM, `dataVersion` 1)
 

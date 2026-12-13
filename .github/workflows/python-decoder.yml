@@ -1,0 +1,59 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# The independent Python decoder (tools/bulla-py) must open every published test vector,
+# refuse every fail vector and reproduce every reproducible one. It runs whenever the decoder,
+# the vectors or the specification they are written from changes.
+name: Python decoder
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'tools/bulla-py/**'
+      - 'bulla-core/src/test/resources/vectors/**'
+      - 'docs/**'
+      - '.github/workflows/python-decoder.yml'
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    branches: [ "main" ]
+    paths:
+      - 'tools/bulla-py/**'
+      - 'bulla-core/src/test/resources/vectors/**'
+      - 'docs/**'
+      - '.github/workflows/python-decoder.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  vectors:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      # every package pinned by hash (tools/bulla-py/requirements.in says how to regenerate it)
+      - name: Install dependencies
+        run: pip install --require-hashes --only-binary ':all:' -r tools/bulla-py/requirements.txt
+      - name: Run the test vectors
+        run: python -m pytest tools/bulla-py -v

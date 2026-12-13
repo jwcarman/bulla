@@ -8,7 +8,11 @@ one `.vec` file per vector, and are part of the format contract: any implementat
 every `fail` vector. The Java build runs all of them on every build (`VectorTest`), and checks
 that the committed files are exactly what the generator writes.
 
-This page describes the file format precisely enough to write a reader in any language.
+This page describes the file format precisely enough to write a reader in any language. An
+[independent decoder in Python](https://github.com/jwcarman/bulla/tree/main/tools/bulla-py),
+written from the specification alone, opens, refuses and reproduces every vector in CI. Its
+README describes what it checks, and its source is a compact reference for other
+implementations.
 
 ## File syntax
 
@@ -214,13 +218,19 @@ assert it, because the stage is not observable through the API.
 |---|---|
 | `container` | Container or text-form decoding (§6.1): magic, versions, forms, strict text form. |
 | `parse` | The header grammar and its limits (§6.2). |
-| `policy` | Configuration: unconfigured or forbidden keys, ciphers and signers, and signature policy. |
+| `policy` | Configuration. Two points in the open order: the allowlist before any backend call (unconfigured or forbidden keys, ciphers and signers), and signature policy after the signature step (an unsigned envelope under a key that requires signatures). |
 | `fields` | The key algorithm's exact field set and lengths (§7.3), before any backend call. |
 | `slot-unwrap` | The slot AEAD that unwraps the DEK. |
 | `header-mac` | The header MAC. |
 | `commit` | The key commitment. |
 | `signature` | Signature decryption and verification. |
 | `frames` | The frames (§6.5). |
+
+The [independent Python decoder](https://github.com/jwcarman/bulla/tree/main/tools/bulla-py)
+refuses two vectors at an earlier stage than Java: `tamper-edited-sid` and
+`tamper-edited-sig-alg` name a signer that is not configured, so it refuses them at `policy`,
+in the allowlist step before any backend call (§5, invariant 6). The Java implementation
+reports `header-mac` for both.
 
 In `fail` vectors, signer private keys and `seal.*` settings are present only so the Java test
 can build a valid configuration; a decoder can ignore them.
