@@ -45,11 +45,11 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
   static final String TOKEN_HEADER = "X-Vault-Token";
   static final String NAMESPACE_HEADER = "X-Vault-Namespace";
 
-  private static final String ADDRESS = "address";
-  private static final String MOUNT = "mount";
-  private static final String KEY = "key";
-  private static final String NAMESPACE = "namespace";
-  private static final String AUTH = "auth";
+  private static final String ADDRESS_SETTING = "address";
+  private static final String MOUNT_SETTING = "mount";
+  private static final String KEY_SETTING = "key";
+  private static final String NAMESPACE_SETTING = "namespace";
+  private static final String AUTH_SETTING = "auth";
   private static final String TOKEN = "token";
   private static final String TOKEN_FILE = "token-file";
   private static final String ROLE_ID = "role-id";
@@ -61,7 +61,8 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
   private static final String APPROLE = "approle";
   private static final String KUBERNETES = "kubernetes";
 
-  private static final Set<String> COMMON = Set.of(ADDRESS, MOUNT, KEY, NAMESPACE, AUTH);
+  private static final Set<String> COMMON =
+      Set.of(ADDRESS_SETTING, MOUNT_SETTING, KEY_SETTING, NAMESPACE_SETTING, AUTH_SETTING);
   private static final Set<String> TOKEN_SETTINGS = Set.of(TOKEN, TOKEN_FILE);
   private static final Set<String> APPROLE_SETTINGS =
       Set.of(ROLE_ID, SECRET_ID, SECRET_ID_FILE, AUTH_MOUNT);
@@ -69,12 +70,18 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
       Set.of(ROLE, SERVICE_ACCOUNT_TOKEN_FILE, AUTH_MOUNT);
 
   /** A path segment: no slashes, and no leading dot, so never {@code .} or {@code ..}. */
-  private static final String SEGMENT = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
+  private static final String SEGMENT = "[A-Za-z0-9_-][A-Za-z0-9._-]*+";
+
+  /**
+   * Segments joined by single slashes. The quantifiers are possessive: a segment never contains a
+   * slash, so giving characters back can never help a match, and a possessive group repeats without
+   * recursing, so a very long path cannot overflow the stack.
+   */
+  private static final String SEGMENTS = SEGMENT + "(?:/" + SEGMENT + ")*+";
 
   private static final Pattern NAME = Pattern.compile(SEGMENT);
-  private static final Pattern PATH = Pattern.compile(SEGMENT + "(?:/" + SEGMENT + ")*");
-  private static final Pattern NAMESPACE_PATH =
-      Pattern.compile(SEGMENT + "(?:/" + SEGMENT + ")*/?");
+  private static final Pattern PATH = Pattern.compile(SEGMENTS);
+  private static final Pattern NAMESPACE_PATH = Pattern.compile(SEGMENTS + "/?");
 
   /**
    * Parses and validates a key's settings.
@@ -85,7 +92,7 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
    */
   static Connection parse(KeyRef key) {
     var settings = key.settings();
-    var kind = settings.require(AUTH);
+    var kind = settings.require(AUTH_SETTING);
     var allowed =
         switch (kind) {
           case TOKEN -> TOKEN_SETTINGS;
@@ -100,27 +107,30 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
             "unknown setting for key " + key.name() + " (auth " + kind + "): " + name);
       }
     }
-    var address = address(settings.require(ADDRESS));
-    var mount = checked(MOUNT, settings.optional(MOUNT).orElse("transit"), PATH);
-    var transitKey = checked(KEY, settings.require(KEY), NAME);
+    var address = address(settings.require(ADDRESS_SETTING));
+    var mount = checked(MOUNT_SETTING, settings.optional(MOUNT_SETTING).orElse("transit"), PATH);
+    var transitKey = checked(KEY_SETTING, settings.require(KEY_SETTING), NAME);
     var namespace =
-        settings.optional(NAMESPACE).map(v -> checked(NAMESPACE, v, NAMESPACE_PATH)).orElse("");
+        settings
+            .optional(NAMESPACE_SETTING)
+            .map(v -> checked(NAMESPACE_SETTING, v, NAMESPACE_PATH))
+            .orElse("");
     var auth =
         switch (kind) {
-          case TOKEN -> new OpenBaoAuth.Token(key.name(), credential(settings, TOKEN, TOKEN_FILE));
+          case TOKEN -> new TokenAuth(key.name(), credential(settings, TOKEN, TOKEN_FILE));
           case APPROLE ->
-              new OpenBaoAuth.AppRole(
+              new AppRoleAuth(
                   login(key.name(), address, namespace, settings, APPROLE),
                   settings.require(ROLE_ID),
                   credential(settings, SECRET_ID, SECRET_ID_FILE));
           default ->
-              new OpenBaoAuth.Kubernetes(
+              new KubernetesAuth(
                   login(key.name(), address, namespace, settings, KUBERNETES),
                   settings.require(ROLE),
                   settings
                       .optional(SERVICE_ACCOUNT_TOKEN_FILE)
                       .map(v -> path(SERVICE_ACCOUNT_TOKEN_FILE, v))
-                      .orElse(OpenBaoAuth.Kubernetes.DEFAULT_TOKEN_FILE));
+                      .orElse(KubernetesAuth.DEFAULT_TOKEN_FILE));
         };
     return new Connection(address, mount, transitKey, namespace, auth);
   }

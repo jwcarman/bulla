@@ -87,9 +87,9 @@ public interface HttpTransport {
 
     @Override
     public boolean equals(Object other) {
-      return other instanceof Response that
-          && status == that.status
-          && Arrays.equals(body, that.body);
+      return other instanceof Response(int otherStatus, byte[] otherBody)
+          && status == otherStatus
+          && Arrays.equals(body, otherBody);
     }
 
     @Override

@@ -328,7 +328,7 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
 
     private static final Pattern PATTERN =
         Pattern.compile(
-            "arn:(aws[a-z-]*):kms:([a-z]{2}(?:-[a-z]+)+-\\d+):(\\d{12}):"
+            "arn:(aws[a-z-]*):kms:([a-z]{2}(?:-[a-z]++)++-\\d+):(\\d{12}):"
                 + "(?:(key)/([a-z0-9-]+)|alias/([A-Za-z0-9/_-]+))");
 
     static Optional<KmsArn> parse(String arn) {

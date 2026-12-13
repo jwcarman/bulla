@@ -220,7 +220,25 @@ class OpenBaoTransitKeyWrapperTest {
                   "namespace", "ns1/ns2/")),
           Arguments.of(
               "namespace without a slash",
-              Map.of("auth", "token", "token", "t", "namespace", "ns1")));
+              Map.of("auth", "token", "token", "t", "namespace", "ns1")),
+          Arguments.of(
+              "dots, dashes and underscores inside segments",
+              Map.of(
+                  "auth", "token",
+                  "token", "t",
+                  "mount", "_a.b/-c..d/e.",
+                  "namespace", "n.s/_x-")),
+          Arguments.of(
+              "very long mount and namespace paths",
+              Map.of(
+                  "auth",
+                  "token",
+                  "token",
+                  "t",
+                  "mount",
+                  "a" + "/a".repeat(100_000),
+                  "namespace",
+                  "n" + "/n".repeat(100_000) + "/")));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -391,7 +409,9 @@ class OpenBaoTransitKeyWrapperTest {
           Arguments.of("namespace", "../x"),
           Arguments.of("namespace", "/"),
           Arguments.of("namespace", "ns\n1"),
-          Arguments.of("namespace", ""));
+          Arguments.of("namespace", ""),
+          Arguments.of("mount", "a/.b"),
+          Arguments.of("namespace", "ns1/.."));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -402,6 +422,24 @@ class OpenBaoTransitKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.validate(ref))
           .isInstanceOf(BullaConfigurationException.class)
           .hasMessageContaining(setting);
+    }
+
+    @Test
+    void a_very_long_mount_with_a_trailing_slash_is_refused() {
+      var ref = with("mount", "a" + "/a".repeat(100_000) + "/");
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("mount");
+    }
+
+    @Test
+    void a_very_long_namespace_with_a_doubled_trailing_slash_is_refused() {
+      var ref = with("namespace", "n" + "/n".repeat(100_000) + "//");
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("namespace");
     }
 
     @Test
@@ -1088,8 +1126,9 @@ class OpenBaoTransitKeyWrapperTest {
       clock.advance(Duration.ofHours(2));
       failures.add(catchNewKwk(approle));
 
-      assertThat(failures).hasSize(17).doesNotContainNull();
       assertThat(failures)
+          .hasSize(17)
+          .doesNotContainNull()
           .allSatisfy(failure ->
               assertThat(messages(failure))
                   .doesNotContain("s3cr3t-value", TOKEN, plaintextB64, stored)

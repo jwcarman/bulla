@@ -44,7 +44,7 @@ final class TransitClient {
 
   private static final String PREFIX = "vault:v";
   private static final Pattern CIPHERTEXT =
-      Pattern.compile("vault:v[1-9][0-9]{0,8}:[A-Za-z0-9+/]+={0,2}");
+      Pattern.compile("vault:v[1-9]\\d{0,8}:[A-Za-z0-9+/]+={0,2}");
   private static final int KEY_BITS = Kwk.LENGTH * 8;
   private static final int FORBIDDEN = 403;
   private static final byte[] NONE = new byte[0];

@@ -63,11 +63,12 @@ final class JdkHttpTransport implements HttpTransport {
   }
 
   JdkHttpTransport(HttpClient client, Duration requestTimeout) {
-    this(requestTimeout);
-    this.client = Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(client, "client");
     if (client.followRedirects() != HttpClient.Redirect.NEVER) {
       throw new IllegalArgumentException("the HttpClient must not follow redirects");
     }
+    this(requestTimeout);
+    this.client = client;
   }
 
   /** A client with a 10-second connect timeout that never follows redirects; lives for the JVM. */

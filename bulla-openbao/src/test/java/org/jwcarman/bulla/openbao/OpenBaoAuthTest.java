@@ -246,7 +246,7 @@ class OpenBaoAuthTest {
     }
 
     @Test
-    void concurrent_callers_share_one_login() throws InterruptedException {
+    void concurrent_callers_share_one_login() {
       var auth = appRole();
       var threads = 16;
       var start = new CountDownLatch(1);
@@ -442,7 +442,7 @@ class OpenBaoAuthTest {
 
     @Test
     void the_standard_service_account_token_path_is_the_default() {
-      var auth = (OpenBaoAuth.Kubernetes) auth(Map.of("auth", "kubernetes", "role", "app"));
+      var auth = (KubernetesAuth) auth(Map.of("auth", "kubernetes", "role", "app"));
 
       assertThat(auth.jwtFile())
           .isEqualTo(Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token"));

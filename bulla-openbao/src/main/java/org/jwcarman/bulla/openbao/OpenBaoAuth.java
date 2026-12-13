@@ -15,12 +15,7 @@
  */
 package org.jwcarman.bulla.openbao;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.time.Clock;
-import java.util.LinkedHashMap;
 
 /**
  * How the wrapper gets the OpenBao token it sends as {@code X-Vault-Token}. One instance serves one
@@ -37,8 +32,7 @@ import java.util.LinkedHashMap;
  * "...", "lease_duration": <seconds>, "renewable": true, ...}}}. Only {@code client_token} and
  * {@code lease_duration} are used; Bulla renews by logging in again, never with {@code renew-self}.
  */
-sealed interface OpenBaoAuth
-    permits OpenBaoAuth.Token, OpenBaoAuth.AppRole, OpenBaoAuth.Kubernetes {
+sealed interface OpenBaoAuth permits TokenAuth, AppRoleAuth, KubernetesAuth {
 
   /**
    * The token to send now.
@@ -59,130 +53,4 @@ sealed interface OpenBaoAuth
    * @param clock the clock that measures the token's age
    */
   void invalidate(String token, Clock clock);
-
-  /**
-   * A fixed token: inline, or read from a file that is re-read whenever its modification time
-   * changes (a token rotated by an agent or a mounted secret is picked up without a restart).
-   */
-  final class Token implements OpenBaoAuth {
-
-    private final String keyName;
-    private final Credential credential;
-    private FileTime readAt;
-    private String current;
-
-    Token(String keyName, Credential credential) {
-      this.keyName = keyName;
-      this.credential = credential;
-    }
-
-    @Override
-    public synchronized String token(HttpTransport transport, Clock clock) {
-      if (credential.file() == null) {
-        return credential.value();
-      }
-      try {
-        var modified = Files.getLastModifiedTime(credential.file());
-        if (!modified.equals(readAt)) {
-          current = credential.read();
-          readAt = modified;
-        }
-        return current;
-      } catch (IOException e) {
-        throw OpenBaoErrors.unavailable(keyName, e);
-      }
-    }
-
-    @Override
-    public synchronized void invalidate(String token, Clock clock) {
-      readAt = null;
-    }
-
-    @Override
-    public String toString() {
-      return "Token[" + credential + "]";
-    }
-  }
-
-  /** AppRole: {@code role_id} and {@code secret_id}; the secret-id file is read at each login. */
-  final class AppRole implements OpenBaoAuth {
-
-    private final Login login;
-    private final String roleId;
-    private final Credential secretId;
-
-    AppRole(Login login, String roleId, Credential secretId) {
-      this.login = login;
-      this.roleId = roleId;
-      this.secretId = secretId;
-    }
-
-    @Override
-    public String token(HttpTransport transport, Clock clock) {
-      return login.token(
-          transport,
-          clock,
-          () -> {
-            var fields = new LinkedHashMap<String, Object>();
-            fields.put("role_id", roleId);
-            fields.put("secret_id", secretId.read());
-            return fields;
-          });
-    }
-
-    @Override
-    public void invalidate(String token, Clock clock) {
-      login.invalidate(token, clock);
-    }
-
-    @Override
-    public String toString() {
-      return "AppRole[" + login + ", secret-id=" + secretId + "]";
-    }
-  }
-
-  /** Kubernetes: the role and the pod's service-account JWT, read from its file at each login. */
-  final class Kubernetes implements OpenBaoAuth {
-
-    /** Where Kubernetes mounts a pod's service-account token. */
-    static final Path DEFAULT_TOKEN_FILE =
-        Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token");
-
-    private final Login login;
-    private final String role;
-    private final Path jwtFile;
-
-    Kubernetes(Login login, String role, Path jwtFile) {
-      this.login = login;
-      this.role = role;
-      this.jwtFile = jwtFile;
-    }
-
-    Path jwtFile() {
-      return jwtFile;
-    }
-
-    @Override
-    public String token(HttpTransport transport, Clock clock) {
-      return login.token(
-          transport,
-          clock,
-          () -> {
-            var fields = new LinkedHashMap<String, Object>();
-            fields.put("role", role);
-            fields.put("jwt", Credential.fromFile(jwtFile).read());
-            return fields;
-          });
-    }
-
-    @Override
-    public void invalidate(String token, Clock clock) {
-      login.invalidate(token, clock);
-    }
-
-    @Override
-    public String toString() {
-      return "Kubernetes[" + login + ", role=" + role + ", jwt-file=" + jwtFile + "]";
-    }
-  }
 }

@@ -241,6 +241,35 @@ class AwsKmsKeyWrapperTest {
           .hasMessageNotContaining(kid);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = {"us-1", "us-east-", "us--east-1", "us-East-1", "us-east-1-1", "u-east-1"})
+    void malformed_region_refused(String region) {
+      var ref = key("arn:aws:kms:" + region + ":" + ACCOUNT + ":key/mrk-1234abcd");
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("kid must be a KMS key ARN");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"us-gov-west-1", "ap-southeast-10", "eu-central-1"})
+    void multi_part_region_is_accepted(String region) {
+      wrapper.validate(key("arn:aws:kms:" + region + ":" + ACCOUNT + ":key/mrk-1234abcd"));
+
+      assertThat(regions).isEmpty();
+    }
+
+    @Test
+    void very_long_region_is_matched_without_overflowing_the_stack() {
+      var region = "us" + "-east".repeat(200_000) + "-1";
+      var ref = key("arn:aws:kms:" + region + ":" + ACCOUNT + ":key/mrk-1234abcd");
+
+      wrapper.validate(ref);
+
+      assertThat(regions).isEmpty();
+    }
+
     @Test
     void unknown_setting_refused() {
       var ref = new KeyRef("prod-aws", ALG, EAST, KeySettings.of(Map.of("region", "us-east-2")));

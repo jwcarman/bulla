@@ -79,11 +79,7 @@ class JdkHttpTransportTest {
     server.createContext(
         "/slow",
         exchange -> {
-          try {
-            Thread.sleep(2000);
-          } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-          }
+          awaitQuietly(release);
           respond(exchange, 200, "late");
         });
     server.createContext(
@@ -297,7 +293,7 @@ class JdkHttpTransportTest {
 
     @Test
     void the_default_request_timeout_is_30_seconds() {
-      assertThat(JdkHttpTransport.REQUEST_TIMEOUT).isEqualTo(Duration.ofSeconds(30));
+      assertThat(JdkHttpTransport.REQUEST_TIMEOUT).hasSeconds(30);
     }
 
     @Test
@@ -342,8 +338,9 @@ class JdkHttpTransportTest {
       var a = new HttpTransport.Response(200, new byte[] {1, 2});
       var b = new HttpTransport.Response(200, new byte[] {1, 2});
 
-      assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
       assertThat(a)
+          .isEqualTo(b)
+          .hasSameHashCodeAs(b)
           .isNotEqualTo(new HttpTransport.Response(201, new byte[] {1, 2}))
           .isNotEqualTo(new HttpTransport.Response(200, new byte[] {1, 3}))
           .isNotEqualTo("200");
