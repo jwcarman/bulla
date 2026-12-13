@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright © 2026 James Carman
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.jwcarman.bulla</groupId>
+        <artifactId>bulla-examples</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>bulla-example-spring-boot</artifactId>
+    <name>Bulla Example: Spring Boot</name>
+    <description>A Spring Boot application that stores third-party access tokens sealed with Bulla</description>
+
+    <properties>
+        <module.name>org.jwcarman.bulla.example</module.name>
+    </properties>
+
+    <!-- Built against the reactor's own version. In your application, import bulla-bom in
+         dependencyManagement instead and leave the Bulla versions out (see docs/spring-boot.md). -->
+    <dependencies>
+        <dependency>
+            <groupId>org.jwcarman.bulla</groupId>
+            <artifactId>bulla-spring-boot-starter</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Only for the openbao profile; it switches on by being on the classpath. -->
+        <dependency>
+            <groupId>org.jwcarman.bulla</groupId>
+            <artifactId>bulla-openbao</artifactId>
+            <version>${project.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- Spring MVC reads @PathVariable names from the bytecode.
+                         spring-boot-starter-parent sets this for you. -->
+                    <parameters>true</parameters>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <version>${spring-boot.version}</version>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>ci</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>analyze-dependencies</id>
+                                <configuration>
+                                    <!-- An application, not a library: it declares starters, as the
+                                         applications it is a model for do, and uses the modules they
+                                         bring. Nothing depends on it, so the gate's purpose (what a
+                                         library's users inherit) doesn't apply. Scoped here so the gate
+                                         stays strict everywhere else. -->
+                                    <ignoredUsedUndeclaredDependencies combine.children="append">
+                                        <ignoredUsedUndeclaredDependency>org.springframework:*</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.springframework.boot:*</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.jwcarman.bulla:bulla-core</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.assertj:assertj-core</ignoredUsedUndeclaredDependency>
+                                    </ignoredUsedUndeclaredDependencies>
+                                    <ignoredUnusedDeclaredDependencies combine.children="append">
+                                        <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-*</ignoredUnusedDeclaredDependency>
+                                        <ignoredUnusedDeclaredDependency>org.jwcarman.bulla:bulla-spring-boot-starter</ignoredUnusedDeclaredDependency>
+                                    </ignoredUnusedDeclaredDependencies>
+                                    <ignoredNonTestScopedDependencies>
+                                        <ignoredNonTestScopedDependency>org.springframework:*</ignoredNonTestScopedDependency>
+                                    </ignoredNonTestScopedDependencies>
+                                    <!-- Loaded at runtime: the H2 driver by the datasource URL, and the
+                                         OpenBao key wrapper through ServiceLoader. -->
+                                    <usedDependencies>
+                                        <usedDependency>com.h2database:h2</usedDependency>
+                                        <usedDependency>org.jwcarman.bulla:bulla-openbao</usedDependency>
+                                    </usedDependencies>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

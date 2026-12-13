@@ -106,6 +106,7 @@
         <module>bulla-openbao</module>
         <module>bulla-autoconfigure</module>
         <module>bulla-spring-boot-starter</module>
+        <module>bulla-examples</module>
     </modules>
 
     <dependencyManagement>
@@ -332,6 +333,12 @@ limitations under the License.]]></inlineHeader>
                             <publishingServerId>central</publishingServerId>
                             <tokenAuth>true</tokenAuth>
                             <autoPublish>true</autoPublish>
+                            <!-- The examples are reactor modules for CI only, never artifacts:
+                                 matched by artifactId, they are left out of the bundle. -->
+                            <excludeArtifacts>
+                                <excludeArtifact>bulla-examples</excludeArtifact>
+                                <excludeArtifact>bulla-example-spring-boot</excludeArtifact>
+                            </excludeArtifacts>
                         </configuration>
                     </plugin>
                     <plugin>

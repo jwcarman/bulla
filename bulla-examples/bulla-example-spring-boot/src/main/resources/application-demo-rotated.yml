@@ -1,0 +1,28 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Step 2 of the key rotation walkthrough in README.md, used together with the demo profile
+# (demo,demo-rotated). In your application you would make these changes in application.yml.
+bulla:
+  seal:
+    keys: [ next ]                      # new envelopes are sealed with the new key
+  keys:
+    main:
+      state: decrypt-only               # still opens old envelopes, never seals; reported stale
+    next:
+      alg: LOCAL-HKDF-SHA256
+      kid: next-2026
+      secret: Dp7vNezq+ItcVKpf06/M1N1J35bqrEl0k4ri3AUn1tg=   # DEMO ONLY, never use in production
