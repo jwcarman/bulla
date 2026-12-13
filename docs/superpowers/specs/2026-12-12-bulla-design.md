@@ -365,9 +365,13 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
 
 Data ciphers are pluggable (`DataCipher` SPI; design:
 `2026-12-13-bulla-algorithm-spis-design.md`). A cipher is a nonce-based AEAD with fixed
-key (16..64), nonce (12..64) and tag (16..64) lengths; core owns derivation, nonces,
+key (32..64 bytes), nonce (12..32) and tag (16..32) lengths; core owns derivation, nonces,
 framing and AAD. Built-ins are enabled by default; an add-on is usable only once named in
-`allow.ciphers` or as `seal.cipher`, and passes a known-answer-free self-test at startup.
+`allow.ciphers` or as `seal.cipher`. At startup each enabled add-on must pass a self-test
+under a random key: a 64-byte and an empty plaintext round-trip with the right lengths, and
+flipping a bit of the ciphertext, the tag, the AAD, the first nonce byte or the last nonce
+byte must each make `open` fail authentication. A failure, or any exception, refuses the
+configuration.
 
 **An id permanently fixes the algorithm, its parameter set and all of its lengths**; it is
 never reused. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data

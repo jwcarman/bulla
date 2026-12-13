@@ -413,7 +413,7 @@ public final class BullaBuilder {
         signer
             .privateKey()
             .map(key -> decode(() -> scheme.signer(key), label + "private-key" + invalid));
-    int maxSignatureLength = scheme.maxSignatureLength();
+    int maxSignatureLength = algorithms.maxSignatureLength(signer.alg());
     signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label));
     return new TrustedSigner(signer, maxSignatureLength, verifier, signing);
   }
@@ -421,7 +421,8 @@ public final class BullaBuilder {
   private static <T> T decode(Supplier<T> decoder, String failure) {
     try {
       return Objects.requireNonNull(decoder.get());
-    } catch (RuntimeException _) {
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
       throw new BullaConfigurationException(failure);
     }
   }
@@ -438,7 +439,8 @@ public final class BullaBuilder {
           signature != null
               && signature.length <= maxSignatureLength
               && verifier.verify(PROBE.clone(), signature);
-    } catch (RuntimeException _) {
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
       matches = false;
     }
     if (!matches) {

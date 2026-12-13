@@ -137,6 +137,15 @@ class SignerConfigTest {
     }
 
     @Test
+    void the_private_key_is_left_out_of_the_hash_code() {
+      var other = new SignerConfig("billing", "signer-1", "ML-DSA-65", PUBLIC, Optional.of(PUBLIC));
+      var verifyOnly =
+          new SignerConfig("billing", "signer-1", "ML-DSA-65", PUBLIC, Optional.empty());
+
+      assertThat(other).hasSameHashCodeAs(config()).hasSameHashCodeAs(verifyOnly);
+    }
+
+    @Test
     void is_not_equal_to_another_type() {
       assertThat(config()).isNotEqualTo("billing");
     }

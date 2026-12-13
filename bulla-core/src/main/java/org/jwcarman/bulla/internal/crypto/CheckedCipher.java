@@ -16,8 +16,8 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Arrays;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
-import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
 
 /**
@@ -29,6 +29,8 @@ import org.jwcarman.bulla.spi.DataCipher;
  */
 public final class CheckedCipher {
 
+  private static final String NOUN = "data cipher";
+
   private final DataCipher cipher;
   private final String id;
   private final int keyLength;
@@ -39,13 +41,14 @@ public final class CheckedCipher {
    * Reads the id and the lengths of {@code cipher} once.
    *
    * @param cipher the cipher
+   * @throws BullaConfigurationException naming the cipher's class if a getter throws
    */
   public CheckedCipher(DataCipher cipher) {
     this.cipher = cipher;
-    this.id = cipher.id();
-    this.keyLength = cipher.keyLength();
-    this.nonceLength = cipher.nonceLength();
-    this.tagLength = cipher.tagLength();
+    this.id = AddOns.report(NOUN, cipher, "id", cipher::id);
+    this.keyLength = AddOns.report(NOUN, cipher, "key length", cipher::keyLength);
+    this.nonceLength = AddOns.report(NOUN, cipher, "nonce length", cipher::nonceLength);
+    this.tagLength = AddOns.report(NOUN, cipher, "tag length", cipher::tagLength);
   }
 
   public String id() {
@@ -99,7 +102,9 @@ public final class CheckedCipher {
     byte[] opened;
     try {
       opened = cipher.open(keyCopy, nonce.clone(), ciphertext.clone(), aad.clone());
-    } catch (AuthenticationException | RuntimeException _) {
+    } catch (Exception _) {
+      // Exception, not only the declared AuthenticationException: an add-on may throw an
+      // undeclared checked exception, and letting its type escape would be an oracle.
       throw new EnvelopeOpenException();
     } finally {
       Arrays.fill(keyCopy, (byte) 0);

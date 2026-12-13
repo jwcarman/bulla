@@ -22,6 +22,7 @@ import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.internal.header.SignatureSection;
+import org.jwcarman.bulla.spi.SignatureScheme;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SignatureSchemeTest {
@@ -139,17 +141,32 @@ class SignatureSchemeTest {
       assertOpenFails(reader, envelope, CTX);
     }
 
+    private static Bulla lenientReader(Lenient lenient) {
+      return builder()
+          .key(LOCAL)
+          .signatureScheme(lenient)
+          .signer(new SignerConfig("r", "w-sid", TOY, TOY_KEY, Optional.empty()))
+          .build();
+    }
+
     @Test
-    void an_enc_sig_longer_than_the_configured_scheme_allows_is_refused() {
-      byte[] envelope = toyBulla(200).seal(new byte[] {1}, CTX);
-      var reader =
-          builder()
-              .key(LOCAL)
-              .signatureScheme(new ToyScheme(TOY, 100))
-              .signer(toySigner(TOY))
-              .build();
+    void an_enc_sig_longer_than_the_configured_scheme_allows_is_refused_before_verifying() {
+      byte[] envelope = toyBulla(101).seal(new byte[] {1}, CTX);
+      var lenient = new Lenient(100);
+      var reader = lenientReader(lenient);
 
       assertOpenFails(reader, envelope, CTX);
+      assertThat(lenient.verifies).hasValue(0);
+    }
+
+    @Test
+    void an_enc_sig_at_the_configured_limit_reaches_the_verifier() {
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      var lenient = new Lenient(100);
+      var reader = lenientReader(lenient);
+
+      assertThat(reader.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+      assertThat(lenient.verifies).hasValue(1);
     }
 
     @Test
@@ -190,6 +207,40 @@ class SignatureSchemeTest {
       var builder = builder().key(LOCAL).signer(signer);
 
       assertRefused(builder, "signer 'w': private-key is not a valid ML-DSA-65 key");
+    }
+  }
+
+  /**
+   * Accepts any signature and counts verifications, so only core's length check before decryption
+   * can refuse an oversized one.
+   */
+  private static final class Lenient implements SignatureScheme {
+
+    private final int maxSignatureLength;
+    private final AtomicInteger verifies = new AtomicInteger();
+
+    Lenient(int maxSignatureLength) {
+      this.maxSignatureLength = maxSignatureLength;
+    }
+
+    @Override
+    public String alg() {
+      return TOY;
+    }
+
+    @Override
+    public int maxSignatureLength() {
+      return maxSignatureLength;
+    }
+
+    @Override
+    public Signer signer(byte[] encodedPrivateKey) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Verifier verifier(byte[] encodedPublicKey) {
+      return (message, signature) -> verifies.incrementAndGet() > 0;
     }
   }
 }

@@ -151,14 +151,52 @@ class AlgorithmsTest {
     }
 
     @Test
-    void the_last_of_two_with_one_id_wins() {
-      var first = ToyCipher.wide("TOY");
-      var second = ToyCipher.wide("TOY");
+    void two_with_one_id_are_refused() {
+      var catalog = ciphers(ToyCipher.wide("TOY"), ToyCipher.wide("TOY"));
+      var builtins = Algorithms.builtins();
 
-      assertThat(explicit(ciphers(first, second)).cipher("TOY"))
-          .get()
-          .extracting(CheckedCipher::cipher)
-          .isSameAs(second);
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "data cipher TOY is registered twice (org.jwcarman.bulla.ToyCipher and"
+                  + " org.jwcarman.bulla.ToyCipher)")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"id, id", "key, key length", "nonce, nonce length", "tag, tag length"})
+    void a_cipher_getter_that_throws_is_refused_naming_the_class(String getter, String what) {
+      var catalog = ciphers(new Broken(getter));
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("data cipher " + Broken.class.getName() + " failed to report its " + what)
+          .hasNoCause();
+    }
+
+    @Test
+    void a_scheme_whose_maximum_signature_length_throws_is_refused_naming_the_class() {
+      var catalog = new Algorithms.Catalog(List.of(), List.of(), List.of(new BrokenScheme()));
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "signature scheme "
+                  + BrokenScheme.class.getName()
+                  + " failed to report its maximum signature length")
+          .hasNoCause();
+    }
+
+    @Test
+    void a_scheme_maximum_signature_length_is_read_once() {
+      var scheme = new CountingScheme();
+      var algorithms = explicit(new Algorithms.Catalog(List.of(), List.of(), List.of(scheme)));
+
+      assertThat(algorithms.maxSignatureLength("COUNTED")).isEqualTo(10);
+      assertThat(algorithms.maxSignatureLength("COUNTED")).isEqualTo(10);
+      assertThat(scheme.reads).hasValue(1);
     }
 
     @Test
@@ -216,11 +254,12 @@ class AlgorithmsTest {
             return Lazy_discovery::failingIterator;
           };
       var discovery = new Algorithms.Discovery(List::of, failing, List::of);
+      var builtins = Algorithms.builtins();
       var named =
           new Algorithms.Names(
               Set.of("LOCAL-HKDF-SHA256"), Set.of("AES-256-GCM"), Set.of("ML-DSA-65"));
 
-      assertThatCode(() -> Algorithms.of(Algorithms.builtins(), discovery, NONE, named))
+      assertThatCode(() -> Algorithms.of(builtins, discovery, NONE, named))
           .doesNotThrowAnyException();
       assertThat(loads).hasValue(0);
     }
@@ -248,8 +287,9 @@ class AlgorithmsTest {
           discoveredCiphers(ToyCipher.wide("TOY"), ToyCipher.wide("TOY"), ToyCipher.wide("OTHER"));
       var builtins = Algorithms.builtins();
       var named = namedCiphers("TOY");
+      var namedOther = namedCiphers("OTHER");
 
-      assertThatCode(() -> Algorithms.of(builtins, discovery, NONE, namedCiphers("OTHER")))
+      assertThatCode(() -> Algorithms.of(builtins, discovery, NONE, namedOther))
           .doesNotThrowAnyException();
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
           .isExactlyInstanceOf(BullaConfigurationException.class)
@@ -280,19 +320,24 @@ class AlgorithmsTest {
           Arguments.of(
               new Algorithms.Catalog(
                   List.of(new StubKeyWrapper("LOCAL-HKDF-SHA256")), List.of(), List.of()),
-              "key wrapper LOCAL-HKDF-SHA256 clashes with the built-in LOCAL-HKDF-SHA256"),
+              "key wrapper LOCAL-HKDF-SHA256 (org.jwcarman.bulla.StubKeyWrapper) clashes with the"
+                  + " built-in LOCAL-HKDF-SHA256"),
           Arguments.of(
               ciphers(ToyCipher.wide("AES-256-GCM")),
-              "data cipher AES-256-GCM clashes with the built-in AES-256-GCM"),
+              "data cipher AES-256-GCM (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
+                  + " AES-256-GCM"),
           Arguments.of(
               ciphers(ToyCipher.wide("aes-256-gcm")),
-              "data cipher aes-256-gcm clashes with the built-in AES-256-GCM"),
+              "data cipher aes-256-gcm (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
+                  + " AES-256-GCM"),
           Arguments.of(
               ciphers(ToyCipher.wide("ML-DSA-65")),
-              "data cipher ML-DSA-65 clashes with the built-in ML-DSA-65"),
+              "data cipher ML-DSA-65 (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
+                  + " ML-DSA-65"),
           Arguments.of(
               new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("ML-DSA-44", 10))),
-              "signature scheme ML-DSA-44 clashes with the built-in ML-DSA-44"));
+              "signature scheme ML-DSA-44 (org.jwcarman.bulla.ToyScheme) clashes with the built-in"
+                  + " ML-DSA-44"));
     }
 
     @ParameterizedTest
@@ -307,14 +352,78 @@ class AlgorithmsTest {
     }
 
     @Test
-    void a_discovered_add_on_claiming_a_built_in_id_is_refused_when_its_kind_loads() {
+    void a_discovered_add_on_claiming_a_built_in_id_is_ignored_unless_named() {
       var builtins = Algorithms.builtins();
-      var discovery = discoveredCiphers(ToyCipher.wide("ChaCha20-Poly1305"), ToyCipher.wide("TOY"));
+      var claim = ToyCipher.wide("chacha20-poly1305");
+      var discovery =
+          discoveredCiphers(ToyCipher.wide("ChaCha20-Poly1305"), claim, ToyCipher.wide("TOY"));
       var named = namedCiphers("TOY");
+
+      var algorithms = Algorithms.of(builtins, discovery, NONE, named);
+
+      assertThat(algorithms.cipher("TOY")).isPresent();
+      assertThat(algorithms.cipher("ChaCha20-Poly1305"))
+          .get()
+          .extracting(CheckedCipher::cipher)
+          .isNotSameAs(claim);
+      assertThat(algorithms.cipher("chacha20-poly1305")).isEmpty();
+    }
+
+    @Test
+    void a_discovered_add_on_claiming_a_built_in_id_is_refused_when_named() {
+      var builtins = Algorithms.builtins();
+      var discovery = discoveredCiphers(ToyCipher.wide("chacha20-poly1305"));
+      var named = namedCiphers("chacha20-poly1305");
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("data cipher ChaCha20-Poly1305 clashes with the built-in ChaCha20-Poly1305")
+          .hasMessage(
+              "data cipher chacha20-poly1305 (org.jwcarman.bulla.ToyCipher) clashes with the"
+                  + " built-in ChaCha20-Poly1305")
+          .hasNoCause();
+    }
+
+    @Test
+    void an_unnamed_invalid_add_on_in_a_loaded_kind_is_ignored() {
+      var builtins = Algorithms.builtins();
+      var discovery =
+          discoveredCiphers(
+              ToyCipher.wide("has space"),
+              ToyCipher.wide(null),
+              new ToyCipher("SHORT", 1, 1, 1),
+              new Broken("id"),
+              ToyCipher.wide("TOY"));
+      var named = namedCiphers("TOY");
+
+      var algorithms = Algorithms.of(builtins, discovery, NONE, named);
+
+      assertThat(algorithms.cipher("TOY")).isPresent();
+      assertThat(algorithms.cipher("SHORT")).isEmpty();
+    }
+
+    @Test
+    void a_named_discovered_add_on_with_an_invalid_id_is_refused_naming_its_class() {
+      var builtins = Algorithms.builtins();
+      var discovery = discoveredCiphers(ToyCipher.wide("has space"));
+      var named = namedCiphers("has space");
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "data cipher org.jwcarman.bulla.ToyCipher has an id that is not 1 to 64 characters"
+                  + " of [A-Za-z0-9._+-]")
+          .hasNoCause();
+    }
+
+    @Test
+    void a_named_discovered_add_on_with_bad_lengths_is_refused() {
+      var builtins = Algorithms.builtins();
+      var discovery = discoveredCiphers(new ToyCipher("SHORT", 1, 12, 16));
+      var named = namedCiphers("SHORT");
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("SHORT: key length must be from 32 to 64 bytes")
           .hasNoCause();
     }
 
@@ -356,7 +465,9 @@ class AlgorithmsTest {
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("a data cipher has an id that is not 1 to 64 characters of [A-Za-z0-9._+-]")
+          .hasMessage(
+              "data cipher org.jwcarman.bulla.ToyCipher has an id that is not 1 to 64 characters"
+                  + " of [A-Za-z0-9._+-]")
           .hasNoCause();
     }
 
@@ -429,6 +540,86 @@ class AlgorithmsTest {
           new Algorithms.Catalog(List.of(), List.of(), List.of(new ToyScheme("TOY", length)));
 
       assertThat(explicit(catalog).scheme("TOY")).isPresent();
+    }
+  }
+
+  /** A cipher whose named getter throws; it is never asked to seal or open. */
+  private record Broken(String failing) implements DataCipher {
+
+    private int length(String getter, int value) {
+      if (failing.equals(getter)) {
+        throw new IllegalStateException("broken");
+      }
+      return value;
+    }
+
+    @Override
+    public String id() {
+      if (failing.equals("id")) {
+        throw new IllegalStateException("broken");
+      }
+      return "BROKEN";
+    }
+
+    @Override
+    public int keyLength() {
+      return length("key", 32);
+    }
+
+    @Override
+    public int nonceLength() {
+      return length("nonce", 12);
+    }
+
+    @Override
+    public int tagLength() {
+      return length("tag", 16);
+    }
+
+    @Override
+    public byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad) {
+      throw new UnsupportedOperationException();
+    }
+  }
+
+  /** A scheme whose maximum signature length throws. */
+  private static final class BrokenScheme extends CountingScheme {
+
+    @Override
+    public int maxSignatureLength() {
+      throw new IllegalStateException("broken");
+    }
+  }
+
+  /** A scheme that counts reads of its maximum signature length. */
+  private static class CountingScheme implements SignatureScheme {
+
+    final AtomicInteger reads = new AtomicInteger();
+
+    @Override
+    public String alg() {
+      return "COUNTED";
+    }
+
+    @Override
+    public int maxSignatureLength() {
+      reads.incrementAndGet();
+      return 10;
+    }
+
+    @Override
+    public Signer signer(byte[] encodedPrivateKey) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Verifier verifier(byte[] encodedPublicKey) {
+      throw new UnsupportedOperationException();
     }
   }
 }

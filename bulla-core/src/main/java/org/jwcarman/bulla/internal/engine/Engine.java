@@ -342,11 +342,14 @@ public final class Engine {
     return new Writer.Signed(present.sid(), present.sigAlg());
   }
 
-  /** Any exception from a scheme's verifier counts as a failed verification. */
+  /**
+   * Any exception from a scheme's verifier counts as a failed verification, including an undeclared
+   * checked one: letting its type escape would be an oracle.
+   */
   private static boolean verifies(TrustedSigner signer, byte[] input, byte[] sig) {
     try {
       return signer.verifier().verify(input, sig);
-    } catch (RuntimeException _) {
+    } catch (Exception _) {
       return false;
     }
   }

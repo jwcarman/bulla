@@ -15,6 +15,9 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
+import static org.jwcarman.bulla.internal.crypto.AddOns.className;
+import static org.jwcarman.bulla.internal.crypto.AddOns.report;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -47,8 +50,9 @@ import org.jwcarman.bulla.wrappers.MlKemKeyWrapper;
  * add-on may not use a built-in id. Add-ons come from explicit registration or from {@link
  * ServiceLoader}. Discovery is lazy: the providers of a kind are loaded only when configuration
  * names an id of that kind that is neither built-in nor registered explicitly, so unused jars are
- * never instantiated. Two discovered add-ons with one id are refused only when that id is named; an
- * explicit registration settles it.
+ * never instantiated. A discovered add-on is checked only if configuration names its id; any other
+ * is ignored, even if it is broken. Two discovered add-ons with one named id are refused; an
+ * explicit registration settles it. Two explicit registrations with one id are refused.
  *
  * <p>Ids use {@code [A-Za-z0-9._+-]}, 1 to 64 bytes, and are unique across the three kinds; an id
  * differing only by case from another is refused. An add-on cipher's lengths must be in range (key
@@ -119,16 +123,19 @@ public final class Algorithms {
   private final Map<String, KeyWrapper> wrappers;
   private final Map<String, CheckedCipher> ciphers;
   private final Map<String, SignatureScheme> schemes;
+  private final Map<String, Integer> maxSignatureLengths;
   private final Set<String> builtinCiphers;
 
   private Algorithms(
       Map<String, KeyWrapper> wrappers,
       Map<String, CheckedCipher> ciphers,
       Map<String, SignatureScheme> schemes,
+      Map<String, Integer> maxSignatureLengths,
       Set<String> builtinCiphers) {
     this.wrappers = Map.copyOf(wrappers);
     this.ciphers = Map.copyOf(ciphers);
     this.schemes = Map.copyOf(schemes);
+    this.maxSignatureLengths = Map.copyOf(maxSignatureLengths);
     this.builtinCiphers = Set.copyOf(builtinCiphers);
   }
 
@@ -193,8 +200,10 @@ public final class Algorithms {
     cipherMap.forEach((id, cipher) -> checked.put(id, checked(id, cipher, builtinCipherIds)));
     var builtinSchemeIds =
         builtins.schemes().stream().map(SignatureScheme::alg).collect(Collectors.toSet());
-    schemeMap.forEach((id, scheme) -> checkScheme(id, scheme, builtinSchemeIds));
-    return new Algorithms(wrapperMap, checked, schemeMap, builtinCipherIds);
+    var maxLengths = new HashMap<String, Integer>();
+    schemeMap.forEach(
+        (id, scheme) -> maxLengths.put(id, maxSignatureLength(id, scheme, builtinSchemeIds)));
+    return new Algorithms(wrapperMap, checked, schemeMap, maxLengths, builtinCipherIds);
   }
 
   private record Sources<T>(List<T> builtins, List<T> explicit, Supplier<Iterable<T>> discovered) {}
@@ -207,16 +216,30 @@ public final class Algorithms {
       Kind<T> kind, Sources<T> sources, Set<String> named, Map<String, String> reserved) {
     var result = new LinkedHashMap<String, T>();
     sources.builtins().forEach(builtin -> result.put(kind.id().apply(builtin), builtin));
+    var registered = new HashMap<String, T>();
     for (T add : sources.explicit()) {
-      result.put(addOnId(kind, add, reserved), add);
+      var id = addOnId(kind, add, reserved);
+      var previous = registered.put(id, add);
+      if (previous != null) {
+        throw new BullaConfigurationException(
+            kind.noun()
+                + " "
+                + id
+                + " is registered twice ("
+                + className(previous)
+                + " and "
+                + className(add)
+                + ")");
+      }
     }
+    result.putAll(registered);
     var missing = named.stream().filter(id -> !result.containsKey(id)).sorted().toList();
     if (missing.isEmpty()) {
       return result;
     }
     var found = new ArrayList<Entry<T>>();
     for (T add : drain(kind, sources.discovered().get())) {
-      found.add(new Entry<>(addOnId(kind, add, reserved), add));
+      idOf(kind, add).ifPresent(id -> found.add(new Entry<>(id, add)));
     }
     for (String id : missing) {
       var matches = found.stream().filter(entry -> entry.id().equals(id)).toList();
@@ -230,7 +253,8 @@ public final class Algorithms {
                 + kind.method()
                 + "(...) to choose");
       }
-      matches.forEach(entry -> result.put(id, entry.value()));
+      matches.forEach(
+          entry -> result.put(checkId(kind, entry.value(), id, reserved), entry.value()));
     }
     return result;
   }
@@ -245,16 +269,37 @@ public final class Algorithms {
     return found;
   }
 
+  // A discovered add-on whose id cannot be read cannot be named, so it is ignored.
+  private static <T> Optional<String> idOf(Kind<T> kind, T add) {
+    try {
+      return Optional.ofNullable(kind.id().apply(add));
+    } catch (RuntimeException _) {
+      return Optional.empty();
+    }
+  }
+
   private static <T> String addOnId(Kind<T> kind, T add, Map<String, String> reserved) {
-    String id = kind.id().apply(add);
+    return checkId(kind, add, report(kind.noun(), add, "id", () -> kind.id().apply(add)), reserved);
+  }
+
+  private static <T> String checkId(Kind<T> kind, T add, String id, Map<String, String> reserved) {
     if (id == null || !ID.matcher(id).matches()) {
       throw new BullaConfigurationException(
-          "a " + kind.noun() + " has an id that is not 1 to 64 characters of [A-Za-z0-9._+-]");
+          kind.noun()
+              + " "
+              + className(add)
+              + " has an id that is not 1 to 64 characters of [A-Za-z0-9._+-]");
     }
     var builtin = reserved.get(id.toLowerCase(Locale.ROOT));
     if (builtin != null) {
       throw new BullaConfigurationException(
-          kind.noun() + " " + id + " clashes with the built-in " + builtin);
+          kind.noun()
+              + " "
+              + id
+              + " ("
+              + className(add)
+              + ") clashes with the built-in "
+              + builtin);
     }
     return id;
   }
@@ -282,11 +327,13 @@ public final class Algorithms {
     return checked;
   }
 
-  private static void checkScheme(String id, SignatureScheme scheme, Set<String> builtins) {
+  private static int maxSignatureLength(String id, SignatureScheme scheme, Set<String> builtins) {
+    int length =
+        report(SCHEMES.noun(), scheme, "maximum signature length", scheme::maxSignatureLength);
     if (!builtins.contains(id)) {
-      requireRange(
-          id, "maximum signature length", scheme.maxSignatureLength(), 1, MAX_SIGNATURE_LENGTH);
+      requireRange(id, "maximum signature length", length, 1, MAX_SIGNATURE_LENGTH);
     }
+    return length;
   }
 
   private static void requireRange(String id, String what, int value, int min, int max) {
@@ -324,6 +371,16 @@ public final class Algorithms {
    */
   public Optional<SignatureScheme> scheme(String alg) {
     return Optional.ofNullable(schemes.get(alg));
+  }
+
+  /**
+   * Returns a registered scheme's maximum signature length, read once when the registry was built.
+   *
+   * @param alg the id of a registered scheme
+   * @return the length
+   */
+  public int maxSignatureLength(String alg) {
+    return maxSignatureLengths.get(alg);
   }
 
   /**

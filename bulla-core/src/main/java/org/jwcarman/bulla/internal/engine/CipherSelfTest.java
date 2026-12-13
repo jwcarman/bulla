@@ -26,8 +26,10 @@ import org.jwcarman.bulla.spi.DataCipher;
 /**
  * The startup self-test of an enabled add-on data cipher (SPI design section 4.3): a non-empty and
  * an empty plaintext must round-trip with the right lengths, and a flipped ciphertext bit, tag bit,
- * AAD bit and nonce bit must each make {@code open} throw {@link AuthenticationException}. The
- * realistic bug this catches is an implementation that ignores the AAD.
+ * AAD bit, a bit in the first nonce byte (inside core's 12 meaningful bytes) and a bit in the last
+ * nonce byte (the zero tail when the nonce is longer than 12) must each make {@code open} throw
+ * {@link AuthenticationException}. The realistic bug this catches is an implementation that ignores
+ * the AAD or part of the nonce.
  */
 public final class CipherSelfTest {
 
@@ -45,7 +47,8 @@ public final class CipherSelfTest {
     boolean passed;
     try {
       passed = passes(cipher);
-    } catch (RuntimeException _) {
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
       passed = false;
     }
     if (!passed) {
@@ -68,6 +71,7 @@ public final class CipherSelfTest {
         && rejects(cipher, key, nonce, flip(sealed, 0), aad)
         && rejects(cipher, key, nonce, flip(sealed, sealed.length - 1), aad)
         && rejects(cipher, key, nonce, sealed, flip(aad, 0))
+        && rejects(cipher, key, flip(nonce, 0), sealed, aad)
         && rejects(cipher, key, flip(nonce, nonce.length - 1), sealed, aad);
   }
 

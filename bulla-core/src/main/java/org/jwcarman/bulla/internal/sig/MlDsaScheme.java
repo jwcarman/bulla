@@ -23,6 +23,7 @@ import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 import java.util.HexFormat;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.SignatureSchemes;
@@ -141,12 +142,18 @@ public final class MlDsaScheme implements SignatureScheme {
     if (encodedPrivateKey.length != SEED_LENGTH) {
       throw new BullaConfigurationException(alg + " private key must be the 32-byte seed");
     }
-    byte[] pkcs8 = new ByteWriter().raw(pkcs8Prefix).raw(encodedPrivateKey).toByteArray();
-    PrivateKey key =
-        Jce.call(
-            alg + " private key import failed",
-            () -> keyFactory().generatePrivate(new PKCS8EncodedKeySpec(pkcs8)));
-    return new MlDsaSigner(alg, key, random);
+    // Built in place rather than through a ByteWriter, so the one copy of the seed can be wiped.
+    byte[] pkcs8 = Arrays.copyOf(pkcs8Prefix, pkcs8Prefix.length + SEED_LENGTH);
+    System.arraycopy(encodedPrivateKey, 0, pkcs8, pkcs8Prefix.length, SEED_LENGTH);
+    try {
+      PrivateKey key =
+          Jce.call(
+              alg + " private key import failed",
+              () -> keyFactory().generatePrivate(new PKCS8EncodedKeySpec(pkcs8)));
+      return new MlDsaSigner(alg, key, random);
+    } finally {
+      Arrays.fill(pkcs8, (byte) 0);
+    }
   }
 
   /**

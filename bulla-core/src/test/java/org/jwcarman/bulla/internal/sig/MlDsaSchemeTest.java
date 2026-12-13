@@ -246,4 +246,41 @@ class MlDsaSchemeTest {
       assertThat(verifier("ML-DSA-65").verify(MSG, stranger.sign(MSG))).isFalse();
     }
   }
+
+  @Nested
+  class Independent_known_answers {
+
+    /** Lines of {@code fixtures/ml-dsa-seed-kat.txt}: alg, seed, public key, signature (hex). */
+    static Stream<Arguments> answers() throws IOException {
+      try (var in = MlDsaSchemeTest.class.getResourceAsStream("/fixtures/ml-dsa-seed-kat.txt")) {
+        return new String(in.readAllBytes(), StandardCharsets.US_ASCII)
+                .lines()
+                .filter(line -> !line.startsWith("#"))
+                .map(line -> line.split(" "))
+                .map(fields -> Arguments.of(fields[0], fields[1], fields[2], fields[3]))
+                .toList()
+                .stream();
+      }
+    }
+
+    private static final byte[] MESSAGE = "bulla".getBytes(StandardCharsets.US_ASCII);
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("answers")
+    void a_seed_gives_the_public_key_another_implementation_derives(
+        String alg, String seedHex, String publicHex, String signatureHex) {
+      var scheme = scheme(alg);
+      var verifier = scheme.verifier(HexFormat.of().parseHex(publicHex));
+      var signer = scheme.signer(HexFormat.of().parseHex(seedHex));
+
+      assertThat(verifier.verify(MESSAGE, signer.sign(MESSAGE))).isTrue();
+      assertThat(verifier.verify(MESSAGE, HexFormat.of().parseHex(signatureHex))).isTrue();
+    }
+
+    @Test
+    void every_parameter_set_has_an_answer() throws IOException {
+      assertThat(answers().map(arguments -> arguments.get()[0]))
+          .containsExactly("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
+    }
+  }
 }

@@ -18,6 +18,7 @@ package org.jwcarman.bulla.internal.engine;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.Sneaky;
 import org.jwcarman.bulla.ToyCipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.format.ByteWriter;
@@ -45,7 +47,9 @@ class CipherSelfTestTest {
     IGNORES_FIRST_CIPHERTEXT_BYTE,
     IGNORES_LAST_TAG_BYTE,
     IGNORES_AAD,
-    IGNORES_LAST_NONCE_BYTE
+    IGNORES_LAST_NONCE_BYTE,
+    IGNORES_LEADING_NONCE_BYTES,
+    OPEN_THROWS_UNDECLARED_CHECKED
   }
 
   /** A toy AEAD (SHA-256 mask and tag) that can be broken in one chosen way. */
@@ -65,7 +69,7 @@ class CipherSelfTestTest {
 
     @Override
     public int nonceLength() {
-      return 12;
+      return fault == Fault.IGNORES_LEADING_NONCE_BYTES ? 24 : 12;
     }
 
     @Override
@@ -86,6 +90,9 @@ class CipherSelfTestTest {
     @Override
     public byte[] open(byte[] key, byte[] nonce, byte[] in, byte[] aad)
         throws AuthenticationException {
+      if (fault == Fault.OPEN_THROWS_UNDECLARED_CHECKED) {
+        Sneaky.raise(new GeneralSecurityException("hostile"));
+      }
       byte[] ct = Arrays.copyOf(in, in.length - TAG);
       byte[] tag = Arrays.copyOfRange(in, ct.length, in.length);
       byte[] expected = tag(key, nonce, aad, ct);
@@ -102,7 +109,7 @@ class CipherSelfTestTest {
     }
 
     private byte[] tag(byte[] key, byte[] nonce, byte[] aad, byte[] ct) {
-      byte[] n = fault == Fault.IGNORES_LAST_NONCE_BYTE ? Arrays.copyOf(nonce, 11) : nonce;
+      byte[] n = nonceUsed(nonce);
       byte[] a = fault == Fault.IGNORES_AAD ? new byte[0] : aad;
       byte[] c =
           fault == Fault.IGNORES_FIRST_CIPHERTEXT_BYTE && ct.length > 0
@@ -111,6 +118,16 @@ class CipherSelfTestTest {
       byte[] digest =
           sha256(new ByteWriter().raw(key).bytes16(n).bytes16(a).bytes16(c).toByteArray());
       return Arrays.copyOf(digest, TAG);
+    }
+
+    // A 24-byte nonce whose first 12 bytes are ignored models a cipher that, given core's padded
+    // nonce, authenticates only the zero tail.
+    private byte[] nonceUsed(byte[] nonce) {
+      return switch (fault) {
+        case IGNORES_LAST_NONCE_BYTE -> Arrays.copyOf(nonce, nonce.length - 1);
+        case IGNORES_LEADING_NONCE_BYTES -> Arrays.copyOfRange(nonce, 12, nonce.length);
+        default -> nonce;
+      };
     }
 
     private static byte[] mask(byte[] key, byte[] nonce, byte[] in) {

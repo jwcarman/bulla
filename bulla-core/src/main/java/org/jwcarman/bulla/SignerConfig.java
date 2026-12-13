@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla;
 
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
@@ -70,13 +71,13 @@ public record SignerConfig(
         && sid.equals(that.sid)
         && alg.equals(that.alg)
         && Arrays.equals(publicKey, that.publicKey)
-        && Arrays.equals(privateKey.orElse(null), that.privateKey.orElse(null));
+        && MessageDigest.isEqual(privateKey.orElse(null), that.privateKey.orElse(null));
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(
-        name, sid, alg, Arrays.hashCode(publicKey), privateKey.map(Arrays::hashCode).orElse(0));
+    // The private key is left out, so no hash is ever computed from secret bytes.
+    return Objects.hash(name, sid, alg, Arrays.hashCode(publicKey));
   }
 
   /** Never prints either key. */

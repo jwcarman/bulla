@@ -21,6 +21,7 @@ import static org.jwcarman.bulla.EngineFixtures.CTX;
 import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,6 +48,7 @@ class HostileSpiTest {
   /** How a hostile call misbehaves. */
   enum Misbehaviour {
     THROWS,
+    SNEAKY,
     WRONG_LENGTH,
     NULL
   }
@@ -97,9 +99,9 @@ class HostileSpiTest {
     private final AtomicInteger verifies = new AtomicInteger();
     private volatile Misbehaviour onSign;
     private volatile Misbehaviour onVerify;
+    private volatile Misbehaviour onSignerFactory;
+    private volatile Misbehaviour onVerifierFactory;
     private volatile boolean refuseVerify;
-    private volatile boolean nullSigner;
-    private volatile boolean throwingVerifier;
 
     @Override
     public String alg() {
@@ -113,26 +115,36 @@ class HostileSpiTest {
 
     @Override
     public Signer signer(byte[] encodedPrivateKey) {
-      if (nullSigner) {
-        return null;
-      }
       var signer = toy.signer(encodedPrivateKey);
-      return message -> misbehave(onSign, signer.sign(message));
+      return factory(onSignerFactory, message -> misbehave(onSign, signer.sign(message)));
     }
 
     @Override
     public Verifier verifier(byte[] encodedPublicKey) {
-      if (throwingVerifier) {
-        throw new IllegalStateException("hostile");
-      }
       var verifier = toy.verifier(encodedPublicKey);
-      return (message, signature) -> {
-        verifies.incrementAndGet();
-        if (onVerify == Misbehaviour.THROWS) {
-          throw new IllegalStateException("hostile");
-        }
-        return !refuseVerify && verifier.verify(message, signature);
-      };
+      return factory(
+          onVerifierFactory,
+          (message, signature) -> {
+            verifies.incrementAndGet();
+            throwIf(onVerify);
+            return !refuseVerify && verifier.verify(message, signature);
+          });
+    }
+  }
+
+  /** Misbehaves in place of returning a freshly made signer or verifier. */
+  private static <T> T factory(Misbehaviour misbehaviour, T made) {
+    throwIf(misbehaviour);
+    return misbehaviour == Misbehaviour.NULL ? null : made;
+  }
+
+  /** Throws for THROWS (unchecked) and SNEAKY (an undeclared checked exception). */
+  private static void throwIf(Misbehaviour misbehaviour) {
+    if (misbehaviour == Misbehaviour.THROWS) {
+      throw new IllegalStateException("hostile secret");
+    }
+    if (misbehaviour == Misbehaviour.SNEAKY) {
+      Sneaky.raise(new GeneralSecurityException("hostile secret"));
     }
   }
 
@@ -140,11 +152,10 @@ class HostileSpiTest {
     if (misbehaviour == null) {
       return result;
     }
-    return switch (misbehaviour) {
-      case THROWS -> throw new IllegalStateException("hostile");
-      case WRONG_LENGTH -> Arrays.copyOf(result, result.length + 1);
-      case NULL -> null;
-    };
+    throwIf(misbehaviour);
+    return misbehaviour == Misbehaviour.WRONG_LENGTH
+        ? Arrays.copyOf(result, result.length + 1)
+        : null;
   }
 
   private static SignerConfig signer() {
@@ -183,6 +194,16 @@ class HostileSpiTest {
     }
 
     @ParameterizedTest
+    @EnumSource(Misbehaviour.class)
+    void a_cipher_misbehaving_at_startup_fails_its_self_test(Misbehaviour misbehaviour) {
+      var cipher = new HostileCipher();
+      cipher.onOpen = misbehaviour;
+
+      assertRefused(
+          hostile(cipher, new HostileScheme()), "data cipher HOSTILE failed its startup self-test");
+    }
+
+    @ParameterizedTest
     @EnumSource(
         value = Misbehaviour.class,
         names = {"WRONG_LENGTH", "NULL"})
@@ -202,14 +223,30 @@ class HostileSpiTest {
   @Nested
   class Signature_schemes {
 
-    @Test
-    void a_throwing_verifier_fails_generically() {
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY"})
+    void a_throwing_verifier_fails_generically(Misbehaviour misbehaviour) {
       var scheme = new HostileScheme();
       var bulla = hostile(new HostileCipher(), scheme).build();
       byte[] envelope = bulla.seal(new byte[] {1}, CTX);
-      scheme.onVerify = Misbehaviour.THROWS;
+      scheme.onVerify = misbehaviour;
 
       assertOpenFails(bulla, envelope, CTX);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY"})
+    void a_probe_whose_verifier_throws_is_a_key_mismatch(Misbehaviour misbehaviour) {
+      var scheme = new HostileScheme();
+      scheme.onVerify = misbehaviour;
+
+      assertRefused(
+          hostile(new HostileCipher(), scheme),
+          "signer 'w': private-key does not match public-key");
     }
 
     @Test
@@ -259,20 +296,26 @@ class HostileSpiTest {
           "signer 'w': private-key does not match public-key");
     }
 
-    @Test
-    void a_null_signer_is_an_invalid_private_key() {
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY", "NULL"})
+    void a_misbehaving_signer_factory_is_an_invalid_private_key(Misbehaviour misbehaviour) {
       var scheme = new HostileScheme();
-      scheme.nullSigner = true;
+      scheme.onSignerFactory = misbehaviour;
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
           "signer 'w': private-key is not a valid HOSTILE-SIG key");
     }
 
-    @Test
-    void a_throwing_verifier_factory_is_an_invalid_public_key() {
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY", "NULL"})
+    void a_misbehaving_verifier_factory_is_an_invalid_public_key(Misbehaviour misbehaviour) {
       var scheme = new HostileScheme();
-      scheme.throwingVerifier = true;
+      scheme.onVerifierFactory = misbehaviour;
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
