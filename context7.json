@@ -12,8 +12,8 @@
     "docs/assets"
   ],
   "rules": [
-    "Bulla is not released yet: pages marked 'coming with v1' describe API that is still being built; check https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md for what a version contains.",
-    "In Spring Boot add bulla-spring-boot-starter, plus bulla-aws-kms or bulla-openbao only when using that key management service; configure keys under bulla.keys and inject Bulla.",
+    "Bulla is pre-1.0: the envelope byte format is frozen for headerVersion 1 / dataVersion 1, but the Java API may still change before 1.0; check https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md for what a version contains.",
+    "Import org.jwcarman.bulla:bulla-bom for versions. Without Spring, build one thread-safe Bulla with Bulla.builder().key(new KeyConfig(...)).build(). In Spring Boot add bulla-spring-boot-starter, plus bulla-aws-kms or bulla-openbao only when using that key management service; configure keys under bulla.keys and inject Bulla.",
     "Every key needs an explicit, permanent kid; never change a kid once data is sealed with it. AWS KMS kids are key ARNs, never aliases.",
     "Pass the same Context (e.g. Context.of(\"table\", \"patients\", \"id\", id)) to seal and open; use Context.none() only when envelopes may be interchangeable between records.",
     "Change keys with rewrap (data untouched); only a data-cipher change needs reencrypt. Retire keys through state: decrypt-only before forbidding them."

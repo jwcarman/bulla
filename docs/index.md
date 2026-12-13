@@ -21,11 +21,11 @@ hide:
 
 </div>
 
-!!! warning "Not released"
-    Bulla is in design and early development. There is no release yet, and nothing here is
-    ready to protect real data. The design is published as the
-    [format specification](format/spec.md); pages marked **coming with v1** describe API
-    that is still being built.
+!!! note "Pre-1.0"
+    The envelope byte format is frozen for `headerVersion` 1 / `dataVersion` 1: envelopes
+    written today will always open, and the published [test vectors](format/vectors.md) pin
+    it. The Java API may still change before 1.0, and the design has not yet had the outside
+    cryptographic review planned before 1.0. See the [format specification](format/spec.md).
 
 Bulla is a crypto-agility library for Java: algorithms, keys, KEMs and key management
 services change by configuration, and changing anything about keys never re-encrypts
@@ -76,15 +76,15 @@ That five-thousand-year-old object is this library's design:
 The word itself is Latin for a bubble or knob. It later named the metal seals attached to
 documents, which is how papal decrees came to be called *bulls*.
 
-## Planned modules
+## Modules
 
 | Module | What it is |
 |---|---|
 | `bulla-core` | The envelope format, data ciphers (AES-256-GCM, ChaCha20-Poly1305), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures, and SPIs for add-on key wrappers, data ciphers and signature schemes. No dependencies beyond the JDK. |
-| `bulla-aws-kms` | AWS KMS key wrapping. |
-| `bulla-openbao` | OpenBao Transit key wrapping. |
+| [`bulla-aws-kms`](backends/aws-kms.md) | AWS KMS key wrapping. |
+| [`bulla-openbao`](backends/openbao.md) | OpenBao Transit key wrapping. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
 | `bulla-bom` | Version alignment. |
 
-JPA support and further key management services (GCP, Azure) are planned as add-on
-modules.
+JPA support, further key management services (GCP, Azure) and a `bulla-bouncycastle`
+module for algorithms the JDK lacks are planned as add-on modules, after 0.1.0.

@@ -4,9 +4,22 @@ Bulla exists to protect sensitive data, so security reports are its highest prio
 
 ## Project status
 
-Bulla is in design and has no release. Until 1.0, the envelope format and its constructions
-have not had an independent cryptographic review; one is planned before 1.0. Do not use
-pre-release builds to protect real data.
+Bulla is pre-1.0. The envelope format is frozen for `headerVersion` 1 / `dataVersion` 1,
+but until 1.0 the format and its constructions have not had an independent cryptographic
+review; one is planned before 1.0. Weigh that before protecting data that matters.
+
+## Verifying a release
+
+Every release is published to Maven Central with GPG signatures (`.asc`) for each artifact.
+The GitHub release carries the same jars and signatures, and a SLSA build provenance
+(`bulla.intoto.jsonl`) that records which workflow built them from which commit. Check a
+downloaded jar with [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier):
+
+```bash
+slsa-verifier verify-artifact bulla-core-0.1.0.jar \
+  --provenance-path bulla.intoto.jsonl \
+  --source-uri github.com/jwcarman/bulla --source-tag 0.1.0
+```
 
 ## Supported Versions
 

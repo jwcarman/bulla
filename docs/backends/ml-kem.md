@@ -27,9 +27,38 @@ bulla:
 :   The raw FIPS 203 encapsulation key, base64 (not an X.509 SubjectPublicKeyInfo).
 
 `private-key`
-:   The decapsulation key. Omit it on services that only seal.
+:   The decapsulation key, base64, in the PKCS#8 encoding the JDK's `getEncoded()` returns
+    (the default seed-only form, or the expanded forms). Omit it on services that only seal.
 
 At startup Bulla checks each configured key pair with a test encapsulate and decapsulate.
+
+## Generating keys
+
+The JDK generates both the ML-KEM key pair and the ML-DSA signer that ML-KEM keys need
+(see below). Bulla takes the raw public keys, so strip the 22-byte X.509 prefix the JDK
+puts in front of them; an ML-DSA private key is the 32-byte seed at the end of the JDK's
+seed-only PKCS#8 encoding:
+
+```java
+var b64 = Base64.getEncoder();
+
+// ML-KEM key pair: the raw FIPS 203 public key, and the JDK's PKCS#8 private key
+KeyPair kem = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+byte[] kemSpki = kem.getPublic().getEncoded();
+String kemPublic = b64.encodeToString(Arrays.copyOfRange(kemSpki, 22, kemSpki.length));
+String kemPrivate = b64.encodeToString(kem.getPrivate().getEncoded());
+
+// ML-DSA signer: the raw FIPS 204 public key, and the 32-byte seed
+KeyPair dsa = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
+byte[] dsaSpki = dsa.getPublic().getEncoded();
+byte[] dsaPkcs8 = dsa.getPrivate().getEncoded();
+String dsaPublic = b64.encodeToString(Arrays.copyOfRange(dsaSpki, 22, dsaSpki.length));
+String dsaSeed =
+    b64.encodeToString(Arrays.copyOfRange(dsaPkcs8, dsaPkcs8.length - 32, dsaPkcs8.length));
+```
+
+Use `ML-KEM-1024` and `ML-DSA-44` or `ML-DSA-87` the same way. Put the private values in
+your secret store, never in the repository.
 
 ## Signatures are required by default
 

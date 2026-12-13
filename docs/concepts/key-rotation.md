@@ -69,7 +69,18 @@ a service with no `seal.signer` reencrypt refuses it rather than drop the signat
 configure a `seal.signer`, or the envelope can't be reencrypted. Open the result again to
 see what is left.
 
-**Coming with v1:** the exact shape of the stale report on the opened result.
+The report is `Opened.staleness()`: `stale()`, the `fix()` (`NONE`, `REWRAP`, `REENCRYPT`
+or `RESIGN`) and every `reasons()` (`CIPHER`, `SLOT_SET`, `DECRYPT_ONLY_KEY`, `SIGNER`).
+
+```java
+Opened opened = bulla.open(env, ctx);
+switch (opened.staleness().fix()) {
+  case NONE -> { }
+  case REWRAP -> store(bulla.rewrap(env, ctx));
+  case REENCRYPT -> store(bulla.reencrypt(env, ctx));
+  case RESIGN -> store(bulla.resign(env, ctx));
+}
+```
 
 ## When the data does get re-encrypted
 

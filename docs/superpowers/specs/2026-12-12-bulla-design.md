@@ -66,7 +66,8 @@ KMS audit logs. The library owns all of them so applications don't.
 - Hybrid KEMs (X-Wing): the id is reserved; not in v1 (§7.3).
 
 **Anti-goals** (failure even if it works)
-- Third parties registering data ciphers. The list is closed; every id means one thing forever.
+- A data cipher id that means two things, or an add-on cipher used without being allowed.
+  Built-in ids are fixed forever; add-ons plug in through the `DataCipher` SPI (§6.6).
 - Opening data under a forbidden or unconfigured key, scheme, cipher or signer.
 - Making key-layer changes (new slots, new key-layer versions) force re-encryption of data.
 - Changing the byte format without a version bump; ever losing the ability to read an
@@ -643,8 +644,8 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
 - JDK ML-DSA signing is randomized (hedged), so signed test vectors are verify-only unless
   a deterministic test hook is available.
 - On open, an `encSig` longer than the configured scheme's `maxSignatureLength + 16` is
-  refused at the allowlist step, before any backend call or decryption (§6.4 open order). Exceptions and wrong-length results from an add-on cipher or
-  scheme become the generic failure on open, and an `IllegalStateException` naming the
+  refused at the allowlist step, before any backend call or decryption (§6.4 open order).
+  Exceptions and wrong-length results from an add-on cipher or scheme become the generic failure on open, and an `IllegalStateException` naming the
   algorithm on seal. No add-on code runs before the header MAC verifies.
 - The context is signed, so a re-context must be re-signed by a trusted signer on the
   service doing it.
@@ -824,7 +825,8 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
     dependency-free). Additional KEMs are `KeyWrapper` plugins and need no core change:
     X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM, Classic McEliece. Additional signatures
     (SLH-DSA, FN-DSA) are `SignatureScheme` plugins and additional data ciphers
-    (AES-GCM-SIV, XChaCha20-Poly1305, AEGIS) are `DataCipher` plugins (§6.6).
+    (AES-GCM-SIV, XChaCha20-Poly1305, AEGIS) are `DataCipher` plugins (§6.6), through the
+    SPIs that ship in v1. A future module, out of scope for 0.1.0.
 - **Later, maybe:** a same-backend move (needs its own design),
   composite signatures, frame-covering signatures, KEK epochs,
   random access, blind indexes.

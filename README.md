@@ -28,10 +28,11 @@
 algorithms, keys, KEMs and key management services change by configuration, and changing
 anything about keys never re-encrypts your data.
 
-> [!WARNING]
-> Bulla is in development. There is no release yet, and nothing here is ready to
-> protect real data. The design is in
-> [docs/superpowers/specs/2026-12-12-bulla-design.md](docs/superpowers/specs/2026-12-12-bulla-design.md).
+> [!NOTE]
+> **Status: pre-1.0.** The envelope byte format is frozen for `headerVersion` 1 /
+> `dataVersion` 1: envelopes written by any 0.x release will always open, and the published
+> [test vectors](docs/format/vectors.md) pin it. The Java API may still change before 1.0, and
+> the design has not yet had the outside cryptographic review planned before 1.0.
 
 ## Why
 
@@ -76,18 +77,78 @@ That five-thousand-year-old object is this library's design:
 The word itself is Latin for a bubble or knob. It later named the metal seals attached to
 documents, which is how papal decrees came to be called *bulls*.
 
-## Quick start (Spring Boot)
+## Installation
 
-Add the starter (with the `bulla-bom` imported for the version):
+Import the `bulla-bom` so every Bulla module shares one version, then add the modules you
+use. Local keys, ML-KEM and ML-DSA are in `bulla-core`; add a backend module only for a key
+management service you use.
+
+Maven:
 
 ```xml
-<dependency>
-  <groupId>org.jwcarman.bulla</groupId>
-  <artifactId>bulla-spring-boot-starter</artifactId>
-</dependency>
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.jwcarman.bulla</groupId>
+      <artifactId>bulla-bom</artifactId>
+      <version>0.1.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+<dependencies>
+  <dependency>
+    <groupId>org.jwcarman.bulla</groupId>
+    <artifactId>bulla-core</artifactId>  <!-- or bulla-spring-boot-starter -->
+  </dependency>
+</dependencies>
 ```
 
-Configure one key, with its master key from the environment (`openssl rand -base64 32`):
+Gradle (Kotlin DSL):
+
+```kotlin
+dependencies {
+    implementation(platform("org.jwcarman.bulla:bulla-bom:0.1.0"))
+    implementation("org.jwcarman.bulla:bulla-core") // or bulla-spring-boot-starter
+}
+```
+
+## Quick start (plain Java)
+
+One local key, and a context per record that binds each envelope to the record it belongs
+to. `masterKey` is 32 random bytes in base64 (`openssl rand -base64 32`), from a secret
+store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`):
+
+```java
+Bulla bulla =
+    Bulla.builder()
+        .key(
+            new KeyConfig(
+                "main", // entry name: yours to choose and rename
+                "LOCAL-HKDF-SHA256",
+                "main-2026", // kid: stored in every envelope; never change it
+                KeyState.ACTIVE,
+                Optional.empty(), // signature policy: the default
+                List.of(), // equivalents: AWS KMS only
+                KeySettings.of(Map.of("secret", masterKey))))
+        .build();
+
+Context ctx = Context.of("table", "patients", "id", patientId);
+byte[] envelope = bulla.seal(record, ctx);
+byte[] opened = bulla.open(envelope, ctx).bytes();
+```
+
+The envelope opens only under the same context: copied into another patient's row, it
+refuses to open. Every failed check is one `EnvelopeOpenException` with one message.
+See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for ML-KEM keys,
+signers and policy.
+
+## Quick start (Spring Boot)
+
+Add `bulla-spring-boot-starter`, and configure one key with its master key from the
+environment:
 
 ```yaml
 bulla:
@@ -107,7 +168,7 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 
 See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.
 
-## Planned modules
+## Modules
 
 | Module | What it is |
 |---|---|
@@ -118,8 +179,20 @@ See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy 
 | `bulla-bom` | Version alignment. |
 
 JPA support, further key management services (GCP, Azure) and a `bulla-bouncycastle`
-module for algorithms the JDK lacks (X-Wing, HQC and other post-quantum KEMs; SLH-DSA
-signatures) are planned as add-on modules.
+module for algorithms the JDK lacks (X-Wing, HQC and other post-quantum KEMs; SLH-DSA and
+FN-DSA signatures; AES-GCM-SIV and AEGIS ciphers) are planned as add-on modules. None of
+them is part of 0.1.0.
+
+## The format
+
+- [Design and format specification](docs/superpowers/specs/2026-12-12-bulla-design.md):
+  §6, the byte format, is normative.
+- [Test vectors](docs/format/vectors.md): every vector under
+  `bulla-core/src/test/resources/vectors/` opens, or is refused, exactly as recorded.
+- [Independent Python decoder](tools/bulla-py/README.md): a second implementation written
+  from the specification alone, run against every vector in CI.
+- [Documentation site](https://jwcarman.github.io/bulla/), with the
+  [API docs](https://jwcarman.github.io/bulla/api/).
 
 ## Requirements
 

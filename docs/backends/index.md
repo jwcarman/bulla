@@ -55,17 +55,26 @@ Each KMS backend's page lists exactly how its errors map onto these.
 
 ## The `KeyWrapper` SPI
 
-!!! note "Coming with v1"
-    The SPI is being built. Its shape from the design:
+A key backend is one implementation of `org.jwcarman.bulla.spi.KeyWrapper`:
 
 ```java
 public interface KeyWrapper {
   String alg();                                          // exactly one alg id
   NewKwk newKwk(KeyRef key, BindHash bind);              // fresh 32-byte KWK + backend fields
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
+  default void validate(KeyRef key) {}                   // startup checks of a configured key
+  default void validateFields(Fields fields) {}          // shape checks before any backend call
 }
 ```
 
-Third parties can add key backends through this SPI (GCP KMS and Azure Key Vault are
-planned this way). Data ciphers are deliberately **not** pluggable: that list is closed, so
-every cipher id means one thing forever.
+Register it with `ServiceLoader` (a `META-INF/services/org.jwcarman.bulla.spi.KeyWrapper`
+entry), on the builder with `Bulla.builder().keyWrapper(wrapper)`, or with Spring Boot as a
+`KeyWrapper` bean. Third parties can add key backends this way (GCP KMS and Azure Key Vault
+are planned as add-on modules), and a future `bulla-bouncycastle` module would add KEMs
+the JDK lacks, such as X-Wing.
+
+Data ciphers and signature schemes plug in the same way, through the `DataCipher` and
+`SignatureScheme` SPIs in the same package. The built-in ids (`AES-256-GCM`,
+`ChaCha20-Poly1305`, `ML-DSA-44/65/87`) are fixed forever and can't be replaced, and an add-on
+cipher is never used until configuration allows its id: adding a jar never widens what a
+service accepts. See [`bulla.allow`](../configuration.md#bullaallow).

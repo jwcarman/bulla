@@ -1,11 +1,8 @@
 # Getting Started
 
-!!! note "Coming with v1"
-    Bulla is not released, so the artifacts below are not on Maven Central yet; until
-    0.1.0 ships, install them from a clone with `./mvnw install`.
-
 Bulla is meant to be drop-in: add the starter, configure a key, inject `Bulla`. Every
-cryptographic choice has a safe default, and nothing unsafe can be configured.
+cryptographic choice has a safe default, and nothing unsafe can be configured. Not using
+Spring? Skip to [Without Spring](#without-spring).
 
 ## Requirements
 
@@ -19,6 +16,20 @@ backend module only for a key management service you use; local keys and ML-KEM 
 `bulla-core`.
 
 ```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.jwcarman.bulla</groupId>
+      <artifactId>bulla-bom</artifactId>
+      <version>0.1.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+```
+
+```xml
 <dependency>
   <groupId>org.jwcarman.bulla</groupId>
   <artifactId>bulla-spring-boot-starter</artifactId>
@@ -28,6 +39,9 @@ backend module only for a key management service you use; local keys and ML-KEM 
   <artifactId>bulla-aws-kms</artifactId>
 </dependency>
 ```
+
+With Gradle, use `implementation(platform("org.jwcarman.bulla:bulla-bom:0.1.0"))` and the
+same artifact ids without versions.
 
 Backends switch on by being on the classpath: each backend module has its own
 auto-configuration that activates when the module and its SDK are present.
@@ -45,8 +59,9 @@ bulla:
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234
 ```
 
-Or, with no key management service at all, a local key (a 32-byte master key in base64,
-from a secret store or the environment):
+Or, with no key management service at all, a local key: a 32-byte master key in base64
+(`openssl rand -base64 32`), from a secret store or the environment, never from a file in
+your repository:
 
 ```yaml
 --8<-- "bulla-autoconfigure/src/test/resources/examples/drop-in.yml"
@@ -93,8 +108,96 @@ There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: thos
 by the format or by the cipher's id. Configuration names keys, signers, the seal cipher and
 which add-on ciphers to allow.
 
+## One key per service, one context per record
+
+A common shape for an application that stores encrypted records: one key whose secret comes
+from the environment, and a context that names each record by a stable id. The context is
+what stops a ciphertext copied into another row from opening there.
+
+```java
+byte[] seal(String recordId, byte[] value) {
+  return bulla.seal(value, Context.of("record", recordId));
+}
+
+byte[] open(String recordId, byte[] envelope) {
+  return bulla.open(envelope, Context.of("record", recordId)).bytes();
+}
+```
+
+Use a logical name and an id that never changes (a primary key, not a row number), and add a
+tenant entry if one deployment serves several tenants. See [Context](concepts/context.md).
+
+For post-quantum protection, make that one key an ML-KEM key instead. Its key pair comes
+from the environment too, and because anyone with the public key can seal, ML-KEM keys
+require a [writer signature](concepts/signatures.md) by default, so the service also needs
+a signer:
+
+```yaml
+bulla:
+  deployment: prod
+  seal:
+    signer: app
+  keys:
+    main:
+      alg: ML-KEM-768
+      kid: main-kem-2026
+      public-key: ${BULLA_KEM_PUBLIC}     # raw FIPS 203 encoding, base64
+      private-key: ${BULLA_KEM_PRIVATE}   # the JDK's PKCS#8 encoding, base64
+  signers:
+    app:
+      sid: app-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC}  # raw FIPS 204 public key, base64
+      private-key: ${BULLA_SIGNER_SEED}   # the 32-byte seed, base64
+```
+
+[Generating keys](backends/ml-kem.md#generating-keys) shows how to make all four values with
+the JDK.
+
 ## Without Spring
 
-Bulla's core has no dependencies beyond the JDK. Without Spring, backends are found with
-`ServiceLoader`, and keys and policy are set with a builder (`Bulla.builder()`).
-**Coming with v1:** the builder's full API is documented when it ships.
+Bulla's core has no dependencies beyond the JDK. Without Spring, add `bulla-core` (and any
+backend module), describe each key with a `KeyConfig`, and build a `Bulla` with
+`Bulla.builder()`. Backend modules on the classpath are found with `ServiceLoader`.
+
+```java
+Bulla bulla =
+    Bulla.builder()
+        .key(
+            new KeyConfig(
+                "main",                                  // entry name: yours to rename
+                "LOCAL-HKDF-SHA256",
+                "main-2026",                             // kid: permanent
+                KeyState.ACTIVE,
+                Optional.empty(),                        // signature policy: the default
+                List.of(),                               // equivalents: AWS KMS only
+                KeySettings.of(Map.of("secret", System.getenv("BULLA_LOCAL_KEY")))))
+        .build();
+
+Context ctx = Context.of("record", recordId);
+byte[] envelope = bulla.seal(value, ctx);
+byte[] opened = bulla.open(envelope, ctx).bytes();
+```
+
+Build a `Bulla` once and share it: it is thread-safe. `build()` validates everything and
+throws a `BullaConfigurationException` naming the setting at fault.
+
+Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
+
+| Property | Builder |
+|---|---|
+| `bulla.keys.<name>` | `.key(new KeyConfig(name, alg, kid, state, signatures, equivalents, KeySettings.of(settings)))` |
+| `bulla.signers.<name>` | `.signer(new SignerConfig(name, sid, alg, publicKey, Optional.of(privateKey)))` |
+| `bulla.deployment` | `.deployment("prod")` |
+| `bulla.seal.keys` | `.sealKeys("main", "dr")` |
+| `bulla.seal.signer` | `.sealSigner("app")` |
+| `bulla.seal.cipher` | `.sealCipher(Ciphers.CHACHA20_POLY1305)` |
+| `bulla.seal.frame-size` | `.frameSize(65536)` |
+| `bulla.allow.ciphers` | `.allowCipher(id)` |
+| `bulla.forbid.keys`, `algs`, `ciphers`, `signers` | `.forbidKid(kid)`, `.forbidAlg(alg)`, `.forbidCipher(id)`, `.forbidSid(sid)` |
+
+Backend settings (`secret`, `public-key`, `call-as`, `address`, …) go into the key's
+`KeySettings` under the same names as in YAML. Signer keys are raw bytes here, not base64.
+To pass a backend instance you configured yourself (say, an AWS KMS client with your own
+credentials), register it with `.keyWrapper(wrapper)`; see [AWS KMS](backends/aws-kms.md)
+and [OpenBao Transit](backends/openbao.md).

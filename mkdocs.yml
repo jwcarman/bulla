@@ -95,12 +95,12 @@ plugins:
       markdown_description: |
         Bulla is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs and
         key management services (AWS KMS, OpenBao Transit) change by configuration, and key changes
-        never re-encrypt data. Maven coordinates: `org.jwcarman.bulla`. Bulla is not released yet;
-        pages marked "coming with v1" describe API that is still being built.
+        never re-encrypt data. Maven coordinates: `org.jwcarman.bulla`. Bulla is pre-1.0: the byte
+        format is frozen for headerVersion 1 / dataVersion 1, and the Java API may still change.
       sections:
         Start here:
           - index.md: what Bulla is and where the name comes from
-          - getting-started.md: the Spring Boot starter and a first key
+          - getting-started.md: installation, a first key, one key per service with a context per record, and the plain-Java builder
           - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), beans, audit logging
         Concepts:
           - concepts/index.md: crypto-agility and the two-layer envelope

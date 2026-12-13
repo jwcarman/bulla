@@ -9,6 +9,42 @@ version they introduce.
 
 ## [Unreleased]
 
+### Added
+
+The first release. The envelope byte format is `headerVersion` 1 / `dataVersion` 1, frozen
+by the published test vectors.
+
+- **Core format and API** (`bulla-core`, no dependencies beyond the JDK): self-describing
+  envelopes with AES-256-GCM or ChaCha20-Poly1305 data, a fresh data key per value, key
+  commitment, context binding through one header MAC, up to 8 key slots per envelope, and
+  one generic `EnvelopeOpenException` for every failed check. `Bulla.builder()`, `KeyConfig`,
+  `SignerConfig`, allow and forbid lists, `decrypt-only` keys and stale reporting on open.
+- **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024, including writer-only
+  keys.
+- **Writer signatures:** ML-DSA-44/65/87, sign-then-encrypt, kept valid across rewraps, with
+  per-key signature policy (required by default for ML-KEM).
+- **Streaming:** framed `sealing()` and `opening()` with truncation detection, and
+  `openVerified()` for a fully verified buffered read.
+- **Detached and text forms:** header and body stored apart (`sealDetached`,
+  `sealingDetached`, `openDetached`, `openingDetached`, `rewrapHeader`), the `bulla1.` text
+  form, and `Envelope.header()` to inspect an envelope without keys.
+- **Maintenance operations:** `rewrap` (data untouched), re-context, `reencrypt`, `resign`,
+  `attest` and `migrate`.
+- **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
+  `ServiceLoader` or on the builder; add-on ciphers are used only once allowed.
+- **AWS KMS** (`bulla-aws-kms`): any number of keys, multi-Region equivalents, `call-as`
+  aliases, encryption-context binding.
+- **OpenBao Transit** (`bulla-openbao`): token, AppRole and Kubernetes auth, associated-data
+  binding.
+- **Spring Boot** (`bulla-autoconfigure`, `bulla-spring-boot-starter`): `bulla.*`
+  properties bound into one `Bulla` bean, backends on the classpath, failure analysis for
+  misspelled properties, audit logging. `bulla-bom` for version alignment.
+- **Test vectors** for every cipher, key scheme and form, signed and unsigned, with tamper
+  vectors, published as the format contract.
+- **An independent Python decoder** (`tools/bulla-py`) that opens every vector from the
+  specification alone.
+- **Fuzzing** of the parsers and open paths with Jazzer and ClusterFuzzLite.
+
 ### Changed
 
 - Specification clarified, no format change: a signed envelope whose signer is not

@@ -1,8 +1,8 @@
 # Security Model and Limits
 
 !!! warning "Not reviewed yet"
-    Bulla is not released, and the design has not yet had the outside cryptographic review
-    planned before 1.0. Don't use it to protect real data yet.
+    Bulla is pre-1.0, and the design has not yet had the outside cryptographic review
+    planned before 1.0. Weigh that before protecting data that matters.
 
 Doing envelope encryption by hand is a minefield. Each of these came up while designing
 Bulla, and the library owns all of them so applications don't: binding context so that it
@@ -103,6 +103,14 @@ memory.
   must open every test vector. Any disagreement is a spec bug.
 - **Fuzzing** of the parser and open paths (Jazzer) in CI.
 - **An outside cryptographic review** of the byte-level spec before 1.0.
+
+## Verifying a release
+
+Releases are built only from `main` by a GitHub Actions workflow whose actions are pinned
+by commit SHA. Each artifact on Maven Central is GPG-signed, and each GitHub release carries
+the jars, their `.asc` signatures and a SLSA build provenance (`bulla.intoto.jsonl`). See
+[SECURITY.md](https://github.com/jwcarman/bulla/blob/main/SECURITY.md#verifying-a-release)
+for the `slsa-verifier` command.
 
 ## Reporting a vulnerability
 

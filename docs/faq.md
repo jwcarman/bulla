@@ -7,8 +7,11 @@ Mesopotamian clay envelope; see [What's in a name?](index.md#whats-in-a-name)
 
 ## Can I use it yet?
 
-Not for real data. Bulla is in design and early development, with no release yet. Pages
-marked **coming with v1** describe API that is still being built.
+Bulla is pre-1.0. The envelope byte format is frozen for `headerVersion` 1 and
+`dataVersion` 1: envelopes written today will always open, and the published
+[test vectors](format/vectors.md) pin it. The Java API may still change before 1.0, and the
+design has not yet had the outside cryptographic review planned before 1.0, so weigh that
+before protecting data that matters.
 
 ## Does changing keys re-encrypt my data?
 
@@ -51,9 +54,11 @@ Anyone with the public key can seal an envelope that opens as genuine. A
 
 ## Can I add my own cipher?
 
-No. The data-cipher list is closed (`AES-256-GCM`, `ChaCha20-Poly1305`) so that every cipher
-id means one thing forever. Key backends, on the other hand, are pluggable through the
-`KeyWrapper` SPI.
+Yes, through the `DataCipher` SPI, but it is never used until you allow it: name its id in
+`bulla.allow.ciphers` (or as `bulla.seal.cipher`), and it must pass a self-test at startup.
+The built-ins, `AES-256-GCM` and `ChaCha20-Poly1305`, can't be replaced, and every cipher id
+means one thing forever. Key backends and signature schemes are pluggable too, through the
+`KeyWrapper` and `SignatureScheme` SPIs. See [Key Backends](backends/index.md#the-keywrapper-spi).
 
 ## Does Bulla cache unwrapped keys?
 
@@ -93,10 +98,10 @@ Planned as add-on modules after the core settles, along with a bulk rewrap job.
 
 ## Will Bulla support more algorithms, such as X-Wing or SLH-DSA?
 
-Yes, through a planned `bulla-bouncycastle` add-on module, so the core stays
-dependency-free. Extra KEMs such as X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM and
-Classic McEliece plug in as key wrappers; extra signatures such as SLH-DSA and FN-DSA come
-with it too. Envelopes record their algorithms, so adding one never changes existing data.
+Yes, through a planned `bulla-bouncycastle` add-on module (not part of 0.1.0), so the core
+stays dependency-free. Extra KEMs such as X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM and
+Classic McEliece plug in as key wrappers; extra signatures such as SLH-DSA and FN-DSA as
+signature schemes, and extra data ciphers such as AES-GCM-SIV and AEGIS as data ciphers. Envelopes record their algorithms, so adding one never changes existing data.
 
 ## Does it work with HashiCorp Vault?
 
