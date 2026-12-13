@@ -87,6 +87,13 @@ JDK; backends load through `ServiceLoader` and you configure a builder.
 
 Planned as add-on modules after the core settles, along with a bulk rewrap job.
 
+## Will Bulla support more algorithms, such as X-Wing or SLH-DSA?
+
+Yes, through a planned `bulla-bouncycastle` add-on module, so the core stays
+dependency-free. Extra KEMs such as X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM and
+Classic McEliece plug in as key wrappers; extra signatures such as SLH-DSA and FN-DSA come
+with it too. Envelopes record their algorithms, so adding one never changes existing data.
+
 ## Does it work with HashiCorp Vault?
 
 The OpenBao module uses the Transit API, which Vault shares, so it may work. OpenBao is the

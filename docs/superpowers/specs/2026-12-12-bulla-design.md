@@ -737,8 +737,14 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   - GCP KMS and Azure Key Vault backends (verify each one's binding semantics;
     those without binding support ignore `bindHash`).
   - Bulk rewrap/re-encrypt job (never attests; uses recovered values, not headers).
+  - `bulla-bouncycastle`: algorithms the JDK lacks, from BouncyCastle (core stays
+    dependency-free). Additional KEMs are `KeyWrapper` plugins and need no core change:
+    X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM, Classic McEliece. Additional signatures
+    (SLH-DSA, FN-DSA) first need a signer plugin point, since v1 signers are ML-DSA only.
+    Additional data ciphers (AES-GCM-SIV, AEGIS) would first need a cipher plugin point;
+    in v1 `Cipher` is an enum, and the header already names the cipher as a string.
 - **Later, maybe:** a same-backend move (needs its own design),
-  X-Wing, SLH-DSA and composite signatures, frame-covering signatures, KEK epochs,
+  composite signatures, frame-covering signatures, KEK epochs,
   random access, blind indexes, AES-GCM-SIV.
 
 ## 13. Constraints

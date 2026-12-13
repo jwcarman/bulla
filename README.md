@@ -83,8 +83,9 @@ documents, which is how papal decrees came to be called *bulls*.
 | `bulla-autoconfigure`, `bulla-spring-boot-starter` | Spring Boot support: backends switch on by being on the classpath. |
 | `bulla-bom` | Version alignment. |
 
-JPA support and further key management services (GCP, Azure) are planned as add-on
-modules.
+JPA support, further key management services (GCP, Azure) and a `bulla-bouncycastle`
+module for algorithms the JDK lacks (X-Wing, HQC and other post-quantum KEMs; SLH-DSA
+signatures) are planned as add-on modules.
 
 ## Requirements
 
