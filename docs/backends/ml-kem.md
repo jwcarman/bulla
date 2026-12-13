@@ -73,9 +73,11 @@ so it would cap every envelope sealed to it at category 1, beside 256-bit data c
 (AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256). `ML-KEM-768-SHA256` is category 3, the default choice.
 `ML-KEM-1024-SHA256` is category 5, which matches the 256-bit ciphers.
 
-CNSA 2.0 needs more than ML-KEM-1024: it also needs ML-DSA-87 signatures and a data cipher
-suite whose hash is SHA-384 or stronger. The built-in data ciphers use SHA-256, and SHA-384
-data suites are planned for 0.2.0; until then Bulla is not a CNSA 2.0 configuration.
+CNSA 2.0 needs more than ML-KEM-1024: it also needs ML-DSA-87 signatures, and SHA-384 or
+stronger in both layers, a slot suite and a data cipher suite. Every built-in suite uses
+SHA-256, its id says so, and SHA-384 suites are planned for 0.2.0; until then Bulla is not a
+CNSA 2.0 configuration. Each is a new id, not a new format version: moving existing data onto
+a SHA-384 slot is a rewrap, and onto a SHA-384 data suite a re-encrypt.
 
 ## Signatures are required by default
 
@@ -121,7 +123,8 @@ service, since it could neither seal nor open there. See
 Every wrap encapsulates against the public key, giving a shared secret and a KEM ciphertext.
 The KEM ciphertext is stored in the slot (1088 bytes for ML-KEM-768, 1568 for
 ML-KEM-1024), and the key-wrapping key is derived from the shared secret with HKDF-SHA256.
-The `alg` id names the whole suite: ML-KEM, that derivation and the key-layer wrap. An
+The `alg` id names the whole suite: ML-KEM, that derivation, and the SHA-256 the key-layer
+wrap and bind hash use. An
 ML-KEM-768 slot adds about 1.2 KB to the header.
 
 ## Moving existing data onto ML-KEM

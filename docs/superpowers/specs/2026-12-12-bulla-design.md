@@ -132,7 +132,7 @@ nothing about it.
 ```
 backend (KeyWrapper)                          core
 --------------------                          ----
-protects/derives KWK  ──KWK──▶  wrapKey ‖ wrapNonce = HKDF(KWK, label(key1/wrap) ‖ SHA-256(slotId))
+protects/derives KWK  ──KWK──▶  wrapKey ‖ wrapNonce = HKDF-Hk(KWK, label(key1/wrap) ‖ Hk(slotId))
   (one per slot)                ek      = AES-256-GCM(wrapKey, wrapNonce, DEK, slotAAD)
                                 hdrMac  = HMAC-H(HKDF-H(DEK, label(key1/header)),
                                                  whole header ‖ context)
@@ -187,11 +187,14 @@ Invariants (enforced by the API, tested):
 8. **Key-layer changes never touch the data layer.** The data layer has its own version
    (`dataVersion`); only it appears in `dataAAD` and the data derivations. Header layout
    and key-layer changes bump `headerVersion` and never require re-encryption.
-9. **Each layer's algorithm id names its whole suite.** A slot's `alg` names the key
-   layer's suite, its KDF and hash included (§7.3); the data cipher id `enc` names the data
-   layer's, whose cipher declares the hash H used for every derivation from the DEK, the
-   header MAC and the body hash (§6.4, §6.6). Only the framing and the labels are fixed per format version,
-   so a stronger suite (say SHA-384, for CNSA 2.0) is a new id, not a new format version.
+9. **Each layer's algorithm id names its whole suite, hash included.** A slot's `alg` names
+   the key layer's suite: its KDF, and the hash Hk its wrapper declares for the slot's wrap
+   derivation and `bindHash` (§6.4, §7). The data cipher id `enc` names the data layer's:
+   the hash H its cipher declares for every derivation from the DEK, the header MAC and the
+   body hash (§6.4, §6.6). Every id ends in its hash (`-SHA256`, `-SHA384`). What is fixed
+   per format version is listed in §6.7, and no hash is on that list, so a stronger suite
+   (say SHA-384, for CNSA 2.0) is a new slot id and a new cipher id, not a new format
+   version, and the key layer moves to it by rewrap alone (invariant 8).
 
 ## 6. Byte format (normative)
 
@@ -199,12 +202,15 @@ Everything in this section is permanent, frozen by published test vectors.
 
 **Primitives.** `u8`, `u16`, `u32` big-endian. `str8` / `str16` = `u8` / `u16` byte length +
 UTF-8 bytes. `bytes8` / `bytes16` / `bytes32` = `u8` / `u16` / `u32` length + bytes. Every variable-length
-value is length-prefixed everywhere (headers, AAD, HKDF info, signature input), with two
-exceptions: `headerBytesBeforeMac` in the `hdrMac` input (§6.4) and the data section's bytes
-in `slotId`, `dataAAD` and `sigInput` (§6.4, §9) go in unprefixed. Both are safe: each is a
-complete instance of a self-delimiting grammar (the §6.2 header up to `hdrMac`, and the data
+value is length-prefixed everywhere (headers, AAD, HKDF info, signature input), with three
+exceptions. `headerBytesBeforeMac` in the `hdrMac` input (§6.4) and the data section's bytes
+in `slotId`, `dataAAD` and `sigInput` (§6.4, §9) go in unprefixed: each is a complete
+instance of a self-delimiting grammar (the §6.2 header up to `hdrMac`, and the data
 section), which decoders parse with exact consumption, so its own length prefixes fix where
-it ends and no two different values can produce the same input bytes.
+it ends. A digest that ends an input goes in unprefixed: `Hk(slotId)` at the end of the wrap
+`info` and `bodyHash` at the end of `sigInput` (§6.4, §9). Each is last, everything before
+it is self-delimiting, and its length is |H| or |Hk|, fixed by an id earlier in the same
+input or by the slot. So no two different values can produce the same input bytes.
 
 **Strings.** UTF-8, encoded strictly: unpaired surrogates are refused (never replaced);
 no Unicode normalization is applied (callers who want it normalize first). Identifiers
@@ -332,10 +338,11 @@ entry    = str16(key) ‖ str16(value)
 ### 6.4 Derivations (no salt unless stated)
 
 H is the data cipher suite's hash, which the data cipher declares (§6.6): SHA-256 for both
-built-ins. `HKDF-H` and `HMAC-H` are HKDF (RFC 5869) and HMAC
-over H, and |H| is its output length. The key layer's `wrapKey` and `bindHash` are not
-data-layer values: every slot suite of `headerVersion` 1 uses HKDF-SHA256 and SHA-256 for
-them (§7.3).
+built-ins. Hk is the slot suite's hash, which the slot's key wrapper declares (§7.1):
+SHA-256 for every v1 slot algorithm. `HKDF-H` and `HMAC-H` are HKDF (RFC 5869) and HMAC
+over H, `HKDF-Hk` is HKDF over Hk, and |H|, |Hk| are output lengths. Each slot uses its own
+Hk, so the slots of one envelope may differ; the DEK, `ek` and every other slot field have
+the same length whatever Hk is.
 
 ```
 encKey    = HKDF-H(DEK, info = label(data1/enc)    ‖ str8(enc), L = keyLength(enc))
@@ -346,10 +353,10 @@ dataSection = u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖
 slotId    = label(key1/slot) ‖ u8 headerVersion ‖ dataSection ‖ str8(alg) ‖ str16(kid)
 fieldBytes = u8 fieldCount ‖ (str8(name) ‖ bytes16(value))*        (as stored)
 slotAAD   = slotId ‖ str8(keyVersion) ‖ fieldBytes
-wrapKey ‖ wrapNonce = HKDF-SHA256(KWK, no salt, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)
+wrapKey ‖ wrapNonce = HKDF-Hk(KWK, no salt, info = label(key1/wrap) ‖ Hk(slotId), L = 44)
                       (wrapKey = first 32 bytes, wrapNonce = last 12 bytes)
 ek        = AES-256-GCM(wrapKey, nonce = wrapNonce, plaintext = DEK, aad = slotAAD)
-bindHash  = SHA-256(label(key1/bind) ‖ slotId)          (sent to backends, §7.2)
+bindHash  = Hk(label(key1/bind) ‖ slotId)               (|Hk| bytes, sent to backends, §7.2)
 hdrKey    = HKDF-H(DEK, info = label(key1/header), L = |H|)
 hdrMac    = HMAC-H(hdrKey, label(key1/header) ‖ u8 headerVersion
                         ‖ headerBytesBeforeMac ‖ bytes16(ctxBytes))
@@ -362,9 +369,9 @@ including) the `bytes8(hdrMac)` field, its length byte excluded, exactly as stor
   `slotAAD` adds the backend's outputs (`keyVersion`, fields), so they are authenticated
   by the slot's own AEAD as well as by the header MAC.
 
-- The key-layer wrap is always AES-256-GCM with this derivation; it is part of
-  `headerVersion` 1. A different wrap construction is a new key-layer version. It does not
-  depend on the data cipher registry: forbidding the data cipher `AES-256-GCM-SHA256` changes
+- The key-layer wrap is always AES-256-GCM with this derivation over the slot's Hk; the
+  construction is part of `headerVersion` 1 (§6.7), its hash is not. A different wrap
+  construction is a new key-layer version. It does not depend on the data cipher registry: forbidding the data cipher `AES-256-GCM-SHA256` changes
   neither `ek` nor `encSig` (the signature box is AES-256-GCM too, §9).
 - `encKey` is as long as the data cipher's key (32 bytes for both built-ins). Its `info`
   contains `enc`, so keys for different cipher ids are independent. Changing `enc` changes
@@ -442,11 +449,12 @@ plaintext round-trip with the right lengths, and flipping a bit of the ciphertex
 tag, the AAD, the first nonce byte or the last nonce byte must each make `open` fail
 authentication. A failure, or any exception, refuses the configuration.
 
-**An id permanently fixes the algorithm, its parameter set and all of its lengths**; it is
-never reused. A data cipher also declares the data layer's hash H (§6.4), SHA-256 or
-SHA-384, which fixes the length of `commit` and `hdrMac` (32 or 48 bytes); the id names
-it by convention (`-SHA256`, `-SHA384`). The hash is never configured or negotiated apart
-from the cipher. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
+**An id permanently fixes the algorithm, its parameter set, its hash and all of its
+lengths**; it is never reused. A data cipher declares the data layer's hash H (§6.4),
+SHA-256 or SHA-384, which fixes the length of `commit` and `hdrMac` (32 or 48 bytes); a key
+wrapper declares its slot suite's hash Hk (§6.4, §7.1). Every cipher and slot id ends in the
+hash it declares (`-SHA256`, `-SHA384`); core never parses the id, and a build test checks
+the built-ins. A hash is never configured or negotiated apart from its id. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
 ciphers and signature schemes, and an id differing only by case from another is refused.
 An add-on may not use a built-in id. Reserved:
 
@@ -463,6 +471,30 @@ An add-on may not use a built-in id. Reserved:
 | key | `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256` | built-in (§7.3) |
 | key | `AWS-KMS-SHA256`, `OPENBAO-TRANSIT-SHA256` | backend modules (§7.3) |
 
+### 6.7 Fixed in format v1
+
+These are fixed by `headerVersion` 1 and `dataVersion` 1; changing any of them is a new
+format version. Everything else, every hash included, is named by an id (§6.6, §7.3).
+
+- **Containers and encodings:** magic, versions and forms, the text form (§6.1); the
+  primitives and the three unprefixed inputs (§6 Primitives); the header grammar and field
+  order (§6.2); the context encoding (§6.3); `fieldBytes`, `slotAAD`, `slotId`, `dataAAD`
+  and the `hdrMac` input (§6.4); `sigInput` and `sigPlain` (§9).
+- **Labels:** every `label(…)` string (§6.4, §9).
+- **Data framing:** STREAM frames, the frame nonce `noncePrefix(7) ‖ u32 i ‖ u8 last ‖ 0^(n−12)`,
+  the final-frame rules and the 2³² frame limit (§6.5).
+- **Key sizes:** the DEK is 32 random bytes; the KWK is 32 bytes (§7.1).
+- **Slot wrap:** AES-256-GCM with `wrapKey` (32 bytes) and `wrapNonce` (12 bytes) from 44
+  bytes of `HKDF-Hk`, so `ek` is 48 bytes (§6.4).
+- **Signature box:** AES-256-GCM with `sigKey` (32 bytes) and `sigNonce` (12 bytes) from 44
+  bytes of `HKDF-H`; `sigSalt` is 32 random bytes; zero padding to `maxSignatureLength`
+  (§9).
+- **Limits:** every length and count bound of §6.2 and §6.3 (header, slots, fields, `kid`,
+  `encSigLength`, context entries), and the id grammar (§6.6).
+
+Outside the format, and so on no list: the SHA-256 key fingerprints in the configuration
+summary (§8) and the SHA-256 digests in audit records. Neither is ever in an envelope.
+
 ## 7. Key layer: the `KeyWrapper` SPI
 
 ### 7.1 Shape
@@ -470,6 +502,7 @@ An add-on may not use a built-in id. Reserved:
 ```java
 public interface KeyWrapper {
   String alg();                                          // exactly one alg id
+  SuiteHash hash();                                      // Hk: SHA_256 or SHA_384, required
   NewKwk newKwk(KeyRef key, BindHash bind);              // fresh 32-byte KWK + backend fields
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
   default void validate(KeyRef key) {}                   // startup check of settings
@@ -529,8 +562,8 @@ record RecoveredKwk(Kwk kwk, Optional<String> keyVersion) {}
 
 ### 7.2 Binding hash
 
-Backends receive `bindHash` (§6.4), unique per envelope because it covers `commit` and the
-`noncePrefix`. Backends that can bind data (AWS encryption context) do:
+Backends receive `bindHash` (§6.4), |Hk| bytes (32 for every v1 slot algorithm), unique per
+envelope because it covers `commit` and the `noncePrefix`. Backends that can bind data (AWS encryption context) do:
 `EncryptionContext = {"bulla:bind": lowercase-hex(bindHash)}`. Backends that can't ignore it.
 
 - Defence in depth: the KMS also refuses a slot moved to another envelope.
@@ -548,7 +581,12 @@ Backends receive `bindHash` (§6.4), unique per envelope because it covers `comm
 | `bulla-aws-kms` | `AWS-KMS-SHA256` | `blob`: 1..6144 B (opaque; bound by `slotAAD` and by KMS) | `GenerateDataKey(KeyId = configured ARN, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` always passing the configured `KeyId`. Symmetric keys only. |
 | `bulla-openbao` | `OPENBAO-TRANSIT-SHA256` | `ciphertext`: 1..6144 B, the Transit ciphertext string as UTF-8 (`vault:v<N>:…`) | `POST {address}/v1/{mount}/datakey/plaintext/{key}` with `bits = 256` → `plaintext` (base64, 32 bytes) and `ciphertext`; recover with `POST {address}/v1/{mount}/decrypt/{key}`. `keyVersion` = the `<N>` in the ciphertext prefix. Binding: `bindHash` is sent as Transit associated data only if the target version supports it on data keys (§16); otherwise ignored (core binds every slot regardless). Key types `aes256-gcm96` or `chacha20-poly1305`, not derived/convergent. |
 
-Reserved, not in v1: `X-Wing` (JDK 25 lacks arbitrary-length SHAKE256; the spec is an
+Every v1 slot algorithm declares SHA-256 as Hk, as its `-SHA256` says. For `LOCAL-HKDF-SHA256`
+and `ML-KEM-*-SHA256` the same id also names the suite's own KWK derivation above
+(HKDF-SHA256, and SHA-256 of `ekRaw`); a SHA-384 suite of either is a new id.
+
+Reserved, not in v1: X-Wing, whose id names its draft revision and ends in its slot hash (for
+example `X-WING-DRAFT-11-SHA256`; JDK 25 lacks arbitrary-length SHAKE256; the spec is an
 individual IETF draft). Later modules: `GCP-KMS-SHA256`, `AZURE-KV-SHA256`.
 
 **OpenBao** is the open-source fork of HashiCorp Vault. Its Transit API is shared with

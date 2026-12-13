@@ -28,9 +28,10 @@ break, and the extension contract ships reviewed with the library.
 
 **Non-goals**
 
-- Pluggable primitives inside the format itself. HKDF-SHA256, HMAC-SHA256 (header MAC),
-  SHA-256, and the AES-256-GCM used for slot wrapping (`ek`) and the signature box
-  (`encSig`) are fixed per `headerVersion`/`dataVersion`, implemented by a private,
+- Pluggable primitives inside the format itself. The AES-256-GCM used for slot wrapping
+  (`ek`) and the signature box (`encSig`) is fixed per `headerVersion`/`dataVersion` (the
+  hashes were later moved into the suites: each cipher and slot id declares its own; main
+  spec §6.7), implemented by a private,
   non-pluggable primitive in `internal.crypto`. Cipher configuration (`dataCipher`,
   `forbidCipher`, `allow.ciphers`) affects **the data layer only**.
 - Overriding a built-in algorithm (FIPS modules, ACCP, HSMs) in 0.1.0. Built-ins already

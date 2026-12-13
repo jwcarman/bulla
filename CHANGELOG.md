@@ -24,13 +24,17 @@ releases until 1.0. The design and the code have not been independently audited.
   `KeyConfig.local`, `KeyConfig.mlKem` and `KeyConfig.mlKemWriterOnly` build the common keys
   in one line (`withState`, `withSignatures` adjust them), and `KeyAlgs` holds the key
   algorithm ids beside `Ciphers` and `SignatureSchemes`.
-- **Suites named by id:** each layer's algorithm id names its whole suite. A data cipher
-  declares the data layer's hash (`DataCipher.hash()`, a `DataHash`), used for every
-  derivation from the data key, the header MAC and the signature's body hash; it sets the
-  length of the header's `commit` and `hdrMac` (32 bytes for SHA-256, 48 for SHA-384), and an
-  envelope whose fields are any other length does not open. The ids say so by convention:
-  `AES-256-GCM-SHA256` and `ChaCha20-Poly1305-SHA256`. SHA-384 suites, which CNSA 2.0 needs, are planned for 0.2.0
-  and need no new format version.
+- **Suites named by id, hash included, in both layers:** a data cipher declares the data
+  layer's hash (`DataCipher.hash()`, a `SuiteHash`), used for every derivation from the data
+  key, the header MAC and the signature's body hash; it sets the length of the header's
+  `commit` and `hdrMac` (32 bytes for SHA-256, 48 for SHA-384), and an envelope whose fields
+  are any other length does not open. A key wrapper declares its slot suite's hash
+  (`KeyWrapper.hash()`), used for the slot's wrap derivation and the bind hash sent to the
+  key service. Every id ends in the hash it declares: `AES-256-GCM-SHA256`,
+  `ChaCha20-Poly1305-SHA256`, `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`,
+  `AWS-KMS-SHA256` and `OPENBAO-TRANSIT-SHA256`. A CNSA 2.0 suite, planned for 0.2.0, is a
+  new slot id and a new cipher id, never a new format version; the key layer moves to it by
+  rewrap alone. The spec lists what format v1 fixes (§6.7).
 - **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024 (`ML-KEM-768-SHA256`,
   `ML-KEM-1024-SHA256`, named for the HKDF-SHA256 that derives the key-wrapping key),
   including writer-only keys.
