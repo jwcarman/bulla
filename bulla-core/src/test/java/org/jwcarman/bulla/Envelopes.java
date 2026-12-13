@@ -1,0 +1,156 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.function.UnaryOperator;
+import org.jwcarman.bulla.internal.crypto.DataKeys;
+import org.jwcarman.bulla.internal.header.Containers;
+import org.jwcarman.bulla.internal.header.DataSection;
+import org.jwcarman.bulla.internal.header.Field;
+import org.jwcarman.bulla.internal.header.Header;
+import org.jwcarman.bulla.internal.header.HeaderCodec;
+import org.jwcarman.bulla.internal.header.SignatureSection;
+import org.jwcarman.bulla.internal.header.Slot;
+import org.jwcarman.bulla.internal.keylayer.HeaderMac;
+import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
+import org.jwcarman.bulla.spi.Fields;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.Kwk;
+import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
+
+/**
+ * Envelope surgery for tests. The {@code with*} methods edit the header and keep the stored MAC, as
+ * an attacker without the DEK would. The {@code forge*} methods act as a reader who knows a LOCAL
+ * key's secret: they recover the DEK, edit the header, rewrap and recompute the MAC.
+ */
+final class Envelopes {
+
+  private static final int HEADER_VERSION = 1;
+  private static final int MAC_LENGTH = 32;
+
+  private Envelopes() {}
+
+  static Header header(byte[] envelope) {
+    return Containers.parse(envelope).header();
+  }
+
+  static byte[] body(byte[] envelope) {
+    return Arrays.copyOfRange(envelope, Containers.parse(envelope).bodyOffset(), envelope.length);
+  }
+
+  /** Returns a copy with one bit flipped at {@code index}. */
+  static byte[] flip(byte[] bytes, int index) {
+    byte[] copy = bytes.clone();
+    copy[index] ^= 1;
+    return copy;
+  }
+
+  /** Replaces the header, keeping the body; the header keeps whatever MAC it carries. */
+  static byte[] withHeader(byte[] envelope, Header header) {
+    return Containers.attached(HeaderCodec.encode(header), body(envelope));
+  }
+
+  static byte[] withSlots(byte[] envelope, UnaryOperator<List<Slot>> edit) {
+    Header h = header(envelope);
+    return withHeader(
+        envelope,
+        new Header(h.headerVersion(), h.data(), edit.apply(h.slots()), h.signature(), h.hdrMac()));
+  }
+
+  static byte[] withSignature(byte[] envelope, SignatureSection signature) {
+    Header h = header(envelope);
+    return withHeader(
+        envelope, new Header(h.headerVersion(), h.data(), h.slots(), signature, h.hdrMac()));
+  }
+
+  /** Replaces slot {@code index} with {@code replacement}. */
+  static List<Slot> replace(List<Slot> slots, int index, Slot replacement) {
+    var copy = new ArrayList<>(slots);
+    copy.set(index, replacement);
+    return copy;
+  }
+
+  static Slot withEk(Slot slot, byte[] ek) {
+    return new Slot(slot.alg(), slot.kid(), slot.keyVersion(), slot.fields(), ek);
+  }
+
+  static Slot withFields(Slot slot, List<Field> fields) {
+    return new Slot(slot.alg(), slot.kid(), slot.keyVersion(), fields, slot.ek());
+  }
+
+  /** Recovers the DEK through the first slot, which must be for {@code localKey}. */
+  static byte[] dek(byte[] envelope, KeyConfig localKey) {
+    Header h = header(envelope);
+    Slot slot = h.slots().getFirst();
+    byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, h.data(), slot.alg(), slot.kid());
+    var recovered =
+        new LocalHkdfKeyWrapper()
+            .recoverKwk(ref(localKey), fields(slot), SlotCrypto.bindHash(slotId));
+    try (Kwk kwk = recovered.kwk()) {
+      byte[] aad = SlotCrypto.slotAad(slotId, slot.keyVersion(), slot.fieldBytes());
+      return SlotCrypto.unwrap(kwk, slotId, aad, slot.ek());
+    }
+  }
+
+  /**
+   * Re-seals a single-slot LOCAL envelope's header under the same DEK with a new data section and
+   * signature section: a fresh slot for {@code localKey}, then a valid MAC for {@code ctx}. The
+   * body is kept as it is.
+   */
+  static byte[] forge(
+      byte[] envelope,
+      Context ctx,
+      KeyConfig localKey,
+      DataSection data,
+      SignatureSection signature) {
+    byte[] dek = dek(envelope, localKey);
+    byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, localKey.alg(), localKey.kid());
+    var fresh = new LocalHkdfKeyWrapper().newKwk(ref(localKey), SlotCrypto.bindHash(slotId));
+    List<Field> fieldList =
+        fresh.fields().names().stream()
+            .map(name -> new Field(name, fresh.fields().require(name)))
+            .toList();
+    Slot draft =
+        new Slot(localKey.alg(), localKey.kid(), fresh.keyVersion(), fieldList, new byte[48]);
+    byte[] aad = SlotCrypto.slotAad(slotId, fresh.keyVersion(), draft.fieldBytes());
+    Slot slot;
+    try (Kwk kwk = fresh.kwk()) {
+      slot = withEk(draft, SlotCrypto.wrap(kwk, slotId, aad, dek));
+    }
+    Header unsigned =
+        new Header(HEADER_VERSION, data, List.of(slot), signature, new byte[MAC_LENGTH]);
+    try (DataKeys keys = DataKeys.derive(dek, data.cipher())) {
+      byte[] mac =
+          HeaderMac.compute(
+              keys.hdrKey(), HEADER_VERSION, unsigned.bytesBeforeMac(), ctx.encoded());
+      return withHeader(envelope, new Header(HEADER_VERSION, data, List.of(slot), signature, mac));
+    }
+  }
+
+  private static KeyRef ref(KeyConfig key) {
+    return new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
+  }
+
+  private static Fields fields(Slot slot) {
+    var map = new LinkedHashMap<String, byte[]>();
+    slot.fields().forEach(field -> map.put(field.name(), field.value()));
+    return Fields.of(map);
+  }
+}

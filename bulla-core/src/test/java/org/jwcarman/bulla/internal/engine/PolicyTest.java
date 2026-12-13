@@ -265,4 +265,30 @@ class PolicyTest {
       assertThat(policy(List.of(key), NOTHING).signaturesFor(key)).isEqualTo(explicit);
     }
   }
+
+  @Nested
+  class Forbidden_slots {
+
+    private final Policy policy =
+        policy(
+            List.of(local("a"), aws("prod", "arn:east", List.of("arn:west"))),
+            new Forbidden(Set.of("x-kid", "arn:east"), Set.of("ML-KEM-768"), Set.of(), Set.of()));
+
+    @ParameterizedTest
+    @CsvSource({
+      "ML-KEM-768,any-kid",
+      "LOCAL-HKDF-SHA256,x-kid",
+      "AWS-KMS,arn:west",
+      "AWS-KMS,arn:east"
+    })
+    void a_slot_naming_a_forbidden_alg_kid_or_key_is_forbidden(String alg, String kid) {
+      assertThat(policy.slotForbidden(alg, kid)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LOCAL-HKDF-SHA256,a-kid", "LOCAL-HKDF-SHA256,unknown-kid", "AWS-KMS,arn:north"})
+    void any_other_slot_is_not_forbidden(String alg, String kid) {
+      assertThat(policy.slotForbidden(alg, kid)).isFalse();
+    }
+  }
 }

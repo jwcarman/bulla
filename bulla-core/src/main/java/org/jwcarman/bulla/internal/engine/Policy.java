@@ -75,6 +75,24 @@ public final class Policy {
         .findFirst();
   }
 
+  /**
+   * Returns whether a slot names a forbidden key: its algorithm or {@code kid} is forbidden, or it
+   * selects a configured key (for example through an AWS equivalent) whose own {@code kid} is.
+   *
+   * @param alg the slot's algorithm id
+   * @param kid the slot's key id
+   * @return true if the slot is for a forbidden key
+   */
+  public boolean slotForbidden(String alg, String kid) {
+    return forbidden.algs().contains(alg)
+        || forbidden.kids().contains(kid)
+        || keys.stream()
+            .anyMatch(key ->
+                key.alg().equals(alg)
+                    && selectedBy(key, kid)
+                    && forbidden.kids().contains(key.kid()));
+  }
+
   /** Returns whether a signer is refused: by its signer id or by its algorithm. */
   private boolean signerForbidden(SignerConfig signer) {
     return forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg());
