@@ -118,15 +118,6 @@ public final class Context {
     return encoded.clone();
   }
 
-  /**
-   * Whether this is the explicitly empty context.
-   *
-   * @return true for {@link #none()}
-   */
-  public boolean isNone() {
-    return keys.isEmpty();
-  }
-
   @Override
   public boolean equals(Object other) {
     return other instanceof Context that && Arrays.equals(encoded, that.encoded);

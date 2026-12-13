@@ -55,13 +55,11 @@ class ContextTest {
     @Test
     void none_encodes_as_01_00_00() {
       assertThat(Context.none().encoded()).containsExactly(1, 0, 0);
-      assertThat(Context.none().isNone()).isTrue();
     }
 
     @Test
     void single_entry_encoding() {
       assertThat(Context.of("a", "b").encoded()).containsExactly(1, 0, 1, 0, 1, 0x61, 0, 1, 0x62);
-      assertThat(Context.of("a", "b").isNone()).isFalse();
     }
 
     @Test
