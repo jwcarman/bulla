@@ -266,6 +266,15 @@ class MlKemKeyWrapperTest {
 
     @ParameterizedTest
     @EnumSource(Variant.class)
+    void only_a_key_with_a_private_key_can_open(Variant variant) {
+      var wrapper = variant.wrapper();
+
+      assertThat(wrapper.canOpen(variant.writerOnlyKey())).isFalse();
+      assertThat(wrapper.canOpen(variant.fullKey())).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
     void a_writer_only_key_validates(Variant variant) {
       var wrapper = variant.wrapper();
       var key = variant.writerOnlyKey();

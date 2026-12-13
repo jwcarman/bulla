@@ -421,6 +421,13 @@ class SpiValueTypesTest {
         };
 
     @Test
+    void by_default_every_key_can_open() {
+      var ref = new KeyRef("n", "TEST", "k", KeySettings.of(Map.of()));
+
+      assertThat(wrapper.canOpen(ref)).isTrue();
+    }
+
+    @Test
     void default_validate_accepts_everything() {
       var ref = new KeyRef("n", "TEST", "k", KeySettings.of(Map.of()));
       assertThat(wrapper.alg()).isEqualTo("TEST");

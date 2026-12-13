@@ -108,6 +108,19 @@ public interface KeyWrapper {
   }
 
   /**
+   * Whether a configured key can recover KWKs here, and so open envelopes. A key that cannot is
+   * writer-only, such as an ML-KEM key configured with its public key alone: it can seal but every
+   * {@link #recoverKwk} throws {@link KeyUnusableException}. An open-only configuration refuses
+   * such a key at startup, since it can neither seal nor open there. The default is {@code true}.
+   *
+   * @param key the configured key, already accepted by {@link #validate}
+   * @return false if the key is writer-only
+   */
+  default boolean canOpen(KeyRef key) {
+    return true;
+  }
+
+  /**
    * Startup check of a configured key. The default accepts everything.
    *
    * @param key the configured key

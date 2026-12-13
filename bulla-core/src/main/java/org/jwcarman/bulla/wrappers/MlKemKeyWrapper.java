@@ -185,6 +185,16 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     }
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Only with a {@code private-key}: a key with the public key alone is writer-only.
+   */
+  @Override
+  public final boolean canOpen(KeyRef key) {
+    return key.settings().optional(PRIVATE_KEY).isPresent();
+  }
+
   @Override
   public final void validate(KeyRef key) {
     for (var name : key.settings().names()) {

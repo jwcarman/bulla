@@ -46,6 +46,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param deployment The deployment name (such as prod) bound into every writer signature, so a
  *     signed envelope cannot move between deployments. Required when signers are configured.
+ * @param openOnly Whether this service only opens envelopes and never seals one, such as a reader
+ *     holding an ML-KEM private key and only its writers' public keys. No seal setting may then be
+ *     set, no key needs to be active, signers need only public keys and every key must be able to
+ *     open. Defaults to false.
  * @param seal What new envelopes use: the data cipher, the sealing keys and the signer.
  * @param keys The complete allowlist of keys, by entry name. A slot naming any other key is never
  *     used. Entry names can be renamed freely; kid values never change.
@@ -56,6 +60,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "bulla", ignoreUnknownFields = false)
 public record BullaProperties(
     String deployment,
+    boolean openOnly,
     @DefaultValue Seal seal,
     @DefaultValue Map<String, Key> keys,
     @DefaultValue Map<String, Signer> signers,
@@ -79,6 +84,9 @@ public record BullaProperties(
    */
   void applyTo(BullaBuilder builder) {
     Optional.ofNullable(deployment).ifPresent(builder::deployment);
+    if (openOnly) {
+      builder.openOnly();
+    }
     seal.applyTo(builder);
     keys.forEach((name, key) -> builder.key(key.toConfig(name)));
     signers.forEach((name, signer) -> builder.signer(signer.toConfig(name)));
@@ -116,7 +124,8 @@ public record BullaProperties(
    *     or an add-on cipher's id, which naming here also allows.
    * @param keys The entry names of the keys every new envelope gets a slot for, at most 8, all
    *     active; the first is the primary. Defaults to the only active key when there is exactly
-   *     one.
+   *     one. An empty list is the same as leaving it unset; use open-only for a service that never
+   *     seals.
    * @param signer The entry name of the signer that signs new envelopes. Required when a sealing
    *     key requires signatures.
    * @param frameSize The frame size of new envelopes in bytes, from 4096 to 4194304. Defaults to

@@ -17,6 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -31,10 +32,13 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  */
 public final class Policy {
 
+  /** The refusal of an open-only instance to do anything that needs seal configuration. */
+  public static final String OPEN_ONLY = "this Bulla instance is open-only";
+
   private final String deployment;
   private final List<KeyConfig> keys;
   private final List<TrustedSigner> signers;
-  private final Seal seal;
+  private final Seal seal; // null when open-only
   private final Forbidden forbidden;
   private final Map<String, CheckedCipher> ciphers;
   private final Function<String, Optional<KeyWrapper>> wrappers;
@@ -59,6 +63,25 @@ public final class Policy {
       Forbidden forbidden,
       List<CheckedCipher> ciphers,
       Function<String, Optional<KeyWrapper>> wrappers) {
+    this(
+        deployment,
+        keys,
+        signers,
+        forbidden,
+        ciphers,
+        wrappers,
+        Objects.requireNonNull(seal, "seal"));
+  }
+
+  /** Every constructor ends here; {@code seal} is null for an open-only policy. */
+  private Policy(
+      String deployment,
+      List<KeyConfig> keys,
+      List<TrustedSigner> signers,
+      Forbidden forbidden,
+      List<CheckedCipher> ciphers,
+      Function<String, Optional<KeyWrapper>> wrappers,
+      Seal seal) {
     this.deployment = deployment;
     this.keys = List.copyOf(keys);
     this.signers = List.copyOf(signers);
@@ -69,6 +92,55 @@ public final class Policy {
             .filter(cipher -> !forbidden.ciphers().contains(cipher.id()))
             .collect(Collectors.toUnmodifiableMap(CheckedCipher::id, Function.identity()));
     this.wrappers = wrappers;
+  }
+
+  /**
+   * Creates the policy of an open-only instance: it opens envelopes and never seals one, so it has
+   * no seal configuration. Every seal accessor, and {@link #requireSealing()}, refuses with {@link
+   * IllegalStateException}.
+   *
+   * @param deployment the deployment name, empty when none is configured
+   * @param keys the key allowlist
+   * @param signers the trusted signers
+   * @param forbidden the forbid lists
+   * @param ciphers the enabled data ciphers; a forbidden one is never used
+   * @param wrappers the key wrapper for an algorithm id
+   * @return the policy
+   */
+  public static Policy openOnly(
+      String deployment,
+      List<KeyConfig> keys,
+      List<TrustedSigner> signers,
+      Forbidden forbidden,
+      List<CheckedCipher> ciphers,
+      Function<String, Optional<KeyWrapper>> wrappers) {
+    return new Policy(deployment, keys, signers, forbidden, ciphers, wrappers, null);
+  }
+
+  /**
+   * Returns whether this is an open-only policy, with no seal configuration.
+   *
+   * @return true if nothing may be sealed under it
+   */
+  public boolean openOnly() {
+    return seal == null;
+  }
+
+  /**
+   * Refuses, before anything else happens, an operation that produces an envelope under an
+   * open-only policy.
+   *
+   * @throws IllegalStateException if this policy is open-only
+   */
+  public void requireSealing() {
+    seal();
+  }
+
+  private Seal seal() {
+    if (seal == null) {
+      throw new IllegalStateException(OPEN_ONLY);
+    }
+    return seal;
   }
 
   /**
@@ -135,36 +207,40 @@ public final class Policy {
    * Returns the keys every new envelope gets a slot for.
    *
    * @return the keys in slot order
+   * @throws IllegalStateException if this policy is open-only
    */
   public List<KeyConfig> sealKeys() {
-    return seal.keys();
+    return seal().keys();
   }
 
   /**
    * Returns the cipher for new envelopes.
    *
    * @return the cipher
+   * @throws IllegalStateException if this policy is open-only
    */
   public CheckedCipher sealCipher() {
-    return seal.cipher();
+    return seal().cipher();
   }
 
   /**
    * Returns the frame size for new envelopes.
    *
    * @return the size in bytes
+   * @throws IllegalStateException if this policy is open-only
    */
   public int frameSize() {
-    return seal.frameSize();
+    return seal().frameSize();
   }
 
   /**
    * Returns the signer for new envelopes.
    *
    * @return the signer, or empty when new envelopes are unsigned
+   * @throws IllegalStateException if this policy is open-only
    */
   public Optional<TrustedSigner> sealSigner() {
-    return seal.signer();
+    return seal().signer();
   }
 
   /**

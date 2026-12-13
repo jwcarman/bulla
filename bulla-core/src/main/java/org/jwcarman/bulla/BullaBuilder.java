@@ -49,6 +49,8 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  *
  * <p>Every refusal is a {@link BullaConfigurationException} that names the entry and the setting at
  * fault and never a value.
+ *
+ * <p>A configuration seals and opens, unless {@link #openOnly()} makes it open-only.
  */
 public final class BullaBuilder {
 
@@ -63,8 +65,11 @@ public final class BullaBuilder {
 
   private final System.Logger logger;
   private String deployment = "";
+  private boolean openOnly;
   private String sealCipher = Ciphers.AES_256_GCM;
+  private boolean sealCipherSet;
   private int frameSize = DEFAULT_FRAME_SIZE;
+  private boolean frameSizeSet;
   private final List<String> sealKeys = new ArrayList<>();
   private String sealSigner;
   private final List<KeyConfig> keys = new ArrayList<>();
@@ -96,13 +101,14 @@ public final class BullaBuilder {
 
   /**
    * Sets the data cipher for new envelopes; the default is {@link Ciphers#AES_256_GCM}. Naming an
-   * add-on cipher here also allows it.
+   * add-on cipher here also allows it. Not allowed in an open-only configuration.
    *
    * @param id the cipher id
    * @return this builder
    */
   public BullaBuilder sealCipher(String id) {
     this.sealCipher = Objects.requireNonNull(id, "id");
+    this.sealCipherSet = true;
     return this;
   }
 
@@ -121,21 +127,24 @@ public final class BullaBuilder {
   }
 
   /**
-   * Sets the frame size for new envelopes; the default is 65536.
+   * Sets the frame size for new envelopes; the default is 65536. Not allowed in an open-only
+   * configuration.
    *
    * @param frameSize the size in bytes, from 4096 to 4194304
    * @return this builder
    */
   public BullaBuilder frameSize(int frameSize) {
     this.frameSize = frameSize;
+    this.frameSizeSet = true;
     return this;
   }
 
   /**
    * Names the keys every new envelope gets a slot for, first is primary. Optional when exactly one
-   * key is {@code ACTIVE}.
+   * key is {@code ACTIVE}. Not allowed in an open-only configuration; naming no keys is the same as
+   * not calling this.
    *
-   * @param names configured key names; at least one and at most 8
+   * @param names configured key names; at most 8
    * @return this builder
    */
   public BullaBuilder sealKeys(String... names) {
@@ -148,13 +157,36 @@ public final class BullaBuilder {
   }
 
   /**
-   * Names the signer for new envelopes. Required when a sealing key requires signatures.
+   * Names the signer for new envelopes. Required when a sealing key requires signatures; not
+   * allowed in an open-only configuration.
    *
    * @param name a configured signer name
    * @return this builder
    */
   public BullaBuilder sealSigner(String name) {
     this.sealSigner = Objects.requireNonNull(name, "name");
+    return this;
+  }
+
+  /**
+   * Makes the configuration open-only: it opens envelopes and never seals one, for a reader such as
+   * a service that holds an ML-KEM private key and only the public keys of the writers it trusts.
+   *
+   * <p>No sealing key or seal signer is resolved, so no key needs to be {@code ACTIVE} and signers
+   * need only their public keys. The seal settings ({@link #sealKeys}, {@link #sealSigner}, {@link
+   * #sealCipher} and {@link #frameSize}) must not be set, every key must be able to open (a
+   * writer-only key is refused), and at least one key must not be forbidden. Every other check is
+   * unchanged.
+   *
+   * <p>On the instance built, every operation that produces an envelope (seal in each form, rewrap,
+   * re-context, reencrypt, resign, attest and migrate) throws {@link IllegalStateException}, and
+   * {@link Opened#staleness()} does too, since staleness is measured against seal configuration.
+   * Every open works as usual.
+   *
+   * @return this builder
+   */
+  public BullaBuilder openOnly() {
+    this.openOnly = true;
     return this;
   }
 
@@ -279,6 +311,9 @@ public final class BullaBuilder {
     if (keys.isEmpty()) {
       throw new BullaConfigurationException("at least one key must be configured");
     }
+    if (openOnly) {
+      refuseSealSettings();
+    }
     checkForbidden(forbidKids, "forbid.keys: a kid ");
     checkForbidden(forbidSids, "forbid.signers: a sid ");
     checkForbidden(forbidAlgs, "forbid.algs: an alg ");
@@ -289,22 +324,69 @@ public final class BullaBuilder {
     var warnings = checkKeys(algorithms);
     var trusted = checkSigners(algorithms);
     checkDeployment();
+    var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers, forbidSids);
+    var policy =
+        openOnly
+            ? openOnlyPolicy(algorithms, trusted, forbidden)
+            : sealingPolicy(algorithms, trusted, forbidden);
+    warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
+    return new Bulla(policy, algorithms);
+  }
+
+  private Policy sealingPolicy(
+      Algorithms algorithms, List<TrustedSigner> trusted, Forbidden forbidden) {
     checkSealing();
     var enabled = enabledCiphers(algorithms);
-    var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers, forbidSids);
     var sealKeyConfigs = resolveSealKeys(forbidden);
     var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted, algorithms);
+    return new Policy(
+        deployment,
+        keys,
+        trusted,
+        new Seal(enabled.get(sealCipher), frameSize, sealKeyConfigs, signer),
+        forbidden,
+        List.copyOf(enabled.values()),
+        algorithms::wrapper);
+  }
+
+  // No seal settings, no sealing key and no seal signer: only what opening needs.
+  private Policy openOnlyPolicy(
+      Algorithms algorithms, List<TrustedSigner> trusted, Forbidden forbidden) {
+    for (KeyConfig key : keys) {
+      if (!wrapperFor(key, algorithms).canOpen(ref(key))) {
+        throw new BullaConfigurationException(
+            "key '"
+                + key.name()
+                + "': a writer-only key can neither seal nor open in an open-only configuration");
+      }
+    }
+    var enabled = enabledCiphers(algorithms);
     var policy =
-        new Policy(
+        Policy.openOnly(
             deployment,
             keys,
             trusted,
-            new Seal(enabled.get(sealCipher), frameSize, sealKeyConfigs, signer),
             forbidden,
             List.copyOf(enabled.values()),
             algorithms::wrapper);
-    warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
-    return new Bulla(policy, algorithms);
+    if (keys.stream().allMatch(key -> policy.slotForbidden(key.alg(), key.kid()))) {
+      throw new BullaConfigurationException(
+          "open-only: no configured key can open; every key is forbidden");
+    }
+    return policy;
+  }
+
+  private void refuseSealSettings() {
+    refuseIfSet(!sealKeys.isEmpty(), "seal.keys");
+    refuseIfSet(sealSigner != null, "seal.signer");
+    refuseIfSet(sealCipherSet, "seal.cipher");
+    refuseIfSet(frameSizeSet, "seal.frame-size");
+  }
+
+  private static void refuseIfSet(boolean set, String setting) {
+    if (set) {
+      throw new BullaConfigurationException("open-only: " + setting + " must not be set");
+    }
   }
 
   /** The ids configuration names; only these can make add-ons load. */
@@ -423,10 +505,13 @@ public final class BullaBuilder {
                         .orElse("alg " + key.alg() + IS_UNKNOWN)));
   }
 
+  private static KeyRef ref(KeyConfig key) {
+    return new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
+  }
+
   private static void validateWithWrapper(KeyConfig key, KeyWrapper wrapper) {
-    var ref = new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
     try {
-      wrapper.validate(ref);
+      wrapper.validate(ref(key));
     } catch (BullaConfigurationException e) {
       var message = Objects.requireNonNullElse(e.getMessage(), "validation failed");
       var named = "'" + key.name() + "'";

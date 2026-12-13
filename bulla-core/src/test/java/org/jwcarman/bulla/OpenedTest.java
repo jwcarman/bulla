@@ -137,6 +137,36 @@ class OpenedTest {
   }
 
   @Nested
+  class Open_only_values {
+
+    private Opened openOnly() {
+      return new Opened(new byte[] {1, 2, 3}, new Writer.Unsigned(), "key", Optional.empty(), null);
+    }
+
+    @Test
+    void staleness_is_refused_when_there_is_none() {
+      var opened = openOnly();
+
+      assertThatThrownBy(opened::staleness)
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("this Bulla instance is open-only");
+    }
+
+    @Test
+    void they_compare_print_and_hash_without_staleness() {
+      var withStaleness =
+          new Opened(new byte[] {1, 2, 3}, new Writer.Unsigned(), "key", Optional.empty(), CURRENT);
+
+      assertThat(openOnly())
+          .isEqualTo(openOnly())
+          .hasSameHashCodeAs(openOnly())
+          .isNotEqualTo(withStaleness);
+      assertThat(withStaleness).isNotEqualTo(openOnly());
+      assertThat(openOnly().toString()).contains("staleness=undefined (open-only)");
+    }
+  }
+
+  @Nested
   class Staleness_values {
 
     static Stream<Arguments> consistent() {

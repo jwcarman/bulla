@@ -17,6 +17,7 @@ package org.jwcarman.bulla.autoconfigure;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URI;
@@ -47,6 +48,8 @@ import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
 import org.jwcarman.bulla.openbao.HttpTransport;
 import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
@@ -357,6 +360,117 @@ class BullaAutoConfigurationTest {
             for (Throwable t = context.getStartupFailure(); t != null; t = t.getCause()) {
               assertThat(String.valueOf(t.getMessage())).doesNotContain(secret, seed);
             }
+          });
+    }
+  }
+
+  @Nested
+  class Open_only {
+
+    /** An ML-KEM reader: the private key, and only the writer's public key. */
+    private static String[] reader(String... more) {
+      var values =
+          new ArrayList<>(
+              List.of(
+                  "bulla.deployment=prod",
+                  "bulla.open-only=true",
+                  "bulla.keys.intake.alg=ML-KEM-768",
+                  "bulla.keys.intake.kid=intake-2026",
+                  "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
+                  "bulla.keys.intake.private-key=" + TestKeys.pkcs8(TestKeys.ML_KEM_768),
+                  "bulla.signers.intake.sid=intake-app-2026",
+                  "bulla.signers.intake.alg=ML-DSA-65",
+                  "bulla.signers.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65)));
+      values.addAll(List.of(more));
+      return values.toArray(String[]::new);
+    }
+
+    /** The writer: the ML-KEM public key, and its own signing key. */
+    private static Bulla writer() {
+      var base64 = Base64.getDecoder();
+      return Bulla.builder()
+          .deployment("prod")
+          .key(
+              KeyConfig.mlKemWriterOnly(
+                  "intake", "ML-KEM-768", "intake-2026", TestKeys.rawPublic(TestKeys.ML_KEM_768)))
+          .signer(
+              new SignerConfig(
+                  "intake",
+                  "intake-app-2026",
+                  "ML-DSA-65",
+                  base64.decode(TestKeys.rawPublic(TestKeys.ML_DSA_65)),
+                  Optional.of(base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
+          .sealSigner("intake")
+          .build();
+    }
+
+    @Test
+    void a_reader_opens_what_a_separate_writer_signed_and_seals_nothing() {
+      byte[] env = writer().seal(RECORD, CTX);
+      runner
+          .withPropertyValues(reader())
+          .run(context -> {
+            var bulla = context.getBean(Bulla.class);
+            var opened = bulla.open(env, CTX);
+            assertThat(opened.bytes()).isEqualTo(RECORD);
+            assertThat(opened.writer())
+                .isEqualTo(new Writer.Signed("intake-app-2026", "ML-DSA-65"));
+            assertThatThrownBy(() -> bulla.seal(RECORD, CTX))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("this Bulla instance is open-only");
+          });
+    }
+
+    @Test
+    void open_only_is_off_unless_set() {
+      runner
+          .withPropertyValues(localKey())
+          .run(context -> {
+            assertThat(context.getBean(BullaProperties.class).openOnly()).isFalse();
+            var bulla = context.getBean(Bulla.class);
+            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);
+          });
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "seal.keys=intake",
+          "seal.signer=intake",
+          "seal.cipher=AES-256-GCM",
+          "seal.frame-size=65536"
+        })
+    void a_seal_setting_fails_startup_and_the_failure_analyzer_names_it(String setting) {
+      var name = setting.substring(0, setting.indexOf('='));
+      runner
+          .withPropertyValues(reader("bulla." + setting))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            var reported = Analyzers.analyze(context.getStartupFailure());
+            assertThat(reported.analyzer()).isInstanceOf(BullaConfigurationFailureAnalyzer.class);
+            assertThat(reported.analysis().getDescription())
+                .isEqualTo(
+                    "Bulla's configuration is invalid: open-only: " + name + " must not be set");
+          });
+    }
+
+    @Test
+    void a_writer_only_key_fails_startup_naming_it() {
+      runner
+          .withPropertyValues(
+              "bulla.open-only=true",
+              "bulla.keys.intake.alg=ML-KEM-768",
+              "bulla.keys.intake.kid=intake-2026",
+              "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(
+                    new BullaConfigurationFailureAnalyzer()
+                        .analyze(context.getStartupFailure())
+                        .getDescription())
+                .isEqualTo(
+                    "Bulla's configuration is invalid: key 'intake': a writer-only key can"
+                        + " neither seal nor open in an open-only configuration");
           });
     }
   }
@@ -723,6 +837,7 @@ class BullaAutoConfigurationTest {
                 "\"bulla.keys\"",
                 "\"bulla.signers\"",
                 "\"bulla.deployment\"",
+                "\"bulla.open-only\"",
                 "The data cipher for new envelopes");
       }
     }

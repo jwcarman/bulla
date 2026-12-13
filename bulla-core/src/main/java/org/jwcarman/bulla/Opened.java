@@ -28,18 +28,18 @@ import java.util.Optional;
  * @param writer the verified writer, or {@link Writer.Unsigned}
  * @param keyName the configured name of the key that opened the envelope
  * @param keyVersion the key version the backend reported on recovery, if it has one
- * @param staleness whether, why and how the envelope should be migrated
+ * @param staleness whether, why and how the envelope should be migrated; null only from an
+ *     open-only instance, which has no seal configuration to measure staleness against
  */
 public record Opened(
     byte[] bytes, Writer writer, String keyName, Optional<String> keyVersion, Staleness staleness) {
 
-  /** Rejects nulls and copies the plaintext. */
+  /** Rejects nulls, except a missing staleness, and copies the plaintext. */
   public Opened {
     bytes = Objects.requireNonNull(bytes, "bytes").clone();
     Objects.requireNonNull(writer, "writer");
     Objects.requireNonNull(keyName, "keyName");
     Objects.requireNonNull(keyVersion, "keyVersion");
-    Objects.requireNonNull(staleness, "staleness");
   }
 
   /**
@@ -52,6 +52,22 @@ public record Opened(
     return bytes.clone();
   }
 
+  /**
+   * Returns whether, why and how the envelope should be migrated, measured against the opening
+   * instance's seal configuration.
+   *
+   * @return the staleness
+   * @throws IllegalStateException if the envelope was opened by an open-only instance, which has no
+   *     seal configuration to measure it against
+   */
+  @Override
+  public Staleness staleness() {
+    if (staleness == null) {
+      throw new IllegalStateException("this Bulla instance is open-only");
+    }
+    return staleness;
+  }
+
   @Override
   public boolean equals(Object other) {
     return other instanceof Opened that && sameAs(that);
@@ -62,7 +78,7 @@ public record Opened(
         && writer.equals(that.writer)
         && keyName.equals(that.keyName)
         && keyVersion.equals(that.keyVersion)
-        && staleness.equals(that.staleness);
+        && Objects.equals(staleness, that.staleness);
   }
 
   @Override
@@ -80,7 +96,7 @@ public record Opened(
         + ", keyVersion="
         + keyVersion
         + ", staleness="
-        + staleness
+        + (staleness == null ? "undefined (open-only)" : staleness)
         + "]";
   }
 }

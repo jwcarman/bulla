@@ -102,6 +102,10 @@ import org.jwcarman.bulla.spi.NewKwk;
  * forbidden) with {@link IllegalArgumentException}s, before anything is parsed or any backend is
  * called.
  *
+ * <p>Under an open-only policy every operation that produces an envelope (seal in each form,
+ * rewrap, re-context, reencrypt, resign, attest and migrate) refuses with an {@link
+ * IllegalStateException} before anything else happens, and an opened envelope has no staleness.
+ *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
  */
@@ -370,6 +374,7 @@ public final class Engine {
    *     signatures, or the result would have more than eight slots
    */
   public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
+    policy.requireSealing();
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
@@ -404,6 +409,7 @@ public final class Engine {
    */
   public byte[] rewrapHeader(
       byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
+    policy.requireSealing();
     Parsed parsed = Containers.parse(header);
     require(parsed, Form.DETACHED_HEADER);
     return Containers.detachedHeader(
@@ -425,6 +431,7 @@ public final class Engine {
    * @throws IllegalStateException if the envelope is signed and no seal signer is configured
    */
   public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
+    policy.requireSealing();
     return resealed(envelope, oldCtx, newCtx, signature -> resigning(signature, "re-contexted"));
   }
 
@@ -444,6 +451,7 @@ public final class Engine {
    * @throws IllegalStateException if the envelope is unsigned, or no seal signer is configured
    */
   public byte[] resign(byte[] envelope, Context ctx) {
+    policy.requireSealing();
     return resealed(
         envelope,
         ctx,
@@ -504,6 +512,7 @@ public final class Engine {
    *     record {@code INFO}
    */
   public byte[] attest(byte[] envelope, Context ctx, String reason) {
+    policy.requireSealing();
     AuditLog.requireReason(reason);
     audit.requireRecording();
     TrustedSigner signer = attestingSigner("attested");
@@ -535,6 +544,7 @@ public final class Engine {
    *     {@code INFO}, or the result would have more than eight slots
    */
   public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
+    policy.requireSealing();
     AuditLog.requireReason(reason);
     audit.requireRecording();
     TrustedSigner signer = attestingSigner("migrated");
@@ -644,6 +654,7 @@ public final class Engine {
    *     a signed envelope has no seal signer to re-sign it
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
+    policy.requireSealing();
     boolean dropForeign = options.stream().anyMatch(Slots.DROP_FOREIGN::equals);
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
@@ -891,6 +902,7 @@ public final class Engine {
    * parameters to {@code finish}, which owns the parameters from then on.
    */
   private <T> T sealWith(Context ctx, Signing signing, BiFunction<byte[], FrameParams, T> finish) {
+    policy.requireSealing();
     byte[] dek = random(DEK_LENGTH);
     byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
     CheckedCipher cipher = policy.sealCipher();
@@ -948,7 +960,9 @@ public final class Engine {
             unwrapped.writer(),
             unwrapped.openedWith().name(),
             unwrapped.keyVersion(),
-            StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()));
+            policy.openOnly()
+                ? null
+                : StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()));
       } finally {
         Arrays.fill(plaintext, (byte) 0);
       }

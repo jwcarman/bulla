@@ -16,6 +16,9 @@
 package org.jwcarman.bulla.internal.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Named.named;
 import static org.jwcarman.bulla.ConfigFixtures.key;
 import static org.jwcarman.bulla.ConfigFixtures.local;
 import static org.jwcarman.bulla.ConfigFixtures.pair;
@@ -25,13 +28,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.KeyConfig;
@@ -343,6 +350,47 @@ class PolicyTest {
     @CsvSource({"LOCAL-HKDF-SHA256,a-kid", "LOCAL-HKDF-SHA256,unknown-kid", "AWS-KMS,arn:north"})
     void any_other_slot_is_not_forbidden(String alg, String kid) {
       assertThat(policy.slotForbidden(alg, kid)).isFalse();
+    }
+  }
+
+  @Nested
+  class Open_only {
+
+    private final Policy policy =
+        Policy.openOnly(
+            "prod", List.of(local("a")), List.of(), NOTHING, BUILT_INS, ConfigFixtures::wrapper);
+
+    @Test
+    void reports_that_it_is_open_only() {
+      var sealing = policy(List.of(local("a")), NOTHING);
+
+      assertThat(policy.openOnly()).isTrue();
+      assertThat(sealing.openOnly()).isFalse();
+      assertThatCode(sealing::requireSealing).doesNotThrowAnyException();
+    }
+
+    static Stream<Named<Consumer<Policy>>> sealSettings() {
+      return Stream.of(
+          named("seal keys", Policy::sealKeys),
+          named("seal cipher", Policy::sealCipher),
+          named("frame size", Policy::frameSize),
+          named("seal signer", Policy::sealSigner),
+          named("the sealing check", Policy::requireSealing));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sealSettings")
+    void has_no_seal_settings(Consumer<Policy> setting) {
+      assertThatThrownBy(() -> setting.accept(policy))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("this Bulla instance is open-only");
+    }
+
+    @Test
+    void still_matches_slots_ciphers_and_its_deployment() {
+      assertThat(policy.matchSlot(ConfigFixtures.LOCAL_ALG, "a-kid")).isPresent();
+      assertThat(policy.cipher(TestCiphers.AES.id())).isPresent();
+      assertThat(policy.deployment()).isEqualTo("prod");
     }
   }
 }
