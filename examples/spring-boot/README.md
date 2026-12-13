@@ -88,11 +88,13 @@ curl -s localhost:8080/demo/connections/1/open-as/2
 ```
 
 **4. Tamper.** A demo-only endpoint flips one bit of the stored envelope (its last byte,
-part of the final frame's authentication tag; the two hex digits vary). The next open
-fails with Bulla's one generic message, which never says what was wrong:
+part of the final frame's authentication tag; the two hex digits vary). Like every POST
+here that changes data without a JSON body, it needs the header `X-Bulla-Example: 1`,
+which a form on another site can't send. The next open fails with Bulla's one generic
+message, which never says what was wrong:
 
 ```bash
-curl -s -X POST localhost:8080/demo/connections/1/tamper
+curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/demo/connections/1/tamper
 # {"id":1,"offset":4789,"before":"15","after":"14"}
 
 curl -s localhost:8080/connections/1/token
@@ -141,10 +143,13 @@ build step) that calls only the application's own JSON endpoints:
   **Refresh stale envelopes** appears when a record is stale, as under the `rotated`
   profile, and moves it forward.
 
-Open as another record and Tamper exist only in the `demo` profile; every other profile gets
-a read-only page without them. The page shows no key material: there is none in any
+Open as another record and Tamper exist only in the `demo` profile; in every other profile
+the page hides them and says that the demo-only actions are off (Store, Open and Refresh
+stay, because those endpoints exist in every profile). The page shows no key material: there is none in any
 response. Every value it shows is written as text, never as markup, because much of it
-comes from envelope headers, which anyone who can edit the database can write.
+comes from envelope headers, which anyone who can edit the database can write, and a
+Content-Security-Policy (`default-src 'self'`) lets the page run only its own script and
+styles.
 
 ## The application
 
@@ -159,15 +164,27 @@ so its id exists, then seals the token under `Context.of("connection", id)` and 
 | `GET /connections/{id}/token` | Opens the token: `{"accessToken": "gho_…", "writer": {...}}`; 404 if there is no such connection, 422 if it doesn't open |
 | `GET /connections/{id}/envelope` | The envelope's header, read without a key (see step 1 above); 404, or 422 if the header can't be read |
 | `GET /connections/{id}/envelope/hex` | The envelope's bytes in hex: `{"id": 1, "size": 4790, "hex": "8942554c…"}` |
-| `POST /maintenance/refresh` | Brings every stale token up to date: `{"checked": 1, "rewrapped": 1, "reencrypted": 0, "resigned": 0, "stillStale": 0}` |
+| `POST /maintenance/refresh` | Needs the header `X-Bulla-Example: 1`. Brings every stale token up to date: `{"checked": 1, "rewrapped": 1, "reencrypted": 0, "resigned": 0, "stillStale": 0}` |
 | `GET /explorer/features` | Tells the explorer page whether the demo-only endpoints exist: `{"demo": true}` |
 | `GET /demo/connections/{id}/open-as/{otherId}` | **`demo` profile only.** Opens one record's envelope under another record's context: 422 with the refusal |
-| `POST /demo/connections/{id}/tamper[?offset=n]` | **`demo` profile only.** Flips the lowest bit of one stored byte, the last one by default |
+| `POST /demo/connections/{id}/tamper[?offset=n]` | **`demo` profile only.** Needs the header `X-Bulla-Example: 1`. Flips the lowest bit of one stored byte, the last one by default |
 
 `GET /connections/{id}/token` exists only to show opening. A real application uses the
 token to call the provider and never returns it to anyone. The two `/demo` endpoints misuse
 stored envelopes on purpose and exist only in the `demo` profile; never add endpoints like
 them to a real application.
+
+The two POSTs that change data without a JSON body, refresh and tamper, answer 400 unless
+the request carries the header `X-Bulla-Example: 1`. A form on another site can't send a
+custom header, and a script on another site can't without a CORS preflight, which this
+application never answers; so no page elsewhere can make your browser call them. The
+explorer page sends it. (`POST /connections` takes a JSON body, which a cross-site form
+can't send either.)
+
+The `demo` profile listens on 127.0.0.1 only (`server.address` in `application-demo.yml`),
+because it serves plaintext tokens, tampering and the actuator endpoint without any
+authentication. To reach it from another machine anyway, override that deliberately:
+`./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.arguments=--server.address=0.0.0.0`.
 
 `POST /maintenance/refresh` opens each token and applies the fix `Opened.staleness()` names:
 `bulla.rewrap` for `Fix.REWRAP`, `bulla.reencrypt` for `Fix.REENCRYPT` and `bulla.resign` for
@@ -257,7 +274,7 @@ curl -s -X POST localhost:8080/connections \
   -d '{"provider": "github", "accessToken": "gho_example"}'
 # {"id":1}
 
-curl -s -X POST localhost:8080/maintenance/refresh
+curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
 # {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
 ```
 
@@ -300,10 +317,10 @@ curl -s localhost:8080/connections/1/token
 staleness report asks for a rewrap, which moves it onto `next`:
 
 ```bash
-curl -s -X POST localhost:8080/maintenance/refresh
+curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
 # {"checked":1,"rewrapped":1,"reencrypted":0,"resigned":0,"stillStale":0}
 
-curl -s -X POST localhost:8080/maintenance/refresh
+curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
 # {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
 
 curl -s localhost:8080/connections/1/token
@@ -322,10 +339,10 @@ three profiles:
 ```
 
 ```bash
-curl -s -X POST localhost:8080/maintenance/refresh
+curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
 # {"checked":1,"rewrapped":0,"reencrypted":1,"resigned":0,"stillStale":0}
 
-curl -s -X POST localhost:8080/maintenance/refresh
+curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
 # {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
 
 curl -s localhost:8080/connections/1/token
@@ -459,7 +476,7 @@ curl -s localhost:8080/connections/1/envelope
 #  "writer":{"signed":true,"sid":"example-app-2026","scheme":"ML-DSA-65"},"size":4810,"authenticated":false}
 ```
 
-The explorer page at <http://localhost:8080/> works too, read-only.
+The explorer page at <http://localhost:8080/> works too, without the demo-only actions.
 
 **5. Stop and clean up.** Stop the application (Ctrl-C), then:
 
@@ -498,9 +515,12 @@ them can't be opened again (the application's database is in memory, so they are
   unusable`, because the Transit key doesn't exist. Run step 5's `down -v`, then step 1.
 - **OpenBao was restarted** (`docker compose -f examples/spring-boot/compose.yaml stop
   openbao`, then step 1 again). The dev server starts empty, and the init step creates new
-  keys. Tokens sealed before don't open: `/connections/1/token` answers 422 `{"error":
-  "envelope could not be opened"}`. Restart the application too: its database is in memory,
-  so it starts empty.
+  keys. With `openbao`, which asks Transit on every open, tokens sealed before don't open:
+  `/connections/1/token` answers 422 `{"error": "envelope could not be opened"}`. Restart
+  the application too: its database is in memory, so it starts empty. A running `vault`
+  application is not affected: it loaded its keys into memory at startup and keeps opening
+  with them until it stops. Started again, it loads the new keys from KV (and starts with an
+  empty database).
 - **Compose is older than v2.20.0.** `docker compose wait` is not a known command there.
   Upgrade Docker Compose (or Docker Desktop, which bundles it).
 
@@ -573,14 +593,17 @@ process's memory.
 walks steps 1 to 4 of [Try it in 60 seconds](#try-it-in-60-seconds) through every JSON
 endpoint the explorer page uses. It also checks that no response holds any form of the
 demo's private keys, that only the token endpoints hold the plaintext, and that the page's
-script calls only endpoints that exist. `ProfilesTest` covers step 5 (a restart), the
-startup banner, the page at `/`, and the `env` profile: no demo endpoints, a read-only page,
-and a refusal to start without `BULLA_MAIN_SECRET`. `ConnectionsTest` covers the round trip,
+script calls only endpoints that exist, sends the `X-Bulla-Example` header (and that refresh
+and tamper refuse requests without it), keeps hidden buttons hidden, and has its
+Content-Security-Policy. `ProfilesTest` covers step 5 (a restart) with the demo's own file
+database, the loopback address, the startup banner, the page at `/`, and the `env` profile:
+no demo endpoints, the demo-only actions off, and a refusal to start without
+`BULLA_MAIN_SECRET`. `ConnectionsTest` covers the round trip,
 incomplete requests and a token copied onto another row. `ActuatorEndpointTest` shows the
 `demo` profile serving `/actuator/bulla`, the `env` profile answering 404 unless both opt-ins
 are set, and the response never holding the master key. `KeyRotationTest` runs the
 rotations above, a signer change, and a token replaced during a refresh. `ReadmeTest` keeps
-this README's Compose commands in step with `compose.yaml`'s service names and its profiles
+this README's Compose commands, in code blocks and in the prose, in step with `compose.yaml`'s service names and its profiles
 with the configuration files.
 
 `OpenBaoProfileTest` and `VaultProfileTest` run the two OpenBao profiles end to end against a
