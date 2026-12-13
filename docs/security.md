@@ -78,8 +78,9 @@ the body, and a header-only rewrap of a detached envelope refuses: otherwise any
 make a slot for the first key (any holder of an ML-KEM public key) could fake a signature,
 have it moved onto the second key, strip it, and open the result as unsigned. In every other
 case the body is read only when asked (`RewrapOption.VERIFY_BODY`), and a forged body that is carried
-over gains nothing: it still fails under a key that requires signatures, and a key that does
-not already accepted unsigned envelopes. `attest`, which is operator-run, verifies an
+over still fails under a key that requires signatures. It would open as unsigned wherever the
+same key is configured as optional, so keep a key's signature policy the same in every service
+that uses it, and rewrap with `VERIFY_BODY` before relaxing a key from required to optional. `attest`, which is operator-run, verifies an
 existing signature over the body before it replaces it when its signer is configured and its
 algorithm not forbidden, so a reader's re-bodied forgery under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
 signed by a retired signer (unknown here, or of a forbidden algorithm) has its signature dropped unread, so

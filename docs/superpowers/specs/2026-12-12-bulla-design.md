@@ -843,8 +843,9 @@ the rest (local and KMS).
   signature, and once the slot is moved onto an `optional` key they could strip it and the
   forgery would open as unsigned. `rewrapHeader` without the body refuses that case with an
   `IllegalStateException`. Otherwise the signature is carried, not recreated, so a forged
-  body still fails under a `required` key and gains nothing under an `optional` one, which
-  already accepted unsigned envelopes. Rewrapping an
+  body still fails under a `required` key. It would open as unsigned wherever that same key
+  is `optional`, so a key's signature policy must be the same in every service that uses it,
+  and relaxing a key from `required` to `optional` is preceded by a rewrap with `VERIFY_BODY`. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is **refused** (it would be
   unopenable, and auto-signing would launder it); the error points to `attest`.
 - `reencrypt` changes the DEK and therefore `commit`, so the old signature can't survive:

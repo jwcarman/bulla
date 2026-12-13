@@ -311,8 +311,9 @@ public final class Bulla {
    * an ML-KEM public key could otherwise fake one, have it moved onto that key, then strip it and
    * open the forgery as unsigned. In every other case the body is not read and a signature is
    * carried over unverified; it is never recreated, so a body it does not cover still fails under a
-   * key that requires signatures, and gains nothing under one that already accepts unsigned
-   * envelopes.
+   * key that requires signatures. It would open as unsigned wherever the same key is configured as
+   * optional: keep a key's signature policy the same in every service that uses it, and rewrap with
+   * {@link RewrapOption#VERIFY_BODY} before relaxing it from required to optional.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
