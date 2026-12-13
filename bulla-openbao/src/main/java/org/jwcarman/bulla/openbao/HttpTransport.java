@@ -87,9 +87,16 @@ public interface HttpTransport {
 
     @Override
     public boolean equals(Object other) {
-      return other instanceof Response(int otherStatus, byte[] otherBody)
-          && status == otherStatus
-          && Arrays.equals(body, otherBody);
+      return other instanceof Response that && sameContents(that);
+    }
+
+    /**
+     * Compares status and body contents. Kept apart from {@link #equals} rather than written as a
+     * record pattern: javac compiles the {@code int} component of a record pattern to a constant
+     * branch that can never be taken, which no test can cover.
+     */
+    private boolean sameContents(Response that) {
+      return status == that.status && Arrays.equals(body, that.body);
     }
 
     @Override
