@@ -187,7 +187,10 @@ default String describe(KeyRef key) { return "kid " + key.kid(); } // startup su
   successful build. Never secret or derived from a secret. ML-KEM adds a public-key
   fingerprint and `writer-only`; OpenBao the address, mount, key, namespace and auth method;
   AWS KMS replaces the `kid` ARN with its Region and key id, since an ARN names the account.
-  Core escapes it, and a null, empty or throwing result never fails the build.
+  Core keeps its first 256 code points, escapes it and quotes it in the log; a null, empty
+  or throwing result (checked exceptions included) never fails the build. The same text is
+  the key's `description` in `Bulla.configurationSummary()` and the Spring Boot `bulla`
+  actuator endpoint (Task 26d).
 
 ## 5. Registry and enablement
 

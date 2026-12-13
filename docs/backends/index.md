@@ -67,7 +67,7 @@ public interface KeyWrapper {
   default boolean sealsWithPublicKey() { return false; } // a KEM: anyone with the public key seals
   default boolean allowsEquivalents() { return false; }  // keys may list equivalent key ids
   default boolean canOpen(KeyRef key) { return true; }   // false for a writer-only key
-  default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary text
+  default String describe(KeyRef key) { return "kid " + key.kid(); } // configuration summary
 }
 ```
 
@@ -79,10 +79,13 @@ ML-KEM. A wrapper whose backend knows one key under several ids (as AWS KMS mult
 do) returns `true` from `allowsEquivalents()`; `equivalents` on any other key are refused at
 startup. A wrapper whose keys can't always open (an ML-KEM key with no private key) returns
 `false` from `canOpen` for them, and an [open-only](../configuration.md#open-only-services)
-configuration refuses such a key. `describe` is the key's part of the
-[startup summary](../operations.md#startup-summary): override it to add backend details that
-are not secret, or to leave out a `kid` that shouldn't be logged in full (AWS KMS does both).
-It must never return key material, a credential, a hash of either, or an account id.
+configuration refuses such a key. `describe` is the key's `description` in the
+[startup summary](../operations.md#startup-summary) and the
+[actuator endpoint](../spring-boot.md#actuator-endpoint): override it to add backend details
+that are not secret, or to leave out a `kid` that shouldn't be shown in full (AWS KMS does
+both). It must never return key material, a credential, a hash of either, or an account id.
+Core keeps its first 256 code points, escapes control and format characters, and quotes it in
+the log.
 `RecoveredKwk.kid` is informational: core ignores it, and a wrapper may report the backend's
 actual key id there for diagnostics.
 

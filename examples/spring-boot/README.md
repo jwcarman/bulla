@@ -79,6 +79,26 @@ curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example"}
 ```
 
+### The configuration endpoint (dev only)
+
+The `demo` profile also turns on Bulla's read-only actuator endpoint, which shows what Bulla
+uses (keys, signers and policy, redacted: never a secret):
+
+```bash
+curl -s localhost:8080/actuator/bulla
+# {"header":{"deployment":"","mode":"sealing","cipher":"AES-256-GCM","frameSize":65536},
+#  "keys":[{"name":"main","role":"seal","alg":"LOCAL-HKDF-SHA256","signatures":"optional",
+#  "description":"kid demo-main"}],"signers":[],"restrictions":{...}}
+```
+
+This is **dev only**: the endpoint is off by default, and `application-demo.yml` sets both of
+its opt-ins (`management.endpoint.bulla.access: read-only` and `bulla` in
+`management.endpoints.web.exposure.include`) only because this profile runs on your machine
+with a throwaway key. No other profile turns it on. In production, keep it on the management
+port (`management.server.port`, reachable only from your network) or behind Spring Security:
+nothing it shows is secret, but it maps your keys and policy for anyone who can reach it. See
+[Actuator endpoint](../../docs/spring-boot.md#actuator-endpoint).
+
 Without a profile, the application takes its master key from the environment, as a real
 deployment would (a file `/run/secrets/BULLA_MAIN_SECRET` works too, through Spring Boot's
 `configtree:` import):
@@ -319,7 +339,9 @@ process's memory.
 ```
 
 `ConnectionsTest` covers the round trip over HTTP, refuses incomplete requests, and shows
-that a token copied onto another row fails with `EnvelopeOpenException`. `KeyRotationTest`
+that a token copied onto another row fails with `EnvelopeOpenException`. `ActuatorEndpointTest`
+shows the `demo` profile serving `/actuator/bulla`, the default profile answering 404 unless
+both opt-ins are set, and the response never holding the master key. `KeyRotationTest`
 runs the rotations above, a signer change, and a token replaced during a refresh.
 
 `OpenBaoProfileTest` and `VaultProfileTest` run the two OpenBao profiles end to end against a

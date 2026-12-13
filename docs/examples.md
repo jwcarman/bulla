@@ -20,6 +20,9 @@ APIs, each sealed with Bulla in its database column, and shows:
   profile reads it from the environment or a mounted secret, and the `vault` profile loads a
   local secret, an ML-KEM-768 key and an ML-DSA-65 signer from OpenBao KV through Spring
   Cloud Vault, sealing to both keys with a signature. See [Where secrets live](secrets.md).
+- **What Bulla uses, at a glance.** The `demo` profile, and only it, turns on the read-only
+  [`bulla` actuator endpoint](spring-boot.md#actuator-endpoint) at `/actuator/bulla`: a dev
+  convenience. In production keep that endpoint internal.
 
 Both OpenBao profiles are tested end to end against a real OpenBao with Testcontainers.
 

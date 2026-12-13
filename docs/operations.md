@@ -371,16 +371,16 @@ example application's `vault` profile:
 
 ```
 INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM, frame-size 65536
-  key 'kem': role seal, alg ML-KEM-768, signatures required, kid vault-kem-2026, public-key sha256:8ac1a7d6…9c10
-  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, kid vault-main-2026
-  signer 'app': role seal, sid example-app-2026, alg ML-DSA-65, public-key sha256:b4b07e33…7672
+  key 'kem': role seal, alg ML-KEM-768, signatures required, description 'kid vault-kem-2026, public-key sha256:874b9f26…fe01'
+  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, description 'kid vault-main-2026'
+  signer 'app': role seal, sid 'example-app-2026', alg ML-DSA-65, public-key sha256:80d36ea4…fee1
 ```
 
 - The first line has the deployment and the mode, `sealing` or `open-only`. A sealing
   instance adds its data cipher and frame size.
 - Each key has a line in configuration order. Its role is `seal` (it gets a slot in every new
   envelope), `open`, `decrypt-only` or `forbidden`. The line also gives its alg and the
-  signature policy in force, then what its backend reports:
+  signature policy in force, then its `description`, which is what its backend reports:
     - Local keys show the `kid`.
     - ML-KEM keys add a public-key fingerprint, and `writer-only` when there is no private key.
     - OpenBao Transit keys add the address, mount, Transit key, namespace and auth method.
@@ -389,6 +389,11 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
 - Each signer has a line too: role `seal`, `verify` or `forbidden`, its `sid`, its alg and a
   public-key fingerprint.
 - Last come `allow.ciphers` and the forbid lists, when set. `forbid.keys` is a count only.
+
+The same summary, as JSON, is what Spring Boot's read-only
+[`bulla` actuator endpoint](spring-boot.md#actuator-endpoint) shows, and
+`Bulla.configurationSummary()` returns it as a `ConfigurationSummary` record. The log is
+rendered from that record, so neither can show something the other leaves out.
 
 A fingerprint is `sha256:`, then the first 8 and last 4 hex characters of SHA-256 over the raw
 public key. Compare it with the same digest of the key you deployed.
@@ -403,6 +408,10 @@ public key. Compare it with the same digest of the key you deployed.
 - Plaintext and context values.
 
 Free text such as the deployment name is escaped, so no value can start a line of its own.
+Names, `sid`s, the deployment and each description are in single quotes, with any quote
+inside escaped as `\'`, so no value can forge a field either. A description keeps at most
+its first 256 characters (code points); a backend whose `describe` throws shows
+`description unavailable`, and startup goes on.
 
 To silence the summary, raise the `org.jwcarman.bulla.config` logger above `INFO`. Nothing is
 computed then. Bulla's startup warnings use another logger and still show. A root level of

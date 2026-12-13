@@ -101,7 +101,7 @@ plugins:
         Start here:
           - index.md: what Bulla is and where the name comes from
           - getting-started.md: installation, a first key, one key per service with a context per record, and the plain-Java builder
-          - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), beans, audit logging
+          - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), beans, audit logging, the read-only bulla actuator endpoint
           - examples.md: a runnable Spring Boot application with a sealed column, key rotation, OpenBao Transit and OpenBao KV via Spring Cloud Vault
         Concepts:
           - concepts/index.md: crypto-agility and the two-layer envelope

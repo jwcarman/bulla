@@ -42,8 +42,19 @@ by the published test vectors.
   `org.jwcarman.bulla.config` logger with the mode, cipher, each key's role, alg and `kid`,
   public-key fingerprints, signers, forbid lists and non-secret backend details, through the
   new `KeyWrapper.describe` hook. It never shows a secret, a hash of one, a full ARN or an
-  account id. Raise the logger's level to silence it.
+  account id. Names, `sid`s, the deployment and each description are quoted, and a
+  description keeps at most 256 code points. Raise the logger's level to silence it.
   `KeyWrapper.canOpen(KeyRef)` lets a wrapper mark a writer-only key.
+- **Configuration summary model:** `Bulla.configurationSummary()` returns the same redacted
+  summary as a `ConfigurationSummary` record (header, keys, signers, restrictions). The log
+  is rendered from it, so no view can show what another redacts.
+- **Actuator endpoint:** `bulla-autoconfigure` adds a read-only `bulla` actuator endpoint
+  that serves the configuration summary as JSON. Its default access is `none`: it needs
+  `management.endpoint.bulla.access=read-only` and `bulla` in
+  `management.endpoints.web.exposure.include`. Actuator is an optional dependency of
+  `bulla-autoconfigure` and the starter, so an application without it is unaffected. Keep it
+  on the management port or behind Spring Security. The example application turns it on in
+  its `demo` profile only.
 - **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key
   wrapper declares its own capabilities (`sealsWithPublicKey()`, `allowsEquivalents()`), so
@@ -76,6 +87,10 @@ by the published test vectors.
 
 ### Changed
 
+- `bulla.forbid.algs` and `bulla.forbid.ciphers` entries (`forbidAlg`, `forbidCipher`) must
+  have the form of an algorithm id, 1 to 64 characters of `[A-Za-z0-9._+-]`; startup refuses
+  any other entry without showing it. Such an entry could never match, so it forbade nothing,
+  and a pasted ARN would have reached the startup summary.
 - Specification clarified, no format change: a signed envelope whose signer is not
   configured, is forbidden, or whose configured scheme is not the header's `sigAlg` is refused
   before any backend call (invariant 6, §6.4), except by the attest-open of `attest` and

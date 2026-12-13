@@ -449,8 +449,8 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   `allowsEquivalents()` lets a key list `equivalents` (§8); any other key that lists them is
   refused at startup. `canOpen(key)` says whether a configured key can recover KWKs here;
   `false` marks a writer-only key (ML-KEM with no private key), which an open-only
-  configuration refuses (§8). `describe(key)` is the key's text in the startup summary
-  (§8): never secret, never derived from a secret; AWS KMS shows Region and key id instead
+  configuration refuses (§8). `describe(key)` is the key's description in the configuration
+  summary (§8): never secret, never derived from a secret; AWS KMS shows Region and key id instead
   of the `kid` ARN, OpenBao adds its address, mount, key, namespace and auth method, ML-KEM
   a public-key fingerprint.
 - `RecoveredKwk.kid` is informational: core ignores it (the slot's `kid` is what is bound).
@@ -661,8 +661,15 @@ bulla:
   public-key fingerprint (`sha256:` + first 8 + `…` + last 4 hex of SHA-256 over the raw
   key); then `allow.ciphers` and the forbid lists, with forbidden `kid`s counted, not
   listed. It never contains key material, credentials, a hash of any secret, full ARNs,
-  account ids, plaintext or context. Free text is escaped. Raising that logger above `INFO`
-  silences it and skips computing it; there is no API flag.
+  account ids, plaintext or context. Free text is escaped, and names, `sid`s, the deployment
+  and each key's description are quoted with their own quotes escaped, so no value can start
+  a line or forge a field; a description keeps at most its first 256 code points. Raising
+  that logger above `INFO` silences it and skips computing it; there is no API flag. The log
+  text is rendered from one redacted model, `ConfigurationSummary`, which
+  `Bulla.configurationSummary()` returns and the Spring Boot `bulla` actuator endpoint
+  (read-only, default access `none`) serializes, so no view can show what another redacts.
+  `forbid.algs` and `forbid.ciphers` entries must have the form of an algorithm id (§6.6),
+  so a pasted ARN is refused rather than shown or silently matching nothing.
 
 ## 9. Writer signatures
 

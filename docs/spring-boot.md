@@ -293,6 +293,70 @@ are yours to choose):
 
 Bulla can only check that `INFO` is enabled, not that a handler keeps the record.
 
+## Actuator endpoint
+
+The read-only `bulla` [Actuator](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)
+endpoint shows what the application's `Bulla` uses, as JSON: the same redacted summary as
+the [startup summary](operations.md#startup-summary), from the same model
+(`Bulla.configurationSummary()`), so it never shows a secret, a hash of one, a full ARN or
+an account id. It has no write or delete operation.
+
+It is **off by default**. It needs Actuator on the classpath (`spring-boot-starter-actuator`;
+the Bulla starter never brings it, and without it nothing changes) and two opt-ins: access,
+which is `none` until you raise it, and exposure over HTTP.
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/actuator.yml"
+```
+
+A `management.endpoints.access.default` of `read-only` or `unrestricted` also grants access,
+as for every endpoint; exposure is still needed. `GET /actuator/bulla` then answers like this
+(the example application's `demo` profile):
+
+```json
+{
+  "header": {
+    "deployment": "",
+    "mode": "sealing",
+    "cipher": "AES-256-GCM",
+    "frameSize": 65536
+  },
+  "keys": [
+    {
+      "name": "main",
+      "role": "seal",
+      "alg": "LOCAL-HKDF-SHA256",
+      "signatures": "optional",
+      "description": "kid demo-main"
+    }
+  ],
+  "signers": [],
+  "restrictions": {
+    "allowCiphers": [],
+    "forbiddenKeys": 0,
+    "forbidAlgs": [],
+    "forbidCiphers": [],
+    "forbidSigners": []
+  }
+}
+```
+
+- `header`: the deployment (empty when none is set), the mode (`sealing` or `open-only`),
+  and for a sealing instance the data cipher and frame size. An open-only instance has no
+  `cipher` or `frameSize`.
+- `keys`: one entry per key, in configuration order, with its role (`seal`, `open`,
+  `decrypt-only` or `forbidden`), alg, signature policy and the backend's `description`.
+  The description is empty when the backend reports nothing, and absent when asking it
+  failed.
+- `signers`: one entry per signer, with its role (`seal`, `verify` or `forbidden`), `sid`,
+  alg and `publicKey` fingerprint.
+- `restrictions`: the allow and forbid lists, sorted; forbidden keys are a count only.
+
+**Keep it internal.** Nothing it shows is secret, but it maps your keys, their backends and
+your policy: reconnaissance for an attacker. In production, keep it on a management port
+that only your network reaches (`management.server.port`), or behind Spring Security with
+an administrator role. The example application turns it on in its `demo` profile only.
+
 ## Secrets in properties
 
 - Bulla never prints a key, secret or token: not in `toString` of `BullaProperties`, not
