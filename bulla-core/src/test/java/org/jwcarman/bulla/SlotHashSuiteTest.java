@@ -17,15 +17,21 @@ package org.jwcarman.bulla;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
 import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import javax.crypto.Cipher;
 import javax.crypto.KDF;
 import javax.crypto.spec.GCMParameterSpec;
@@ -35,6 +41,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Header;
@@ -162,6 +171,57 @@ class SlotHashSuiteTest {
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(48);
       assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+  }
+
+  @Nested
+  class Other_operations_on_a_sha384_slot {
+
+    private static final Bulla SEALER = with384(new Sha384KeyWrapper()).key(SLOT_384).build();
+    private static final Bulla SIGNING =
+        with384(new Sha384KeyWrapper())
+            .key(SLOT_384)
+            .signer(EngineFixtures.writer())
+            .sealSigner("writer")
+            .build();
+
+    static Stream<Arguments> operations() {
+      return Stream.of(
+          Arguments.of("reencrypt", (UnaryOperator<byte[]>) e -> SEALER.reencrypt(e, CTX), CTX),
+          Arguments.of(
+              "recontext",
+              (UnaryOperator<byte[]>) e -> SEALER.recontext(e, CTX, OTHER_CTX),
+              OTHER_CTX),
+          Arguments.of(
+              "attest", (UnaryOperator<byte[]>) e -> SIGNING.attest(e, CTX, "migration"), CTX));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("operations")
+    void keep_the_slot_and_open(String name, UnaryOperator<byte[]> operation, Context ctx) {
+      byte[] changed = operation.apply(SEALER.seal(PLAINTEXT, CTX));
+
+      assertThat(Envelopes.header(changed).slots())
+          .extracting(Slot::alg)
+          .containsExactly(Sha384KeyWrapper.ALG);
+      assertThat(SIGNING.open(changed, ctx).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void a_streaming_open() throws IOException {
+      byte[] envelope = SEALER.seal(PLAINTEXT, CTX);
+
+      try (InputStream in = SEALER.opening(new ByteArrayInputStream(envelope), CTX)) {
+        assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
+      }
+    }
+
+    @Test
+    void a_detached_open() {
+      Detached detached = SEALER.sealDetached(PLAINTEXT, CTX);
+
+      assertThat(SEALER.openDetached(detached.header(), detached.body(), CTX).bytes())
+          .isEqualTo(PLAINTEXT);
     }
   }
 
