@@ -33,6 +33,12 @@ by the published test vectors.
   form, and `Envelope.header()` to inspect an envelope without keys.
 - **Maintenance operations:** `rewrap` (data untouched), `recontext`, `reencrypt`, `resign`,
   `attest` and `migrate`.
+- **Open-only mode:** `BullaBuilder.openOnly()` and `bulla.open-only: true` configure a
+  service that opens envelopes and never seals one, such as an ML-KEM reader holding only
+  its writer's ML-DSA public key. No seal setting may be set, no key need be `active`,
+  signers need only public keys, and a writer-only key is refused. Every operation that
+  produces an envelope, and `Opened.staleness()`, throws `IllegalStateException`.
+  `KeyWrapper.canOpen(KeyRef)` lets a wrapper mark a writer-only key.
 - **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key
   wrapper declares its own capabilities (`sealsWithPublicKey()`, `allowsEquivalents()`), so

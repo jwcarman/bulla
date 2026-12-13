@@ -79,6 +79,21 @@ A reader only needs the public key. Keys are base64: for ML-DSA, the raw public 
 `sid`, never the one the envelope names, so a public-key holder can't claim a weaker
 scheme.
 
+A reader that never seals runs [open-only](../configuration.md#open-only-services): it
+holds the signer's public key and no `seal.signer`, so it opens only what its trusted
+writers signed, and can't sign anything itself:
+
+```yaml
+bulla:
+  deployment: prod
+  open-only: true                         # no seal settings, no signing key
+  signers:
+    api-svc:
+      sid: api-svc-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+```
+
 ## Operations that touch signatures
 
 - [`rewrap`](../operations.md#rewrap) keeps an existing signature. Rewrapping an

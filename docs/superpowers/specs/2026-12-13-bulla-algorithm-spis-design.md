@@ -175,6 +175,11 @@ default boolean allowsEquivalents() { return false; }  // AWS-KMS overrides: tru
   closed to `REQUIRED`.
 - `allowsEquivalents()`: the key may list equivalent key ids (AWS multi-Region replicas).
   Equivalents on any other key are refused at startup and never match a slot.
+- `canOpen(KeyRef key)` (added with open-only mode, Task 26a; default `true`): whether a
+  configured key can recover KWKs here. ML-KEM returns `false` for a key with no private
+  key. An open-only configuration refuses such a writer-only key at startup, naming it;
+  nothing else consults it. An add-on writer-only key that doesn't override it passes
+  startup and fails on open with `KeyUnusableException`, as before.
 
 ## 5. Registry and enablement
 

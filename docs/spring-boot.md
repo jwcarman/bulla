@@ -117,8 +117,24 @@ an ML-KEM key, which requires signatures, and an ML-DSA signer.
 
 Signer keys are base64, in the scheme's own encoding. For ML-DSA that is the raw FIPS 204
 public key and the 32-byte private seed (not X.509 or PKCS#8). Services that only read
-need the `public-key` alone. `deployment` is bound into every signature, so a signed
+need the `public-key` alone, and run [open-only](#reading-only). `deployment` is bound into every signature, so a signed
 envelope from `staging` doesn't open in `prod`.
+
+## Reading only
+
+A service that opens envelopes and never seals one sets `bulla.open-only: true`. This
+reader holds the ML-KEM private key and only the writer's public key, so it opens what that
+writer signed and can neither seal nor sign:
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/ml-kem-reader.yml"
+```
+
+On an open-only service no `bulla.seal.*` setting may be set, every key must be able to
+open, and every operation that produces an envelope throws `IllegalStateException`.
+Setting `bulla.seal.keys` to an empty list does **not** make a service open-only: an empty
+list is the same as leaving it unset. [Open-only services](configuration.md#open-only-services)
+lists every rule.
 
 ## Allowing and forbidding
 

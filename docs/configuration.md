@@ -68,9 +68,14 @@ secret.
     [writer signature](concepts/signatures.md), so a signed envelope can't move between
     deployments. Required only when signers are configured.
 
+`bulla.open-only`
+:   `true` for a service that only opens envelopes and never seals one. Default `false`. See
+    [Open-only services](#open-only-services).
+
 ## `bulla.seal`
 
-What **new** data uses.
+What **new** data uses. None of these may be set on an
+[open-only service](#open-only-services).
 
 `cipher`
 :   The data cipher id: `AES-256-GCM` (default) or `ChaCha20-Poly1305`, or an add-on
@@ -79,7 +84,8 @@ What **new** data uses.
 `keys`
 :   The keys every new envelope gets a [slot](concepts/slots.md) for: at least one, at most
     8, all `active`; the first is the primary. Defaults to the only configured key when
-    there is exactly one. Writer-only ML-KEM keys can be sealing keys.
+    there is exactly one. Writer-only ML-KEM keys can be sealing keys. An empty list is the
+    same as leaving it unset.
 
 `signer`
 :   The signer (entry name under `bulla.signers`) that signs new envelopes. Required if any
@@ -149,7 +155,37 @@ Backend settings
 :   The signer's key pair, base64, in the scheme's own encoding. For ML-DSA: the raw FIPS 204
     public key and the 32-byte private seed, not the X.509 and PKCS#8 forms the JDK's
     `getEncoded()` returns. Readers need only the public key; the private key is needed
-    only on a service that signs, and must match the public key.
+    only on a service that signs, and must match the public key. A reader that never seals
+    is an [open-only service](#open-only-services).
+
+## Open-only services
+
+A service that only reads, such as one that holds an ML-KEM private key and only the public
+key of the writer that signs for it, sets `bulla.open-only: true`. It then needs no sealing
+key and no signing key of its own:
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/ml-kem-reader.yml"
+```
+
+The key material comes from the environment; only public keys could safely sit in the file.
+On an open-only service:
+
+- none of `seal.keys`, `seal.signer`, `seal.cipher` or `seal.frame-size` may be set; each
+  one set fails startup, naming it,
+- no key needs to be `active`: every key may be `decrypt-only`,
+- signers need only their public keys,
+- every key must be able to open: a writer-only ML-KEM key (public key only) is refused,
+  naming the key, because it could neither seal nor open there,
+- at least one key must not be forbidden,
+- every other check is unchanged.
+
+Every operation that produces an envelope (`seal` and its streaming and detached forms,
+`rewrap`, `rewrapHeader`, `recontext`, `reencrypt`, `resign`, `attest`, `migrate`) throws
+`IllegalStateException("this Bulla instance is open-only")`, and so does
+`Opened.staleness()`: staleness is measured against seal configuration, which an open-only
+service doesn't have. Every open, and `Envelope.header()`, works as usual. In plain Java,
+call `openOnly()` on the builder.
 
 ## `bulla.allow`
 
@@ -197,11 +233,12 @@ Bulla validates the whole configuration at startup and fails fast with a
 - ML-KEM key pairs pass a test encapsulate and decapsulate,
 - AWS aliases are resolved,
 - master keys are exactly 32 bytes,
-- `seal.signer` is set if a sealing key requires signatures,
+- `seal.signer` is set if a sealing key requires signatures (unless open-only),
 - `deployment` is set when signers are configured,
 - every signer's `alg` is known, its keys decode, and a private key matches its public key,
 - every allowed add-on cipher passes a self-test,
-- at least one key may seal (not all `decrypt-only`).
+- at least one key may seal (not all `decrypt-only`), unless the service is
+  [open-only](#open-only-services), whose own checks are listed there.
 
 It warns about ML-KEM keys (and keys of any add-on wrapper that seals with a public key) set
 to `signatures: optional`: anyone with the public key can then plant data.

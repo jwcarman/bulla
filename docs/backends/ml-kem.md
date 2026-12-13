@@ -10,6 +10,8 @@ natural choice for:
 - **writer-only services** that seal data they never need to read (configure only the
   public key),
 - **offline disaster-recovery keys** whose private key is kept off every server.
+- **read-only services** that open data a separate writer sealed and signed (configure the
+  private key and run [open-only](#reading-without-sealing)).
 
 ```yaml
 bulla:
@@ -94,6 +96,22 @@ bulla:
       public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # raw FIPS 204 key, base64; not secret
       private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # the 32-byte seed, base64; secret
 ```
+
+## Reading without sealing
+
+The other half of a writer-only service is a reader that holds the private key and only the
+writer's ML-DSA **public** key. It never seals, so it runs open-only and needs no signing
+key of its own:
+
+```yaml
+--8<-- "bulla-autoconfigure/src/test/resources/examples/ml-kem-reader.yml"
+```
+
+It opens only envelopes the trusted writer signed: an unsigned envelope, or one signed by
+anyone else holding the public key, doesn't open. Every sealing operation throws
+`IllegalStateException`. A writer-only key (no `private-key`) is refused on an open-only
+service, since it could neither seal nor open there. See
+[Open-only services](../configuration.md#open-only-services).
 
 ## How it works
 

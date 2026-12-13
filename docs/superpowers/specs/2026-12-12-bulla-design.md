@@ -426,6 +426,7 @@ public interface KeyWrapper {
   default void validateFields(Fields fields) {}          // exact field shape, before any call
   default boolean sealsWithPublicKey() { return false; } // true for ML-KEM and other KEMs
   default boolean allowsEquivalents() { return false; }  // true for AWS-KMS
+  default boolean canOpen(KeyRef key) { return true; }   // false for a writer-only ML-KEM key
 }
 
 record KeyRef(String name, String alg, String kid, KeySettings settings) {}   // from configuration only; name = configured key name, used in exceptions
@@ -445,7 +446,9 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   public material can seal, as with a KEM) makes the key's signature policy default to
   `REQUIRED` and makes startup warn when it is set to `optional` (§8, §9).
   `allowsEquivalents()` lets a key list `equivalents` (§8); any other key that lists them is
-  refused at startup.
+  refused at startup. `canOpen(key)` says whether a configured key can recover KWKs here;
+  `false` marks a writer-only key (ML-KEM with no private key), which an open-only
+  configuration refuses (§8).
 - `RecoveredKwk.kid` is informational: core ignores it (the slot's `kid` is what is bound).
   A wrapper may report the backend's actual key id there, for diagnostics.
 - Backends never see the DEK, the context or plaintext. Every rewrap, including a move
@@ -537,6 +540,7 @@ Approximate key-layer size per slot: local ~120 B; AWS ~300 B; ML-KEM-768 ~1.2 K
 ```yaml
 bulla:
   deployment: prod                       # bound into signatures (§9)
+  open-only: false                       # true: opens, never seals (see Open-only below)
   seal:
     cipher: AES-256-GCM
     keys: [ prod-aws, dr-kem ]           # one slot per key; first is the primary
@@ -590,7 +594,8 @@ bulla:
   `required`.
 - **Sealing keys:** `seal.keys` lists the keys every new envelope gets a slot for (at
   least one, at most 8, all `active`). Writer-only keys (ML-KEM with no private key here)
-  can be sealing keys.
+  can be sealing keys. An empty `seal.keys` means unset, never "seal nothing": a service
+  that never seals is open-only (below).
 - `forbid` lists are keyed by `kid` (keys) and `sid` (signers), not by entry name.
   `forbid.algs` covers key algs and signature algs in one namespace (ids are globally
   unique, §6.6); `forbid.ciphers` covers data ciphers and beats `allow.ciphers`.
@@ -609,18 +614,38 @@ bulla:
 - **Stale** (from recovered values, inv. 7): the cipher differs from current; the set of
   slots for keys configured here differs from `seal.keys`; any slot uses a `decrypt-only`
   or forbidden key; or the signer or `sigAlg` differs from current. (Only when a current
-  `seal.signer` exists: a signed envelope opened where no `seal.signer` is configured is
-  not `SIGNER`-stale, because there is no re-sign target to `resign` onto.)
+  `seal.signer` exists. A sealing service whose sealing keys don't require signatures may
+  have none; a signed envelope it opens is not `SIGNER`-stale, because there is no re-sign
+  target to `resign` onto. An open-only service has no seal configuration at all, so it
+  reports no staleness: `Opened.staleness()` throws there.)
   `keyVersion` alone never makes data stale. An unsigned envelope under an `optional` key
   is not stale (`Opened.writer()` reports `Unsigned`). `Opened` says whether a rewrap or a
   re-encrypt fixes it.
 - **Startup validation:** every configured key's backend present; ML-KEM key pairs checked
   with a test encapsulate/decapsulate; AWS aliases resolved; master keys exactly 32 bytes;
-  `seal.signer` present if the current key requires signatures; every signer's `alg`
+  `seal.signer` present if a sealing key requires signatures; every signer's `alg`
   known and its keys decoded (a private key checked against its public key with a test
-  signature); allowed add-on ciphers self-tested; a configuration whose keys are all
-  `decrypt-only` refused; warnings for keys whose wrapper seals with a public key (ML-KEM)
-  set to `signatures: optional` (anyone with the public key can then plant data).
+  signature); allowed add-on ciphers self-tested; a sealing configuration whose keys are
+  all `decrypt-only` refused; warnings for keys whose wrapper seals with a public key
+  (ML-KEM) set to `signatures: optional` (anyone with the public key can then plant data).
+- **Open-only.** `open-only: true` (builder: `openOnly()`) is a service that opens
+  envelopes and never seals one, such as a reader holding an ML-KEM private key and only
+  its writer's ML-DSA public key. Its startup validation differs from the above only in
+  this:
+  - `seal.keys`, `seal.signer`, `seal.cipher` and `seal.frame-size` must not be set; each
+    one set is a `BullaConfigurationException` naming the setting.
+  - No sealing key or seal signer is resolved, so no key need be `active` (all may be
+    `decrypt-only`) and signers need only public keys.
+  - Every key must be able to open: a key whose wrapper reports `canOpen` false (§7.1), a
+    writer-only ML-KEM key, is refused naming the key, since it can neither seal nor open
+    there. At least one key must not be forbidden.
+  - Every other check is unchanged: allowlist, forbid lists, signature policy, deployment
+    required when signers exist, and the rest.
+
+  Every operation that produces an envelope refuses (§10), and `Opened.staleness()` throws,
+  since staleness is measured against seal configuration. Opening, in every form, and
+  `Envelope.header` are unchanged. A configuration is either open-only or able to seal;
+  nothing in between.
 
 ## 9. Writer signatures
 
@@ -779,6 +804,12 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
   - `KeyServiceUnavailableException`: retryable (throttling, timeouts, network).
   - `KeyUnusableException`: a configured key is disabled, pending deletion or missing.
   - `BullaConfigurationException`: missing backend or invalid configuration.
+- **Open-only refusal:** on an open-only instance (§8) every operation that produces an
+  envelope (`seal`, `sealDetached`, `sealing`, `sealingDetached`, `rewrap`, `rewrapHeader`,
+  `recontext`, `reencrypt`, `resign`, `attest`, `migrate`) throws
+  `IllegalStateException("this Bulla instance is open-only")`, the operator-refusal class
+  these operations already use, before anything is parsed or any backend is called. A
+  sealing stream's target is closed. `Opened.staleness()` throws the same exception.
 - **Rollback is not detected:** an attacker with write access can replace a record's
   envelope with an older genuine envelope for the same context. Applications needing
   freshness put a version in the context.

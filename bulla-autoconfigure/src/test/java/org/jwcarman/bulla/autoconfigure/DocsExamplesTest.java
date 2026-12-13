@@ -286,6 +286,54 @@ class DocsExamplesTest {
     }
 
     @Test
+    void the_ml_kem_reader_example_opens_what_the_writer_signed_and_seals_nothing() {
+      var base64 = Base64.getDecoder();
+      var writer =
+          Bulla.builder()
+              .deployment("prod")
+              .key(
+                  KeyConfig.mlKemWriterOnly(
+                      "intake",
+                      KeyAlgs.ML_KEM_768,
+                      "intake-2026",
+                      TestKeys.rawPublic(TestKeys.ML_KEM_768)))
+              .signer(
+                  new SignerConfig(
+                      "orders-api",
+                      "orders-api-2026",
+                      SignatureSchemes.ML_DSA_65,
+                      base64.decode(TestKeys.rawPublic(TestKeys.ML_DSA_65)),
+                      Optional.of(base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
+              .sealSigner("orders-api")
+              .build();
+      byte[] env = writer.seal(RECORD, CTX);
+      var environment =
+          Map.<String, Object>of(
+              "BULLA_KEM_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_KEM_768),
+              "BULLA_KEM_PRIVATE_KEY", TestKeys.pkcs8(TestKeys.ML_KEM_768),
+              "BULLA_SIGNER_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_DSA_65));
+      try (var context = start("ml-kem-reader.yml", environment, App.class)) {
+        var bulla = context.getBean(Bulla.class);
+        var opened = bulla.open(env, CTX);
+        var refusal = catchThrowable(() -> bulla.seal(RECORD, CTX));
+        assertThat(opened.bytes()).isEqualTo(RECORD);
+        assertThat(opened.writer()).isEqualTo(new Writer.Signed("orders-api-2026", "ML-DSA-65"));
+        assertThat(refusal)
+            .isExactlyInstanceOf(IllegalStateException.class)
+            .hasMessage("this Bulla instance is open-only");
+      }
+    }
+
+    @Test
+    void the_ml_kem_reader_example_holds_no_key_material_and_no_signing_key() throws IOException {
+      var example = Files.readString(EXAMPLES.resolve("ml-kem-reader.yml"), UTF_8);
+
+      assertThat(example)
+          .contains("open-only: true", "${BULLA_KEM_PRIVATE_KEY}", "${BULLA_SIGNER_PUBLIC_KEY}")
+          .doesNotContain("SIGNER_PRIVATE_KEY", "seal:");
+    }
+
+    @Test
     void the_one_ml_kem_key_example_seals_signed_envelopes() {
       var environment =
           Map.<String, Object>of(

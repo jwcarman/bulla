@@ -26,6 +26,14 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
 | [`attest`](#attest) | Sign unsigned data | No | Yes |
 | [`migrate`](#migrate) | `attest` + `rewrap` | No | Yes |
 
+!!! note "Open-only services"
+    An [open-only](configuration.md#open-only-services) instance opens envelopes and never
+    produces one. `seal` (with `sealing`, `sealDetached` and `sealingDetached`) and every
+    operation in the table above throw
+    `IllegalStateException("this Bulla instance is open-only")` before anything is read or
+    any key service is called, and so does `Opened.staleness()`. Every open and
+    `Envelope.header` work as usual.
+
 !!! note "Detached envelopes"
     In 0.1.0 only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
     `resign`, `attest` and `migrate` take attached envelopes only; detached variants are
