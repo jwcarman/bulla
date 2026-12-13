@@ -103,6 +103,7 @@
         <module>bulla-bom</module>
         <module>bulla-core</module>
         <module>bulla-aws-kms</module>
+        <module>bulla-openbao</module>
     </modules>
 
     <dependencyManagement>

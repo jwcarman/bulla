@@ -46,6 +46,11 @@
                 <artifactId>bulla-aws-kms</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>org.jwcarman.bulla</groupId>
+                <artifactId>bulla-openbao</artifactId>
+                <version>${project.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 

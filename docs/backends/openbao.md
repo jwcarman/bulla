@@ -4,27 +4,66 @@
 
 Wraps data keys with an [OpenBao](https://openbao.org) Transit key. OpenBao is the
 open-source fork of HashiCorp Vault. Its Transit API is shared with Vault, so the module may
-also work against Vault, but OpenBao is the supported and tested target.
+also work against Vault, but OpenBao is the supported and tested target (tested against
+OpenBao 2.7.3).
 
-The module uses the JDK `HttpClient`; its only dependency besides `bulla-core` is Jackson.
+```xml
+<dependency>
+  <groupId>org.jwcarman.bulla</groupId>
+  <artifactId>bulla-openbao</artifactId>
+</dependency>
+```
+
+The module talks to OpenBao with the JDK's own `HttpClient`. Its only dependency besides
+`bulla-core` is Jackson's streaming parser, `jackson-core` (no data binding; see
+[HTTP client and TLS](#http-client-and-tls)). Putting the jar on the classpath enables
+nothing by itself: the wrapper is discovered through `ServiceLoader` and loaded only when a
+configured key names `alg: OPENBAO-TRANSIT`.
+
+## Configuring keys
+
+Like every backend, OpenBao keys are entries under `bulla.keys`; configure as many as you
+need, alongside keys of other kinds.
 
 ```yaml
 bulla:
+  seal:
+    keys: [ bao-main ]
   keys:
     bao-main:
       alg: OPENBAO-TRANSIT
       kid: bao-main-2026
       address: https://bao.internal:8200
-      mount: transit
+      mount: transit                  # the default
       key: bulla
-      auth: …               # token, approle or kubernetes; see below
+      auth: kubernetes
+      role: orders-service
+
+    bao-batch:
+      alg: OPENBAO-TRANSIT
+      kid: bao-batch-2026
+      address: https://bao.internal:8200
+      namespace: team-a/
+      key: batch
+      auth: approle
+      role-id: 59d6d1ca-47bb-4e7e-a40b-8be3bc5a0ba8
+      secret-id-file: /run/secrets/bao-secret-id
+
+    bao-dev:
+      alg: OPENBAO-TRANSIT
+      kid: bao-dev
+      address: http://127.0.0.1:8200   # plain http: loopback only
+      key: bulla
+      auth: token
+      token-file: /home/dev/.bao-token
 ```
 
-!!! note "Coming with v1"
-    The settings below are the ones the design names. The exact YAML nesting of `auth` is
-    settled by the implementation and documented when v1 ships.
+!!! note "Spring Boot binding"
+    The YAML above is the `bulla.*` form that `bulla-autoconfigure` binds. Without Spring,
+    build the same keys with `Bulla.builder().key(new KeyConfig(...))`, with these settings
+    in the key's `KeySettings`.
 
-## Settings
+### Settings
 
 `kid`
 :   Explicit and permanent, like every key. Because the `kid` is what envelopes record,
@@ -32,39 +71,106 @@ bulla:
     the key) without touching stored data.
 
 `address`
-:   The OpenBao server. Must be `https`; plain `http` is allowed only for loopback hosts.
+:   The OpenBao server, `https://host[:port]`. Plain `http` is allowed only for loopback
+    hosts: `localhost` or a loopback IP literal (`127.0.0.1`, `[::1]`); no name is resolved
+    to decide. No path, query, fragment or credentials. A trailing `/` is ignored.
 
 `mount`
-:   The Transit mount. Default `transit`.
+:   The Transit mount path. Default `transit`; nested mounts such as `team/transit` are
+    fine.
 
 `key`
 :   The Transit key name. Key type `aes256-gcm96` or `chacha20-poly1305`, not derived or
     convergent.
 
 `namespace`
-:   Optional; sent as the `X-Vault-Namespace` header.
+:   Optional; sent as the `X-Vault-Namespace` header on every request, logins included.
 
 `auth`
-:   One of:
+:   `token`, `approle` or `kubernetes`, with the settings below.
 
-    - **`token`**: a token value, or a `token-file` that is re-read when it changes.
-    - **`approle`**: `role-id`, and `secret-id` or `secret-id-file`.
-    - **`kubernetes`**: `role`, and a service-account token file (default
-      `/var/run/secrets/kubernetes.io/serviceaccount/token`).
+Mount, key, namespace and auth-mount names are plain path segments
+(`[A-Za-z0-9._-]`, separated by `/` where a path is allowed, none starting with a dot), so
+a setting can never reach another path. Any setting not listed here, or one that belongs to
+another `auth`, is refused at startup, so a misspelt name fails early. Every check runs at
+startup without calling OpenBao.
 
-    Login tokens are cached until shortly before their lease expires, then renewed by
-    logging in again. Tokens and secret ids are never logged.
+### Authentication
+
+**`auth: token`** — set exactly one of:
+
+`token`
+:   The token itself.
+
+`token-file`
+:   A file holding the token (surrounding whitespace is ignored). It is re-read whenever its
+    modification time changes, so a token rotated by an agent or a mounted secret is picked
+    up without a restart.
+
+**`auth: approle`** — logs in with `POST {address}/v1/auth/{auth-mount}/login`:
+
+`role-id`
+:   The AppRole role id.
+
+`secret-id` or `secret-id-file`
+:   Exactly one. A secret-id file is read at each login.
+
+`auth-mount`
+:   Optional; default `approle`.
+
+**`auth: kubernetes`** — logs in with `POST {address}/v1/auth/{auth-mount}/login`:
+
+`role`
+:   The Kubernetes auth role.
+
+`service-account-token-file`
+:   Optional; default `/var/run/secrets/kubernetes.io/serviceaccount/token`. Read at each
+    login, so projected tokens that Kubernetes rotates are always current.
+
+`auth-mount`
+:   Optional; default `kubernetes`.
+
+Login tokens are cached until **30 seconds before their lease ends**
+(`auth.lease_duration`), then renewed by logging in again. A token with no lease is kept.
+When OpenBao answers a Transit call with 403, the cached login token is dropped and the next
+call logs in again (a `token-file` is re-read). Tokens, secret ids and JWTs never appear in
+exception messages or `toString`, and the module logs nothing.
 
 ## How it works
 
-Sealing calls `POST {address}/v1/{mount}/datakey/plaintext/{key}` with `bits = 256`; the
-returned plaintext is the key-wrapping key, and the Transit ciphertext (`vault:v<N>:…`) is
-stored in the slot. The `<N>` is reported as the key version. Opening calls
-`POST {address}/v1/{mount}/decrypt/{key}`.
+Sealing calls
 
-The [binding hash](index.md#the-binding-hash) is sent as Transit associated data if the
-OpenBao release supports it on data keys; otherwise it is not sent, and core binds every
-slot regardless.
+```
+POST {address}/v1/{mount}/datakey/plaintext/{key}
+{"bits": 256, "associated_data": "<base64 of the binding hash>"}
+```
+
+The returned `plaintext` (base64) must decode to exactly 32 bytes; it is the slot's
+key-wrapping key. The returned `ciphertext` (`vault:v<N>:…`, 1 to 6144 bytes) is stored in
+the slot, exactly as returned, as its only field, `ciphertext`. If the response also has a
+`key_version`, it must equal `<N>`. Anything else fails the seal with
+`KeyUnusableException`. Opening calls
+
+```
+POST {address}/v1/{mount}/decrypt/{key}
+{"ciphertext": "vault:v<N>:…", "associated_data": "<base64 of the binding hash>"}
+```
+
+and the returned plaintext must again be exactly 32 bytes, or the open fails generically. A
+slot whose `ciphertext` is not `vault:v<N>:` followed by base64 is refused before any call.
+
+The key version Bulla reports (`Opened.keyVersion()`) is the `<N>` of the ciphertext's
+prefix: the Transit key version that wrapped it. Rotating the Transit key never makes data
+stale on its own; rewrap to move envelopes onto the newest version.
+
+### Associated data
+
+Every request carries the envelope's [binding hash](index.md#the-binding-hash) as Transit
+**associated data**, which `aes256-gcm96` and `chacha20-poly1305` keys authenticate. So
+Transit itself refuses a slot moved to another envelope (verified on OpenBao 2.7.3: a data
+key made with associated data decrypts only with the same associated data). The hash
+differs for every envelope, so it links nothing in OpenBao's audit log, and nothing about
+your context reaches OpenBao.
 
 ## Policy
 
@@ -75,7 +181,8 @@ path "transit/datakey/plaintext/bulla" { capabilities = ["update"] }
 path "transit/decrypt/bulla"           { capabilities = ["update"] }
 ```
 
-(with your own mount and key name).
+(with your own mount and key name). A writer-only service needs only the first; a read-only
+service only the second. Bulla never calls `transit/encrypt`, `rewrap` or `datakey/wrapped`.
 
 ## Errors
 
@@ -86,9 +193,99 @@ path "transit/decrypt/bulla"           { capabilities = ["update"] }
 | 429, 5xx (including 503 sealed or standby), timeouts, connection errors, login failures that are not 4xx | `KeyServiceUnavailableException` |
 | Login refused (400/403 from the auth method) | `KeyUnusableException` |
 
-A sealed or unreachable server on open falls through to the envelope's next usable slot.
+In detail:
+
+- OpenBao answers a missing Transit key with **400** "encryption key not found", not 404.
+  On decrypt, 400s that refuse the *key* rather than the ciphertext ("encryption key not
+  found", "… not supported for key type …", "missing 'context' for key derivation", "… is
+  disabled …") are `KeyUnusableException`; every other 400 is generic. On data key, every
+  4xx is `KeyUnusableException`: a seal request carries nothing from an envelope.
+- A response that is neither success nor 4xx (for example a standby's redirect, which is
+  never followed) is `KeyServiceUnavailableException`.
+- A credential that can't be read (a missing or empty token, secret-id or JWT file) and a
+  malformed login response are `KeyServiceUnavailableException`, like a login that gets no
+  answer. Every login refused with a 4xx, including 404 for a missing auth mount, is
+  `KeyUnusableException`.
+
+A sealed or unreachable server on open falls through to the envelope's next usable slot;
+if every usable slot is unavailable, the open throws `KeyServiceUnavailableException`,
+which is safe to retry. The two distinguishable exceptions name the configured key and
+carry a cause with the HTTP status and OpenBao's error messages; the generic one carries
+nothing.
+
+## HTTP client and TLS
+
+The default wrapper uses one JDK `HttpClient` with a **10-second connect timeout**, a
+**30-second timeout per request**, and **redirects off**. Responses over 1 MiB are refused
+unread. The client lives for the life of the JVM.
+
+TLS is the JDK's default. JDK 25 offers the hybrid post-quantum key exchange
+`X25519MLKEM768` first by default, so the connection that carries each key-wrapping key is
+post-quantum protected wherever the OpenBao listener supports it, with
+nothing to configure. This depends on the JDK build: check
+`SSLContext.getDefault().getDefaultSSLParameters().getNamedGroups()` on yours.
+
+To trust a private CA, or otherwise configure the client, register the wrapper with your own
+`HttpClient`:
+
+```java
+var client = HttpClient.newBuilder()
+    .sslContext(mySslContext)
+    .connectTimeout(Duration.ofSeconds(10))
+    .build();                                   // redirects stay off (the default)
+var wrapper = new OpenBaoTransitKeyWrapper(HttpTransport.of(client), Clock.systemUTC());
+Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
+```
+
+`HttpTransport.of` refuses a client that follows redirects. Each request still gets the
+30-second timeout. You own the client and close it. `HttpTransport` is a one-method
+interface, so any other HTTP stack can be plugged in too.
 
 ## Testing
 
-The default test suite uses an in-memory fake of the Transit and login endpoints. Live tests
-against a local dev server (`bao server -dev`) are opt-in.
+The default test suite uses an in-memory fake of the Transit and login endpoints that fails
+with the statuses and messages a real OpenBao 2.7 server returns: no containers, no
+network.
+
+Live tests against a local dev server are opt-in:
+
+| Variable | |
+|---|---|
+| `BULLA_OPENBAO_LIVE` | `true` to enable the live tests |
+| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200` |
+| `BAO_TOKEN` | a token allowed to use the Transit key (the dev root token is fine) |
+| `BULLA_OPENBAO_KEY` | optional: the Transit key on the `transit` mount; default `bulla` |
+| `BULLA_OPENBAO_ROLE_ID`, `BULLA_OPENBAO_SECRET_ID` | optional: an AppRole for the AppRole test; without them it is skipped |
+
+Start a dev server and set it up (in another terminal, or with the `openbao/openbao`
+container image):
+
+```bash
+bao server -dev -dev-root-token-id=dev-root
+# or: docker run --rm --cap-add=IPC_LOCK -p 127.0.0.1:8200:8200 \
+#       -e BAO_DEV_ROOT_TOKEN_ID=dev-root openbao/openbao server -dev -dev-listen-address=0.0.0.0:8200
+
+export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=dev-root
+bao secrets enable transit
+bao write -f transit/keys/bulla type=aes256-gcm96
+
+bao policy write bulla - <<'HCL'
+path "transit/datakey/plaintext/bulla" { capabilities = ["update"] }
+path "transit/decrypt/bulla"           { capabilities = ["update"] }
+HCL
+bao auth enable approle
+bao write auth/approle/role/bulla token_policies=bulla token_ttl=20m
+export BULLA_OPENBAO_ROLE_ID=$(bao read -field=role_id auth/approle/role/bulla/role-id)
+export BULLA_OPENBAO_SECRET_ID=$(bao write -f -field=secret_id auth/approle/role/bulla/secret-id)
+```
+
+Then run:
+
+```bash
+BULLA_OPENBAO_LIVE=true ./mvnw -B -pl bulla-openbao -am test \
+  -Dtest=OpenBaoLiveTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+The tests check a seal/open round trip with token auth, the same with AppRole, that Transit
+itself refuses a slot moved to another envelope (associated data), and that a missing
+Transit key is `KeyUnusableException`.
