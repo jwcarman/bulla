@@ -5,7 +5,7 @@
 > self-describing envelope. The format's constants (magic, text prefix, labels, KMS context
 > key) use the name; they are protocol constants and never change for a released version,
 > even if the library were ever renamed.
-> Date: 2026-12-12. Status: draft r5 (three Fable reviews applied; multi-slot designed in: small slots plus one header MAC), awaiting approval.
+> Date: 2026-12-12. Status: approved (r5; four Fable reviews applied; multi-slot with one header MAC; sign-then-encrypt signatures).
 
 ## 1. Intent
 
