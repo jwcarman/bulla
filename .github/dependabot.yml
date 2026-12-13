@@ -32,6 +32,13 @@ updates:
         versions: [">=3.6.0"]
       - dependency-name: "org.apache.maven.plugins:maven-failsafe-plugin"
         versions: [">=3.6.0"]
+      # Maven 3.10 removed org.apache.maven.project.ProjectUtils from maven-compat, and IntelliJ
+      # IDEA 2026.3.x's Maven importer still loads it, so opening the project in IDEA fails with
+      # ClassNotFoundException on a 3.10 wrapper (command-line and CI builds are unaffected).
+      # Remove this entry once https://youtrack.jetbrains.com/issue/IDEA-397101 is fixed in a
+      # released IDEA, then let Dependabot bump the wrapper again.
+      - dependency-name: "org.apache.maven:apache-maven"
+        versions: [">=3.10.0"]
 
     groups:
       spring:
