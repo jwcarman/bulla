@@ -24,6 +24,8 @@ public final class KeyServiceUnavailableException extends BullaException {
   private static final long serialVersionUID = 1L;
 
   /**
+   * Creates the exception.
+   *
    * @param keyName the configured name of the key, never key material
    * @param cause the underlying failure
    */

@@ -57,6 +57,7 @@ public final class ByteWriter {
    * Writes {@code count} zero bytes, one at a time, with no intermediate array.
    *
    * @param count how many zero bytes; not negative
+   * @return this writer
    */
   public ByteWriter zeros(int count) {
     requireRange(count, Integer.MAX_VALUE, "zeros count");

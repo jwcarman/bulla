@@ -24,6 +24,8 @@ public final class BullaConfigurationException extends BullaException {
   private static final long serialVersionUID = 1L;
 
   /**
+   * Creates the exception.
+   *
    * @param message names the configuration entry at fault
    */
   public BullaConfigurationException(String message) {

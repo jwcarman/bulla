@@ -53,12 +53,22 @@ public final class Context {
   /**
    * An explicitly empty context. Envelopes sealed with it are interchangeable between records;
    * prefer a real context.
+   *
+   * @return the empty context
    */
   public static Context none() {
     return NONE;
   }
 
-  /** Builds a context from alternating key and value arguments. */
+  /**
+   * Builds a context from alternating key and value arguments.
+   *
+   * @param key the first key
+   * @param value the first value
+   * @param more further keys and values, alternating
+   * @return the context
+   * @throws IllegalArgumentException if {@code more} has an odd length or a key repeats
+   */
   public static Context of(String key, String value, String... more) {
     Objects.requireNonNull(more, "more");
     if (more.length % 2 != 0) {
@@ -80,7 +90,13 @@ public final class Context {
     return build(entries);
   }
 
-  /** Builds a context from a non-empty map. */
+  /**
+   * Builds a context from a non-empty map.
+   *
+   * @param map keys to values
+   * @return the context
+   * @throws IllegalArgumentException if the map is empty; use {@link #none()}
+   */
   public static Context of(Map<String, String> map) {
     Objects.requireNonNull(map, "map");
     if (map.isEmpty()) {
@@ -93,12 +109,20 @@ public final class Context {
     return build(entries);
   }
 
-  /** The canonical context bytes (a defensive copy). */
+  /**
+   * The canonical context bytes.
+   *
+   * @return a defensive copy
+   */
   public byte[] encoded() {
     return encoded.clone();
   }
 
-  /** True for the explicitly empty context. */
+  /**
+   * Whether this is the explicitly empty context.
+   *
+   * @return true for {@link #none()}
+   */
   public boolean isNone() {
     return keys.isEmpty();
   }

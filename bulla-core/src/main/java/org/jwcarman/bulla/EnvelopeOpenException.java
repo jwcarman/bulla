@@ -26,6 +26,7 @@ public final class EnvelopeOpenException extends BullaException {
 
   private static final String MESSAGE = "envelope could not be opened";
 
+  /** Creates the exception, always with the same message and no cause. */
   public EnvelopeOpenException() {
     super(MESSAGE, null);
   }

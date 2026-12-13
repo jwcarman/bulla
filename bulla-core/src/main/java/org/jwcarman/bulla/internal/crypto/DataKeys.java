@@ -66,6 +66,7 @@ public final class DataKeys implements AutoCloseable {
    * use} must neither change the array nor keep it, and copies what it needs.
    *
    * @param use what to do with the key
+   * @param <T> what {@code use} returns
    * @return what {@code use} returns
    */
   public <T> T withEncKey(Function<byte[], T> use) {

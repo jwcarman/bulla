@@ -49,13 +49,21 @@ public record SignerConfig(
     privateKey = Objects.requireNonNull(privateKey, "privateKey").map(byte[]::clone);
   }
 
-  /** Returns a copy of the encoded public key. */
+  /**
+   * Returns a copy of the encoded public key.
+   *
+   * @return a new array
+   */
   @Override
   public byte[] publicKey() {
     return publicKey.clone();
   }
 
-  /** Returns a copy of the encoded private key, if any. */
+  /**
+   * Returns a copy of the encoded private key, if any.
+   *
+   * @return a new array, or empty for a verify-only signer
+   */
   @Override
   public Optional<byte[]> privateKey() {
     return privateKey.map(byte[]::clone);
