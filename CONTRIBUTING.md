@@ -180,21 +180,7 @@ provenance, and attaches the signed jars and the provenance to the release.
 
 Only `bulla-parent`, `bulla-bom` and the library modules are published; the examples never
 are. The `excludeArtifacts` list in the root pom's `release` profile keeps them out of the
-Central bundle, so a new example module must be added there (and to `examples/pom.xml`);
-`ExamplesExcludedFromReleaseTest` in `examples/spring-boot` fails the build if it is not.
-Before uploading, the publish workflow stages the bundle and runs
-`.github/scripts/check-bundle.sh` on it, which allows only the published artifacts and names
-any other entry; CI runs the same check on every push and pull request, at a throwaway
-version. A new published module must be added to that script's `ALLOWED` list. To run the
-check locally, in a scratch copy since `versions:set` rewrites every pom (a `SNAPSHOT` build
-stages no bundle):
-
-```bash
-git worktree add ../bulla-bundle-check HEAD && cd ../bulla-bundle-check
-./mvnw -B versions:set -DnewVersion=0.1.0 -DgenerateBackupPoms=false
-./mvnw -B -P release deploy -DskipUpload=true -DskipTests -Dgpg.skip
-.github/scripts/check-bundle.sh target/central-publishing/central-bundle.zip 0.1.0
-```
+Central bundle, so a new example module must be added there (and to `examples/pom.xml`).
 
 ## Code Style and Conventions
 

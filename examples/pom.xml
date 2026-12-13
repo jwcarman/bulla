@@ -33,16 +33,10 @@
     <description>Runnable applications that show Bulla in use; never published</description>
 
     <!-- The examples build in the reactor so CI, Sonar and versions:set cover them, but they are
-         never published. What keeps them off Central is the excludeArtifacts list in the root
-         pom's release profile, which must name every example module (this aggregator
-         included). ExamplesExcludedFromReleaseTest in spring-boot fails the build when one is
-         missing, and the CI and publish workflows check the staged bundle against an allowlist
-         (.github/scripts/check-bundle.sh) too. The central-publishing plugin ignores
-         maven.deploy.skip, so it is not set here. These properties have nothing to do with
-         Central: maven.install.skip keeps ./mvnw install from putting the examples in your
-         local repository, which nothing needs, and the rest save the release build from
-         making sources and javadoc jars, and signatures, for artifacts that are never
-         published. -->
+         never published: the excludeArtifacts list in the root pom's release profile keeps them
+         off Central, and every new example module must be added there. These properties only
+         keep ./mvnw install, sources, javadoc and signing from doing work for artifacts that are
+         never published. -->
     <properties>
         <maven.install.skip>true</maven.install.skip>
         <maven.source.skip>true</maven.source.skip>

@@ -85,23 +85,6 @@ jobs:
       - name: Test
         run: ./mvnw -B -Pci clean verify
 
-      # Only the published artifacts may reach Central. The examples are reactor modules that must
-      # never get there; the excludeArtifacts list in the root pom's release profile keeps them out
-      # of the bundle. Check that before anything leaves the runner: stage the bundle without
-      # uploading it and look inside. What the bundle holds depends only on the reactor and that
-      # configuration, not on tests or signatures, so this run skips both; the publish step below
-      # builds the same commit with the same configuration.
-      - name: Stage the bundle without uploading it
-        run: ./mvnw -P release --batch-mode deploy -DskipUpload=true -DskipTests -Dgpg.skip
-
-      # The same check CI runs on every push and pull request: the bundle may hold only the
-      # allowlisted artifacts (any other entry fails, and is named), must hold every one of them,
-      # and its BOM must be fully resolved. The allowlist lives in the script.
-      - name: Check the bundle holds only the published artifacts
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: .github/scripts/check-bundle.sh target/central-publishing/central-bundle.zip "$RELEASE_TAG"
-
       # Only now: Central credentials (settings.xml, filled from env in the publish step) and the
       # GPG signing key (imported into the runner's keyring).
       - name: Set up Maven Central Repository

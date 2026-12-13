@@ -332,15 +332,9 @@ limitations under the License.]]></inlineHeader>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
                             <autoPublish>true</autoPublish>
-                            <!-- The examples are reactor modules for CI only, never artifacts. This
-                                 list is the only thing that keeps them off Central: the plugin
-                                 bundles every reactor module and ignores maven.deploy.skip. Matched
-                                 by exact artifactId, so every new example module must be added
-                                 here; ExamplesExcludedFromReleaseTest (examples/spring-boot) fails
-                                 the build when one listed in examples/pom.xml is missing. The CI
-                                 and publish workflows also stage the bundle and check it against
-                                 an allowlist (.github/scripts/check-bundle.sh) before anything is
-                                 uploaded. -->
+                            <!-- The examples are applications, never artifacts. The plugin collects from the
+                                 reactor and ignores maven.deploy.skip, so each one is named here:
+                                 a new example module must be added to this list. -->
                             <excludeArtifacts>
                                 <excludeArtifact>bulla-examples</excludeArtifact>
                                 <excludeArtifact>bulla-example-spring-boot</excludeArtifact>
