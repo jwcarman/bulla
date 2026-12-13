@@ -1,6 +1,6 @@
 # Bulla: the writer signature covers the body (footer signature)
 
-Status: draft for James's approval, 2026-12-13. This amends `2026-12-12-bulla-design.md`
+Status: approved by James, 2026-12-13. This amends `2026-12-12-bulla-design.md`
 (§6.2, §6.4, §9, inv. 4 and inv. 6, and "Accepted limits") before 0.1.0 freezes the format.
 
 ## Why
