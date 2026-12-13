@@ -88,7 +88,7 @@
         <sonar.plugin.version>5.9.0.7382</sonar.plugin.version>
         <versions.plugin.version>2.26.0</versions.plugin.version>
         <!-- bulla-bom only; see its pom for why. -->
-        <flatten-maven-plugin.version>1.9.0</flatten-maven-plugin.version>
+        <flatten-maven-plugin.version>1.10.1</flatten-maven-plugin.version>
 
         <!-- License Header Configuration -->
         <license.owner>James Carman</license.owner>
