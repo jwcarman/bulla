@@ -816,7 +816,8 @@ def _allowed_cipher(config: Config, enc: str) -> DataCipher:
 
 def _allowed_signer(config: Config, section: SignatureSection | None) -> SignerConfig | None:
     """Inv. 6: a header naming an unconfigured or forbidden signer is refused before any
-    backend call. The scheme comes from configuration: the header's sigAlg must equal it (§8)."""
+    backend call. The scheme comes from configuration: the header's sigAlg must equal it (§8),
+    and encSig must fit that scheme's limit, maxSignatureLength + the 16-byte tag (§9)."""
     if section is None:
         return None
     signer = config.signer_for(section.sid)
@@ -827,6 +828,8 @@ def _allowed_signer(config: Config, section: SignatureSection | None) -> SignerC
         or signer.alg in config.forbid.algs
     ):
         raise _RefusedError("signer not configured or forbidden")
+    if len(section.enc_sig) > SIGNATURE_SCHEMES[signer.alg].max_signature_length + 16:
+        raise _RefusedError("encSig too long")
     return signer
 
 
@@ -899,9 +902,6 @@ def _check_signature(
         return None, None
 
     stage.name = "signature"
-    scheme = SIGNATURE_SCHEMES[signer.alg]
-    if len(section.enc_sig) > scheme.max_signature_length + 16:
-        raise _RefusedError("encSig too long")
     sig_key, sig_nonce = sig_key_and_nonce(dek, section.sig_salt)
     try:
         signature = AESGCM(sig_key).decrypt(

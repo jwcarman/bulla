@@ -348,7 +348,8 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   The allowlist step covers everything the header names (inv. 6): `enc` is enabled and not
   forbidden; a slot is usable only if its (`alg`, `kid`) is configured and neither is
   forbidden; and, if a signature is present, its `sid` is a configured, non-forbidden signer
-  whose configured `alg` equals `sigAlg` and is not forbidden. The signer part does not
+  whose configured `alg` equals `sigAlg` and is not forbidden, and `encSig` fits that
+  scheme's limit (at most `maxSignatureLength + 16` bytes, §9). The signer part does not
   apply to the attest-open of `attest` and `migrate` (§9), which skip signature policy
   because replacing such a signature is their purpose; they still apply the rest of the
   allowlist. Signature *policy* (an
@@ -642,7 +643,7 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
 - JDK ML-DSA signing is randomized (hedged), so signed test vectors are verify-only unless
   a deterministic test hook is available.
 - On open, an `encSig` longer than the configured scheme's `maxSignatureLength + 16` is
-  refused before decryption. Exceptions and wrong-length results from an add-on cipher or
+  refused at the allowlist step, before any backend call or decryption (§6.4 open order). Exceptions and wrong-length results from an add-on cipher or
   scheme become the generic failure on open, and an `IllegalStateException` naming the
   algorithm on seal. No add-on code runs before the header MAC verifies.
 - The context is signed, so a re-context must be re-signed by a trusted signer on the
