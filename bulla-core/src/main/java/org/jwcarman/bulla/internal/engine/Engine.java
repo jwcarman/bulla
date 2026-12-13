@@ -1110,10 +1110,6 @@ public final class Engine {
         .orElseGet(TrailerOpener::none);
   }
 
-  private static FrameParams frameParams(Unwrapped unwrapped) {
-    return frameParams(unwrapped.cipher(), unwrapped.selection(), unwrapped.header().data());
-  }
-
   private static FrameParams frameParams(
       CheckedCipher cipher, Selection selection, DataSection data) {
     try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
