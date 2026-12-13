@@ -347,6 +347,11 @@ limitations under the License.]]></inlineHeader>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-javadoc-plugin</artifactId>
                         <version>${javadoc.plugin.version}</version>
+                        <configuration>
+                            <!-- The internal packages are implementation, not API: they stay out of
+                                 the published javadoc jars. -->
+                            <excludePackageNames>org.jwcarman.bulla.internal:org.jwcarman.bulla.internal.*</excludePackageNames>
+                        </configuration>
                         <executions>
                             <execution>
                                 <id>attach-javadocs</id>
