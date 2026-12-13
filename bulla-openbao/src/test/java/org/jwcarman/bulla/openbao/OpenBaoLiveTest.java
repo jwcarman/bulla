@@ -84,7 +84,7 @@ class OpenBaoLiveTest {
       path "transit/decrypt/bulla"           { capabilities = ["update"] }
       """;
 
-  private static final String ALG = "OPENBAO-TRANSIT";
+  private static final String ALG = "OPENBAO-TRANSIT-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
   private static final String ROOT_TOKEN = "bulla-live-test-root";

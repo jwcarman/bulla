@@ -73,7 +73,7 @@ input and are open to James's correction.
 ```java
 public interface DataCipher {
   String id();                 // header `enc`; see §7 for id rules
-  DataHash hash();             // the data layer's hash H: SHA_256 or SHA_384
+  SuiteHash hash();             // the data layer's hash H: SHA_256 or SHA_384
   int keyLength();             // bytes; 32..64
   int nonceLength();           // bytes; 12..32
   int tagLength();             // bytes; 16..32
@@ -190,7 +190,7 @@ treated like a core one. Default methods on `KeyWrapper` declare it:
 
 ```java
 default boolean sealsWithPublicKey() { return false; } // ML-KEM overrides: true
-default boolean allowsEquivalents() { return false; }  // AWS-KMS overrides: true
+default boolean allowsEquivalents() { return false; }  // AWS-KMS-SHA256 overrides: true
 default boolean canOpen(KeyRef key) { return true; }   // ML-KEM: false without a private key
 default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary text
 ```

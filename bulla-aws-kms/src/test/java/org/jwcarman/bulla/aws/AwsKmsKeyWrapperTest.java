@@ -60,7 +60,7 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AwsKmsKeyWrapperTest {
 
-  private static final String ALG = "AWS-KMS";
+  private static final String ALG = "AWS-KMS-SHA256";
   private static final String ACCOUNT = "111122223333";
   private static final String EAST = "arn:aws:kms:us-east-2:" + ACCOUNT + ":key/mrk-1234abcd";
   private static final String WEST = "arn:aws:kms:us-west-2:" + ACCOUNT + ":key/mrk-1234abcd";
@@ -757,9 +757,9 @@ class AwsKmsKeyWrapperTest {
                 """
                 Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256, \
                 frame-size 65536
-                  key 'prod-aws': role seal, alg AWS-KMS, signatures optional, \
+                  key 'prod-aws': role seal, alg AWS-KMS-SHA256, signatures optional, \
                 description 'region us-east-2, key mrk-1234abcd'
-                  key 'single': role open, alg AWS-KMS, signatures optional, \
+                  key 'single': role open, alg AWS-KMS-SHA256, signatures optional, \
                 description 'region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab'
                   forbid.keys: 1 (kids not shown)\
                 """)

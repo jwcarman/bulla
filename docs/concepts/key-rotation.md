@@ -36,7 +36,7 @@ bulla:
     keys: [ prod-aws ]          # the new key
   keys:
     prod-aws:
-      alg: AWS-KMS
+      alg: AWS-KMS-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234
     local-2025:
       alg: LOCAL-HKDF-SHA256

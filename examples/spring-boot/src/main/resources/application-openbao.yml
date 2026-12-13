@@ -19,7 +19,7 @@
 bulla:
   keys:
     bao:
-      alg: OPENBAO-TRANSIT
+      alg: OPENBAO-TRANSIT-SHA256
       kid: bao-example-2026
       address: http://127.0.0.1:8200    # plain http is allowed for loopback only
       key: bulla-example                # the Transit key's name, created by openbao-init.sh

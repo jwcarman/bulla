@@ -367,7 +367,7 @@ class BullaEndpointTest {
     private static final String TOKEN_FILE = "/run/secrets/endpoint-token-file";
     private static final String SECRET_ID_FILE = "/run/secrets/endpoint-secret-id-file";
     private static final String SA_TOKEN_FILE = "/var/run/endpoint-sa-token-file";
-    private static final String BAO = "OPENBAO-TRANSIT";
+    private static final String BAO = "OPENBAO-TRANSIT-SHA256";
 
     private final String kemPrivate = TestKeys.pkcs8(TestKeys.ML_KEM_768);
     private final String dsaSeed = TestKeys.seed(TestKeys.ML_DSA_65);
@@ -411,7 +411,7 @@ class BullaEndpointTest {
                   "bulla.keys.kem.kid=kem-2026",
                   "bulla.keys.kem.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
                   "bulla.keys.kem.private-key=" + kemPrivate,
-                  "bulla.keys.aws.alg=AWS-KMS",
+                  "bulla.keys.aws.alg=AWS-KMS-SHA256",
                   "bulla.keys.aws.kid=" + arn("us-east-2", ACCOUNT),
                   "bulla.keys.aws.call-as=" + arn("us-west-2", ACCOUNT),
                   "bulla.keys.aws.equivalents=" + arn("eu-west-1", ACCOUNT),

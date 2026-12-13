@@ -18,7 +18,7 @@ bulla:
     signer: api-svc                      # required if any sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
-      alg: AWS-KMS
+      alg: AWS-KMS-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234   # stored in headers
       call-as: arn:aws:kms:us-east-2:111122223333:key/mrk-1234 # what Bulla calls (Region)
       equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
@@ -97,8 +97,8 @@ envelope with no usable slot is refused before any backend call. The entry name 
 to choose and rename.
 
 `alg`
-:   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `AWS-KMS` or
-    `OPENBAO-TRANSIT`. The backend module for it must be present.
+:   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `AWS-KMS-SHA256` or
+    `OPENBAO-TRANSIT-SHA256`. The backend module for it must be present.
 
 `kid`
 :   The key id stored in every envelope's header. Required, explicit and **permanent**: it
@@ -120,7 +120,7 @@ to choose and rename.
     [signature policy](concepts/signatures.md#signature-policy).
 
 `equivalents`
-:   `AWS-KMS` only (or an add-on wrapper that allows equivalents): other key ARNs of the same
+:   `AWS-KMS-SHA256` only (or an add-on wrapper that allows equivalents): other key ARNs of the same
     multi-Region key that also open this key's slots. Each follows the same rules as `kid`.
 
 Backend settings

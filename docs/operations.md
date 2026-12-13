@@ -347,7 +347,7 @@ length and the encrypted signature's length, as unauthenticated as the rest.
 ```java
 HeaderView h = Envelope.header(env);           // text form: Envelope.header(Envelope.fromText(text))
 h.cipher();                                    // "AES-256-GCM-SHA256"
-h.slots();                                     // [SlotView[alg=AWS-KMS, kid=arn:…, keyVersion=Optional.empty,
+h.slots();                                     // [SlotView[alg=AWS-KMS-SHA256, kid=arn:…, keyVersion=Optional.empty,
                                                //   fields=[FieldView[name=…, length=…]], wrappedKeyLength=48], …]
 h.signer();                                    // Optional[SignerView[sid=api-svc-2026, sigAlg=ML-DSA-65, encSigLength=3327]]
 

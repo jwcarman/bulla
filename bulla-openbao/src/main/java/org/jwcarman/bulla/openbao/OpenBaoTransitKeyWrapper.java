@@ -35,9 +35,9 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The {@code OPENBAO-TRANSIT} key wrapper: each slot's key-wrapping key is a 256-bit data key from
- * an OpenBao Transit key ({@code aes256-gcm96} or {@code chacha20-poly1305}, not derived or
- * convergent).
+ * The {@code OPENBAO-TRANSIT-SHA256} key wrapper: each slot's key-wrapping key is a 256-bit data
+ * key from an OpenBao Transit key ({@code aes256-gcm96} or {@code chacha20-poly1305}, not derived
+ * or convergent).
  *
  * <p><b>Configuration</b> (key settings): {@code address} ({@code https://host[:port]}; plain
  * {@code http} only to {@code localhost} or a loopback IP literal; no path, query or credentials),
@@ -100,7 +100,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  */
 public final class OpenBaoTransitKeyWrapper implements KeyWrapper {
 
-  private static final String ALG = "OPENBAO-TRANSIT";
+  private static final String ALG = "OPENBAO-TRANSIT-SHA256";
   private static final String CIPHERTEXT = "ciphertext";
 
   private final TransitClient client;

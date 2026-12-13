@@ -48,8 +48,8 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyRequest;
 import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
 
 /**
- * The {@code AWS-KMS} key wrapper: each slot's key-wrapping key is a 32-byte data key from an AWS
- * KMS symmetric encryption key.
+ * The {@code AWS-KMS-SHA256} key wrapper: each slot's key-wrapping key is a 32-byte data key from
+ * an AWS KMS symmetric encryption key.
  *
  * <p><b>Configuration.</b> {@code kid} must be a key ARN ({@code
  * arn:aws:kms:<region>:<account>:key/<id>}), never an alias: an alias can be retargeted, which
@@ -112,7 +112,7 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
  */
 public final class AwsKmsKeyWrapper implements KeyWrapper {
 
-  private static final String ALG = "AWS-KMS";
+  private static final String ALG = "AWS-KMS-SHA256";
   private static final String CALL_AS = "call-as";
   private static final String BLOB = "blob";
   private static final String BIND_CONTEXT_KEY = "bulla:bind";

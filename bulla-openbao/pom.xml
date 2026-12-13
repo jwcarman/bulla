@@ -29,7 +29,7 @@
 
     <artifactId>bulla-openbao</artifactId>
     <name>Bulla OpenBao</name>
-    <description>The OPENBAO-TRANSIT key wrapper for Bulla: data keys from OpenBao Transit keys</description>
+    <description>The OPENBAO-TRANSIT-SHA256 key wrapper for Bulla: data keys from OpenBao Transit keys</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.openbao</module.name>

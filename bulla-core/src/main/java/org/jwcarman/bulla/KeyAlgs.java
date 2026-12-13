@@ -34,10 +34,10 @@ public final class KeyAlgs {
   public static final String ML_KEM_1024 = "ML-KEM-1024-SHA256";
 
   /** AWS KMS symmetric keys. Needs the {@code bulla-aws-kms} module. */
-  public static final String AWS_KMS = "AWS-KMS";
+  public static final String AWS_KMS_SHA256 = "AWS-KMS-SHA256";
 
   /** OpenBao Transit keys. Needs the {@code bulla-openbao} module. */
-  public static final String OPENBAO_TRANSIT = "OPENBAO-TRANSIT";
+  public static final String OPENBAO_TRANSIT_SHA256 = "OPENBAO-TRANSIT-SHA256";
 
   private KeyAlgs() {}
 }

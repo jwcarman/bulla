@@ -29,7 +29,7 @@
 
     <artifactId>bulla-aws-kms</artifactId>
     <name>Bulla AWS KMS</name>
-    <description>The AWS-KMS key wrapper for Bulla: data keys from AWS KMS symmetric keys</description>
+    <description>The AWS-KMS-SHA256 key wrapper for Bulla: data keys from AWS KMS symmetric keys</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.aws</module.name>

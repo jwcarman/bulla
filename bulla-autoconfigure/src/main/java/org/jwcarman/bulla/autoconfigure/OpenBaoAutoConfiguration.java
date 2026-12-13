@@ -22,7 +22,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 
 /**
- * Contributes the {@code OPENBAO-TRANSIT} key wrapper when {@code bulla-openbao} is on the
+ * Contributes the {@code OPENBAO-TRANSIT-SHA256} key wrapper when {@code bulla-openbao} is on the
  * classpath.
  *
  * <p>The default wrapper uses the JDK {@code HttpClient} with the JDK's default trust store. To
@@ -40,7 +40,7 @@ public class OpenBaoAutoConfiguration {
   }
 
   /**
-   * The default {@code OPENBAO-TRANSIT} key wrapper.
+   * The default {@code OPENBAO-TRANSIT-SHA256} key wrapper.
    *
    * @return a wrapper over the JDK {@code HttpClient}
    */

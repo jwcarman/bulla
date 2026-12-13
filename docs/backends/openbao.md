@@ -1,6 +1,6 @@
 # OpenBao Transit
 
-`alg: OPENBAO-TRANSIT` · module: `bulla-openbao`
+`alg: OPENBAO-TRANSIT-SHA256` · module: `bulla-openbao`
 
 Wraps data keys with an [OpenBao](https://openbao.org) Transit key. OpenBao is the
 open-source fork of HashiCorp Vault. Its Transit API is shared with Vault, so the module may
@@ -18,7 +18,7 @@ The module talks to OpenBao with the JDK's own `HttpClient`. Its only dependency
 `bulla-core` is Jackson's streaming parser, `jackson-core` (no data binding; see
 [HTTP client and TLS](#http-client-and-tls)). Putting the jar on the classpath enables
 nothing by itself: the wrapper is discovered through `ServiceLoader` and loaded only when a
-configured key names `alg: OPENBAO-TRANSIT`.
+configured key names `alg: OPENBAO-TRANSIT-SHA256`.
 
 ## Configuring keys
 
@@ -31,7 +31,7 @@ bulla:
     keys: [ bao-main ]
   keys:
     bao-main:
-      alg: OPENBAO-TRANSIT
+      alg: OPENBAO-TRANSIT-SHA256
       kid: bao-main-2026
       address: https://bao.internal:8200
       mount: transit                  # the default
@@ -40,7 +40,7 @@ bulla:
       role: orders-service
 
     bao-batch:
-      alg: OPENBAO-TRANSIT
+      alg: OPENBAO-TRANSIT-SHA256
       kid: bao-batch-2026
       address: https://bao.internal:8200
       namespace: team-a/
@@ -50,7 +50,7 @@ bulla:
       secret-id-file: /run/secrets/bao-secret-id
 
     bao-dev:
-      alg: OPENBAO-TRANSIT
+      alg: OPENBAO-TRANSIT-SHA256
       kid: bao-dev
       address: http://127.0.0.1:8200   # plain http: loopback only
       key: bulla

@@ -22,8 +22,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 
 /**
- * Contributes the {@code AWS-KMS} key wrapper when {@code bulla-aws-kms} and the AWS SDK's KMS
- * client are on the classpath.
+ * Contributes the {@code AWS-KMS-SHA256} key wrapper when {@code bulla-aws-kms} and the AWS SDK's
+ * KMS client are on the classpath.
  *
  * <p>The default wrapper builds one KMS client per Region with the SDK's default credentials chain.
  * For other credentials, HTTP clients or endpoints, define your own {@link AwsKmsKeyWrapper} bean
@@ -43,7 +43,7 @@ public class AwsKmsAutoConfiguration {
   }
 
   /**
-   * The default {@code AWS-KMS} key wrapper.
+   * The default {@code AWS-KMS-SHA256} key wrapper.
    *
    * @return a wrapper over the SDK's default clients
    */

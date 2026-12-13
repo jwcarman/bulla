@@ -50,7 +50,7 @@ import org.jwcarman.bulla.spi.KeySettings;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AwsKmsLiveTest {
 
-  private static final String ALG = "AWS-KMS";
+  private static final String ALG = "AWS-KMS-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
 

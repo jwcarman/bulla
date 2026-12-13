@@ -1,6 +1,6 @@
 # AWS KMS
 
-`alg: AWS-KMS` · module: `bulla-aws-kms`
+`alg: AWS-KMS-SHA256` · module: `bulla-aws-kms`
 
 Wraps data keys with an AWS KMS symmetric encryption key. The module depends only on
 `bulla-core` and the AWS SDK for Java v2 `kms` client (with the SDK's URL-connection HTTP
@@ -14,7 +14,7 @@ client; see [HTTP client and TLS](#http-client-and-tls)).
 ```
 
 Putting the jar on the classpath enables nothing by itself: the wrapper is discovered through
-`ServiceLoader` and loaded only when a configured key names `alg: AWS-KMS`.
+`ServiceLoader` and loaded only when a configured key names `alg: AWS-KMS-SHA256`.
 
 ## Configuring keys
 
@@ -30,14 +30,14 @@ bulla:
   keys:
     # A multi-Region key, called in this service's own Region.
     orders-east:
-      alg: AWS-KMS
+      alg: AWS-KMS-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd
       equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd ]
 
     # A second, single-Region key. It opens envelopes written under it,
     # but new envelopes don't get a slot for it.
     billing:
-      alg: AWS-KMS
+      alg: AWS-KMS-SHA256
       kid: arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
       call-as: arn:aws:kms:us-east-1:111122223333:alias/billing   # resolved at startup
 
@@ -55,7 +55,7 @@ envelopes `orders-east` writes and writes envelopes that `orders-east` opens:
 bulla:
   keys:
     orders-west:
-      alg: AWS-KMS
+      alg: AWS-KMS-SHA256
       kid: arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd
       equivalents: [ arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd ]
 ```
@@ -98,7 +98,7 @@ replicas share key material, so each decrypts the others' data keys.
 
 `equivalents`
 :   Other ARNs of the same **multi-Region** key (`mrk-...`). A slot naming any of them opens
-    through this entry, called as this entry's `call-as`. Allowed only for `AWS-KMS` keys.
+    through this entry, called as this entry's `call-as`. Allowed only for `AWS-KMS-SHA256` keys.
     Every `kid` and equivalent must be unique across the configuration.
 
 Any other setting is refused at startup, so a misspelt name fails early. Symmetric

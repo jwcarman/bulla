@@ -300,7 +300,7 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"AWS-KMS,bulla-aws-kms", "OPENBAO-TRANSIT,bulla-openbao"})
+    @CsvSource({"AWS-KMS-SHA256,bulla-aws-kms", "OPENBAO-TRANSIT-SHA256,bulla-openbao"})
     void unknown_alg_names_missing_module(String alg, String module) {
       var builder =
           Bulla.builder().key(key("cloud", alg, "cloud-kid", KeyState.ACTIVE, Optional.empty()));
@@ -318,11 +318,11 @@ class BullaBuilderTest {
 
     @Test
     void an_explicit_wrapper_supplies_a_missing_module() {
-      var stub = StubKeyWrapper.withEquivalents("AWS-KMS");
+      var stub = StubKeyWrapper.withEquivalents("AWS-KMS-SHA256");
       var builder =
           Bulla.builder()
               .keyWrapper(stub)
-              .key(key("cloud", "AWS-KMS", "cloud-kid", KeyState.ACTIVE, Optional.empty()));
+              .key(key("cloud", "AWS-KMS-SHA256", "cloud-kid", KeyState.ACTIVE, Optional.empty()));
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -424,8 +424,8 @@ class BullaBuilderTest {
     void equivalents_on_an_aws_key_are_accepted() {
       var builder =
           Bulla.builder()
-              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"))
-              .key(ConfigFixtures.withEquivalents("a", "AWS-KMS", List.of("x")));
+              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS-SHA256"))
+              .key(ConfigFixtures.withEquivalents("a", "AWS-KMS-SHA256", List.of("x")));
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -449,7 +449,7 @@ class BullaBuilderTest {
     private static KeyConfig aws(String name, String kid, String... equivalents) {
       return new KeyConfig(
           name,
-          "AWS-KMS",
+          "AWS-KMS-SHA256",
           kid,
           KeyState.ACTIVE,
           Optional.empty(),
@@ -458,7 +458,7 @@ class BullaBuilderTest {
     }
 
     private static BullaBuilder awsBuilder() {
-      return Bulla.builder().keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"));
+      return Bulla.builder().keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS-SHA256"));
     }
 
     static Stream<Arguments> refusedEquivalents() {
@@ -467,12 +467,12 @@ class BullaBuilderTest {
               "equal to a later key's kid",
               List.of(aws("a", "east", "west"), aws("b", "west")),
               "key 'b'",
-              "kid is used twice for alg AWS-KMS"),
+              "kid is used twice for alg AWS-KMS-SHA256"),
           Arguments.of(
               "equal to an earlier key's kid",
               List.of(aws("b", "west"), aws("a", "east", "west")),
               "key 'a'",
-              "an equivalent kid is used twice for alg AWS-KMS"),
+              "an equivalent kid is used twice for alg AWS-KMS-SHA256"),
           Arguments.of(
               "shared by two keys",
               List.of(aws("a", "east", "west"), aws("b", "north", "west")),
@@ -1238,7 +1238,7 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-DSA-65", "AWS-KMS"})
+    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-DSA-65", "AWS-KMS-SHA256"})
     void a_key_or_signature_alg_in_forbid_ciphers_is_refused(String alg) {
       var builder = Bulla.builder().key(local("a")).forbidCipher(alg);
 
@@ -1255,7 +1255,7 @@ class BullaBuilderTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = {"ml-kem-768-sha256", "Ml-Dsa-44", "aws-kms", "chacha20-poly1305-sha256"})
+        strings = {"ml-kem-768-sha256", "Ml-Dsa-44", "aws-kms-sha256", "chacha20-poly1305-sha256"})
     void an_alg_that_differs_only_in_case_is_refused(String id) {
       var builder = Bulla.builder().key(local("a")).forbidAlg(id);
 
@@ -1276,7 +1276,7 @@ class BullaBuilderTest {
           Bulla.builder()
               .key(local("a"))
               .forbidAlg("ML-KEM-768-SHA256")
-              .forbidAlg("OPENBAO-TRANSIT")
+              .forbidAlg("OPENBAO-TRANSIT-SHA256")
               .forbidCipher(Ciphers.CHACHA20_POLY1305);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
@@ -1358,7 +1358,7 @@ class BullaBuilderTest {
     private static KeyConfig awsWithEquivalent(String equivalent) {
       return new KeyConfig(
           "a",
-          "AWS-KMS",
+          "AWS-KMS-SHA256",
           "east",
           KeyState.ACTIVE,
           Optional.empty(),
@@ -1383,7 +1383,7 @@ class BullaBuilderTest {
     void an_equivalent_with_an_unsafe_character_is_refused(String label, String bad) {
       var builder =
           Bulla.builder()
-              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"))
+              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS-SHA256"))
               .key(awsWithEquivalent("we" + bad + "st"));
 
       assertRefusedExactly(builder, "key 'a': an equivalent kid " + NOT_ALLOWED);
@@ -1459,7 +1459,7 @@ class BullaBuilderTest {
       var builder =
           Bulla.builder()
               .deployment("prod")
-              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"))
+              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS-SHA256"))
               .key(awsWithEquivalent(id))
               .signer(signerWithSid(id));
 

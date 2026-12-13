@@ -145,8 +145,8 @@ public final class Policy {
 
   /**
    * Finds the configured key a slot refers to: the entry with that algorithm id whose {@code kid}
-   * equals the slot's, or, when its wrapper allows equivalents (such as {@code AWS-KMS}), lists it
-   * as an equivalent. A forbidden algorithm or {@code kid} never matches.
+   * equals the slot's, or, when its wrapper allows equivalents (such as {@code AWS-KMS-SHA256}),
+   * lists it as an equivalent. A forbidden algorithm or {@code kid} never matches.
    *
    * @param alg the slot's algorithm id
    * @param kid the slot's key id

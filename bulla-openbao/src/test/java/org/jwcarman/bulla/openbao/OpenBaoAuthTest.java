@@ -66,7 +66,8 @@ class OpenBaoAuthTest {
     var all = new HashMap<>(settings);
     all.putIfAbsent("address", FakeTransit.ADDRESS);
     all.put("key", "bulla");
-    return Connection.parse(new KeyRef(NAME, "OPENBAO-TRANSIT", "kid-1", KeySettings.of(all)))
+    return Connection.parse(
+            new KeyRef(NAME, "OPENBAO-TRANSIT-SHA256", "kid-1", KeySettings.of(all)))
         .auth();
   }
 

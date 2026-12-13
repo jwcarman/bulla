@@ -21,11 +21,11 @@ starter, configure at least one key, inject `Bulla`.
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-spring-boot-starter</artifactId>
   </dependency>
-  <dependency>  <!-- only for AWS-KMS keys -->
+  <dependency>  <!-- only for AWS-KMS-SHA256 keys -->
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-aws-kms</artifactId>
   </dependency>
-  <dependency>  <!-- only for OPENBAO-TRANSIT keys -->
+  <dependency>  <!-- only for OPENBAO-TRANSIT-SHA256 keys -->
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-openbao</artifactId>
   </dependency>
@@ -230,7 +230,7 @@ expected to configure a key, or to define its own `Bulla` bean.
 - **Declare a replacement backend wrapper with its concrete type**, such as
   `AwsKmsKeyWrapper` or `OpenBaoTransitKeyWrapper`. The default is skipped only when a bean
   of that type exists. A bean declared as `KeyWrapper` (or as a wrapper class of your own
-  that handles `AWS-KMS`) leaves the default in place, and the two then clash as two beans
+  that handles `AWS-KMS-SHA256`) leaves the default in place, and the two then clash as two beans
   with one id.
 - **A different AWS client setup** (credentials, HTTP client, endpoint): define your own
   `AwsKmsKeyWrapper` bean and it replaces the default. A KMS client serves one Region and

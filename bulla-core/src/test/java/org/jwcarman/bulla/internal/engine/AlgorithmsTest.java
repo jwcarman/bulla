@@ -113,7 +113,7 @@ class AlgorithmsTest {
 
     @Test
     void unknown_ids_are_absent() {
-      assertThat(algorithms.wrapper("AWS-KMS")).isEmpty();
+      assertThat(algorithms.wrapper("AWS-KMS-SHA256")).isEmpty();
       assertThat(algorithms.cipher("XChaCha20-Poly1305")).isEmpty();
       assertThat(algorithms.scheme("SLH-DSA-SHA2-128s")).isEmpty();
     }
@@ -123,7 +123,7 @@ class AlgorithmsTest {
   class Optional_modules {
 
     @ParameterizedTest
-    @CsvSource({"AWS-KMS, bulla-aws-kms", "OPENBAO-TRANSIT, bulla-openbao"})
+    @CsvSource({"AWS-KMS-SHA256, bulla-aws-kms", "OPENBAO-TRANSIT-SHA256, bulla-openbao"})
     void are_named_for_their_algs(String alg, String module) {
       assertThat(Algorithms.moduleFor(alg)).contains(module);
     }
@@ -139,13 +139,13 @@ class AlgorithmsTest {
 
     @Test
     void supplies_an_add_on_of_each_kind() {
-      var wrapper = new StubKeyWrapper("AWS-KMS");
+      var wrapper = new StubKeyWrapper("AWS-KMS-SHA256");
       var cipher = ToyCipher.wide("TOY-CIPHER");
       var scheme = new ToyScheme("TOY-SIG", 100);
       var algorithms =
           explicit(new Algorithms.Catalog(List.of(wrapper), List.of(cipher), List.of(scheme)));
 
-      assertThat(algorithms.wrapper("AWS-KMS")).containsSame(wrapper);
+      assertThat(algorithms.wrapper("AWS-KMS-SHA256")).containsSame(wrapper);
       assertThat(algorithms.cipher("TOY-CIPHER"))
           .get()
           .extracting(CheckedCipher::cipher)
@@ -156,10 +156,10 @@ class AlgorithmsTest {
 
     @Test
     void a_wrapper_hash_is_read_once_at_registration() {
-      var wrapper = StubKeyWrapper.hashing("AWS-KMS", SuiteHash.SHA_384);
+      var wrapper = StubKeyWrapper.hashing("AWS-KMS-SHA256", SuiteHash.SHA_384);
       var algorithms = explicit(new Algorithms.Catalog(List.of(wrapper), List.of(), List.of()));
 
-      assertThat(algorithms.wrapperHash("AWS-KMS")).isEqualTo(JcaHash.SHA_384);
+      assertThat(algorithms.wrapperHash("AWS-KMS-SHA256")).isEqualTo(JcaHash.SHA_384);
       assertThat(algorithms.wrapperHash("LOCAL-HKDF-SHA256")).isEqualTo(JcaHash.SHA_256);
       assertThat(algorithms.wrapperHash("NONE")).isNull();
     }
@@ -168,13 +168,15 @@ class AlgorithmsTest {
     void a_wrapper_that_declares_no_hash_is_refused() {
       var catalog =
           new Algorithms.Catalog(
-              List.of(StubKeyWrapper.hashing("AWS-KMS", null)), List.of(), List.of());
+              List.of(StubKeyWrapper.hashing("AWS-KMS-SHA256", null)), List.of(), List.of());
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "key wrapper AWS-KMS (" + StubKeyWrapper.class.getName() + "): hash must not be null")
+              "key wrapper AWS-KMS-SHA256 ("
+                  + StubKeyWrapper.class.getName()
+                  + "): hash must not be null")
           .hasNoCause();
     }
 
@@ -347,14 +349,14 @@ class AlgorithmsTest {
 
     @Test
     void each_kind_is_discovered_when_named() {
-      var wrapper = new StubKeyWrapper("AWS-KMS");
+      var wrapper = new StubKeyWrapper("AWS-KMS-SHA256");
       var scheme = new ToyScheme("TOY-SIG", 10);
       var discovery = discovered(List.of(wrapper), List.of(), List.of(scheme));
-      var named = new Algorithms.Names(Set.of("AWS-KMS"), Set.of(), Set.of("TOY-SIG"));
+      var named = new Algorithms.Names(Set.of("AWS-KMS-SHA256"), Set.of(), Set.of("TOY-SIG"));
 
       var algorithms = Algorithms.of(Algorithms.builtins(), discovery, NONE, named);
 
-      assertThat(algorithms.wrapper("AWS-KMS")).containsSame(wrapper);
+      assertThat(algorithms.wrapper("AWS-KMS-SHA256")).containsSame(wrapper);
       assertThat(algorithms.scheme("TOY-SIG")).containsSame(scheme);
     }
   }

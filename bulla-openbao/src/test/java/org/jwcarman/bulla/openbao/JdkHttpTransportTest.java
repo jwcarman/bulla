@@ -235,7 +235,7 @@ class JdkHttpTransportTest {
         var wrapper = new OpenBaoTransitKeyWrapper(transport, Clock.systemUTC());
         var settings =
             Map.of("address", base.toString(), "key", "bulla", "auth", "token", "token", "t");
-        var ref = new KeyRef("bao", "OPENBAO-TRANSIT", "kid", KeySettings.of(settings));
+        var ref = new KeyRef("bao", "OPENBAO-TRANSIT-SHA256", "kid", KeySettings.of(settings));
         var bind = BindHash.of(new byte[32]);
         var started = System.nanoTime();
 

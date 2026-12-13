@@ -460,7 +460,7 @@ curl -s localhost:8080/connections/1/token
 
 curl -s localhost:8080/connections/1/envelope
 # {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
-#  "slots":[{"alg":"OPENBAO-TRANSIT","kid":"bao-example-2026","kind":"classical"}],
+#  "slots":[{"alg":"OPENBAO-TRANSIT-SHA256","kid":"bao-example-2026","kind":"classical"}],
 #  "writer":{"signed":false},"size":323,"authenticated":false}
 ```
 

@@ -69,7 +69,7 @@ public final class Algorithms {
   private static final Pattern ID = Pattern.compile("[A-Za-z0-9._+-]{1,64}");
   private static final int MAX_SIGNATURE_LENGTH = 65517;
   private static final Map<String, String> OPTIONAL_MODULES =
-      Map.of("AWS-KMS", "bulla-aws-kms", "OPENBAO-TRANSIT", "bulla-openbao");
+      Map.of("AWS-KMS-SHA256", "bulla-aws-kms", "OPENBAO-TRANSIT-SHA256", "bulla-openbao");
 
   private static final Kind<KeyWrapper> WRAPPER_KIND =
       new Kind<>("key wrapper", "keyWrapper", KeyWrapper::alg);

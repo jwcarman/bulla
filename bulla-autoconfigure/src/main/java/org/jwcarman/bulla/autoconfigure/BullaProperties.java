@@ -151,8 +151,8 @@ public record BullaProperties(
    * to it under its dashed name. Settings for an add-on backend go under {@code extra}.
    *
    * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, ML-KEM-768-SHA256,
-   *     ML-KEM-1024-SHA256, AWS-KMS, OPENBAO-TRANSIT or an add-on's id. The module that provides it
-   *     must be present.
+   *     ML-KEM-1024-SHA256, AWS-KMS-SHA256, OPENBAO-TRANSIT-SHA256 or an add-on's id. The module
+   *     that provides it must be present.
    * @param kid The key id stored in every envelope this key seals. Required, explicit and
    *     permanent: never change it.
    * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale in a
@@ -160,30 +160,32 @@ public record BullaProperties(
    * @param signatures required or optional: whether envelopes opened by this key must be signed.
    *     Defaults to required for ML-KEM keys (and any wrapper that seals with a public key) and
    *     optional for the rest.
-   * @param equivalents AWS-KMS only: other key ARNs of the same multi-Region key whose slots this
-   *     entry also opens.
+   * @param equivalents AWS-KMS-SHA256 only: other key ARNs of the same multi-Region key whose slots
+   *     this entry also opens.
    * @param secret LOCAL-HKDF-SHA256: the 32-byte master key, base64. Held as a String, which cannot
    *     be wiped from memory.
    * @param publicKey ML-KEM: the raw FIPS 203 encapsulation key, base64.
    * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. Omit on writer-only
    *     services.
-   * @param callAs AWS-KMS: the key ARN or alias ARN that Bulla calls; its Region picks the
+   * @param callAs AWS-KMS-SHA256: the key ARN or alias ARN that Bulla calls; its Region picks the
    *     endpoint. Defaults to the kid.
-   * @param address OPENBAO-TRANSIT: the server, https://host[:port] (plain http for loopback only).
-   * @param mount OPENBAO-TRANSIT: the Transit mount path. Defaults to transit.
-   * @param key OPENBAO-TRANSIT: the Transit key name.
-   * @param namespace OPENBAO-TRANSIT: the namespace, sent as X-Vault-Namespace.
-   * @param auth OPENBAO-TRANSIT: how to log in: token, approle or kubernetes.
-   * @param token OPENBAO-TRANSIT token auth: the token. Set this or token-file.
-   * @param tokenFile OPENBAO-TRANSIT token auth: a file holding the token, re-read when it changes.
-   * @param roleId OPENBAO-TRANSIT approle auth: the role id.
-   * @param secretId OPENBAO-TRANSIT approle auth: the secret id. Set this or secret-id-file.
-   * @param secretIdFile OPENBAO-TRANSIT approle auth: a file holding the secret id.
-   * @param role OPENBAO-TRANSIT kubernetes auth: the role.
-   * @param serviceAccountTokenFile OPENBAO-TRANSIT kubernetes auth: the service account token file.
-   *     Defaults to /var/run/secrets/kubernetes.io/serviceaccount/token.
-   * @param authMount OPENBAO-TRANSIT approle and kubernetes auth: the auth mount path. Defaults to
-   *     approle or kubernetes.
+   * @param address OPENBAO-TRANSIT-SHA256: the server, https://host[:port] (plain http for loopback
+   *     only).
+   * @param mount OPENBAO-TRANSIT-SHA256: the Transit mount path. Defaults to transit.
+   * @param key OPENBAO-TRANSIT-SHA256: the Transit key name.
+   * @param namespace OPENBAO-TRANSIT-SHA256: the namespace, sent as X-Vault-Namespace.
+   * @param auth OPENBAO-TRANSIT-SHA256: how to log in: token, approle or kubernetes.
+   * @param token OPENBAO-TRANSIT-SHA256 token auth: the token. Set this or token-file.
+   * @param tokenFile OPENBAO-TRANSIT-SHA256 token auth: a file holding the token, re-read when it
+   *     changes.
+   * @param roleId OPENBAO-TRANSIT-SHA256 approle auth: the role id.
+   * @param secretId OPENBAO-TRANSIT-SHA256 approle auth: the secret id. Set this or secret-id-file.
+   * @param secretIdFile OPENBAO-TRANSIT-SHA256 approle auth: a file holding the secret id.
+   * @param role OPENBAO-TRANSIT-SHA256 kubernetes auth: the role.
+   * @param serviceAccountTokenFile OPENBAO-TRANSIT-SHA256 kubernetes auth: the service account
+   *     token file. Defaults to /var/run/secrets/kubernetes.io/serviceaccount/token.
+   * @param authMount OPENBAO-TRANSIT-SHA256 approle and kubernetes auth: the auth mount path.
+   *     Defaults to approle or kubernetes.
    * @param extra Settings for an add-on backend, passed to it by name as written. Use the bracket
    *     form for names with dots or capitals, such as extra[my.setting]. A list is passed as one
    *     comma-separated setting, so its elements may not contain commas. A name ending in a dot and

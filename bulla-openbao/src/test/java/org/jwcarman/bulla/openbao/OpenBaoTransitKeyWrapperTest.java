@@ -60,7 +60,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoTransitKeyWrapperTest {
 
-  private static final String ALG = "OPENBAO-TRANSIT";
+  private static final String ALG = "OPENBAO-TRANSIT-SHA256";
   private static final String NAME = "bao-main";
   private static final String KID = "bao-main-2026";
   private static final String DATA_KEY = "/v1/transit/datakey/plaintext/bulla";
@@ -1122,7 +1122,7 @@ class OpenBaoTransitKeyWrapperTest {
           + name
           + "': role "
           + role
-          + ", alg OPENBAO-TRANSIT, signatures optional, description 'kid "
+          + ", alg OPENBAO-TRANSIT-SHA256, signatures optional, description 'kid "
           + name
           + "-kid, address https://bao.test:8200, mount transit, key bulla, auth "
           + auth

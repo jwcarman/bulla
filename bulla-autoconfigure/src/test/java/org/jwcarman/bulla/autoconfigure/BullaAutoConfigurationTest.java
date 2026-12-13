@@ -509,7 +509,7 @@ class BullaAutoConfigurationTest {
               OpenBaoTransitKeyWrapper.class,
               () -> new OpenBaoTransitKeyWrapper(transport, Clock.systemUTC()))
           .withPropertyValues(
-              "bulla.keys.bao.alg=OPENBAO-TRANSIT",
+              "bulla.keys.bao.alg=OPENBAO-TRANSIT-SHA256",
               "bulla.keys.bao.kid=bao-2026",
               "bulla.keys.bao.address=http://127.0.0.1:8200",
               "bulla.keys.bao.key=orders",
@@ -673,7 +673,7 @@ class BullaAutoConfigurationTest {
           .withPropertyValues(
               localKey(
                   "bulla.keys.main.extra.api-key=extra-secret",
-                  "bulla.keys.bao.alg=OPENBAO-TRANSIT",
+                  "bulla.keys.bao.alg=OPENBAO-TRANSIT-SHA256",
                   "bulla.keys.bao.kid=bao",
                   "bulla.keys.bao.token=token-secret",
                   "bulla.keys.bao.secret-id=secret-id-secret",
