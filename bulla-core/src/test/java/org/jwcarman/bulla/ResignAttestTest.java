@@ -173,13 +173,8 @@ class ResignAttestTest {
     var present = (SignatureSection.Present) h.signature();
     byte[] sig = Envelopes.signature(envelope, key);
     byte[] input =
-        SigInput.build(
-            DEPLOYMENT,
-            present.sigAlg(),
-            present.sid(),
-            h.data(),
-            ctx.encoded(),
-            BodyHash.of(Envelopes.frames(envelope)));
+        new SigInput(DEPLOYMENT, present.sigAlg(), present.sid(), h.data(), ctx.encoded())
+            .withBodyHash(bodyHash(Envelopes.frames(envelope)));
     var verifier = Signature.getInstance("ML-DSA");
     verifier.initVerify(publicKey);
     verifier.update(input);
@@ -809,5 +804,11 @@ class ResignAttestTest {
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("reason");
     }
+  }
+
+  private static byte[] bodyHash(byte[] frames) {
+    BodyHash hash = new BodyHash();
+    hash.update(frames, 0, frames.length);
+    return hash.digest();
   }
 }

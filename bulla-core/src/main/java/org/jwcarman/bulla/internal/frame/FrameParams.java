@@ -16,9 +16,7 @@
 package org.jwcarman.bulla.internal.frame;
 
 import java.util.Arrays;
-import java.util.Objects;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
-import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 /**
@@ -135,27 +133,6 @@ public final class FrameParams implements AutoCloseable {
   public void close() {
     Arrays.fill(encKey, (byte) 0);
     closed = true;
-  }
-
-  @Override
-  public boolean equals(Object o) {
-    return o instanceof FrameParams that && sameAs(that);
-  }
-
-  private boolean sameAs(FrameParams that) {
-    return cipher.equals(that.cipher)
-        && frameSize == that.frameSize
-        && ConstantTime.equals(encKey, that.encKey)
-        && Arrays.equals(noncePrefix, that.noncePrefix)
-        && Arrays.equals(dataAAD, that.dataAAD);
-  }
-
-  @Override
-  public int hashCode() {
-    int result = Objects.hash(cipher, frameSize);
-    result = 31 * result + Arrays.hashCode(encKey);
-    result = 31 * result + Arrays.hashCode(noncePrefix);
-    return 31 * result + Arrays.hashCode(dataAAD);
   }
 
   /** Never prints key material, nonce prefix or AAD. */

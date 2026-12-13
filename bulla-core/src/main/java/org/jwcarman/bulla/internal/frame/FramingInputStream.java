@@ -60,16 +60,6 @@ public final class FramingInputStream extends InputStream {
   private boolean closed;
 
   /**
-   * Opens the frames of an unsigned body read from {@code source}.
-   *
-   * @param source the frames; closed by {@link #close()}
-   * @param params the frame parameters; owned by this stream from now on
-   */
-  public FramingInputStream(InputStream source, FrameParams params) {
-    this(source, params, TrailerOpener.none(), 0);
-  }
-
-  /**
    * Opens the frames read from {@code source}, then checks the trailer after them.
    *
    * @param source the frames and trailer; closed by {@link #close()}

@@ -103,28 +103,7 @@ class SelectionTest {
   }
 
   @Nested
-  class Equality {
-
-    @Test
-    void equal_contents_are_equal_with_equal_hashes() {
-      assertThat(selection((byte) 7))
-          .isEqualTo(selection((byte) 7))
-          .hasSameHashCodeAs(selection((byte) 7));
-    }
-
-    static Stream<Object> others() {
-      return Stream.of(
-          selection((byte) 8),
-          new Selection(KEY, Optional.empty(), new byte[32]),
-          new Selection(ConfigFixtures.local("b"), Optional.of("v1"), new byte[32]),
-          "a");
-    }
-
-    @ParameterizedTest
-    @MethodSource("others")
-    void a_different_key_version_or_data_key_is_unequal(Object other) {
-      assertThat(selection((byte) 0)).isNotEqualTo(other);
-    }
+  class Printing {
 
     @Test
     void the_data_key_is_not_printed() {

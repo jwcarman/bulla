@@ -41,16 +41,6 @@ class FrameParamsTest {
     return new FrameParams(TestCiphers.AES, key, new byte[7], 4096, new byte[] {1, 2});
   }
 
-  @Test
-  void equality_and_hash_code_are_by_content() {
-    assertThat(with((byte) 0x5A)).isEqualTo(with((byte) 0x5A)).hasSameHashCodeAs(with((byte) 0x5A));
-  }
-
-  @Test
-  void different_key_content_is_not_equal() {
-    assertThat(with((byte) 0x5A)).isNotEqualTo(with((byte) 0x5B)).isNotEqualTo(null);
-  }
-
   @Nested
   class Validation {
 
@@ -105,7 +95,7 @@ class FrameParamsTest {
       params.noncePrefix()[0] = 99;
       params.dataAAD()[0] = 99;
 
-      assertThat(params).isEqualTo(with((byte) 1));
+      assertThat(params).usingRecursiveComparison().isEqualTo(with((byte) 1));
     }
   }
 
@@ -146,7 +136,7 @@ class FrameParamsTest {
 
       params.close();
 
-      assertThat(params).isEqualTo(wiped);
+      assertThat(params).usingRecursiveComparison().ignoringFields("closed").isEqualTo(wiped);
     }
 
     @Test
@@ -156,48 +146,10 @@ class FrameParamsTest {
 
       params.close();
 
-      assertThat(params).isEqualTo(with((byte) 0));
-    }
-  }
-
-  @Nested
-  class Equality {
-
-    private final byte[] key = new byte[32];
-    private final byte[] prefix = new byte[7];
-    private final byte[] aad = {1, 2};
-    private final FrameParams base = new FrameParams(TestCiphers.AES, key, prefix, 4096, aad);
-
-    @Test
-    void the_same_instance_is_equal() {
-      assertThat(base).isEqualTo(base);
-    }
-
-    @Test
-    void a_different_cipher_is_not_equal() {
-      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.CHACHA, key, prefix, 4096, aad));
-    }
-
-    @Test
-    void a_different_frame_size_is_not_equal() {
-      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.AES, key, prefix, 4097, aad));
-    }
-
-    @Test
-    void a_different_nonce_prefix_is_not_equal() {
-      byte[] other = {1, 0, 0, 0, 0, 0, 0};
-      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.AES, key, other, 4096, aad));
-    }
-
-    @Test
-    void a_different_aad_is_not_equal() {
-      byte[] other = {1, 3};
-      assertThat(base).isNotEqualTo(new FrameParams(TestCiphers.AES, key, prefix, 4096, other));
-    }
-
-    @Test
-    void another_type_is_not_equal() {
-      assertThat(base).isNotEqualTo("FrameParams");
+      assertThat(params)
+          .usingRecursiveComparison()
+          .ignoringFields("closed")
+          .isEqualTo(with((byte) 0));
     }
   }
 

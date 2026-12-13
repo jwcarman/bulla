@@ -59,11 +59,4 @@ public final class BodyHash {
   public byte[] digest() {
     return finish.get();
   }
-
-  /** Returns the body hash of {@code frames}, all of a body's frames as stored. */
-  public static byte[] of(byte[] frames) {
-    BodyHash hash = new BodyHash();
-    hash.update(frames, 0, frames.length);
-    return hash.digest();
-  }
 }

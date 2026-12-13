@@ -54,11 +54,6 @@ public final class FrameSealer {
     }
   }
 
-  /** Seals {@code plaintext} into the frames of an unsigned body. */
-  public static byte[] sealAll(FrameParams p, byte[] plaintext) {
-    return sealAll(p, plaintext, TrailerSealer.none());
-  }
-
   /**
    * Seals {@code plaintext} into frames and returns the body: the frames, then {@code trailer}'s
    * bytes over them.

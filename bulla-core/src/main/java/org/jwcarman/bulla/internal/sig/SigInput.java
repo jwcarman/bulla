@@ -51,17 +51,6 @@ public final class SigInput {
     return new ByteWriter().raw(prefix).raw(bodyHash).toByteArray();
   }
 
-  /** Returns the whole input in one step. */
-  public static byte[] build(
-      String deployment,
-      String sigAlg,
-      String sid,
-      DataSection data,
-      byte[] ctxBytes,
-      byte[] bodyHash) {
-    return new SigInput(deployment, sigAlg, sid, data, ctxBytes).withBodyHash(bodyHash);
-  }
-
   /** Prints nothing derived from the context. */
   @Override
   public String toString() {

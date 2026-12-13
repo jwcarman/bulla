@@ -24,19 +24,9 @@ public final class FrameOpener {
   private FrameOpener() {}
 
   /**
-   * Opens every frame of {@code body}. Each frame's plaintext is copied into the result and wiped;
-   * the result is allocated once, at its exact size.
-   *
-   * @throws EnvelopeOpenException on any framing or authentication failure
-   * @throws IllegalStateException if the plaintext would exceed {@code maxPlaintext}
-   */
-  public static byte[] openAll(FrameParams p, byte[] body, long maxPlaintext) {
-    return openAll(p, body, maxPlaintext, TrailerOpener.none());
-  }
-
-  /**
    * Opens every frame of {@code body}, which ends with {@code trailer}'s bytes, then checks the
-   * trailer against the frames. The plaintext is returned only once both have passed, and wiped
+   * trailer against the frames. Each frame's plaintext is copied into the result, allocated once at
+   * its exact size, and wiped; the plaintext is returned only once both have passed, and wiped
    * otherwise.
    *
    * @throws EnvelopeOpenException on any framing, authentication or trailer failure

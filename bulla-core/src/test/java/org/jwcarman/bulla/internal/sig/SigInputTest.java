@@ -50,7 +50,7 @@ class SigInputTest {
   }
 
   private static byte[] base() {
-    return SigInput.build("prod", "ML-DSA-65", "signer-1", baseData(), CTX, BODY);
+    return new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX).withBodyHash(BODY);
   }
 
   @Test
@@ -66,53 +66,58 @@ class SigInputTest {
   static Stream<Arguments> every_input_changes_the_output() {
     return Stream.of(
         argumentSet(
-            "deployment", SigInput.build("stage", "ML-DSA-65", "signer-1", baseData(), CTX, BODY)),
+            "deployment",
+            new SigInput("stage", "ML-DSA-65", "signer-1", baseData(), CTX).withBodyHash(BODY)),
         argumentSet(
-            "sigAlg", SigInput.build("prod", "ML-DSA-87", "signer-1", baseData(), CTX, BODY)),
-        argumentSet("sid", SigInput.build("prod", "ML-DSA-65", "signer-2", baseData(), CTX, BODY)),
+            "sigAlg",
+            new SigInput("prod", "ML-DSA-87", "signer-1", baseData(), CTX).withBodyHash(BODY)),
+        argumentSet(
+            "sid",
+            new SigInput("prod", "ML-DSA-65", "signer-2", baseData(), CTX).withBodyHash(BODY)),
         argumentSet(
             "context",
-            SigInput.build(
-                "prod", "ML-DSA-65", "signer-1", baseData(), new byte[] {1, 0, 0}, BODY)),
+            new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), new byte[] {1, 0, 0})
+                .withBodyHash(BODY)),
         argumentSet(
             "frameSize",
-            SigInput.build(
-                "prod",
-                "ML-DSA-65",
-                "signer-1",
-                data(4096, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22)),
-                CTX,
-                BODY)),
+            new SigInput(
+                    "prod",
+                    "ML-DSA-65",
+                    "signer-1",
+                    data(4096, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22)),
+                    CTX)
+                .withBodyHash(BODY)),
         argumentSet(
             "enc",
-            SigInput.build(
-                "prod",
-                "ML-DSA-65",
-                "signer-1",
-                data(65536, "ChaCha20-Poly1305", filled(7, 0x11), filled(32, 0x22)),
-                CTX,
-                BODY)),
+            new SigInput(
+                    "prod",
+                    "ML-DSA-65",
+                    "signer-1",
+                    data(65536, "ChaCha20-Poly1305", filled(7, 0x11), filled(32, 0x22)),
+                    CTX)
+                .withBodyHash(BODY)),
         argumentSet(
             "noncePrefix",
-            SigInput.build(
-                "prod",
-                "ML-DSA-65",
-                "signer-1",
-                data(65536, "AES-256-GCM", filled(7, 0x12), filled(32, 0x22)),
-                CTX,
-                BODY)),
+            new SigInput(
+                    "prod",
+                    "ML-DSA-65",
+                    "signer-1",
+                    data(65536, "AES-256-GCM", filled(7, 0x12), filled(32, 0x22)),
+                    CTX)
+                .withBodyHash(BODY)),
         argumentSet(
             "commit",
-            SigInput.build(
-                "prod",
-                "ML-DSA-65",
-                "signer-1",
-                data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x23)),
-                CTX,
-                BODY)),
+            new SigInput(
+                    "prod",
+                    "ML-DSA-65",
+                    "signer-1",
+                    data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x23)),
+                    CTX)
+                .withBodyHash(BODY)),
         argumentSet(
             "bodyHash",
-            SigInput.build("prod", "ML-DSA-65", "signer-1", baseData(), CTX, filled(32, 0x34))));
+            new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX)
+                .withBodyHash(filled(32, 0x34))));
   }
 
   @ParameterizedTest

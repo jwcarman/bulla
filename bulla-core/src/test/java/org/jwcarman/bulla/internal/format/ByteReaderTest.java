@@ -97,13 +97,6 @@ class ByteReaderTest {
     }
 
     @Test
-    void str16_round_trips() {
-      byte[] bytes = new ByteWriter().str16("h\u00E9llo").toByteArray();
-
-      assertThat(new ByteReader(bytes).str16()).isEqualTo("h\u00E9llo");
-    }
-
-    @Test
     void ascii8_reads_ascii() {
       byte[] bytes = new ByteWriter().str8("abc").toByteArray();
 
@@ -158,32 +151,6 @@ class ByteReaderTest {
     void bytes16_with_length_beyond_input_throws() {
       ByteReader reader = new ByteReader(new byte[] {0, 5, 1});
       assertThatThrownBy(() -> reader.bytes16(10)).isInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void bytes32_reads_value_at_the_max() {
-      byte[] bytes = new ByteWriter().bytes32(new byte[] {1, 2}).toByteArray();
-
-      assertThat(new ByteReader(bytes).bytes32(2)).containsExactly(1, 2);
-    }
-
-    @Test
-    void bytes32_over_max_throws() {
-      byte[] bytes = new ByteWriter().bytes32(new byte[] {1, 2}).toByteArray();
-
-      ByteReader reader = new ByteReader(bytes);
-
-      assertThatThrownBy(() -> reader.bytes32(1)).isInstanceOf(EnvelopeOpenException.class);
-    }
-
-    @Test
-    void bytes32_with_huge_declared_length_throws_without_allocating() {
-      byte[] bytes = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 1};
-
-      ByteReader reader = new ByteReader(bytes);
-
-      assertThatThrownBy(() -> reader.bytes32(Long.MAX_VALUE))
-          .isInstanceOf(EnvelopeOpenException.class);
     }
   }
 

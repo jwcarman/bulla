@@ -55,7 +55,7 @@ class FramingOutputStreamTest {
     @Test
     void writers_sharing_one_stream_never_reuse_a_frame_index() throws Exception {
       var sink = new ByteArrayOutputStream();
-      var out = new FramingOutputStream(sink, params());
+      var out = new FramingOutputStream(sink, params(), new byte[0], TrailerSealer.none());
       var start = new CountDownLatch(1);
       try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
         var tasks = new ArrayList<Future<?>>();
@@ -79,7 +79,8 @@ class FramingOutputStreamTest {
 
       byte[] plaintext;
       try (var in =
-          new FramingInputStream(new ByteArrayInputStream(sink.toByteArray()), params())) {
+          new FramingInputStream(
+              new ByteArrayInputStream(sink.toByteArray()), params(), TrailerOpener.none())) {
         plaintext = in.readAllBytes();
       }
       int[] counts = new int[THREADS];
@@ -103,7 +104,8 @@ class FramingOutputStreamTest {
               flushes[0]++;
             }
           };
-      FramingOutputStream out = new FramingOutputStream(target, params());
+      FramingOutputStream out =
+          new FramingOutputStream(target, params(), new byte[0], TrailerSealer.none());
 
       out.flush();
 
@@ -120,7 +122,8 @@ class FramingOutputStreamTest {
               throw new IOException("network down");
             }
           };
-      FramingOutputStream out = new FramingOutputStream(target, params);
+      FramingOutputStream out =
+          new FramingOutputStream(target, params, new byte[0], TrailerSealer.none());
       out.write(FramesTest.bytes(10));
 
       assertThatThrownBy(out::flush).isInstanceOf(IOException.class).hasMessage("network down");
@@ -132,7 +135,9 @@ class FramingOutputStreamTest {
 
     @Test
     void flush_after_close_does_nothing() throws IOException {
-      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params());
+      FramingOutputStream out =
+          new FramingOutputStream(
+              new ByteArrayOutputStream(), params(), new byte[0], TrailerSealer.none());
       out.close();
 
       assertThatCode(out::flush).doesNotThrowAnyException();
@@ -145,7 +150,9 @@ class FramingOutputStreamTest {
     @Test
     void closing_wipes_the_key() throws IOException {
       FrameParams params = params();
-      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params);
+      FramingOutputStream out =
+          new FramingOutputStream(
+              new ByteArrayOutputStream(), params, new byte[0], TrailerSealer.none());
       out.write(new byte[10]);
 
       out.close();
@@ -157,7 +164,8 @@ class FramingOutputStreamTest {
     void a_failed_finish_still_wipes_the_key_and_closes_the_target() {
       FrameParams params = params();
       var target = new FailingOnce();
-      FramingOutputStream out = new FramingOutputStream(target, params);
+      FramingOutputStream out =
+          new FramingOutputStream(target, params, new byte[0], TrailerSealer.none());
 
       assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("disk full");
       FramesTest.assertWiped(params);
@@ -196,7 +204,8 @@ class FramingOutputStreamTest {
 
     private final FailingOnce target = new FailingOnce();
     private final FrameParams params = params();
-    private final FramingOutputStream out = new FramingOutputStream(target, params);
+    private final FramingOutputStream out =
+        new FramingOutputStream(target, params, new byte[0], TrailerSealer.none());
     private final byte[] moreThanAFrame = new byte[FramesTest.FRAME + 1];
 
     private void failFirstFrame() {
@@ -241,7 +250,8 @@ class FramingOutputStreamTest {
 
     @Test
     void a_failed_final_frame_is_not_retried() {
-      FramingOutputStream fresh = new FramingOutputStream(new FailingOnce(), params());
+      FramingOutputStream fresh =
+          new FramingOutputStream(new FailingOnce(), params(), new byte[0], TrailerSealer.none());
       assertThatThrownBy(fresh::finish).isInstanceOf(IOException.class).hasMessage("disk full");
 
       assertThatThrownBy(fresh::finish).isInstanceOf(IOException.class).hasMessage("stream closed");
@@ -262,21 +272,24 @@ class FramingOutputStreamTest {
     @Test
     void writes_no_final_frame_so_nothing_opens() throws IOException {
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      FramingOutputStream out = new FramingOutputStream(sink, params());
+      FramingOutputStream out =
+          new FramingOutputStream(sink, params(), new byte[0], TrailerSealer.none());
       out.write(FramesTest.bytes(FramesTest.FRAME + 1));
 
       out.close();
 
       byte[] partial = sink.toByteArray();
       assertThat(partial).hasSize(FramesTest.FULL);
-      var in = new FramingInputStream(new ByteArrayInputStream(partial), params());
+      var in =
+          new FramingInputStream(new ByteArrayInputStream(partial), params(), TrailerOpener.none());
       assertThatThrownBy(in::readAllBytes).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void writes_nothing_at_all_before_the_first_frame_is_full() throws IOException {
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      FramingOutputStream out = new FramingOutputStream(sink, params(), new byte[] {9, 8, 7});
+      FramingOutputStream out =
+          new FramingOutputStream(sink, params(), new byte[] {9, 8, 7}, TrailerSealer.none());
       out.write(FramesTest.bytes(10));
 
       out.close();
@@ -287,7 +300,9 @@ class FramingOutputStreamTest {
     @Test
     void wipes_the_held_back_plaintext_and_the_key() throws IOException {
       FrameParams params = params();
-      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params);
+      FramingOutputStream out =
+          new FramingOutputStream(
+              new ByteArrayOutputStream(), params, new byte[0], TrailerSealer.none());
       out.write(FramesTest.bytes(10));
 
       out.close();
@@ -298,7 +313,9 @@ class FramingOutputStreamTest {
 
     @Test
     void finishing_afterwards_fails() throws IOException {
-      FramingOutputStream out = new FramingOutputStream(new ByteArrayOutputStream(), params());
+      FramingOutputStream out =
+          new FramingOutputStream(
+              new ByteArrayOutputStream(), params(), new byte[0], TrailerSealer.none());
       out.close();
 
       assertThatThrownBy(out::finish).isInstanceOf(IOException.class).hasMessage("stream closed");
@@ -344,7 +361,8 @@ class FramingOutputStreamTest {
 
     private final ByteArrayOutputStream sink = new ByteArrayOutputStream();
     private final FrameParams params = FramesTest.params(new CheckedCipher(new Throwing()));
-    private final FramingOutputStream out = new FramingOutputStream(sink, params);
+    private final FramingOutputStream out =
+        new FramingOutputStream(sink, params, new byte[0], TrailerSealer.none());
     private final byte[] moreThanAFrame = FramesTest.bytes(FramesTest.FRAME + 1);
 
     @Test
@@ -380,7 +398,8 @@ class FramingOutputStreamTest {
     @Test
     void nothing_is_written_before_the_first_frame() throws IOException {
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      FramingOutputStream out = new FramingOutputStream(sink, params(), PREAMBLE);
+      FramingOutputStream out =
+          new FramingOutputStream(sink, params(), PREAMBLE, TrailerSealer.none());
 
       out.write(new byte[FramesTest.FRAME]);
 
@@ -391,12 +410,13 @@ class FramingOutputStreamTest {
     void the_preamble_is_written_once_before_the_first_frame() throws IOException {
       byte[] plain = FramesTest.bytes(FramesTest.FRAME + 1);
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      try (FramingOutputStream out = new FramingOutputStream(sink, params(), PREAMBLE)) {
+      try (FramingOutputStream out =
+          new FramingOutputStream(sink, params(), PREAMBLE, TrailerSealer.none())) {
         out.write(plain);
         out.finish();
       }
 
-      byte[] frames = FrameSealer.sealAll(params(), plain);
+      byte[] frames = FrameSealer.sealAll(params(), plain, TrailerSealer.none());
       byte[] expected = Arrays.copyOf(PREAMBLE, PREAMBLE.length + frames.length);
       System.arraycopy(frames, 0, expected, PREAMBLE.length, frames.length);
       assertThat(sink.toByteArray()).isEqualTo(expected);
@@ -406,7 +426,8 @@ class FramingOutputStreamTest {
     void the_preamble_is_copied() throws IOException {
       byte[] preamble = PREAMBLE.clone();
       ByteArrayOutputStream sink = new ByteArrayOutputStream();
-      FramingOutputStream out = new FramingOutputStream(sink, params(), preamble);
+      FramingOutputStream out =
+          new FramingOutputStream(sink, params(), preamble, TrailerSealer.none());
       preamble[0] = 0;
 
       out.finish();

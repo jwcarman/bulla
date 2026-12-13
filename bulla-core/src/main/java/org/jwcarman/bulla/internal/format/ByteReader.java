@@ -65,10 +65,6 @@ public final class ByteReader {
     return Utf8.decode(raw(u8()));
   }
 
-  public String str16() {
-    return Utf8.decode(raw(u16()));
-  }
-
   public String ascii8() {
     byte[] bytes = raw(u8());
     if (!Utf8.isAscii(bytes)) {
@@ -83,14 +79,6 @@ public final class ByteReader {
       throw new EnvelopeOpenException();
     }
     return raw(length);
-  }
-
-  public byte[] bytes32(long max) {
-    long length = u32();
-    if (length > max || length > data.length - position) {
-      throw new EnvelopeOpenException();
-    }
-    return raw((int) length);
   }
 
   public int position() {

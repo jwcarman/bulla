@@ -46,7 +46,10 @@ class FramesTest {
    * same parameters under an all-zero key, and refuses to hand out its key.
    */
   static void assertWiped(FrameParams params) {
-    assertThat(params).isEqualTo(params(TestCiphers.AES, (byte) 0));
+    assertThat(params)
+        .usingRecursiveComparison()
+        .ignoringFields("closed")
+        .isEqualTo(params(TestCiphers.AES, (byte) 0));
     assertThatThrownBy(params::encKey).isExactlyInstanceOf(IllegalStateException.class);
   }
 
@@ -71,17 +74,18 @@ class FramesTest {
   class Layout {
     @Test
     void empty_plaintext_is_one_16_byte_frame() {
-      assertThat(FrameSealer.sealAll(P, new byte[0])).hasSize(16);
+      assertThat(FrameSealer.sealAll(P, new byte[0], TrailerSealer.none())).hasSize(16);
     }
 
     @Test
     void exact_multiple_ends_with_full_final_frame() {
-      assertThat(FrameSealer.sealAll(P, new byte[8192])).hasSize(2 * FULL);
+      assertThat(FrameSealer.sealAll(P, new byte[8192], TrailerSealer.none())).hasSize(2 * FULL);
     }
 
     @Test
     void one_byte_over_a_frame_adds_a_17_byte_final_frame() {
-      assertThat(FrameSealer.sealAll(P, new byte[FRAME + 1])).hasSize(FULL + 17);
+      assertThat(FrameSealer.sealAll(P, new byte[FRAME + 1], TrailerSealer.none()))
+          .hasSize(FULL + 17);
     }
 
     @Test
@@ -159,21 +163,22 @@ class FramesTest {
       FrameParams p = params(TestCiphers.of(id));
       for (int n : new int[] {0, 1, 4095, 4096, 4097, 12288}) {
         byte[] plain = bytes(n);
-        byte[] body = FrameSealer.sealAll(p, plain);
-        assertThat(FrameOpener.openAll(p, body, Long.MAX_VALUE)).isEqualTo(plain);
+        byte[] body = FrameSealer.sealAll(p, plain, TrailerSealer.none());
+        assertThat(FrameOpener.openAll(p, body, Long.MAX_VALUE, TrailerOpener.none()))
+            .isEqualTo(plain);
       }
     }
 
     @Test
     void openAll_accepts_exactly_maxPlaintext() {
-      byte[] body = FrameSealer.sealAll(P, bytes(5000));
-      assertThat(FrameOpener.openAll(P, body, 5000)).hasSize(5000);
+      byte[] body = FrameSealer.sealAll(P, bytes(5000), TrailerSealer.none());
+      assertThat(FrameOpener.openAll(P, body, 5000, TrailerOpener.none())).hasSize(5000);
     }
 
     @Test
     void openAll_refuses_more_than_maxPlaintext() {
-      byte[] body = FrameSealer.sealAll(P, bytes(5001));
-      assertThatThrownBy(() -> FrameOpener.openAll(P, body, 5000))
+      byte[] body = FrameSealer.sealAll(P, bytes(5001), TrailerSealer.none());
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, 5000, TrailerOpener.none()))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("envelope exceeds maxBytes");
     }
@@ -182,7 +187,7 @@ class FramesTest {
   @Nested
   class Refuses {
     private void assertRefused(byte[] body) {
-      assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE))
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE, TrailerOpener.none()))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }
 
@@ -193,19 +198,19 @@ class FramesTest {
 
     @Test
     void dropped_final_frame() {
-      byte[] body = FrameSealer.sealAll(P, bytes(3 * FRAME - 5));
+      byte[] body = FrameSealer.sealAll(P, bytes(3 * FRAME - 5), TrailerSealer.none());
       assertRefused(Arrays.copyOf(body, 2 * FULL));
     }
 
     @Test
     void dropped_final_frame_leaving_only_full_frames() {
-      byte[] body = FrameSealer.sealAll(P, bytes(2 * FRAME + 1));
+      byte[] body = FrameSealer.sealAll(P, bytes(2 * FRAME + 1), TrailerSealer.none());
       assertRefused(Arrays.copyOf(body, 2 * FULL));
     }
 
     @Test
     void reordered_frames() {
-      byte[] body = FrameSealer.sealAll(P, bytes(3 * FRAME));
+      byte[] body = FrameSealer.sealAll(P, bytes(3 * FRAME), TrailerSealer.none());
       byte[] swapped = body.clone();
       System.arraycopy(body, FULL, swapped, 0, FULL);
       System.arraycopy(body, 0, swapped, FULL, FULL);
@@ -214,7 +219,7 @@ class FramesTest {
 
     @Test
     void duplicated_frame() {
-      byte[] body = FrameSealer.sealAll(P, bytes(2 * FRAME));
+      byte[] body = FrameSealer.sealAll(P, bytes(2 * FRAME), TrailerSealer.none());
       byte[] dup = new byte[body.length + FULL];
       System.arraycopy(body, 0, dup, 0, FULL);
       System.arraycopy(body, 0, dup, FULL, body.length);
@@ -223,13 +228,13 @@ class FramesTest {
 
     @Test
     void truncated_tail_shorter_than_16() {
-      byte[] body = FrameSealer.sealAll(P, bytes(FRAME + 100));
+      byte[] body = FrameSealer.sealAll(P, bytes(FRAME + 100), TrailerSealer.none());
       assertRefused(Arrays.copyOf(body, FULL + 10));
     }
 
     @Test
     void trailing_bytes_after_final() {
-      byte[] body = FrameSealer.sealAll(P, bytes(100));
+      byte[] body = FrameSealer.sealAll(P, bytes(100), TrailerSealer.none());
       assertRefused(Arrays.copyOf(body, body.length + 1));
     }
 
@@ -246,7 +251,7 @@ class FramesTest {
 
     @Test
     void bit_flip_anywhere() {
-      byte[] body = FrameSealer.sealAll(P, bytes(FRAME + 50));
+      byte[] body = FrameSealer.sealAll(P, bytes(FRAME + 50), TrailerSealer.none());
       for (int i = 0; i < body.length; i += 37) {
         byte[] flipped = body.clone();
         flipped[i] ^= 1;
@@ -256,7 +261,7 @@ class FramesTest {
 
     @Test
     void different_dataAAD() {
-      byte[] body = FrameSealer.sealAll(P, bytes(10));
+      byte[] body = FrameSealer.sealAll(P, bytes(10), TrailerSealer.none());
       FrameParams other =
           new FrameParams(
               P.cipher(),
@@ -264,7 +269,8 @@ class FramesTest {
               P.noncePrefix(),
               FRAME,
               FrameSealer.dataAAD(1, P.cipher().id(), FRAME, P.noncePrefix(), new byte[] {1}));
-      assertThatThrownBy(() -> FrameOpener.openAll(other, body, Long.MAX_VALUE))
+      assertThatThrownBy(
+              () -> FrameOpener.openAll(other, body, Long.MAX_VALUE, TrailerOpener.none()))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
     }
   }

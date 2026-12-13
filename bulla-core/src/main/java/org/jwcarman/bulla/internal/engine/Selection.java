@@ -15,9 +15,7 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
-import java.security.MessageDigest;
 import java.util.Arrays;
-import java.util.Objects;
 import java.util.Optional;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
@@ -98,22 +96,6 @@ final class Selection implements AutoCloseable {
   public void close() {
     Arrays.fill(dek, (byte) 0);
     closed = true;
-  }
-
-  @Override
-  public boolean equals(Object other) {
-    return other instanceof Selection that && sameAs(that);
-  }
-
-  private boolean sameAs(Selection that) {
-    return key.equals(that.key)
-        && keyVersion.equals(that.keyVersion)
-        && MessageDigest.isEqual(dek, that.dek);
-  }
-
-  @Override
-  public int hashCode() {
-    return Objects.hash(key, keyVersion);
   }
 
   @Override

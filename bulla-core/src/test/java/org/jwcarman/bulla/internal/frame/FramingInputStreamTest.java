@@ -39,12 +39,13 @@ class FramingInputStreamTest {
   }
 
   private static FramingInputStream over(byte[] sealed) {
-    return new FramingInputStream(new ByteArrayInputStream(sealed), params());
+    return new FramingInputStream(new ByteArrayInputStream(sealed), params(), TrailerOpener.none());
   }
 
   /** A body of two full frames whose final frame does not authenticate. */
   private static byte[] badFinalFrame() {
-    byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME));
+    byte[] sealed =
+        FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME), TrailerSealer.none());
     sealed[sealed.length - 1] ^= 1;
     return sealed;
   }
@@ -54,7 +55,8 @@ class FramingInputStreamTest {
 
     @Test
     void available_is_zero_and_the_unread_plaintext_is_dropped() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {1, 2, 3}));
+      FramingInputStream in =
+          over(FrameSealer.sealAll(params(), new byte[] {1, 2, 3}, TrailerSealer.none()));
       assertThat(in.read()).isEqualTo(1);
 
       in.close();
@@ -74,7 +76,7 @@ class FramingInputStreamTest {
               closed = true;
             }
           };
-      FramingInputStream in = new FramingInputStream(source, params());
+      FramingInputStream in = new FramingInputStream(source, params(), TrailerOpener.none());
       in.readNBytes(FramesTest.FRAME);
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
 
@@ -87,7 +89,8 @@ class FramingInputStreamTest {
 
     @Test
     void reading_fails() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {1}));
+      FramingInputStream in =
+          over(FrameSealer.sealAll(params(), new byte[] {1}, TrailerSealer.none()));
       in.close();
 
       byte[] buffer = new byte[1];
@@ -103,8 +106,11 @@ class FramingInputStreamTest {
     @Test
     void closing_early_wipes_the_key() throws IOException {
       FrameParams params = params();
-      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(3 * FramesTest.FRAME));
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
+      byte[] sealed =
+          FrameSealer.sealAll(
+              params(), FramesTest.bytes(3 * FramesTest.FRAME), TrailerSealer.none());
+      FramingInputStream in =
+          new FramingInputStream(new ByteArrayInputStream(sealed), params, TrailerOpener.none());
       in.read();
 
       in.close();
@@ -115,8 +121,9 @@ class FramingInputStreamTest {
     @Test
     void reading_the_final_frame_wipes_the_key() throws IOException {
       FrameParams params = params();
-      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2});
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
+      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2}, TrailerSealer.none());
+      FramingInputStream in =
+          new FramingInputStream(new ByteArrayInputStream(sealed), params, TrailerOpener.none());
 
       assertThat(in.readAllBytes()).containsExactly(1, 2);
       FramesTest.assertWiped(params);
@@ -126,9 +133,10 @@ class FramingInputStreamTest {
     @Test
     void a_failed_frame_wipes_the_key() {
       FrameParams params = params();
-      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2});
+      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2}, TrailerSealer.none());
       sealed[0] ^= 1;
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params);
+      FramingInputStream in =
+          new FramingInputStream(new ByteArrayInputStream(sealed), params, TrailerOpener.none());
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
       FramesTest.assertWiped(params);
@@ -137,7 +145,9 @@ class FramingInputStreamTest {
     @Test
     void a_malformed_frame_wipes_the_key() {
       FrameParams params = params();
-      FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(new byte[3]), params);
+      FramingInputStream in =
+          new FramingInputStream(
+              new ByteArrayInputStream(new byte[3]), params, TrailerOpener.none());
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
       FramesTest.assertWiped(params);
@@ -162,7 +172,9 @@ class FramingInputStreamTest {
 
     @Test
     void when_the_source_fails() throws IOException {
-      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(3 * FramesTest.FRAME));
+      byte[] sealed =
+          FrameSealer.sealAll(
+              params(), FramesTest.bytes(3 * FramesTest.FRAME), TrailerSealer.none());
       InputStream source =
           new SequenceInputStream(
               new ByteArrayInputStream(Arrays.copyOf(sealed, 2 * FramesTest.FULL)),
@@ -172,7 +184,7 @@ class FramingInputStreamTest {
                   throw new IOException("disk on fire");
                 }
               });
-      FramingInputStream in = new FramingInputStream(source, params());
+      FramingInputStream in = new FramingInputStream(source, params(), TrailerOpener.none());
       in.readNBytes(FramesTest.FRAME);
 
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
@@ -203,8 +215,11 @@ class FramingInputStreamTest {
     @Test
     void poisons_the_stream_and_wipes_the_key() {
       FrameParams params = params();
-      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME));
-      FramingInputStream in = new FramingInputStream(failingAfter(sealed, 100), params);
+      byte[] sealed =
+          FrameSealer.sealAll(
+              params(), FramesTest.bytes(2 * FramesTest.FRAME), TrailerSealer.none());
+      FramingInputStream in =
+          new FramingInputStream(failingAfter(sealed, 100), params, TrailerOpener.none());
 
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
       FramesTest.assertWiped(params);
@@ -214,8 +229,12 @@ class FramingInputStreamTest {
     @Test
     void a_failing_look_ahead_also_poisons_the_stream() {
       FrameParams params = params();
-      byte[] sealed = FrameSealer.sealAll(params(), FramesTest.bytes(2 * FramesTest.FRAME));
-      FramingInputStream in = new FramingInputStream(failingAfter(sealed, FramesTest.FULL), params);
+      byte[] sealed =
+          FrameSealer.sealAll(
+              params(), FramesTest.bytes(2 * FramesTest.FRAME), TrailerSealer.none());
+      FramingInputStream in =
+          new FramingInputStream(
+              failingAfter(sealed, FramesTest.FULL), params, TrailerOpener.none());
 
       assertThatThrownBy(in::read).isInstanceOf(IOException.class).hasMessage("disk on fire");
       FramesTest.assertWiped(params);
@@ -254,7 +273,7 @@ class FramingInputStreamTest {
     @Test
     void poisons_the_stream_with_the_generic_failure_and_wipes_the_key() {
       FrameParams params = params();
-      byte[] frames = FrameSealer.sealAll(params(), new byte[] {1, 2});
+      byte[] frames = FrameSealer.sealAll(params(), new byte[] {1, 2}, TrailerSealer.none());
       byte[] sealed = Arrays.copyOf(frames, frames.length + TRAILER);
       FramingInputStream in =
           new FramingInputStream(new ByteArrayInputStream(sealed), params, new Exploding());
@@ -271,7 +290,8 @@ class FramingInputStreamTest {
 
     @Test
     void a_zero_length_read_returns_zero_without_consuming_input() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {7}));
+      FramingInputStream in =
+          over(FrameSealer.sealAll(params(), new byte[] {7}, TrailerSealer.none()));
 
       assertThat(in.read(new byte[1], 0, 0)).isZero();
       assertThat(in.read()).isEqualTo(7);
@@ -279,7 +299,8 @@ class FramingInputStreamTest {
 
     @Test
     void available_counts_the_authenticated_bytes_not_yet_read() throws IOException {
-      FramingInputStream in = over(FrameSealer.sealAll(params(), new byte[] {1, 2, 3}));
+      FramingInputStream in =
+          over(FrameSealer.sealAll(params(), new byte[] {1, 2, 3}, TrailerSealer.none()));
 
       assertThat(in.available()).isZero();
       assertThat(in.read()).isEqualTo(1);
@@ -313,7 +334,8 @@ class FramingInputStreamTest {
 
     @Test
     void a_frame_index_beyond_2_pow_32_is_refused() {
-      byte[] sealed = FrameSealer.sealAll(params(), new byte[] {1, 2, 3, 4, 5});
+      byte[] sealed =
+          FrameSealer.sealAll(params(), new byte[] {1, 2, 3, 4, 5}, TrailerSealer.none());
       InputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params(), 1L << 32);
 
       assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);

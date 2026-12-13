@@ -57,27 +57,6 @@ public final class FramingOutputStream extends SealingStream {
   private boolean failed;
 
   /**
-   * Seals frames to {@code target} with nothing before them.
-   *
-   * @param target where the frames go; closed by {@link #finish()} or {@link #close()}
-   * @param params the frame parameters; owned by this stream from now on
-   */
-  public FramingOutputStream(OutputStream target, FrameParams params) {
-    this(target, params, NONE);
-  }
-
-  /**
-   * Seals frames to {@code target}, writing {@code preamble} just before the first frame.
-   *
-   * @param target where the preamble and frames go; closed by {@link #finish()} or {@link #close()}
-   * @param params the frame parameters; owned by this stream from now on
-   * @param preamble the bytes that precede the frames; copied
-   */
-  public FramingOutputStream(OutputStream target, FrameParams params, byte[] preamble) {
-    this(target, params, preamble, TrailerSealer.none());
-  }
-
-  /**
    * Seals frames to {@code target}, writing {@code preamble} just before the first frame and the
    * trailer just after the final one.
    *

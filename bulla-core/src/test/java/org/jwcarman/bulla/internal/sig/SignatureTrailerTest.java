@@ -40,13 +40,13 @@ class SignatureTrailerTest {
     void is_sha256_of_the_label_and_the_frames_as_stored() {
       byte[] frames = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
 
-      assertThat(Hex.encode(BodyHash.of(frames)))
+      assertThat(Hex.encode(bodyHash(frames)))
           .isEqualTo("2232581dc1408e713978195270503d53885a1709dd406284429efe6c3bc4ee00");
     }
 
     @Test
     void of_no_frames_is_the_hash_of_the_label() {
-      assertThat(Hex.encode(BodyHash.of(new byte[0])))
+      assertThat(Hex.encode(bodyHash(new byte[0])))
           .isEqualTo("6345959197d65b8a669f9375b82fc28eccd6183a1e1a0bc3e968b89ae69808db");
     }
 
@@ -58,7 +58,7 @@ class SignatureTrailerTest {
       hash.update(frames, 0, 3);
       hash.update(frames, 3, 7);
 
-      assertThat(hash.digest()).isEqualTo(BodyHash.of(frames)).hasSize(BodyHash.LENGTH);
+      assertThat(hash.digest()).isEqualTo(bodyHash(frames)).hasSize(BodyHash.LENGTH);
     }
   }
 
@@ -112,5 +112,11 @@ class SignatureTrailerTest {
           .isExactlyInstanceOf(EnvelopeOpenException.class)
           .hasNoCause();
     }
+  }
+
+  private static byte[] bodyHash(byte[] frames) {
+    BodyHash hash = new BodyHash();
+    hash.update(frames, 0, frames.length);
+    return hash.digest();
   }
 }
