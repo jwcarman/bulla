@@ -645,8 +645,9 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
   a deterministic test hook is available.
 - On open, an `encSig` longer than the configured scheme's `maxSignatureLength + 16` is
   refused at the allowlist step, before any backend call or decryption (§6.4 open order).
-  Exceptions and wrong-length results from an add-on cipher or scheme become the generic failure on open, and an `IllegalStateException` naming the
-  algorithm on seal. No add-on code runs before the header MAC verifies.
+  Exceptions and wrong-length results from an add-on cipher or scheme become the generic
+  failure on open, and an `IllegalStateException` naming the algorithm on seal. No add-on
+  code runs before the header MAC verifies.
 - The context is signed, so a re-context must be re-signed by a trusted signer on the
   service doing it.
 

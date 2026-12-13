@@ -101,7 +101,8 @@ Planned as add-on modules after the core settles, along with a bulk rewrap job.
 Yes, through a planned `bulla-bouncycastle` add-on module (not part of 0.1.0), so the core
 stays dependency-free. Extra KEMs such as X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM and
 Classic McEliece plug in as key wrappers; extra signatures such as SLH-DSA and FN-DSA as
-signature schemes, and extra data ciphers such as AES-GCM-SIV and AEGIS as data ciphers. Envelopes record their algorithms, so adding one never changes existing data.
+signature schemes, and extra data ciphers such as AES-GCM-SIV and AEGIS as data ciphers.
+Envelopes record their algorithms, so adding one never changes existing data.
 
 ## Does it work with HashiCorp Vault?
 

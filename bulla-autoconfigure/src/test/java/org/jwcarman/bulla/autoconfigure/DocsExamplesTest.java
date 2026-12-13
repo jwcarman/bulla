@@ -189,6 +189,23 @@ class DocsExamplesTest {
     }
 
     @Test
+    void the_one_ml_kem_key_example_seals_signed_envelopes() {
+      var environment =
+          Map.<String, Object>of(
+              "BULLA_KEM_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_KEM_768),
+              "BULLA_KEM_PRIVATE_KEY", TestKeys.pkcs8(TestKeys.ML_KEM_768),
+              "BULLA_SIGNER_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_DSA_65),
+              "BULLA_SIGNER_PRIVATE_KEY", TestKeys.seed(TestKeys.ML_DSA_65));
+      try (var context = start("ml-kem-one-key.yml", environment, App.class)) {
+        var bulla = context.getBean(Bulla.class);
+        var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+        assertThat(opened.bytes()).isEqualTo(RECORD);
+        assertThat(opened.keyName()).isEqualTo("main");
+        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app-2026", "ML-DSA-65"));
+      }
+    }
+
+    @Test
     void the_policy_example_starts_with_its_add_on_cipher() {
       var environment =
           Map.<String, Object>of(
@@ -295,6 +312,7 @@ class DocsExamplesTest {
           "aws-kms.yml",
           "openbao-approle.yml",
           "signing.yml",
+          "ml-kem-one-key.yml",
           "policy.yml",
           "extra.yml",
           "audit-logging.yml"

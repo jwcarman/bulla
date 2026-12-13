@@ -133,22 +133,7 @@ require a [writer signature](concepts/signatures.md) by default, so the service 
 a signer:
 
 ```yaml
-bulla:
-  deployment: prod
-  seal:
-    signer: app
-  keys:
-    main:
-      alg: ML-KEM-768
-      kid: main-kem-2026
-      public-key: ${BULLA_KEM_PUBLIC}     # raw FIPS 203 encoding, base64
-      private-key: ${BULLA_KEM_PRIVATE}   # the JDK's PKCS#8 encoding, base64
-  signers:
-    app:
-      sid: app-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC}  # raw FIPS 204 public key, base64
-      private-key: ${BULLA_SIGNER_SEED}   # the 32-byte seed, base64
+--8<-- "bulla-autoconfigure/src/test/resources/examples/ml-kem-one-key.yml"
 ```
 
 [Generating keys](backends/ml-kem.md#generating-keys) shows how to make all four values with
