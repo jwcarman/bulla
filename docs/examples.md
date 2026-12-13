@@ -1,0 +1,29 @@
+# Examples
+
+## Spring Boot
+
+[`bulla-examples/bulla-example-spring-boot`](https://github.com/jwcarman/bulla/tree/main/bulla-examples/bulla-example-spring-boot)
+is a runnable Spring Boot application to copy from. It stores access tokens for third-party
+APIs, each sealed with Bulla in its database column, and shows:
+
+- **A sealed column bound to its row.** The row is inserted first so its id exists, then the
+  token is sealed under `Context.of("connection", id)` and stored in
+  [text form](operations.md#text-form). A token copied onto another row doesn't open.
+- **Key rotation driven by staleness.** A maintenance endpoint opens each token and, when
+  `Opened.staleness()` asks for it, stores `bulla.rewrap(envelope, ctx)` in its place. The
+  README walks through adding a key, making the old one `decrypt-only` and rewrapping.
+- **A real key service.** The `openbao` profile seals with a key in
+  [OpenBao Transit](backends/openbao.md), using a dev server from `compose.yaml`; only the
+  configuration changes.
+
+It uses Spring Boot web, `JdbcClient` and an H2 database, and only Bulla's public API and
+`bulla.*` properties. The `demo` profile runs with zero setup:
+
+```bash
+./mvnw -B install -DskipTests
+./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
+```
+
+The example's README has the `curl` commands, the rotation walkthrough and the OpenBao
+steps. The example is part of Bulla's build, so it always compiles and its tests run against
+the current code, but it is never published.

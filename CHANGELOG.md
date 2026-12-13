@@ -44,6 +44,10 @@ by the published test vectors.
 - **Spring Boot** (`bulla-autoconfigure`, `bulla-spring-boot-starter`): `bulla.*`
   properties bound into one `Bulla` bean, backends on the classpath, failure analysis for
   misspelled properties, audit logging. `bulla-bom` for version alignment.
+- **A runnable Spring Boot example** (`bulla-examples/bulla-example-spring-boot`, never
+  published): access tokens sealed in a database column and bound to their row, key
+  rotation by staleness and rewrap, and an OpenBao Transit profile with a Docker Compose dev
+  server.
 - **Test vectors** for every cipher, key scheme and form, signed and unsigned, with tamper
   vectors, published as the format contract.
 - **An independent Python decoder** (`tools/bulla-py`) that opens every vector from the

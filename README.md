@@ -160,6 +160,8 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 ```
 
 See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.
+For a runnable application to copy from, with a sealed database column, key rotation and
+OpenBao, see the [Spring Boot example](bulla-examples/bulla-example-spring-boot/README.md).
 
 ## Modules
 
