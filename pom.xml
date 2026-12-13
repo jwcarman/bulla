@@ -97,6 +97,9 @@
         <sonar.organization>jwcarman</sonar.organization>
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
         <sonar.projectKey>jwcarman_bulla</sonar.projectKey>
+        <!-- The examples are demonstrations of the library rather than part of it. Analysing them
+             reports on how a sample application is written, which is nobody's quality gate. -->
+        <sonar.exclusions>examples/**</sonar.exclusions>
     </properties>
 
     <modules>
