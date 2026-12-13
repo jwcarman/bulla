@@ -135,7 +135,8 @@ public record BullaProperties(
    *     permanent: never change it.
    * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale).
    * @param signatures required or optional: whether envelopes opened by this key must be signed.
-   *     Defaults to required for ML-KEM keys and optional for the rest.
+   *     Defaults to required for ML-KEM keys (and any wrapper that seals with a public key) and
+   *     optional for the rest.
    * @param equivalents AWS-KMS only: other key ARNs of the same multi-Region key whose slots this
    *     entry also opens.
    * @param secret LOCAL-HKDF-SHA256: the 32-byte master key, base64. Held as a String, which cannot

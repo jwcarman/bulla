@@ -31,6 +31,8 @@ public final class StubKeyWrapper implements KeyWrapper {
   private final String alg;
   private final Consumer<KeyRef> onValidate;
   private final List<KeyRef> validated = new ArrayList<>();
+  private boolean publicKey;
+  private boolean equivalents;
 
   public StubKeyWrapper(String alg) {
     this(alg, _ -> {});
@@ -39,6 +41,30 @@ public final class StubKeyWrapper implements KeyWrapper {
   public StubKeyWrapper(String alg, Consumer<KeyRef> onValidate) {
     this.alg = alg;
     this.onValidate = onValidate;
+  }
+
+  /** A stand-in for an add-on public-key wrapper, such as a KEM other than ML-KEM. */
+  public static StubKeyWrapper publicKey(String alg) {
+    var stub = new StubKeyWrapper(alg);
+    stub.publicKey = true;
+    return stub;
+  }
+
+  /** A stand-in for a wrapper whose keys may list equivalents, such as AWS-KMS. */
+  public static StubKeyWrapper withEquivalents(String alg) {
+    var stub = new StubKeyWrapper(alg);
+    stub.equivalents = true;
+    return stub;
+  }
+
+  @Override
+  public boolean sealsWithPublicKey() {
+    return publicKey;
+  }
+
+  @Override
+  public boolean allowsEquivalents() {
+    return equivalents;
   }
 
   public List<KeyRef> validated() {

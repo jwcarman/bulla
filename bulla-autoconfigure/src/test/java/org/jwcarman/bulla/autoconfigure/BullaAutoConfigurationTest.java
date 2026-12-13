@@ -182,7 +182,7 @@ class BullaAutoConfigurationTest {
               "seal-signer must be set because key 'main' requires signatures"),
           Arguments.of(
               localKey("bulla.keys.main.equivalents=other"),
-              "equivalents are only allowed for AWS-KMS keys"),
+              "equivalents are not allowed for alg LOCAL-HKDF-SHA256"),
           Arguments.of(
               localKey("bulla.keys.main.extra.secret=" + SECRET),
               "key 'main': setting secret is set both directly and under extra"),

@@ -84,6 +84,30 @@ public interface KeyWrapper {
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
 
   /**
+   * Whether anyone holding public material can seal for this wrapper's keys, as with a KEM whose
+   * public key is not secret. A slot such a key opens proves nothing about who wrote the envelope,
+   * so core defaults the key's signature policy to {@code REQUIRED}, and logs a startup warning
+   * when a key of such a wrapper is set to {@code OPTIONAL}. The default is {@code false}: only the
+   * holder of a secret (a symmetric key, a KMS key) can seal.
+   *
+   * @return true if sealing needs only public material
+   */
+  default boolean sealsWithPublicKey() {
+    return false;
+  }
+
+  /**
+   * Whether a configured key of this wrapper may list equivalent key ids, other ids under which the
+   * backend reports the same key (such as the replicas of an AWS KMS multi-Region key). The default
+   * is {@code false}, and core refuses equivalents on such a key at startup.
+   *
+   * @return true if equivalents are allowed
+   */
+  default boolean allowsEquivalents() {
+    return false;
+  }
+
+  /**
    * Startup check of a configured key. The default accepts everything.
    *
    * @param key the configured key

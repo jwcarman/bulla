@@ -89,7 +89,8 @@ public final class SeededEngines {
             new Seal(
                 TestCiphers.of(sealing.enc()), sealing.frameSize(), sealing.sealKeys(), signer),
             new Forbidden(Set.of(), Set.of(), Set.of(), Set.of()),
-            List.of(TestCiphers.AES, TestCiphers.CHACHA));
+            List.of(TestCiphers.AES, TestCiphers.CHACHA),
+            algorithms::wrapper);
     return new Engine(policy, algorithms, seeds.engine());
   }
 

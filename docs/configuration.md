@@ -104,12 +104,13 @@ to choose and rename.
     stale). See [key rotation](concepts/key-rotation.md#the-lifecycle-of-a-key).
 
 `signatures`
-:   `required` or `optional`. Defaults: ML-KEM `required`; local and KMS `optional`. See
+:   `required` or `optional`. Defaults: ML-KEM (and any add-on wrapper that seals with a
+    public key) `required`; local and KMS `optional`. See
     [signature policy](concepts/signatures.md#signature-policy).
 
 `equivalents`
-:   `AWS-KMS` only: other key ARNs of the same multi-Region key that also open this key's
-    slots. Each follows the same rules as `kid`.
+:   `AWS-KMS` only (or an add-on wrapper that allows equivalents): other key ARNs of the same
+    multi-Region key that also open this key's slots. Each follows the same rules as `kid`.
 
 Backend settings
 :   Everything else under a key belongs to its backend: `secret` for
@@ -188,5 +189,5 @@ Bulla validates the whole configuration at startup and fails fast with a
 - every allowed add-on cipher passes a self-test,
 - at least one key may seal (not all `decrypt-only`).
 
-It warns about ML-KEM keys set to `signatures: optional`: anyone with the public key can
-then plant data.
+It warns about ML-KEM keys (and keys of any add-on wrapper that seals with a public key) set
+to `signatures: optional`: anyone with the public key can then plant data.

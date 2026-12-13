@@ -29,8 +29,6 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -90,34 +88,5 @@ class KeyConfigTest {
     equivalents.add("y");
 
     assertThat(config.equivalents()).containsExactly("x");
-  }
-
-  @ParameterizedTest
-  @CsvSource({"AWS-KMS,true", "LOCAL-HKDF-SHA256,false", "ML-KEM-768,false"})
-  void only_aws_keys_allow_equivalents(String alg, boolean allowed) {
-    assertThat(config(alg, Optional.empty()).allowsEquivalents()).isEqualTo(allowed);
-  }
-
-  @ParameterizedTest
-  @CsvSource({"ML-KEM-768,true", "ML-KEM-1024,true", "AWS-KMS,false", "LOCAL-HKDF-SHA256,false"})
-  void mlkem_keys_are_recognised(String alg, boolean mlKem) {
-    assertThat(config(alg, Optional.empty()).isMlKem()).isEqualTo(mlKem);
-  }
-
-  @ParameterizedTest
-  @CsvSource({"ML-KEM-768,REQUIRED", "AWS-KMS,OPTIONAL", "LOCAL-HKDF-SHA256,OPTIONAL"})
-  void signatures_default_by_algorithm(String alg, SignaturePolicy expected) {
-    assertThat(config(alg, Optional.empty()).effectiveSignatures()).isEqualTo(expected);
-  }
-
-  @ParameterizedTest
-  @EnumSource(SignaturePolicy.class)
-  void an_explicit_signature_policy_wins(SignaturePolicy explicit) {
-    assertThat(config("ML-KEM-768", Optional.of(explicit)).effectiveSignatures())
-        .isEqualTo(explicit);
-  }
-
-  private static KeyConfig config(String alg, Optional<SignaturePolicy> signatures) {
-    return new KeyConfig("a", alg, "k", KeyState.ACTIVE, signatures, List.of(), SETTINGS);
   }
 }

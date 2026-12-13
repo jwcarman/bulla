@@ -51,6 +51,8 @@ import org.jwcarman.bulla.spi.KeySettings;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class BullaBuilderTest {
 
+  private static final String ADD_ON_KEM = "FRODO-KEM-1344";
+
   private static KeyPair dsa44;
   private static KeyPair dsa65;
   private static KeyPair dsa65Other;
@@ -326,7 +328,7 @@ class BullaBuilderTest {
 
     @Test
     void an_explicit_wrapper_supplies_a_missing_module() {
-      var stub = new StubKeyWrapper("AWS-KMS");
+      var stub = StubKeyWrapper.withEquivalents("AWS-KMS");
       var builder =
           Bulla.builder()
               .keyWrapper(stub)
@@ -405,14 +407,34 @@ class BullaBuilderTest {
           Bulla.builder()
               .key(ConfigFixtures.withEquivalents("a", ConfigFixtures.LOCAL_ALG, List.of("x")));
 
-      assertRefused(builder, "key 'a'", "equivalents", "AWS-KMS");
+      assertRefused(builder, "key 'a'", "equivalents are not allowed", ConfigFixtures.LOCAL_ALG);
+    }
+
+    @Test
+    void equivalents_are_refused_when_the_wrapper_does_not_allow_them() {
+      var builder =
+          Bulla.builder()
+              .keyWrapper(new StubKeyWrapper("ACME-KMS"))
+              .key(ConfigFixtures.withEquivalents("a", "ACME-KMS", List.of("x")));
+
+      assertRefused(builder, "key 'a'", "equivalents are not allowed", "ACME-KMS");
+    }
+
+    @Test
+    void equivalents_are_accepted_when_an_add_on_wrapper_allows_them() {
+      var builder =
+          Bulla.builder()
+              .keyWrapper(StubKeyWrapper.withEquivalents("ACME-KMS"))
+              .key(ConfigFixtures.withEquivalents("a", "ACME-KMS", List.of("x")));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
     }
 
     @Test
     void equivalents_on_an_aws_key_are_accepted() {
       var builder =
           Bulla.builder()
-              .keyWrapper(new StubKeyWrapper("AWS-KMS"))
+              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"))
               .key(ConfigFixtures.withEquivalents("a", "AWS-KMS", List.of("x")));
 
       assertThatCode(builder::build).doesNotThrowAnyException();
@@ -446,7 +468,7 @@ class BullaBuilderTest {
     }
 
     private static BullaBuilder awsBuilder() {
-      return Bulla.builder().keyWrapper(new StubKeyWrapper("AWS-KMS"));
+      return Bulla.builder().keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"));
     }
 
     static Stream<Arguments> refusedEquivalents() {
@@ -774,6 +796,32 @@ class BullaBuilderTest {
     }
 
     @Test
+    void an_add_on_public_key_wrapper_defaults_to_required() {
+      var builder =
+          Bulla.builder()
+              .keyWrapper(StubKeyWrapper.publicKey(ADD_ON_KEM))
+              .key(key("frodo", ADD_ON_KEM, "frodo-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertRefused(builder, "seal-signer", "key 'frodo'", "requires signatures");
+    }
+
+    @Test
+    void an_add_on_public_key_default_is_visible_in_the_policy() {
+      var frodo = key("frodo", ADD_ON_KEM, "frodo-kid", KeyState.ACTIVE, Optional.empty());
+      var policy =
+          Bulla.builder()
+              .keyWrapper(StubKeyWrapper.publicKey(ADD_ON_KEM))
+              .deployment("prod")
+              .key(frodo)
+              .signer(api())
+              .sealSigner("api")
+              .build()
+              .policy();
+
+      assertThat(policy.signaturesFor(frodo)).isEqualTo(SignaturePolicy.REQUIRED);
+    }
+
+    @Test
     void a_local_key_defaults_to_optional_and_needs_no_signer() {
       var local = local("a");
       var policy = Bulla.builder().key(local).build().policy();
@@ -1049,6 +1097,41 @@ class BullaBuilderTest {
     }
 
     @Test
+    void an_add_on_public_key_wrapper_set_to_optional_logs_a_warning_naming_the_key() {
+      builder()
+          .keyWrapper(StubKeyWrapper.publicKey(ADD_ON_KEM))
+          .key(
+              key(
+                  "frodo",
+                  ADD_ON_KEM,
+                  "frodo-kid",
+                  KeyState.ACTIVE,
+                  Optional.of(SignaturePolicy.OPTIONAL)))
+          .build();
+
+      assertThat(warnings)
+          .singleElement()
+          .asString()
+          .startsWith("WARNING ")
+          .contains("key 'frodo'", "OPTIONAL", "plant data");
+    }
+
+    @Test
+    void a_secret_key_wrapper_set_explicitly_to_optional_logs_nothing() {
+      builder()
+          .key(
+              key(
+                  "a",
+                  ConfigFixtures.LOCAL_ALG,
+                  "a-kid",
+                  KeyState.ACTIVE,
+                  Optional.of(SignaturePolicy.OPTIONAL)))
+          .build();
+
+      assertThat(warnings).isEmpty();
+    }
+
+    @Test
     void a_non_mlkem_key_at_optional_logs_nothing() {
       builder().key(local("a")).build();
 
@@ -1249,7 +1332,7 @@ class BullaBuilderTest {
     void an_equivalent_with_an_unsafe_character_is_refused(String label, String bad) {
       var builder =
           Bulla.builder()
-              .keyWrapper(new StubKeyWrapper("AWS-KMS"))
+              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"))
               .key(awsWithEquivalent("we" + bad + "st"));
 
       assertRefusedExactly(builder, "key 'a': an equivalent kid " + NOT_ALLOWED);
@@ -1333,7 +1416,7 @@ class BullaBuilderTest {
       var builder =
           Bulla.builder()
               .deployment("prod")
-              .keyWrapper(new StubKeyWrapper("AWS-KMS"))
+              .keyWrapper(StubKeyWrapper.withEquivalents("AWS-KMS"))
               .key(awsWithEquivalent(id))
               .signer(signerWithSid(id));
 

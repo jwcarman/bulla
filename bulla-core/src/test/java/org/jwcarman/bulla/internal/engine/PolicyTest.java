@@ -38,8 +38,10 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.StubKeyWrapper;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
+import org.jwcarman.bulla.spi.KeyWrapper;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PolicyTest {
@@ -55,7 +57,8 @@ class PolicyTest {
         List.of(),
         new Seal(TestCiphers.AES, 65_536, keys.subList(0, 1), Optional.empty()),
         forbidden,
-        BUILT_INS);
+        BUILT_INS,
+        ConfigFixtures::wrapper);
   }
 
   private static TrustedSigner trusted(SignerConfig config) {
@@ -107,6 +110,14 @@ class PolicyTest {
       var policy = policy(List.of(aws("prod", "arn:east", List.of("arn:west"))), NOTHING);
 
       assertThat(policy.matchSlot("AWS-KMS", "arn:north")).isEmpty();
+    }
+
+    @Test
+    void equivalents_of_an_unknown_alg_never_match() {
+      var key = ConfigFixtures.withEquivalents("a", "GONE-ALG", List.of("x"));
+      var policy = policy(List.of(key), NOTHING);
+
+      assertThat(policy.matchSlot("GONE-ALG", "x")).isEmpty();
     }
 
     @Test
@@ -174,7 +185,8 @@ class PolicyTest {
           List.of(api),
           new Seal(TestCiphers.AES, 65_536, keys, Optional.of(api)),
           forbidden,
-          BUILT_INS);
+          BUILT_INS,
+          ConfigFixtures::wrapper);
     }
 
     @Test
@@ -236,7 +248,8 @@ class PolicyTest {
               List.of(signer),
               new Seal(TestCiphers.CHACHA, 8192, List.of(a), Optional.of(signer)),
               NOTHING,
-              BUILT_INS);
+              BUILT_INS,
+              ConfigFixtures::wrapper);
 
       assertThat(policy.deployment()).isEqualTo("prod");
       assertThat(policy.sealCipher()).isSameAs(TestCiphers.CHACHA);
@@ -272,6 +285,30 @@ class PolicyTest {
 
       assertThat(policy(List.of(key), NOTHING).signaturesFor(key))
           .isEqualTo(SignaturePolicy.OPTIONAL);
+    }
+
+    @Test
+    void an_add_on_public_key_wrapper_defaults_to_required() {
+      var key = key("frodo", "FRODO-KEM-1344", "frodo-kid", KeyState.ACTIVE, Optional.empty());
+      Optional<KeyWrapper> wrapper = Optional.of(StubKeyWrapper.publicKey("FRODO-KEM-1344"));
+
+      assertThat(Policy.signatures(key, wrapper)).isEqualTo(SignaturePolicy.REQUIRED);
+    }
+
+    @Test
+    void an_add_on_secret_key_wrapper_defaults_to_optional() {
+      var key = key("vault", "ACME-VAULT", "vault-kid", KeyState.ACTIVE, Optional.empty());
+      Optional<KeyWrapper> wrapper = Optional.of(new StubKeyWrapper("ACME-VAULT"));
+
+      assertThat(Policy.signatures(key, wrapper)).isEqualTo(SignaturePolicy.OPTIONAL);
+    }
+
+    @Test
+    void a_key_with_no_wrapper_fails_closed_to_required() {
+      var key = key("gone", "GONE-ALG", "gone-kid", KeyState.ACTIVE, Optional.empty());
+
+      assertThat(policy(List.of(key), NOTHING).signaturesFor(key))
+          .isEqualTo(SignaturePolicy.REQUIRED);
     }
 
     @ParameterizedTest

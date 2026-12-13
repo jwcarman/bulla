@@ -24,16 +24,35 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.spi.KeySettings;
+import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
+import org.jwcarman.bulla.wrappers.MlKemKeyWrapper;
 
 /** Builders for configuration objects used across the policy tests. */
 public final class ConfigFixtures {
 
   public static final String LOCAL_ALG = "LOCAL-HKDF-SHA256";
+  public static final String AWS_ALG = "AWS-KMS";
 
   private static final int SPKI_PREFIX = 22;
   private static final int SEED_LENGTH = 32;
 
   private ConfigFixtures() {}
+
+  /**
+   * The wrapper for an algorithm id, as a policy looks it up: the core wrappers, and a stand-in for
+   * {@code AWS-KMS} that allows equivalents.
+   */
+  public static Optional<KeyWrapper> wrapper(String alg) {
+    return Optional.ofNullable(
+        switch (alg) {
+          case LOCAL_ALG -> new LocalHkdfKeyWrapper();
+          case "ML-KEM-768" -> new MlKemKeyWrapper.Kem768();
+          case "ML-KEM-1024" -> new MlKemKeyWrapper.Kem1024();
+          case AWS_ALG -> StubKeyWrapper.withEquivalents(AWS_ALG);
+          default -> null;
+        });
+  }
 
   public static String secret() {
     var bytes = new byte[32];

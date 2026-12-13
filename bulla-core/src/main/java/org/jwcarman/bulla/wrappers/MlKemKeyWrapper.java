@@ -141,6 +141,17 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     return alg;
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>True: anyone holding an ML-KEM public key can seal, so its keys require signatures unless
+   * set otherwise.
+   */
+  @Override
+  public final boolean sealsWithPublicKey() {
+    return true;
+  }
+
   @Override
   public final NewKwk newKwk(KeyRef key, BindHash bind) {
     var ekRaw = key.settings().requireBase64(PUBLIC_KEY);

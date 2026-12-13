@@ -42,8 +42,8 @@ authenticated by the header MAC.
 ## Signature policy
 
 Each key says whether envelopes opened through it must be signed:
-`signatures: required | optional`. ML-KEM keys default to `required`; local and KMS keys to
-`optional`.
+`signatures: required | optional`. ML-KEM keys, and keys of any add-on wrapper that seals with
+a public key, default to `required`; local and KMS keys to `optional`.
 
 | Key setting | Unsigned | Valid trusted signature | Invalid, unknown or forbidden signer |
 |---|---|---|---|

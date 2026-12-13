@@ -158,6 +158,16 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
     return ALG;
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>True: a multi-Region key's replicas have other key ARNs, which may be listed as equivalents.
+   */
+  @Override
+  public boolean allowsEquivalents() {
+    return true;
+  }
+
   @Override
   public NewKwk newKwk(KeyRef key, BindHash bind) {
     var target = target(key);

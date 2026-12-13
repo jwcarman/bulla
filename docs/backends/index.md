@@ -64,8 +64,19 @@ public interface KeyWrapper {
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
   default void validate(KeyRef key) {}                   // startup checks of a configured key
   default void validateFields(Fields fields) {}          // shape checks before any backend call
+  default boolean sealsWithPublicKey() { return false; } // a KEM: anyone with the public key seals
+  default boolean allowsEquivalents() { return false; }  // keys may list equivalent key ids
 }
 ```
+
+Capabilities are declared by the wrapper, never guessed from its `alg` id, so an add-on is
+treated like a built-in. A wrapper whose keys anyone with public material can seal for (a KEM
+such as FrodoKEM or X-Wing) returns `true` from `sealsWithPublicKey()`: its keys then default
+to `signatures: required`, and startup warns when one is set to `optional`, exactly as for
+ML-KEM. A wrapper whose backend knows one key under several ids (as AWS KMS multi-Region keys
+do) returns `true` from `allowsEquivalents()`; `equivalents` on any other key are refused at
+startup. `RecoveredKwk.kid` is informational: core ignores it, and a wrapper may report the
+backend's actual key id there for diagnostics.
 
 Register it with `ServiceLoader` (a `META-INF/services/org.jwcarman.bulla.spi.KeyWrapper`
 entry), on the builder with `Bulla.builder().keyWrapper(wrapper)`, or with Spring Boot as a

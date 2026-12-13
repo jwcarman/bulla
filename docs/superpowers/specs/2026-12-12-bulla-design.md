@@ -422,6 +422,10 @@ public interface KeyWrapper {
   String alg();                                          // exactly one alg id
   NewKwk newKwk(KeyRef key, BindHash bind);              // fresh 32-byte KWK + backend fields
   RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
+  default void validate(KeyRef key) {}                   // startup check of settings
+  default void validateFields(Fields fields) {}          // exact field shape, before any call
+  default boolean sealsWithPublicKey() { return false; } // true for ML-KEM and other KEMs
+  default boolean allowsEquivalents() { return false; }  // true for AWS-KMS
 }
 
 record KeyRef(String name, String alg, String kid, KeySettings settings) {}   // from configuration only; name = configured key name, used in exceptions
@@ -436,6 +440,14 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   `KeyUnusableException` and `KeyServiceUnavailableException` (both built with
   `KeyRef.name`) from `newKwk`/`recoverKwk`, per each backend's mapping table;
   `BullaConfigurationException` from `validate`.
+- **Capabilities** are declared by the wrapper, never inferred from its `alg` id, so an
+  add-on gets the same treatment as a core wrapper. `sealsWithPublicKey()` (anyone with
+  public material can seal, as with a KEM) makes the key's signature policy default to
+  `REQUIRED` and makes startup warn when it is set to `optional` (§8, §9).
+  `allowsEquivalents()` lets a key list `equivalents` (§8); any other key that lists them is
+  refused at startup.
+- `RecoveredKwk.kid` is informational: core ignores it (the slot's `kid` is what is bound).
+  A wrapper may report the backend's actual key id there, for diagnostics.
 - Backends never see the DEK, the context or plaintext. Every rewrap, including a move
   between backends, is done by core: recover the old KWK, unwrap the DEK, check `commit`,
   get a new KWK from the target, wrap again.
@@ -567,13 +579,15 @@ bulla:
   are bound into derivations and signatures, so configuration entry names (`intake-kem`)
   can be renamed freely; `kid` and `sid` never change.
 - **Allowlist:** a slot is usable only if (`alg`, `kid`) matches a configured key (its
-  `kid`, or for `AWS-KMS` only, an `equivalent`). Unmatched slots are never used (they
-  stay in the header, authenticated by the tag). No usable slot → refused before any
-  backend call. `equivalents` exist only for AWS multi-Region keys.
+  `kid`, or, for a key whose wrapper allows equivalents (`AWS-KMS`), an `equivalent`).
+  Unmatched slots are never used (they stay in the header, authenticated by the tag). No
+  usable slot → refused before any backend call. `equivalents` exist only for keys whose
+  wrapper declares `allowsEquivalents()` (§7.1): in v1, AWS multi-Region keys.
 - **Signature policy follows the slot that opened the envelope:** if that slot's key
   requires signatures, an unsigned envelope is refused, whatever other slots say. A
   public-key holder can create an envelope only with slots for keys they can wrap to
-  (ML-KEM), and those default to `required`.
+  (ML-KEM, or any wrapper that declares `sealsWithPublicKey()`), and those default to
+  `required`.
 - **Sealing keys:** `seal.keys` lists the keys every new envelope gets a slot for (at
   least one, at most 8, all `active`). Writer-only keys (ML-KEM with no private key here)
   can be sealing keys.
@@ -605,7 +619,7 @@ bulla:
   `seal.signer` present if the current key requires signatures; every signer's `alg`
   known and its keys decoded (a private key checked against its public key with a test
   signature); allowed add-on ciphers self-tested; a configuration whose keys are all
-  `decrypt-only` refused; warnings for ML-KEM keys
+  `decrypt-only` refused; warnings for keys whose wrapper seals with a public key (ML-KEM)
   set to `signatures: optional` (anyone with the public key can then plant data).
 
 ## 9. Writer signatures
@@ -671,8 +685,9 @@ encSig  = AES-256-GCM(sigKey, nonce = sigNonce, plaintext = sig,
   can't produce an envelope that opens. Binding the context at the KMS instead was
   rejected: it leaks a guessable hash of the context into KMS audit logs.
 
-**Policy per key:** `signatures: required | optional`. Defaults: ML-KEM `required`; local
-and KMS `optional`.
+**Policy per key:** `signatures: required | optional`. Defaults: `required` for keys whose
+wrapper declares `sealsWithPublicKey()` (§7.1: ML-KEM, and any add-on KEM); `optional` for
+the rest (local and KMS).
 
 | Key setting | Unsigned | Valid trusted signature | Invalid / unknown / forbidden signer |
 |---|---|---|---|

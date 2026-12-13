@@ -159,6 +159,23 @@ Normative contract:
   AAD.) Signers keep the sign-then-verify probe; verify-only signers get their key decoded
   and checked at startup too, so a misconfigured reader fails at startup, not on every open.
 
+### 4.4 `KeyWrapper` capabilities (final review, before 0.1.0)
+
+Core never infers a key wrapper's behaviour from its `alg` id, so an add-on wrapper is
+treated like a core one. Two default methods on `KeyWrapper` declare it:
+
+```java
+default boolean sealsWithPublicKey() { return false; } // ML-KEM overrides: true
+default boolean allowsEquivalents() { return false; }  // AWS-KMS overrides: true
+```
+
+- `sealsWithPublicKey()`: anyone holding public material can seal (a KEM). Such a key's
+  signature policy defaults to `REQUIRED` (fail-safe for an add-on KEM such as FrodoKEM),
+  and startup warns when it is set to `OPTIONAL`. A key whose wrapper cannot be found fails
+  closed to `REQUIRED`.
+- `allowsEquivalents()`: the key may list equivalent key ids (AWS multi-Region replicas).
+  Equivalents on any other key are refused at startup and never match a slot.
+
 ## 5. Registry and enablement
 
 - One internal `Algorithms` registry holds key wrappers, data ciphers and signature schemes.
@@ -239,6 +256,9 @@ Normative contract:
   Spring properties (base64) and add-on schemes work the same way. Its `alg` is validated by
   the builder against the registry. `SignatureSchemes` holds the built-in ids. *(call)*
 - Spring properties (Task 21): `bulla.allow.ciphers`; signer keys as base64.
+- `KeyWrapper` gains `sealsWithPublicKey()` and `allowsEquivalents()` (§4.4).
+  `KeyConfig.isMlKem()`, `allowsEquivalents()` and `effectiveSignatures()` are removed: they
+  keyed on the `alg` id and so got add-on wrappers wrong.
 
 ## 9. Testing
 

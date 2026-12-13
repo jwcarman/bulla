@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.spi.KeyWrapper;
 
 /**
  * The validated, immutable policy of one {@code Bulla}: what new data uses, what old data may still
@@ -36,6 +37,7 @@ public final class Policy {
   private final Seal seal;
   private final Forbidden forbidden;
   private final Map<String, CheckedCipher> ciphers;
+  private final Function<String, Optional<KeyWrapper>> wrappers;
 
   /**
    * Creates a policy from already validated parts.
@@ -46,6 +48,8 @@ public final class Policy {
    * @param seal what new envelopes use
    * @param forbidden the forbid lists
    * @param ciphers the enabled data ciphers; a forbidden one is never used
+   * @param wrappers the key wrapper for an algorithm id, whose capabilities decide a key's default
+   *     signature policy and whether it may list equivalents
    */
   public Policy(
       String deployment,
@@ -53,7 +57,8 @@ public final class Policy {
       List<TrustedSigner> signers,
       Seal seal,
       Forbidden forbidden,
-      List<CheckedCipher> ciphers) {
+      List<CheckedCipher> ciphers,
+      Function<String, Optional<KeyWrapper>> wrappers) {
     this.deployment = deployment;
     this.keys = List.copyOf(keys);
     this.signers = List.copyOf(signers);
@@ -63,12 +68,13 @@ public final class Policy {
         ciphers.stream()
             .filter(cipher -> !forbidden.ciphers().contains(cipher.id()))
             .collect(Collectors.toUnmodifiableMap(CheckedCipher::id, Function.identity()));
+    this.wrappers = wrappers;
   }
 
   /**
    * Finds the configured key a slot refers to: the entry with that algorithm id whose {@code kid}
-   * equals the slot's, or for {@code AWS-KMS} only, lists it as an equivalent. A forbidden
-   * algorithm or {@code kid} never matches.
+   * equals the slot's, or, when its wrapper allows equivalents (such as {@code AWS-KMS}), lists it
+   * as an equivalent. A forbidden algorithm or {@code kid} never matches.
    *
    * @param alg the slot's algorithm id
    * @param kid the slot's key id
@@ -117,8 +123,12 @@ public final class Policy {
     return forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg());
   }
 
-  private static boolean selectedBy(KeyConfig key, String kid) {
-    return key.kid().equals(kid) || (key.allowsEquivalents() && key.equivalents().contains(kid));
+  private boolean selectedBy(KeyConfig key, String kid) {
+    return key.kid().equals(kid) || (allowsEquivalents(key) && key.equivalents().contains(kid));
+  }
+
+  private boolean allowsEquivalents(KeyConfig key) {
+    return wrappers.apply(key.alg()).map(KeyWrapper::allowsEquivalents).orElse(false);
   }
 
   /**
@@ -190,13 +200,27 @@ public final class Policy {
   }
 
   /**
-   * Returns whether envelopes opened by a key must be signed: the key's own setting, else {@code
-   * REQUIRED} for ML-KEM keys and {@code OPTIONAL} for the rest.
+   * Returns whether envelopes opened by a key must be signed; see {@link #signatures(KeyConfig,
+   * Optional)}.
    *
    * @param key a configured key
    * @return the signature policy
    */
   public SignaturePolicy signaturesFor(KeyConfig key) {
-    return key.effectiveSignatures();
+    return signatures(key, wrappers.apply(key.alg()));
+  }
+
+  /**
+   * Returns the signature policy in force for a key: its own setting, else {@code REQUIRED} when
+   * its wrapper seals with a public key ({@link KeyWrapper#sealsWithPublicKey()}, as ML-KEM does)
+   * and {@code OPTIONAL} otherwise. A key with no wrapper fails closed, to {@code REQUIRED}.
+   *
+   * @param key a configured key
+   * @param wrapper the key's wrapper, if one is loaded
+   * @return the signature policy
+   */
+  public static SignaturePolicy signatures(KeyConfig key, Optional<KeyWrapper> wrapper) {
+    boolean publicKey = wrapper.map(KeyWrapper::sealsWithPublicKey).orElse(true);
+    return key.signatures().orElse(publicKey ? SignaturePolicy.REQUIRED : SignaturePolicy.OPTIONAL);
   }
 }

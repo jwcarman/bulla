@@ -22,7 +22,9 @@ import java.util.Optional;
  * The result of {@link KeyWrapper#recoverKwk}.
  *
  * @param kwk the recovered 32-byte key-wrapping key; core closes it after use
- * @param kid the {@code kid} of the key that recovered it
+ * @param kid the {@code kid} of the key that recovered it; informational only. Core ignores it (the
+ *     slot's own {@code kid} is what is bound and matched). A wrapper may report the backend's
+ *     actual key id here, for diagnostics; otherwise it returns {@code key.kid()}.
  * @param keyVersion the backend's key version, if it has one
  */
 public record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {

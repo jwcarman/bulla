@@ -31,7 +31,9 @@ by the published test vectors.
 - **Maintenance operations:** `rewrap` (data untouched), re-context, `reencrypt`, `resign`,
   `attest` and `migrate`.
 - **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
-  `ServiceLoader` or on the builder; add-on ciphers are used only once allowed.
+  `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key
+  wrapper declares its own capabilities (`sealsWithPublicKey()`, `allowsEquivalents()`), so
+  an add-on KEM gets the same `required` signature default and startup warning as ML-KEM.
 - **AWS KMS** (`bulla-aws-kms`): any number of keys, multi-Region equivalents, `call-as`
   aliases, encryption-context binding.
 - **OpenBao Transit** (`bulla-openbao`): token, AppRole and Kubernetes auth, associated-data

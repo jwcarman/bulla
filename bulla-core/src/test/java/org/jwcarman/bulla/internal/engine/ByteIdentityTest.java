@@ -128,7 +128,8 @@ class ByteIdentityTest {
             List.of(trusted),
             new Seal(cipher, 4096, List.of(KEY), signed ? Optional.of(trusted) : Optional.empty()),
             new Forbidden(Set.of(), Set.of(), forbiddenCiphers, Set.of()),
-            List.of(TestCiphers.AES, TestCiphers.CHACHA));
+            List.of(TestCiphers.AES, TestCiphers.CHACHA),
+            algorithms::wrapper);
     return new Engine(policy, algorithms, counter(0x10)).seal(plaintext(), CTX);
   }
 

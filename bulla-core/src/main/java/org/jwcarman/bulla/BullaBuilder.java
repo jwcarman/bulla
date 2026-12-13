@@ -285,7 +285,7 @@ public final class BullaBuilder {
     var enabled = enabledCiphers(algorithms);
     var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers, forbidSids);
     var sealKeyConfigs = resolveSealKeys(forbidden);
-    var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted);
+    var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted, algorithms);
     var policy =
         new Policy(
             deployment,
@@ -293,7 +293,8 @@ public final class BullaBuilder {
             trusted,
             new Seal(enabled.get(sealCipher), frameSize, sealKeyConfigs, signer),
             forbidden,
-            List.copyOf(enabled.values()));
+            List.copyOf(enabled.values()),
+            algorithms::wrapper);
     warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
     return new Bulla(policy, algorithms);
   }
@@ -332,15 +333,16 @@ public final class BullaBuilder {
       }
       var kids = kidsByAlg.computeIfAbsent(key.alg(), _ -> new HashSet<>());
       checkKid(key, key.kid(), "kid", kids);
-      if (!key.equivalents().isEmpty() && !key.allowsEquivalents()) {
+      if (!key.equivalents().isEmpty() && !wrapper.allowsEquivalents()) {
         throw new BullaConfigurationException(
-            "key '" + key.name() + "': equivalents are only allowed for AWS-KMS keys");
+            "key '" + key.name() + "': equivalents are not allowed for alg " + key.alg());
       }
       for (String equivalent : key.equivalents()) {
         checkKid(key, equivalent, "an equivalent kid", kids);
       }
       validateWithWrapper(key, wrapper);
-      if (key.isMlKem() && key.effectiveSignatures() == SignaturePolicy.OPTIONAL) {
+      if (wrapper.sealsWithPublicKey()
+          && key.signatures().orElse(SignaturePolicy.REQUIRED) == SignaturePolicy.OPTIONAL) {
         warnings.add(
             "key '"
                 + key.name()
@@ -560,11 +562,15 @@ public final class BullaBuilder {
   }
 
   private Optional<TrustedSigner> resolveSealSigner(
-      List<KeyConfig> sealKeyConfigs, Forbidden forbidden, List<TrustedSigner> trusted) {
+      List<KeyConfig> sealKeyConfigs,
+      Forbidden forbidden,
+      List<TrustedSigner> trusted,
+      Algorithms algorithms) {
     if (sealSigner == null) {
       var needsSigner =
           sealKeyConfigs.stream()
-              .filter(key -> key.effectiveSignatures() == SignaturePolicy.REQUIRED)
+              .filter(key ->
+                  Policy.signatures(key, algorithms.wrapper(key.alg())) == SignaturePolicy.REQUIRED)
               .findFirst();
       if (needsSigner.isPresent()) {
         throw new BullaConfigurationException(
