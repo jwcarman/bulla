@@ -85,80 +85,22 @@ jobs:
       - name: Test
         run: ./mvnw -B -Pci clean verify
 
-      # The examples are reactor modules that must never reach Central; the excludeArtifacts list
-      # in the root pom's release profile keeps them out of the bundle. Check that before anything
-      # leaves the runner: stage the bundle without uploading it and look inside. What the bundle
-      # holds depends only on the reactor and that configuration, not on tests or signatures, so
-      # this run skips both; the publish step below builds the same commit with the same
-      # configuration.
+      # Only the published artifacts may reach Central. The examples are reactor modules that must
+      # never get there; the excludeArtifacts list in the root pom's release profile keeps them out
+      # of the bundle. Check that before anything leaves the runner: stage the bundle without
+      # uploading it and look inside. What the bundle holds depends only on the reactor and that
+      # configuration, not on tests or signatures, so this run skips both; the publish step below
+      # builds the same commit with the same configuration.
       - name: Stage the bundle without uploading it
         run: ./mvnw -P release --batch-mode deploy -DskipUpload=true -DskipTests -Dgpg.skip
 
-      # pipefail, so that an unreadable bundle fails here rather than reading as empty; and the
-      # bundle must hold bulla-core, so that an empty one can't pass either. The BOM inside the bundle
-      # is checked too, since that is the pom consumers get.
-      - name: Refuse a bundle that contains an example
-        shell: bash
+      # The same check CI runs on every push and pull request: the bundle may hold only the
+      # allowlisted artifacts (any other entry fails, and is named), must hold every one of them,
+      # and its BOM must be fully resolved. The allowlist lives in the script.
+      - name: Check the bundle holds only the published artifacts
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: |
-          set -o pipefail
-          bundle=target/central-publishing/central-bundle.zip
-          if [ ! -f "$bundle" ]; then
-            echo "::error::no bundle at $bundle"
-            exit 1
-          fi
-          if ! entries=$(unzip -Z1 "$bundle" | sort); then
-            echo "::error::could not read the bundle at $bundle"
-            exit 1
-          fi
-          echo "$entries"
-          if ! grep -q '/bulla-core/' <<< "$entries"; then
-            echo "::error::the bundle does not contain bulla-core"
-            exit 1
-          fi
-          if grep -q 'bulla-example' <<< "$entries"; then
-            echo "::error::the bundle contains example artifacts; add them to excludeArtifacts in the root pom"
-            exit 1
-          fi
-          # The pom that is installed and deployed is the one in the bundle, not flatten's
-          # intermediate output, so check the BOM there: it must be fully resolved (no ${
-          # placeholder, no <parent>) and manage every module at the release version. Fail closed:
-          # a missing or unreadable BOM entry fails the step.
-          bom_entry="org/jwcarman/bulla/bulla-bom/$RELEASE_TAG/bulla-bom-$RELEASE_TAG.pom"
-          if ! grep -qxF "$bom_entry" <<< "$entries"; then
-            echo "::error::the bundle does not contain $bom_entry"
-            exit 1
-          fi
-          if ! bom=$(unzip -p "$bundle" "$bom_entry"); then
-            echo "::error::could not read $bom_entry from the bundle"
-            exit 1
-          fi
-          if [ -z "$bom" ]; then
-            echo "::error::$bom_entry in the bundle is empty"
-            exit 1
-          fi
-          dollar='$'
-          if grep -qF "${dollar}{" <<< "$bom"; then
-            echo "::error::the bundled BOM contains an unresolved \${ placeholder"
-            exit 1
-          fi
-          if grep -qF '<parent>' <<< "$bom"; then
-            echo "::error::the bundled BOM still has a <parent>; it must be flattened"
-            exit 1
-          fi
-          compact=$(tr -d '[:space:]' <<< "$bom")
-          if ! grep -qF '<dependencyManagement>' <<< "$compact"; then
-            echo "::error::the bundled BOM has no dependencyManagement"
-            exit 1
-          fi
-          for module in bulla-core bulla-aws-kms bulla-openbao bulla-autoconfigure bulla-spring-boot-starter; do
-            managed="<groupId>org.jwcarman.bulla</groupId><artifactId>$module</artifactId><version>$RELEASE_TAG</version>"
-            if ! grep -qF "$managed" <<< "$compact"; then
-              echo "::error::the bundled BOM does not manage $module at $RELEASE_TAG"
-              exit 1
-            fi
-          done
+        run: .github/scripts/check-bundle.sh target/central-publishing/central-bundle.zip "$RELEASE_TAG"
 
       # Only now: Central credentials (settings.xml, filled from env in the publish step) and the
       # GPG signing key (imported into the runner's keyring).

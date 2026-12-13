@@ -336,8 +336,11 @@ limitations under the License.]]></inlineHeader>
                                  list is the only thing that keeps them off Central: the plugin
                                  bundles every reactor module and ignores maven.deploy.skip. Matched
                                  by exact artifactId, so every new example module must be added
-                                 here. The publish workflow checks the staged bundle for bulla-example
-                                 artifacts before uploading. -->
+                                 here; ExamplesExcludedFromReleaseTest (examples/spring-boot) fails
+                                 the build when one listed in examples/pom.xml is missing. The CI
+                                 and publish workflows also stage the bundle and check it against
+                                 an allowlist (.github/scripts/check-bundle.sh) before anything is
+                                 uploaded. -->
                             <excludeArtifacts>
                                 <excludeArtifact>bulla-examples</excludeArtifact>
                                 <excludeArtifact>bulla-example-spring-boot</excludeArtifact>
