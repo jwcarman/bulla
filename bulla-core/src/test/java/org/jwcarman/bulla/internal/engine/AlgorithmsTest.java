@@ -349,9 +349,11 @@ class AlgorithmsTest {
                   + " ML-DSA-44"));
     }
 
+    /** Built-in claims, and case-insensitive clashes between explicit add-ons. */
     @ParameterizedTest
-    @MethodSource("builtinClaims")
-    void add_on_claiming_a_built_in_id_is_refused(Algorithms.Catalog catalog, String message) {
+    @MethodSource({"builtinClaims", "clashes"})
+    void an_explicit_add_on_whose_id_clashes_is_refused(
+        Algorithms.Catalog catalog, String message) {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
@@ -451,17 +453,6 @@ class AlgorithmsTest {
               new Algorithms.Catalog(
                   List.of(new StubKeyWrapper("SAME")), List.of(ToyCipher.wide("SAME")), List.of()),
               "algorithm id SAME clashes with SAME; ids must be unique"));
-    }
-
-    @ParameterizedTest
-    @MethodSource("clashes")
-    void case_insensitive_id_clash_refused(Algorithms.Catalog catalog, String message) {
-      var builtins = Algorithms.builtins();
-
-      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage(message)
-          .hasNoCause();
     }
 
     static Stream<String> invalidIds() {

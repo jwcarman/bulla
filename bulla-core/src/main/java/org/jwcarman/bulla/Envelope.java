@@ -89,7 +89,7 @@ public final class Envelope {
             .map(slot -> new SlotView(slot.alg(), slot.kid(), slot.keyVersion()))
             .toList();
     Optional<SignerView> signer =
-        header.signature() instanceof SignatureSection.Present(var sigAlg, var sid, var _, var _)
+        header.signature() instanceof SignatureSection.Present(var sigAlg, var sid, _, _)
             ? Optional.of(new SignerView(sid, sigAlg))
             : Optional.empty();
     return new HeaderView(

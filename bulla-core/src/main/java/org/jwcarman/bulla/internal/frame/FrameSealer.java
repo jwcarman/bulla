@@ -79,7 +79,7 @@ public final class FrameSealer {
    */
   static long outputSize(long plaintextLength, int frameSize, int tagLength) {
     long frames = frameCount(plaintextLength, frameSize);
-    long size = plaintextLength + (long) tagLength * frames;
+    long size = plaintextLength + tagLength * frames;
     if (!FrameParams.indexInRange(frames - 1) || size > MAX_ARRAY) {
       throw new IllegalArgumentException("plaintext too large");
     }

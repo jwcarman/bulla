@@ -30,6 +30,10 @@ import org.jwcarman.bulla.internal.engine.Policy;
  */
 public final class Bulla {
 
+  private static final String ENVELOPE = "envelope";
+  private static final String HEADER = "header";
+  private static final String OPTIONS = "options";
+
   private final Policy policy;
   private final Algorithms algorithms;
   private final Engine engine;
@@ -80,7 +84,7 @@ public final class Bulla {
    *     with no slot failing for any other reason
    */
   public Opened open(byte[] envelope, Context ctx) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     return engine.open(envelope, ctx);
   }
@@ -163,7 +167,7 @@ public final class Bulla {
    * @throws KeyUnusableException as for {@link #open}
    */
   public Opened openDetached(byte[] header, byte[] body, Context ctx) {
-    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
     return engine.openDetached(header, body, ctx);
@@ -222,7 +226,7 @@ public final class Bulla {
    * @throws UncheckedIOException if reading the start of the body fails
    */
   public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
-    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
     return engine.openingDetached(header, body, ctx);
@@ -299,9 +303,9 @@ public final class Bulla {
    *     (use attest or migrate), or the result would have more than 8 slots
    */
   public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
-    Objects.requireNonNull(options, "options");
+    Objects.requireNonNull(options, OPTIONS);
     return engine.rewrap(envelope, ctx, options);
   }
 
@@ -334,9 +338,9 @@ public final class Bulla {
    * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}
    */
   public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
-    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(ctx, "ctx");
-    Objects.requireNonNull(options, "options");
+    Objects.requireNonNull(options, OPTIONS);
     return engine.rewrapHeader(header, ctx, options);
   }
 
@@ -360,10 +364,10 @@ public final class Bulla {
    */
   public byte[] rewrapHeader(
       byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
-    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
-    Objects.requireNonNull(options, "options");
+    Objects.requireNonNull(options, OPTIONS);
     return engine.rewrapHeader(header, body, ctx, options);
   }
 
@@ -387,7 +391,7 @@ public final class Bulla {
    * @throws IllegalStateException if the envelope is signed and no seal signer is configured
    */
   public byte[] rewrap(byte[] envelope, Context oldCtx, Context newCtx) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(oldCtx, "oldCtx");
     Objects.requireNonNull(newCtx, "newCtx");
     return engine.recontext(envelope, oldCtx, newCtx);
@@ -435,9 +439,9 @@ public final class Bulla {
    *     migrate), or if it is signed and no seal signer is configured
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
-    Objects.requireNonNull(options, "options");
+    Objects.requireNonNull(options, OPTIONS);
     return engine.reencrypt(envelope, ctx, options);
   }
 
@@ -462,7 +466,7 @@ public final class Bulla {
    *     signer is configured
    */
   public byte[] resign(byte[] envelope, Context ctx) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     return engine.resign(envelope, ctx);
   }
@@ -507,7 +511,7 @@ public final class Bulla {
    *     record {@code INFO}
    */
   public byte[] attest(byte[] envelope, Context ctx, String reason) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(reason, "reason");
     return engine.attest(envelope, ctx, reason);
@@ -549,7 +553,7 @@ public final class Bulla {
    *     Slots#DROP_FOREIGN})
    */
   public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
-    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(targetKeyName, "targetKeyName");
     Objects.requireNonNull(reason, "reason");

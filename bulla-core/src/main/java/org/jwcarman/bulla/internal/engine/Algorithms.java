@@ -68,11 +68,11 @@ public final class Algorithms {
   private static final Map<String, String> OPTIONAL_MODULES =
       Map.of("AWS-KMS", "bulla-aws-kms", "OPENBAO-TRANSIT", "bulla-openbao");
 
-  private static final Kind<KeyWrapper> WRAPPERS =
+  private static final Kind<KeyWrapper> WRAPPER_KIND =
       new Kind<>("key wrapper", "keyWrapper", KeyWrapper::alg);
-  private static final Kind<DataCipher> CIPHERS =
+  private static final Kind<DataCipher> CIPHER_KIND =
       new Kind<>("data cipher", "dataCipher", DataCipher::id);
-  private static final Kind<SignatureScheme> SCHEMES =
+  private static final Kind<SignatureScheme> SCHEME_KIND =
       new Kind<>("signature scheme", "signatureScheme", SignatureScheme::alg);
 
   /**
@@ -177,19 +177,19 @@ public final class Algorithms {
     builtins.schemes().forEach(scheme -> reserve(reserved, scheme.alg()));
     var wrapperMap =
         resolve(
-            WRAPPERS,
+            WRAPPER_KIND,
             new Sources<>(builtins.wrappers(), explicit.wrappers(), discovery.wrappers()),
             named.wrappers(),
             reserved);
     var cipherMap =
         resolve(
-            CIPHERS,
+            CIPHER_KIND,
             new Sources<>(builtins.ciphers(), explicit.ciphers(), discovery.ciphers()),
             named.ciphers(),
             reserved);
     var schemeMap =
         resolve(
-            SCHEMES,
+            SCHEME_KIND,
             new Sources<>(builtins.schemes(), explicit.schemes(), discovery.schemes()),
             named.schemes(),
             reserved);
@@ -322,7 +322,7 @@ public final class Algorithms {
   private static CheckedCipher checked(String id, DataCipher cipher, Set<String> builtins) {
     var checked = new CheckedCipher(cipher);
     if (!builtins.contains(id)) {
-      var who = describe(CIPHERS, id, cipher);
+      var who = describe(CIPHER_KIND, id, cipher);
       requireRange(who, "key length", checked.keyLength(), 32, 64);
       requireRange(who, "nonce length", checked.nonceLength(), 12, 32);
       requireRange(who, "tag length", checked.tagLength(), 16, 32);
@@ -332,10 +332,10 @@ public final class Algorithms {
 
   private static int maxSignatureLength(String id, SignatureScheme scheme, Set<String> builtins) {
     int length =
-        report(SCHEMES.noun(), scheme, "maximum signature length", scheme::maxSignatureLength);
+        report(SCHEME_KIND.noun(), scheme, "maximum signature length", scheme::maxSignatureLength);
     if (!builtins.contains(id)) {
       requireRange(
-          describe(SCHEMES, id, scheme),
+          describe(SCHEME_KIND, id, scheme),
           "maximum signature length",
           length,
           1,

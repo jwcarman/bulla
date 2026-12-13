@@ -99,7 +99,7 @@ public final class ToyCipher implements DataCipher {
 
   @Override
   public byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
-    record(key, nonce);
+    recordCall(key, nonce);
     byte[] ciphertext = xor(key, nonce, plaintext);
     return new ByteWriter().raw(ciphertext).raw(tag(key, nonce, aad, ciphertext)).toByteArray();
   }
@@ -107,7 +107,7 @@ public final class ToyCipher implements DataCipher {
   @Override
   public byte[] open(byte[] key, byte[] nonce, byte[] sealed, byte[] aad)
       throws AuthenticationException {
-    record(key, nonce);
+    recordCall(key, nonce);
     if (sealed.length < tagLength) {
       throw new AuthenticationException();
     }
@@ -119,7 +119,7 @@ public final class ToyCipher implements DataCipher {
     return xor(key, nonce, ciphertext);
   }
 
-  private void record(byte[] key, byte[] nonce) {
+  private void recordCall(byte[] key, byte[] nonce) {
     calls.incrementAndGet();
     nonces.add(nonce.clone());
     keyLengths.add(key.length);

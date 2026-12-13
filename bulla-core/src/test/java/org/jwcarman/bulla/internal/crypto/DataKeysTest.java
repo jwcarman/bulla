@@ -61,6 +61,19 @@ class DataKeysTest {
   }
 
   @Nested
+  class Lending {
+
+    @Test
+    void with_enc_key_lends_the_enc_key_and_returns_the_result() {
+      try (DataKeys keys = DataKeys.derive(dek, "AES-256-GCM", 32)) {
+        byte[] expected = keys.encKey();
+
+        assertThat(keys.withEncKey(byte[]::clone)).isEqualTo(expected);
+      }
+    }
+  }
+
+  @Nested
   class Key_length {
 
     @Test

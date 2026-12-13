@@ -52,6 +52,7 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  */
 public final class BullaBuilder {
 
+  private static final String IS_UNKNOWN = " is unknown";
   private static final int MAX_STR8_BYTES = 255;
   private static final int MAX_KID_BYTES = 2048;
   private static final int MAX_SEAL_KEYS = 8;
@@ -374,7 +375,7 @@ public final class BullaBuilder {
                     + "': "
                     + Algorithms.moduleFor(key.alg())
                         .map(module -> "alg " + key.alg() + " needs the module " + module)
-                        .orElse("alg " + key.alg() + " is unknown")));
+                        .orElse("alg " + key.alg() + IS_UNKNOWN)));
   }
 
   private static void validateWithWrapper(KeyConfig key, KeyWrapper wrapper) {
@@ -429,8 +430,8 @@ public final class BullaBuilder {
     var scheme =
         algorithms
             .scheme(signer.alg())
-            .orElseThrow(() ->
-                new BullaConfigurationException(label + "alg " + signer.alg() + " is unknown"));
+            .orElseThrow(
+                () -> new BullaConfigurationException(label + "alg " + signer.alg() + IS_UNKNOWN));
     var invalid = " is not a valid " + signer.alg() + " key";
     var verifier =
         decode(() -> scheme.verifier(signer.publicKey()), label + "public-key" + invalid);
@@ -515,7 +516,7 @@ public final class BullaBuilder {
     return algorithms
         .cipher(id)
         .orElseThrow(
-            () -> new BullaConfigurationException(setting + ": cipher " + id + " is unknown"));
+            () -> new BullaConfigurationException(setting + ": cipher " + id + IS_UNKNOWN));
   }
 
   private List<KeyConfig> resolveSealKeys(Forbidden forbidden) {

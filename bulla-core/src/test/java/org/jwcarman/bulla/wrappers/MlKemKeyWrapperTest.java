@@ -174,7 +174,9 @@ class MlKemKeyWrapperTest {
             .map(KeyWrapper::alg)
             .toList();
 
-    assertThat(algs).doesNotContain("ML-KEM-768", "ML-KEM-1024");
+    assertThat(algs)
+        .as("bulla-core registers no KeyWrapper service: it constructs its own wrappers")
+        .isEmpty();
   }
 
   @ParameterizedTest

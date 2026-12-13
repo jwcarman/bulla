@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Arrays;
+import java.util.function.Function;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -58,6 +59,17 @@ public final class DataKeys implements AutoCloseable {
 
   public byte[] encKey() {
     return encKey.clone();
+  }
+
+  /**
+   * Lends the encryption key to {@code use} without copying it, so no copy is left to wipe; {@code
+   * use} must neither change the array nor keep it, and copies what it needs.
+   *
+   * @param use what to do with the key
+   * @return what {@code use} returns
+   */
+  public <T> T withEncKey(Function<byte[], T> use) {
+    return use.apply(encKey);
   }
 
   public byte[] commit() {

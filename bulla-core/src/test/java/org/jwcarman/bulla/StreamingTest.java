@@ -191,7 +191,7 @@ class StreamingTest {
     void the_source_is_still_open_after_a_successful_call() throws IOException {
       var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX));
 
-      try (InputStream _ = bulla.opening(source, CTX)) {
+      try (var _ = bulla.opening(source, CTX)) {
         assertThat(source.closed()).isFalse();
       }
       assertThat(source.closed()).isTrue();
@@ -232,7 +232,7 @@ class StreamingTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX);
       var source = new OneByteInputStream(envelope);
 
-      try (InputStream _ = bulla.opening(source, CTX)) {
+      try (var _ = bulla.opening(source, CTX)) {
         assertThat(source.remaining()).isEqualTo(10 + TAG);
       }
     }

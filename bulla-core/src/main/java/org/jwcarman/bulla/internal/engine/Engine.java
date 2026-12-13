@@ -15,7 +15,6 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -587,14 +586,14 @@ public final class Engine {
    * Attest-opens an attached envelope, then builds its new header: the slots {@code planFor}
    * decides (it may refuse, after authentication and before any new key is made), a new signature
    * by {@code signer} and a new MAC, all under the same data key and context. Once the new envelope
-   * is built, hands {@code record} the attested and the new header, each without its MAC.
+   * is built, hands {@code onAttested} the attested and the new header, each without its MAC.
    */
   private byte[] attested(
       byte[] envelope,
       Context ctx,
       TrustedSigner signer,
       Function<Header, SlotPlan> planFor,
-      BiConsumer<byte[], byte[]> record) {
+      BiConsumer<byte[], byte[]> onAttested) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] headerBytes = parsed.headerBytes();
@@ -619,7 +618,7 @@ public final class Engine {
                           signWith(signer, dek, data, ctxBytes),
                           ctxBytes));
             });
-    record.accept(beforeMac(headerBytes), beforeMac(attested));
+    onAttested.accept(beforeMac(headerBytes), beforeMac(attested));
     return Containers.attached(attested, frames);
   }
 
@@ -806,7 +805,7 @@ public final class Engine {
   private static void verifyBody(Parsed header, InputStream body, Unwrapped unwrapped) {
     requireBodyOf(header, Containers.parseHeaderPrefix(body));
     byte[] chunk = new byte[DRAIN_CHUNK];
-    try (InputStream frames = framing(new Borrowed(body), frameParams(unwrapped))) {
+    try (InputStream frames = framing(new BorrowedStream(body), frameParams(unwrapped))) {
       int read;
       do {
         read = frames.read(chunk);
@@ -815,19 +814,6 @@ public final class Engine {
       throw new UncheckedIOException(e);
     } finally {
       Arrays.fill(chunk, (byte) 0);
-    }
-  }
-
-  /** A caller's stream lent to a framing stream: closing the framing stream leaves it open. */
-  private static final class Borrowed extends FilterInputStream {
-
-    Borrowed(InputStream in) {
-      super(in);
-    }
-
-    @Override
-    public void close() {
-      // The caller owns the stream.
     }
   }
 
@@ -948,12 +934,8 @@ public final class Engine {
     byte[] dataAad =
         FrameSealer.dataAAD(
             data.dataVersion(), data.enc(), data.frameSize(), data.noncePrefix(), data.commit());
-    byte[] encKey = keys.encKey();
-    try {
-      return new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad);
-    } finally {
-      Arrays.fill(encKey, (byte) 0);
-    }
+    return keys.withEncKey(
+        encKey -> new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad));
   }
 
   private Opened opened(Parsed parsed, byte[] frames, Context ctx) {

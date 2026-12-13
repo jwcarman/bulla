@@ -92,6 +92,7 @@ class ResignAttestMigrateTest {
   @AfterEach
   void releaseAudit() {
     auditLogger.removeHandler(audit);
+    auditLogger.setLevel(auditLevel);
   }
 
   /** Collects what the audit logger publishes. */
@@ -159,11 +160,6 @@ class ResignAttestMigrateTest {
   private void silenceAudit() {
     auditLevel = auditLogger.getLevel();
     auditLogger.setLevel(Level.WARNING);
-  }
-
-  @AfterEach
-  void restoreAuditLevel() {
-    auditLogger.setLevel(auditLevel);
   }
 
   /**
