@@ -46,11 +46,11 @@ public final class DataKeys implements AutoCloseable {
    * Derives the keys; takes a private copy of {@code dek}.
    *
    * @param dek the data key
+   * @param hash the hash the data cipher declares
    * @param enc the data cipher id
    * @param encKeyLength the data cipher's key length, which is {@code encKey}'s
    */
-  public static DataKeys derive(byte[] dek, String enc, int encKeyLength) {
-    SuiteHash hash = SuiteHash.of(enc);
+  public static DataKeys derive(byte[] dek, SuiteHash hash, String enc, int encKeyLength) {
     int length = hash.length();
     byte[] copy = dek.clone();
     byte[] encBytes = new ByteWriter().str8(enc).toByteArray();

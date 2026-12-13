@@ -37,6 +37,7 @@ import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FramingOutputStreamTest {
@@ -331,6 +332,12 @@ class FramingOutputStreamTest {
       @Override
       public String id() {
         return "THROWING";
+      }
+
+      @Override
+      public DataHash hash() {
+
+        return DataHash.SHA_256;
       }
 
       @Override

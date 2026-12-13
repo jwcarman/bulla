@@ -60,10 +60,11 @@ import org.jwcarman.bulla.BullaConfigurationException;
  * </ul>
  *
  * <p>The id names the whole data cipher suite, as a slot algorithm id names its key-layer suite:
- * the AEAD and also the hash H that core uses for every derivation from the data key, the header
- * MAC and the signature's body hash, and so the length of the header's {@code commit} and {@code
- * hdrMac}. An id ending in {@code -SHA384} is a SHA-384 suite (48-byte fields); any other id is a
- * SHA-256 suite (32-byte fields). The hash is never configured or negotiated separately.
+ * the AEAD and also the hash H, which {@link #hash()} declares and the id names by convention
+ * ({@code -SHA256}, {@code -SHA384}). Core uses H for every derivation from the data key, the
+ * header MAC and the signature's body hash; it fixes the length of the header's {@code commit} and
+ * {@code hdrMac}, and an envelope whose fields are any other length is refused. The hash is never
+ * configured or negotiated separately.
  *
  * <p>Core derives the key, builds every nonce and the AAD, passes fresh copies on each call, checks
  * every output length and runs no cipher code before the header MAC of an envelope verifies. An
@@ -77,12 +78,18 @@ public interface DataCipher {
   /**
    * The id written into the envelope header as {@code enc}: characters {@code [A-Za-z0-9._+-]}, 1
    * to 64 bytes, unique across every kind of algorithm. An id permanently fixes the algorithm, its
-   * parameters and all of its lengths, and names the suite's hash: SHA-384 if it ends in {@code
-   * -SHA384}, otherwise SHA-256.
+   * parameters, its hash and all of its lengths.
    *
    * @return the id
    */
   String id();
+
+  /**
+   * The suite's hash H. A constant of the instance, never null.
+   *
+   * @return the hash
+   */
+  DataHash hash();
 
   /**
    * The key length.

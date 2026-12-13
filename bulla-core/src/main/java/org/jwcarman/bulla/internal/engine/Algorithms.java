@@ -335,6 +335,9 @@ public final class Algorithms {
     var checked = new CheckedCipher(cipher);
     if (!builtins.contains(id)) {
       var who = describe(CIPHER_KIND, id, cipher);
+      if (checked.hash() == null) {
+        throw new BullaConfigurationException(who + ": hash must not be null");
+      }
       requireRange(who, "key length", checked.keyLength(), 32, 64);
       requireRange(who, "nonce length", checked.nonceLength(), 12, 32);
       requireRange(who, "tag length", checked.tagLength(), 16, 32);

@@ -35,8 +35,15 @@ public final class SigInput {
    * Builds the part of the input that is known before the first frame.
    *
    * @param ctxBytes the encoded context (spec section 6.3)
+   * @param hash the data cipher suite's hash
    */
-  public SigInput(String deployment, String sigAlg, String sid, DataSection data, byte[] ctxBytes) {
+  public SigInput(
+      String deployment,
+      String sigAlg,
+      String sid,
+      DataSection data,
+      byte[] ctxBytes,
+      SuiteHash hash) {
     this.prefix =
         new ByteWriter()
             .raw(Labels.label("sig1"))
@@ -46,7 +53,7 @@ public final class SigInput {
             .raw(data.encode())
             .bytes16(ctxBytes)
             .toByteArray();
-    this.hash = SuiteHash.of(data.enc());
+    this.hash = hash;
   }
 
   /** The data cipher suite's hash, which makes the body hash and keys the signature box. */

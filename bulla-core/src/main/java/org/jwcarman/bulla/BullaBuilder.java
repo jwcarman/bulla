@@ -686,7 +686,7 @@ public final class BullaBuilder {
             cipher.id(),
             "add it to forbid.ciphers to run without it",
             cipher.cipher()::checkAvailable);
-        SuiteHash.of(cipher.id()).checkAvailable();
+        cipher.suiteHash().checkAvailable();
         selfTestAddOn(algorithms, cipher);
       }
     }

@@ -21,29 +21,20 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.spi.DataHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SuiteHashTest {
 
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "AES-256-GCM-SHA256",
-        "ChaCha20-Poly1305-SHA256",
-        "AEGIS-256",
-        "X-SHA384-1",
-        "x-sha384"
-      })
-  void any_id_not_ending_in_the_sha384_suffix_is_a_sha256_suite(String enc) {
-    assertThat(SuiteHash.of(enc)).isEqualTo(SuiteHash.SHA_256);
-    assertThat(SuiteHash.of(enc).length()).isEqualTo(32);
+  @Test
+  void each_declared_hash_maps_to_its_suite_hash() {
+    assertThat(SuiteHash.of(DataHash.SHA_256)).isEqualTo(SuiteHash.SHA_256);
+    assertThat(SuiteHash.of(DataHash.SHA_384)).isEqualTo(SuiteHash.SHA_384);
   }
 
   @Test
-  void an_id_ending_in_the_sha384_suffix_is_a_sha384_suite() {
-    assertThat(SuiteHash.of("AES-256-GCM-SHA384")).isEqualTo(SuiteHash.SHA_384);
+  void the_lengths_are_the_digest_lengths() {
+    assertThat(SuiteHash.SHA_256.length()).isEqualTo(32);
     assertThat(SuiteHash.SHA_384.length()).isEqualTo(48);
   }
 

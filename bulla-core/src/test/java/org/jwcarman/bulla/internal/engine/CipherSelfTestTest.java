@@ -34,6 +34,7 @@ import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class CipherSelfTestTest {
@@ -60,6 +61,12 @@ class CipherSelfTestTest {
     @Override
     public String id() {
       return "FAULTY";
+    }
+
+    @Override
+    public DataHash hash() {
+
+      return DataHash.SHA_256;
     }
 
     @Override

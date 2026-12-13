@@ -95,6 +95,11 @@ final class Envelopes {
     return writer.toByteArray();
   }
 
+  /** The hash each test suite declares: SHA-384 for {@link Sha384Cipher}, else SHA-256. */
+  static SuiteHash hashOf(String enc) {
+    return enc.equals(Sha384Cipher.ID) ? SuiteHash.SHA_384 : SuiteHash.SHA_256;
+  }
+
   /**
    * Decrypts a signed envelope's trailer under the data key recovered through {@code key}, a LOCAL
    * key, and returns the padded {@code sigPlain}: {@code u16 sigLength || sig || zero padding}.
@@ -103,7 +108,7 @@ final class Envelopes {
     var present = (SignatureSection.Present) header(envelope).signature();
     try (var box =
         new SignatureBox(
-            SuiteHash.of(header(envelope).data().enc()),
+            hashOf(header(envelope).data().enc()),
             dek(envelope, key),
             present.sigSalt(),
             present.sigAlg(),
@@ -127,7 +132,7 @@ final class Envelopes {
     var present = (SignatureSection.Present) header(envelope).signature();
     try (var box =
         new SignatureBox(
-            SuiteHash.of(header(envelope).data().enc()),
+            hashOf(header(envelope).data().enc()),
             dek(envelope, key),
             present.sigSalt(),
             present.sigAlg(),
@@ -246,12 +251,8 @@ final class Envelopes {
     }
     Header unsigned =
         new Header(
-            HEADER_VERSION,
-            data,
-            List.of(slot),
-            signature,
-            new byte[SuiteHash.of(data.enc()).length()]);
-    try (DataKeys keys = DataKeys.derive(dek, data.enc(), 32)) {
+            HEADER_VERSION, data, List.of(slot), signature, new byte[hashOf(data.enc()).length()]);
+    try (DataKeys keys = DataKeys.derive(dek, hashOf(data.enc()), data.enc(), 32)) {
       byte[] mac =
           HeaderMac.compute(
               keys.hash(), keys.hdrKey(), HEADER_VERSION, unsigned.bytesBeforeMac(), ctx.encoded());
@@ -269,7 +270,7 @@ final class Envelopes {
     var absent = new SignatureSection.Absent();
     Header draft =
         new Header(HEADER_VERSION, h.data(), h.slots(), absent, new byte[h.hdrMac().length]);
-    try (DataKeys keys = DataKeys.derive(dek, h.data().enc(), 32)) {
+    try (DataKeys keys = DataKeys.derive(dek, hashOf(h.data().enc()), h.data().enc(), 32)) {
       byte[] mac =
           HeaderMac.compute(
               keys.hash(), keys.hdrKey(), HEADER_VERSION, draft.bytesBeforeMac(), ctx.encoded());

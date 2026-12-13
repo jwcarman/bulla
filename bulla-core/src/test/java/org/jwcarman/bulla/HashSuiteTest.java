@@ -239,7 +239,7 @@ class HashSuiteTest {
     @Test
     void a_flipped_commit_fails() {
       byte[] envelope = sealer().seal(PLAINTEXT, CTX);
-      int commitAt = Envelopes.noncePrefixOffset(envelope) + 7 + 47;
+      int commitAt = Envelopes.noncePrefixOffset(envelope) + 7 + 1 + 47;
 
       assertOpenFails(bulla, Envelopes.flip(envelope, commitAt), CTX);
     }
@@ -264,6 +264,55 @@ class HashSuiteTest {
       byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
 
       assertOpenFails(bulla, swapped(envelope, SHA_384, 48), CTX);
+    }
+
+    @Test
+    void sha256_length_fields_under_the_sha384_suite_are_refused() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+
+      assertOpenFails(bulla, resized(envelope, 32, 32), CTX);
+    }
+
+    @Test
+    void sha384_length_fields_under_a_sha256_suite_are_refused() {
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+
+      assertOpenFails(bulla, resized(envelope, 48, 48), CTX);
+    }
+
+    @Test
+    void a_commit_alone_of_the_wrong_length_is_refused() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+
+      assertOpenFails(bulla, resized(envelope, 32, 48), CTX);
+    }
+
+    @Test
+    void a_header_mac_alone_of_the_wrong_length_is_refused() {
+      byte[] envelope = sealer().seal(PLAINTEXT, CTX);
+
+      assertOpenFails(bulla, resized(envelope, 48, 32), CTX);
+    }
+
+    /** Keeps {@code enc} and resizes {@code commit} and {@code hdrMac}, which still parse. */
+    private static byte[] resized(byte[] envelope, int commitLength, int macLength) {
+      Header h = Envelopes.header(envelope);
+      DataSection d = h.data();
+      var data =
+          new DataSection(
+              d.dataVersion(),
+              d.enc(),
+              d.frameSize(),
+              d.noncePrefix(),
+              Arrays.copyOf(d.commit(), commitLength));
+      var header =
+          new Header(
+              h.headerVersion(),
+              data,
+              h.slots(),
+              h.signature(),
+              Arrays.copyOf(h.hdrMac(), macLength));
+      return Envelopes.withHeader(envelope, header);
     }
 
     /** Swaps {@code enc}, resizing {@code commit} and {@code hdrMac} so the header still parses. */

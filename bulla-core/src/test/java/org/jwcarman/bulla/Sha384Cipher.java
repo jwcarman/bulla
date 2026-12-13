@@ -21,11 +21,12 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 
 /**
- * A test-only SHA-384 data cipher suite: AES-256-GCM from the JDK under an id that ends in {@code
- * -SHA384}, so every data-layer derivation, the header MAC and the body hash use SHA-384 and the
- * commitment and header MAC are 48 bytes. Not a production suite.
+ * A test-only SHA-384 data cipher suite: AES-256-GCM from the JDK, declaring SHA-384 as its hash,
+ * so every data-layer derivation, the header MAC and the body hash use SHA-384 and the commitment
+ * and header MAC are 48 bytes. Not a production suite.
  */
 final class Sha384Cipher implements DataCipher {
 
@@ -36,6 +37,12 @@ final class Sha384Cipher implements DataCipher {
   @Override
   public String id() {
     return ID;
+  }
+
+  @Override
+  public DataHash hash() {
+
+    return DataHash.SHA_384;
   }
 
   @Override

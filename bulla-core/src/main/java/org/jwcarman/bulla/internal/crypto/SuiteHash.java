@@ -17,18 +17,16 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.security.MessageDigest;
 import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.spi.DataHash;
 
 /**
- * The hash of a data cipher suite (spec section 6.4), named by the cipher id: an id ending in
- * {@code -SHA384} is a SHA-384 suite, any other id a SHA-256 suite. It drives every derivation from
- * the data key, the header MAC and the body hash, and is the length of {@code commit} and {@code
- * hdrMac}.
+ * The JCA side of a data cipher suite's hash (spec section 6.4), which the cipher declares as a
+ * {@link DataHash}. It drives every derivation from the data key, the header MAC and the body hash,
+ * and is the length of {@code commit} and {@code hdrMac}.
  */
 public enum SuiteHash {
   SHA_256("SHA-256", "HmacSHA256", "HKDF-SHA256", 32),
   SHA_384("SHA-384", "HmacSHA384", "HKDF-SHA384", 48);
-
-  private static final String SHA_384_SUFFIX = "-SHA384";
 
   private final String digestAlgorithm;
   private final String macAlgorithm;
@@ -42,9 +40,9 @@ public enum SuiteHash {
     this.length = length;
   }
 
-  /** Returns the hash that the data cipher id {@code enc} names. */
-  public static SuiteHash of(String enc) {
-    return enc.endsWith(SHA_384_SUFFIX) ? SHA_384 : SHA_256;
+  /** Returns the suite hash a data cipher declares. */
+  public static SuiteHash of(DataHash hash) {
+    return valueOf(hash.name());
   }
 
   /** The output length in bytes, which is also that of {@code commit} and {@code hdrMac}. */

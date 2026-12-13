@@ -46,6 +46,7 @@ import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.engine.Unwrapped.PendingSignature;
 import org.jwcarman.bulla.internal.frame.FrameOpener;
 import org.jwcarman.bulla.internal.frame.FrameParams;
@@ -543,7 +544,7 @@ public final class Engine {
                   keys,
                   header.data(),
                   header.slots(),
-                  signing.sign(dek, header.data(), ctxBytes),
+                  signing.sign(dek, keys.hash(), header.data(), ctxBytes),
                   ctxBytes,
                   frames));
     }
@@ -642,7 +643,8 @@ public final class Engine {
         ctx,
         (cipher, selection, ctxBytes) -> {
           DataSection data = header.data();
-          Optional<PendingSignature> vouched = vouchedSignature(header, ctxBytes);
+          Optional<PendingSignature> vouched =
+              vouchedSignature(header, ctxBytes, cipher.suiteHash());
           verifyAttested(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
           return withDataKey(
               cipher,
@@ -652,7 +654,7 @@ public final class Engine {
                       keys,
                       data,
                       header.slots(),
-                      signWith(signer, dek, data, ctxBytes),
+                      signWith(signer, dek, keys.hash(), data, ctxBytes),
                       ctxBytes,
                       frames));
         });
@@ -777,7 +779,7 @@ public final class Engine {
   private static <T> T withDataKey(
       CheckedCipher cipher, Selection selection, BiFunction<byte[], DataKeys, T> action) {
     byte[] dek = selection.dek();
-    try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
+    try (DataKeys keys = selection.keys(cipher)) {
       return action.apply(dek, keys);
     } finally {
       Arrays.fill(dek, (byte) 0);
@@ -814,7 +816,7 @@ public final class Engine {
    */
   private Signing resigning(SignatureSection signature, String operation) {
     if (signature instanceof SignatureSection.Absent) {
-      return (_, _, _) -> Footer.unsigned();
+      return (_, _, _, _) -> Footer.unsigned();
     }
     TrustedSigner signer =
         policy
@@ -822,7 +824,7 @@ public final class Engine {
             .orElseThrow(() ->
                 new IllegalStateException(
                     "a signed envelope cannot be " + operation + " without a seal signer"));
-    return (dek, data, ctxBytes) -> signWith(signer, dek, data, ctxBytes);
+    return (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
   }
 
   /**
@@ -884,7 +886,7 @@ public final class Engine {
   /** Makes the signature section and trailer of an envelope being sealed, under its data key. */
   @FunctionalInterface
   private interface Signing {
-    Footer sign(byte[] dek, DataSection data, byte[] ctxBytes);
+    Footer sign(byte[] dek, SuiteHash hash, DataSection data, byte[] ctxBytes);
   }
 
   /**
@@ -940,7 +942,8 @@ public final class Engine {
         parsed,
         ctx,
         (cipher, selection, ctxBytes) -> {
-          Optional<PendingSignature> pending = pendingSignature(header, ctxBytes);
+          Optional<PendingSignature> pending =
+              pendingSignature(header, ctxBytes, cipher.suiteHash());
           Writer writer =
               pending
                   .<Writer>map(p -> new Writer.Signed(p.section().sid(), p.section().sigAlg()))
@@ -958,13 +961,25 @@ public final class Engine {
     Header header = parsed.header();
     DataSection data = header.data();
     CheckedCipher cipher = policy.cipher(data.enc()).orElseThrow(EnvelopeOpenException::new);
+    requireHashLengths(cipher, header);
     byte[] ctxBytes = ctx.encoded();
     try (Selection selection = selector.select(header)) {
-      try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
+      try (DataKeys keys = selection.keys(cipher)) {
         verifyMac(keys, parsed, ctxBytes);
         verifyCommit(keys, data);
       }
       return then.apply(cipher, selection, ctxBytes);
+    }
+  }
+
+  /**
+   * Refuses a header whose {@code commit} or {@code hdrMac} is not exactly as long as the data
+   * cipher's declared hash, before any slot is tried.
+   */
+  private static void requireHashLengths(CheckedCipher cipher, Header header) {
+    int length = cipher.suiteHash().length();
+    if (header.data().commit().length != length || header.hdrMac().length != length) {
+      throw new EnvelopeOpenException();
     }
   }
 
@@ -985,12 +1000,13 @@ public final class Engine {
     byte[] dek = random(DEK_LENGTH);
     byte[] noncePrefix = random(NONCE_PREFIX_LENGTH);
     CheckedCipher cipher = policy.sealCipher();
-    try (DataKeys keys = DataKeys.derive(dek, cipher.id(), cipher.keyLength())) {
+    try (DataKeys keys =
+        DataKeys.derive(dek, cipher.suiteHash(), cipher.id(), cipher.keyLength())) {
       var data =
           new DataSection(
               DATA_VERSION, cipher.id(), policy.frameSize(), noncePrefix, keys.commit());
       byte[] ctxBytes = ctx.encoded();
-      Footer footer = signing.sign(dek, data, ctxBytes);
+      Footer footer = signing.sign(dek, keys.hash(), data, ctxBytes);
       return Handoff.closingOnFailure(
           footer.trailer(),
           () -> {
@@ -1050,7 +1066,7 @@ public final class Engine {
 
   private static FrameParams frameParams(
       CheckedCipher cipher, Selection selection, DataSection data) {
-    try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
+    try (DataKeys keys = selection.keys(cipher)) {
       return frameParams(cipher, keys, data);
     }
   }
@@ -1127,10 +1143,10 @@ public final class Engine {
     return bytes;
   }
 
-  private Footer sign(byte[] dek, DataSection data, byte[] ctxBytes) {
+  private Footer sign(byte[] dek, SuiteHash hash, DataSection data, byte[] ctxBytes) {
     return policy
         .sealSigner()
-        .map(signer -> signWith(signer, dek, data, ctxBytes))
+        .map(signer -> signWith(signer, dek, hash, data, ctxBytes))
         .orElseGet(Footer::unsigned);
   }
 
@@ -1138,13 +1154,14 @@ public final class Engine {
    * The signature section, with a fresh salt and the scheme's {@code encSigLength}, and the trailer
    * that signs the frames once they are written (spec section 9).
    */
-  private Footer signWith(TrustedSigner signer, byte[] dek, DataSection data, byte[] ctxBytes) {
+  private Footer signWith(
+      TrustedSigner signer, byte[] dek, SuiteHash hash, DataSection data, byte[] ctxBytes) {
     byte[] salt = random(SIG_SALT_LENGTH);
     int max = signer.maxSignatureLength();
     var section =
         new SignatureSection.Present(
             signer.alg(), signer.sid(), salt, SignatureTrailer.encSigLength(max));
-    var input = new SigInput(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
+    var input = new SigInput(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes, hash);
     SignatureScheme.Signer signing = signer.signer().orElseThrow();
     var box = new SignatureBox(input.hash(), dek, salt, signer.alg(), signer.sid());
     TrailerSealer trailer =
@@ -1264,7 +1281,7 @@ public final class Engine {
    * section, context and body hash. The scheme always comes from configuration, never from the
    * header.
    */
-  private Optional<PendingSignature> pendingSignature(Header header, byte[] ctx) {
+  private Optional<PendingSignature> pendingSignature(Header header, byte[] ctx, SuiteHash hash) {
     return switch (header.signature()) {
       case SignatureSection.Absent _ -> Optional.empty();
       case SignatureSection.Present present ->
@@ -1273,7 +1290,12 @@ public final class Engine {
                   trustedSignerFor(present).orElseThrow(EnvelopeOpenException::new),
                   present,
                   new SigInput(
-                      policy.deployment(), present.sigAlg(), present.sid(), header.data(), ctx)));
+                      policy.deployment(),
+                      present.sigAlg(),
+                      present.sid(),
+                      header.data(),
+                      ctx,
+                      hash)));
     };
   }
 
@@ -1284,12 +1306,12 @@ public final class Engine {
    * other signer, unknown or forbidden, is a retired signer's: it is dropped unread, and the
    * operator vouches for the envelope.
    */
-  private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx) {
+  private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx, SuiteHash hash) {
     return switch (header.signature()) {
       case SignatureSection.Absent _ -> Optional.empty();
       case SignatureSection.Present present ->
           policy.trustedSigner(present.sid()).isPresent()
-              ? pendingSignature(header, ctx)
+              ? pendingSignature(header, ctx, hash)
               : Optional.empty();
     };
   }

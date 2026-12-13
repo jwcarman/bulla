@@ -22,10 +22,11 @@ import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 
 /**
- * A JDK AEAD with a 32-byte key, a 12-byte nonce and a 16-byte tag at the end, using a fresh JCE
- * {@link Cipher} per call.
+ * A JDK AEAD with a 32-byte key, a 12-byte nonce, a 16-byte tag at the end and SHA-256 as the
+ * suite's hash, using a fresh JCE {@link Cipher} per call.
  */
 abstract sealed class JdkAeadCipher implements DataCipher
     permits AesGcm256Cipher, ChaCha20Poly1305Cipher {
@@ -50,6 +51,11 @@ abstract sealed class JdkAeadCipher implements DataCipher
   @Override
   public final String id() {
     return id;
+  }
+
+  @Override
+  public final DataHash hash() {
+    return DataHash.SHA_256;
   }
 
   @Override

@@ -37,6 +37,7 @@ import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.Sha256;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -283,7 +284,7 @@ class SlotCryptoTest {
     }
 
     private byte[] slotIdFor(byte[] dataKey) {
-      try (DataKeys keys = DataKeys.derive(dataKey, "AES-256-GCM-SHA256", 32)) {
+      try (DataKeys keys = DataKeys.derive(dataKey, SuiteHash.SHA_256, "AES-256-GCM-SHA256", 32)) {
         return SlotCrypto.slotId(1, data(filled(7, 0x11), keys.commit()), "FIXED", "kid");
       }
     }

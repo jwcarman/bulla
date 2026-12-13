@@ -43,6 +43,7 @@ import org.jwcarman.bulla.ToyCipher;
 import org.jwcarman.bulla.ToyScheme;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
@@ -170,6 +171,7 @@ class AlgorithmsTest {
       "id, id",
       "sneaky-id, id",
       "key, key length",
+      "hash, hash",
       "sneaky-key, key length",
       "nonce, nonce length",
       "tag, tag length"
@@ -181,6 +183,17 @@ class AlgorithmsTest {
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage("data cipher " + Broken.class.getName() + " failed to report its " + what)
+          .hasNoCause();
+    }
+
+    @Test
+    void a_cipher_that_declares_no_hash_is_refused() {
+      var catalog = ciphers(new Broken("null-hash"));
+      var builtins = Algorithms.builtins();
+
+      assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("data cipher BROKEN (" + Broken.class.getName() + "): hash must not be null")
           .hasNoCause();
     }
 
@@ -568,6 +581,12 @@ class AlgorithmsTest {
     @Override
     public String id() {
       return report("id", "BROKEN");
+    }
+
+    @Override
+    public DataHash hash() {
+
+      return failing.equals("null-hash") ? null : report("hash", DataHash.SHA_256);
     }
 
     @Override

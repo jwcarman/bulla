@@ -33,6 +33,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class CheckedCipherTest {
@@ -63,6 +64,12 @@ class CheckedCipherTest {
     @Override
     public String id() {
       return "SCRIPTED";
+    }
+
+    @Override
+    public DataHash hash() {
+
+      return DataHash.SHA_256;
     }
 
     @Override

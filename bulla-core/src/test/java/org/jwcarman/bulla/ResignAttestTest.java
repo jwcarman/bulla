@@ -174,7 +174,13 @@ class ResignAttestTest {
     var present = (SignatureSection.Present) h.signature();
     byte[] sig = Envelopes.signature(envelope, key);
     byte[] input =
-        new SigInput(DEPLOYMENT, present.sigAlg(), present.sid(), h.data(), ctx.encoded())
+        new SigInput(
+                DEPLOYMENT,
+                present.sigAlg(),
+                present.sid(),
+                h.data(),
+                ctx.encoded(),
+                SuiteHash.SHA_256)
             .withBodyHash(bodyHash(Envelopes.frames(envelope)));
     var verifier = Signature.getInstance("ML-DSA");
     verifier.initVerify(publicKey);

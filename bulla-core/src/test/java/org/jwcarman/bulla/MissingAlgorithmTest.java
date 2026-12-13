@@ -43,6 +43,7 @@ import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
@@ -122,6 +123,12 @@ class MissingAlgorithmTest {
     @Override
     public String id() {
       return VANISHING;
+    }
+
+    @Override
+    public DataHash hash() {
+
+      return DataHash.SHA_256;
     }
 
     @Override

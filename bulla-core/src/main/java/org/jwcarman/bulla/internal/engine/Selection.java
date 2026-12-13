@@ -18,6 +18,7 @@ package org.jwcarman.bulla.internal.engine;
 import java.util.Arrays;
 import java.util.Optional;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -82,9 +83,9 @@ final class Selection implements AutoCloseable {
   }
 
   /** Derives the data keys for a cipher; the caller closes them. */
-  DataKeys keys(String enc, int encKeyLength) {
+  DataKeys keys(CheckedCipher cipher) {
     requireOpen();
-    return DataKeys.derive(dek, enc, encKeyLength);
+    return DataKeys.derive(dek, cipher.suiteHash(), cipher.id(), cipher.keyLength());
   }
 
   /** Returns the box of a writer signature under the data key; the caller closes it. */

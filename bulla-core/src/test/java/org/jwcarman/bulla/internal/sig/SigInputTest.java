@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.header.DataSection;
 
@@ -49,8 +50,13 @@ class SigInputTest {
     return data(65536, "AES-256-GCM-SHA256", filled(7, 0x11), filled(32, 0x22));
   }
 
+  private static SigInput input(
+      String deployment, String sigAlg, String sid, DataSection data, byte[] ctxBytes) {
+    return new SigInput(deployment, sigAlg, sid, data, ctxBytes, SuiteHash.SHA_256);
+  }
+
   private static byte[] base() {
-    return new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX).withBodyHash(BODY);
+    return input("prod", "ML-DSA-65", "signer-1", baseData(), CTX).withBodyHash(BODY);
   }
 
   @Test
@@ -67,20 +73,18 @@ class SigInputTest {
     return Stream.of(
         argumentSet(
             "deployment",
-            new SigInput("stage", "ML-DSA-65", "signer-1", baseData(), CTX).withBodyHash(BODY)),
+            input("stage", "ML-DSA-65", "signer-1", baseData(), CTX).withBodyHash(BODY)),
         argumentSet(
-            "sigAlg",
-            new SigInput("prod", "ML-DSA-87", "signer-1", baseData(), CTX).withBodyHash(BODY)),
+            "sigAlg", input("prod", "ML-DSA-87", "signer-1", baseData(), CTX).withBodyHash(BODY)),
         argumentSet(
-            "sid",
-            new SigInput("prod", "ML-DSA-65", "signer-2", baseData(), CTX).withBodyHash(BODY)),
+            "sid", input("prod", "ML-DSA-65", "signer-2", baseData(), CTX).withBodyHash(BODY)),
         argumentSet(
             "context",
-            new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), new byte[] {1, 0, 0})
+            input("prod", "ML-DSA-65", "signer-1", baseData(), new byte[] {1, 0, 0})
                 .withBodyHash(BODY)),
         argumentSet(
             "frameSize",
-            new SigInput(
+            input(
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
@@ -89,7 +93,7 @@ class SigInputTest {
                 .withBodyHash(BODY)),
         argumentSet(
             "enc",
-            new SigInput(
+            input(
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
@@ -98,7 +102,7 @@ class SigInputTest {
                 .withBodyHash(BODY)),
         argumentSet(
             "noncePrefix",
-            new SigInput(
+            input(
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
@@ -107,7 +111,7 @@ class SigInputTest {
                 .withBodyHash(BODY)),
         argumentSet(
             "commit",
-            new SigInput(
+            input(
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
@@ -116,7 +120,7 @@ class SigInputTest {
                 .withBodyHash(BODY)),
         argumentSet(
             "bodyHash",
-            new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX)
+            input("prod", "ML-DSA-65", "signer-1", baseData(), CTX)
                 .withBodyHash(filled(32, 0x34))));
   }
 
@@ -133,7 +137,7 @@ class SigInputTest {
 
   @Test
   void a_prefix_built_once_completes_to_the_same_bytes() {
-    var input = new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX);
+    var input = input("prod", "ML-DSA-65", "signer-1", baseData(), CTX);
 
     assertThat(input.withBodyHash(BODY)).isEqualTo(base());
     assertThat(input.withBodyHash(BODY)).isEqualTo(base());
@@ -141,7 +145,7 @@ class SigInputTest {
 
   @Test
   void to_string_shows_only_the_length() {
-    assertThat(new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX))
+    assertThat(input("prod", "ML-DSA-65", "signer-1", baseData(), CTX))
         .hasToString("SigInput[118 bytes]");
   }
 }

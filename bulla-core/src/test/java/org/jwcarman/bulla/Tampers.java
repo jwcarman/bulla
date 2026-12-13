@@ -28,6 +28,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
+import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.frame.FrameSealer;
 import org.jwcarman.bulla.internal.header.Containers;
@@ -257,7 +258,11 @@ final class Tampers {
             data.dataVersion(), data.enc(), data.frameSize(), prefix, data.commit());
     int size = data.frameSize();
     try (DataKeys keys =
-        DataKeys.derive(Envelopes.dek(envelope, Vectors.keys(base).getFirst()), data.enc(), 32)) {
+        DataKeys.derive(
+            Envelopes.dek(envelope, Vectors.keys(base).getFirst()),
+            SuiteHash.SHA_256,
+            data.enc(),
+            32)) {
       byte[] key = keys.encKey();
       byte[] frame0 = gcm(key, prefix, 0, false, Arrays.copyOf(plaintext, size), aad);
       byte[] frame1 =
@@ -755,7 +760,7 @@ final class Tampers {
       List<Slot> slots = drafts.stream().map(draft -> wrap(draft, data, salt, dek)).toList();
       var signature = new SignatureSection.Absent();
       Header draftHeader = new Header(HEADER_VERSION, data, slots, signature, new byte[MAC_LENGTH]);
-      try (DataKeys keys = DataKeys.derive(dek, data.enc(), 32)) {
+      try (DataKeys keys = DataKeys.derive(dek, SuiteHash.SHA_256, data.enc(), 32)) {
         byte[] mac =
             HeaderMac.compute(
                 keys.hash(),

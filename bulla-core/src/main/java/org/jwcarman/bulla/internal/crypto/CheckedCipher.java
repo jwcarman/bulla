@@ -21,6 +21,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.DataHash;
 
 /**
  * Core's guard around a {@link DataCipher}. Reads the id and lengths once, so no cipher code runs
@@ -37,6 +38,7 @@ public final class CheckedCipher {
 
   private final DataCipher cipher;
   private final String id;
+  private final DataHash hash;
   private final int keyLength;
   private final int nonceLength;
   private final int tagLength;
@@ -50,6 +52,7 @@ public final class CheckedCipher {
   public CheckedCipher(DataCipher cipher) {
     this.cipher = cipher;
     this.id = AddOns.report(NOUN, cipher, "id", cipher::id);
+    this.hash = AddOns.report(NOUN, cipher, "hash", cipher::hash);
     this.keyLength = AddOns.report(NOUN, cipher, "key length", cipher::keyLength);
     this.nonceLength = AddOns.report(NOUN, cipher, "nonce length", cipher::nonceLength);
     this.tagLength = AddOns.report(NOUN, cipher, "tag length", cipher::tagLength);
@@ -57,6 +60,16 @@ public final class CheckedCipher {
 
   public String id() {
     return id;
+  }
+
+  /** The hash the cipher declares; null only for an add-on that registration then refuses. */
+  public DataHash hash() {
+    return hash;
+  }
+
+  /** The suite's hash, for every derivation from the data key. */
+  public SuiteHash suiteHash() {
+    return SuiteHash.of(hash);
   }
 
   public int keyLength() {

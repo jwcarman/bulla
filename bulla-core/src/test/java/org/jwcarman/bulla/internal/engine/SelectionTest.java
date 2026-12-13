@@ -33,6 +33,7 @@ import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.internal.crypto.SuiteHash;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -72,7 +73,7 @@ class SelectionTest {
       return Stream.of(
           Arguments.of("dek", (Consumer<Selection>) Selection::dek),
           Arguments.of("copy", (Consumer<Selection>) Selection::copy),
-          Arguments.of("keys", (Consumer<Selection>) s -> s.keys("AES-256-GCM-SHA256", 32)),
+          Arguments.of("keys", (Consumer<Selection>) s -> s.keys(TestCiphers.AES)),
           Arguments.of(
               "signatureBox",
               (Consumer<Selection>)
