@@ -166,26 +166,6 @@ class MlKemKeyWrapperTest {
     return bytes;
   }
 
-  private static Stream<Arguments> wrongLengths() {
-    var cases = new ArrayList<Arguments>();
-    for (var variant : Variant.values()) {
-      for (var delta : List.of(-variant.ciphertextLength, -1, 1)) {
-        cases.add(Arguments.of(variant, variant.ciphertextLength + delta));
-      }
-    }
-    return cases.stream();
-  }
-
-  private static Stream<Arguments> wrongPublicKeyLengths() {
-    var cases = new ArrayList<Arguments>();
-    for (var variant : Variant.values()) {
-      for (var length : List.of(0, variant.publicLength - 1, variant.publicLength + 1)) {
-        cases.add(Arguments.of(variant, length));
-      }
-    }
-    return cases.stream();
-  }
-
   @Test
   void both_variants_are_registered_as_services() {
     var algs =
@@ -325,6 +305,15 @@ class MlKemKeyWrapperTest {
 
   @Nested
   class ValidateFields {
+    static Stream<Arguments> wrongLengths() {
+      var cases = new ArrayList<Arguments>();
+      for (var variant : Variant.values()) {
+        for (var delta : List.of(-variant.ciphertextLength, -1, 1)) {
+          cases.add(Arguments.of(variant, variant.ciphertextLength + delta));
+        }
+      }
+      return cases.stream();
+    }
 
     @ParameterizedTest
     @EnumSource(Variant.class)
@@ -336,7 +325,7 @@ class MlKemKeyWrapperTest {
     }
 
     @ParameterizedTest
-    @MethodSource("org.jwcarman.bulla.wrappers.MlKemKeyWrapperTest#wrongLengths")
+    @MethodSource("wrongLengths")
     void kemct_of_the_wrong_length_is_refused(Variant variant, int length) {
       var wrapper = variant.wrapper();
       var fields = Fields.of(Map.of("kemct", new byte[length]));
@@ -388,6 +377,15 @@ class MlKemKeyWrapperTest {
 
   @Nested
   class ValidateKey {
+    static Stream<Arguments> wrongPublicKeyLengths() {
+      var cases = new ArrayList<Arguments>();
+      for (var variant : Variant.values()) {
+        for (var length : List.of(0, variant.publicLength - 1, variant.publicLength + 1)) {
+          cases.add(Arguments.of(variant, length));
+        }
+      }
+      return cases.stream();
+    }
 
     @ParameterizedTest
     @EnumSource(Variant.class)
@@ -453,7 +451,7 @@ class MlKemKeyWrapperTest {
     }
 
     @ParameterizedTest
-    @MethodSource("org.jwcarman.bulla.wrappers.MlKemKeyWrapperTest#wrongPublicKeyLengths")
+    @MethodSource("wrongPublicKeyLengths")
     void public_key_of_the_wrong_length_is_refused(Variant variant, int length) {
       var wrapper = variant.wrapper();
       var key = variant.ref(Map.of("public-key", b64(new byte[length])));

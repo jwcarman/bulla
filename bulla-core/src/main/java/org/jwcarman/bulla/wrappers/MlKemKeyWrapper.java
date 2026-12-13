@@ -65,8 +65,7 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
  *
  * <p>Instances are stateless and thread-safe.
  */
-public abstract sealed class MlKemKeyWrapper implements KeyWrapper
-    permits MlKemKeyWrapper.Kem768, MlKemKeyWrapper.Kem1024 {
+public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   // JDK 25 probe findings (spec section 16), pinned by MlKemEncodingProbeTest:
   //  - PublicKey.getEncoded() is X.509 SubjectPublicKeyInfo: 1206 bytes for 768, 1590 for 1024.

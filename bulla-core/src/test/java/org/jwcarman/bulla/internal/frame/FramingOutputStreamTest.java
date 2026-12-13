@@ -76,7 +76,7 @@ class FramingOutputStreamTest {
     }
 
     @Test
-    void a_non_final_frame_cannot_use_the_last_32_bit_index() throws IOException {
+    void a_non_final_frame_cannot_use_the_last_32_bit_index() {
       FramingOutputStream out =
           new FramingOutputStream(new ByteArrayOutputStream(), P, 0xFFFFFFFFL);
       byte[] tooMuch = new byte[FramesTest.FRAME + 1];
