@@ -70,10 +70,14 @@ class TamperTest {
   @Nested
   class Every_header_byte {
 
+    private static final String TWO_SLOT = "/vectors/two-slot-local-mlkem768.vec";
+
     /** The committed two-slot vector, exactly as published. */
     private static VectorFile committedTwoSlot() {
-      try (InputStream in =
-          TamperTest.class.getResourceAsStream("/vectors/two-slot-local-mlkem768.vec")) {
+      try (InputStream in = TamperTest.class.getResourceAsStream(TWO_SLOT)) {
+        if (in == null) {
+          throw new IllegalStateException(TWO_SLOT + " is not on the test classpath");
+        }
         return VectorFile.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
       } catch (IOException e) {
         throw new UncheckedIOException(e);

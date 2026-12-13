@@ -20,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,23 +44,23 @@ class VectorTest {
 
   private static final String OPEN_FAILURE = "envelope could not be opened";
 
+  /**
+   * The committed files, read from the source tree ({@link VectorGenerator#DEFAULT_DIRECTORY},
+   * relative to the module) rather than the classpath, so a stale copy left under {@code target}
+   * cannot stand in for a file that is missing from the commit.
+   */
   private static Map<String, String> committed() {
-    try {
-      Path dir = Path.of(VectorTest.class.getResource("/vectors").toURI());
-      try (Stream<Path> files = Files.list(dir)) {
-        return files
-            .filter(file -> file.getFileName().toString().endsWith(".vec"))
-            .collect(
-                Collectors.toMap(
-                    file -> file.getFileName().toString(),
-                    VectorTest::read,
-                    (a, _) -> a,
-                    TreeMap::new));
-      }
+    try (Stream<Path> files = Files.list(VectorGenerator.DEFAULT_DIRECTORY)) {
+      return files
+          .filter(file -> file.getFileName().toString().endsWith(".vec"))
+          .collect(
+              Collectors.toMap(
+                  file -> file.getFileName().toString(),
+                  VectorTest::read,
+                  (a, _) -> a,
+                  TreeMap::new));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
-    } catch (URISyntaxException e) {
-      throw new IllegalStateException(e);
     }
   }
 
