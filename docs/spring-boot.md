@@ -148,7 +148,10 @@ envelope from `staging` doesn't open in `prod`.
   gives. `extra` is a plain map that accepts any name, and passes names as written. Use
   the bracket form for a name with a dot or a capital letter. A list is passed as one
   comma-separated setting, so its elements may not contain commas (startup fails if one
-  does), and a name ending in a dot and digits (`name.0`) is read as a list element:
+  does). Once bound, a list element can't be told from a name ending in a dot and digits
+  (`name.0`), so such names are read as list elements and must form a whole list numbered
+  from 0 without gaps or repeats; startup fails on any other name ending in digits, such as
+  `api.v.2`:
 
   ```yaml
   --8<-- "bulla-autoconfigure/src/test/resources/examples/extra.yml"
@@ -157,7 +160,10 @@ envelope from `staging` doesn't open in `prod`.
   Bulla knows (anything goes under `extra`). A typo such as `signature:` for
   `signatures:` or `forbid.kids` for `forbid.keys` would otherwise be ignored and leave a
   policy you didn't intend, so Bulla refuses it and names it, with where it was set, but
-  never its value:
+  never its value. Spring Boot does not check properties set through environment
+  variables or `-D` system properties, so keep policy settings (`signatures`, `state`,
+  `forbid`, `allow`, `seal`) in `application.yml` and use environment variables only to
+  fill `${...}` placeholders for secrets:
 
   ```text
   Description:
@@ -272,7 +278,10 @@ Bulla can only check that `INFO` is enabled, not that a handler keeps the record
 - Spring Boot itself never echoes them either: Bulla's secret settings are plain strings,
   so binding them can't fail with a conversion error that shows the value. A misspelled
   property fails startup, and Bulla's report of it runs ahead of Spring Boot's own (which
-  would print the value) and names the property only.
+  would print the value) and names the property only. Properties set through environment
+  variables or `-D` system properties aren't checked, so keep policy settings
+  (`signatures`, `state`, `forbid`, `allow`, `seal`) in `application.yml` and use
+  environment variables only to fill `${...}` placeholders for secrets.
 - The actuator's `configprops` and `env` endpoints mask every value unless you set
   `show-values`. Leave it unset, or at `never`, in production.
 - Secrets bound from properties, such as a local master key or a signer's private seed,

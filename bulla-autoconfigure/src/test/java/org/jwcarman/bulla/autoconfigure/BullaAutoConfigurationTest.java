@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -376,21 +377,23 @@ class BullaAutoConfigurationTest {
     }
 
     @Test
-    void an_extra_list_is_folded_into_one_setting_in_index_order_across_gaps() {
+    void an_extra_list_is_folded_into_one_setting_in_index_order() {
       var wrapper = new RecordingWrapper("Test-Wrap");
+      var elements = IntStream.rangeClosed(0, 10).mapToObj(i -> "r" + i).toList();
+      var properties =
+          IntStream.rangeClosed(0, 10)
+              .map(i -> 10 - i)
+              .mapToObj(i -> "bulla.keys.addon.extra.regions[" + i + "]=r" + i)
+              .toArray(String[]::new);
       runner
           .withBean(KeyWrapper.class, () -> wrapper)
-          .withPropertyValues(
-              addOnKey(
-                  "bulla.keys.addon.extra.regions[10]=c",
-                  "bulla.keys.addon.extra.regions[2]=b",
-                  "bulla.keys.addon.extra.regions[0]=a"))
+          .withPropertyValues(addOnKey(properties))
           .run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(wrapper.validated())
-                .containsExactly(KeySettings.of(Map.of("regions", "a,b,c")));
+                .containsExactly(KeySettings.of(Map.of("regions", String.join(",", elements))));
             assertThat(wrapper.validated().getFirst().list("regions"))
-                .containsExactly("a", "b", "c");
+                .containsExactlyElementsOf(elements);
           });
     }
 
@@ -404,7 +407,23 @@ class BullaAutoConfigurationTest {
           Arguments.of(
               addOnKey(
                   "bulla.keys.addon.extra.regions=planted", "bulla.keys.addon.extra.regions[0]=a"),
-              "key 'addon': extra setting regions is set both as a value and as a list"));
+              "key 'addon': extra setting regions is set both as a value and as a list"),
+          Arguments.of(
+              addOnKey("bulla.keys.addon.extra[api.v.2]=planted"),
+              "key 'addon': extra setting api.v has names ending in .<digits> that are not a list"
+                  + " numbered from 0 without gaps"),
+          Arguments.of(
+              addOnKey(
+                  "bulla.keys.addon.extra.regions[0]=a",
+                  "bulla.keys.addon.extra.regions[2]=planted"),
+              "key 'addon': extra setting regions has names ending in .<digits> that are not a list"
+                  + " numbered from 0 without gaps"),
+          Arguments.of(
+              addOnKey(
+                  "bulla.keys.addon.extra.regions[0]=a",
+                  "bulla.keys.addon.extra.regions[1]=b",
+                  "bulla.keys.addon.extra[regions.01]=planted"),
+              "key 'addon': extra setting regions has two entries for one list index"));
     }
 
     @ParameterizedTest

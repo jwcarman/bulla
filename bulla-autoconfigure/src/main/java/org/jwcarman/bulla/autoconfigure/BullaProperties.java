@@ -38,8 +38,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * The {@code bulla.*} properties: the whole of a {@code Bulla} configuration. Each setting maps
  * onto one {@link BullaBuilder} call, and the builder validates all of it at startup. A property
  * under {@code bulla.*} that none of these records names fails startup, so a misspelled setting is
- * never silently ignored ({@code extra} maps accept any name). {@code toString} never shows a key,
- * secret or token.
+ * never silently ignored ({@code extra} maps accept any name). Spring Boot does not check
+ * properties set through environment variables or {@code -D} system properties, so keep policy
+ * settings ({@code signatures}, {@code state}, {@code forbid}, {@code allow}, {@code seal}) in
+ * {@code application.yml} and use environment variables only to fill {@code ${...}} placeholders
+ * for secrets. {@code toString} never shows a key, secret or token.
  *
  * @param deployment The deployment name (such as prod) bound into every writer signature, so a
  *     signed envelope cannot move between deployments. Required when signers are configured.
@@ -159,7 +162,9 @@ public record BullaProperties(
    *     approle or kubernetes.
    * @param extra Settings for an add-on backend, passed to it by name as written. Use the bracket
    *     form for names with dots or capitals, such as extra[my.setting]. A list is passed as one
-   *     comma-separated setting, so its elements may not contain commas.
+   *     comma-separated setting, so its elements may not contain commas. A name ending in a dot and
+   *     digits is read as a list element, so it must be part of a list numbered from 0 without gaps
+   *     or repeats.
    */
   public record Key(
       String alg,
@@ -236,25 +241,43 @@ public record BullaProperties(
       var lists = new TreeMap<String, TreeMap<Integer, String>>();
       extra.forEach((setting, value) -> {
         var element = ELEMENT.matcher(setting);
-        if (element.matches()) {
-          lists
-              .computeIfAbsent(element.group(1), _ -> new TreeMap<>())
-              .put(Integer.parseInt(element.group(2)), value);
-        } else {
+        if (!element.matches()) {
           settings.put(setting, value);
+        } else if (lists
+                .computeIfAbsent(element.group(1), _ -> new TreeMap<>())
+                .putIfAbsent(Integer.parseInt(element.group(2)), value)
+            != null) {
+          throw extraError(label, element.group(1), "has two entries for one list index");
         }
       });
       lists.forEach((setting, elements) -> {
-        if (elements.values().stream().anyMatch(value -> value.contains(","))) {
-          throw new BullaConfigurationException(
-              label + "extra setting " + setting + " has a list element that contains a comma");
-        }
+        checkList(label, setting, elements);
         if (settings.putIfAbsent(setting, String.join(",", elements.values())) != null) {
-          throw new BullaConfigurationException(
-              label + "extra setting " + setting + " is set both as a value and as a list");
+          throw extraError(label, setting, "is set both as a value and as a list");
         }
       });
       return settings;
+    }
+
+    /**
+     * A name ending in a dot and digits can't be told apart from a list element once bound, so it
+     * is accepted only as part of a whole list, numbered from 0 without gaps.
+     */
+    private static void checkList(String label, String setting, TreeMap<Integer, String> elements) {
+      if (elements.lastKey() != elements.size() - 1) {
+        throw extraError(
+            label,
+            setting,
+            "has names ending in .<digits> that are not a list numbered from 0 without gaps");
+      }
+      if (elements.values().stream().anyMatch(value -> value.contains(","))) {
+        throw extraError(label, setting, "has a list element that contains a comma");
+      }
+    }
+
+    private static BullaConfigurationException extraError(
+        String label, String setting, String problem) {
+      return new BullaConfigurationException(label + "extra setting " + setting + " " + problem);
     }
 
     /** The backend settings Bulla names, under their dashed names; absent ones left out. */
