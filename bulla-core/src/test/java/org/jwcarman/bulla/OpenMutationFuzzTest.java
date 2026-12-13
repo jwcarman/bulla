@@ -15,7 +15,6 @@
  */
 package org.jwcarman.bulla;
 
-import com.code_intelligence.jazzer.api.FuzzedDataProvider;
 import com.code_intelligence.jazzer.junit.FuzzTest;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -36,7 +35,7 @@ class OpenMutationFuzzTest {
 
   @Timeout(10)
   @FuzzTest(maxDuration = "120s")
-  void mutated_valid_envelope_never_opens(FuzzedDataProvider data) {
+  void mutated_valid_envelope_never_opens(byte[] data) {
     FuzzChecks.openMutatedEnvelope(data);
   }
 }

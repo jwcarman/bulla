@@ -15,14 +15,18 @@
  */
 package org.jwcarman.bulla;
 
-import com.code_intelligence.jazzer.api.FuzzedDataProvider;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * The checks behind the fuzz targets, shared by the JUnit {@code @FuzzTest} classes ({@link
@@ -40,8 +44,18 @@ final class FuzzChecks {
   private static final Fixture ATTACHED = Fixture.load("two-slot-local-mlkem768.vec");
   private static final Fixture DETACHED = Fixture.load("aes256gcm-mlkem768-signed-detached.vec");
 
-  /** Which container form a mutation is applied to. */
-  private enum Form {
+  /**
+   * Attest and migrate refuse unless the audit logger records INFO. Held here because {@link
+   * Logger} keeps only weak references to its loggers, which would drop the level.
+   */
+  private static final Logger AUDIT = auditAtInfo();
+
+  private static final String REASON = "fuzzing a fixed test vector";
+  private static final String MIGRATE_TARGET = "kem768";
+  private static final Context OTHER_CTX = Context.of(Map.of("id", "other"));
+
+  /** Which container form a mutation is applied to; the fuzzer picks it first. */
+  enum Form {
     ATTACHED,
     STREAMED,
     TEXT,
@@ -65,9 +79,9 @@ final class FuzzChecks {
    * Mutates one form of a fixed signed envelope and opens it: it must fail with the generic
    * exception, unless the edits cancel out, when it must open to the original plaintext.
    */
-  static void openMutatedEnvelope(FuzzedDataProvider data) {
-    Form form = data.pickValue(Form.values());
-    switch (form) {
+  static void openMutatedEnvelope(byte[] input) {
+    Choices data = new Choices(input);
+    switch (data.form()) {
       case ATTACHED ->
           check(
               ATTACHED.envelope,
@@ -104,6 +118,86 @@ final class FuzzChecks {
               bytes -> DETACHED.bulla.openDetached(DETACHED.header, bytes, DETACHED.ctx).bytes(),
               DETACHED.plaintext);
     }
+  }
+
+  /** The form a mutation input selects: its first byte, the first choice it makes. */
+  static Form form(byte[] input) {
+    return new Choices(input).form();
+  }
+
+  /**
+   * Feeds arbitrary bytes, as the envelope, header or body, to every other public method that
+   * parses untrusted envelopes: the detached and streaming opens, and every operation that
+   * authenticates an envelope before changing it.
+   *
+   * <p>The oracle is the same as on open, with no allowance for the documented {@code
+   * IllegalStateException} and {@code IllegalArgumentException} refusals. Those can only follow a
+   * successful authentication, and under these fixtures none can: both configurations have a seal
+   * signer, every key requires signatures, the audit logger records INFO, the reason and the
+   * migrate target are valid, and the only input that authenticates is the fixture's own envelope,
+   * which is signed and has no foreign slots, so every operation on it succeeds. A refusal escaping
+   * here would therefore mean one was raised before authentication, and is a finding.
+   */
+  static void reachEveryEntryPoint(byte[] input) {
+    if (!AUDIT.isLoggable(Level.INFO)) {
+      throw new IllegalStateException("the audit logger must record INFO for attest and migrate");
+    }
+    reachDetachedOpens(input);
+    reachAttachedOperations(input);
+    reachHeaderOperations(input);
+  }
+
+  private static void reachDetachedOpens(byte[] input) {
+    Bulla bulla = DETACHED.bulla;
+    Context ctx = DETACHED.ctx;
+    allowGenericFailure(() -> bulla.openDetached(input, DETACHED.body, ctx));
+    allowGenericFailure(() -> bulla.openDetached(DETACHED.header, input, ctx));
+    allowGenericFailure(() -> readAll(bulla.openingDetached(input, stream(DETACHED.body), ctx)));
+    allowGenericFailure(() -> readAll(bulla.openingDetached(DETACHED.header, stream(input), ctx)));
+  }
+
+  private static void reachAttachedOperations(byte[] input) {
+    Bulla bulla = ATTACHED.bulla;
+    Context ctx = ATTACHED.ctx;
+    allowGenericFailure(() -> bulla.open(input, ctx));
+    allowGenericFailure(() -> readAll(bulla.opening(stream(input), ctx)));
+    allowGenericFailure(() -> bulla.rewrap(input, ctx));
+    allowGenericFailure(() -> bulla.rewrap(input, ctx, Set.of(Verify.BODY, Slots.DROP_FOREIGN)));
+    allowGenericFailure(() -> bulla.rewrap(input, ctx, OTHER_CTX));
+    allowGenericFailure(() -> bulla.reencrypt(input, ctx));
+    allowGenericFailure(() -> bulla.resign(input, ctx));
+    allowGenericFailure(() -> bulla.attest(input, ctx, REASON));
+    allowGenericFailure(() -> bulla.migrate(input, ctx, MIGRATE_TARGET, REASON));
+  }
+
+  private static void reachHeaderOperations(byte[] input) {
+    Bulla bulla = DETACHED.bulla;
+    Context ctx = DETACHED.ctx;
+    allowGenericFailure(() -> bulla.rewrapHeader(input, ctx));
+    allowGenericFailure(() -> bulla.rewrapHeader(input, ctx, Set.of(Slots.DROP_FOREIGN)));
+    allowGenericFailure(
+        () -> bulla.rewrapHeader(input, stream(DETACHED.body), ctx, Set.of(Verify.BODY)));
+    allowGenericFailure(
+        () -> bulla.rewrapHeader(DETACHED.header, stream(input), ctx, Set.of(Verify.BODY)));
+  }
+
+  private static InputStream stream(byte[] bytes) {
+    return new ByteArrayInputStream(bytes);
+  }
+
+  /** Reads a plaintext stream to the end and closes it. */
+  private static void readAll(InputStream opened) {
+    try (InputStream in = opened) {
+      in.transferTo(OutputStream.nullOutputStream());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static Logger auditAtInfo() {
+    Logger logger = Logger.getLogger("org.jwcarman.bulla.audit");
+    logger.setLevel(Level.INFO);
+    return logger;
   }
 
   private static byte[] openVerified(byte[] bytes) {
@@ -150,15 +244,15 @@ final class FuzzChecks {
   }
 
   /** Applies one to four edits (flip, insert, delete, truncate) chosen by the fuzzer. */
-  private static byte[] mutate(byte[] original, FuzzedDataProvider data) {
+  private static byte[] mutate(byte[] original, Choices data) {
     byte[] out = original.clone();
-    int edits = data.consumeInt(1, 4);
+    int edits = 1 + data.below(4);
     for (int i = 0; i < edits; i++) {
-      int at = data.consumeInt(0, out.length);
+      int at = data.position(out.length + 1);
       out =
-          switch (data.consumeInt(0, 3)) {
-            case 0 -> flip(out, at, data.consumeByte());
-            case 1 -> insert(out, at, data.consumeByte());
+          switch (data.below(4)) {
+            case 0 -> flip(out, at, data.nextByte());
+            case 1 -> insert(out, at, data.nextByte());
             case 2 -> delete(out, at);
             default -> Arrays.copyOf(out, at);
           };
@@ -189,6 +283,41 @@ final class FuzzChecks {
     System.arraycopy(bytes, 0, out, 0, at);
     System.arraycopy(bytes, at + 1, out, at, bytes.length - at - 1);
     return out;
+  }
+
+  /**
+   * The choices a mutation input makes, read from its front: the form, then for each edit its
+   * position, kind and byte. Past the end of the input every choice reads as zero. A plain reader
+   * rather than Jazzer's {@code FuzzedDataProvider}, so a test can decode the committed seeds.
+   */
+  private static final class Choices {
+
+    private final byte[] input;
+    private int next;
+
+    Choices(byte[] input) {
+      this.input = input;
+    }
+
+    Form form() {
+      Form[] forms = Form.values();
+      return forms[below(forms.length)];
+    }
+
+    /** A value in {@code [0, bound)} from one byte; {@code bound} is at most 256. */
+    int below(int bound) {
+      return Byte.toUnsignedInt(nextByte()) % bound;
+    }
+
+    /** A value in {@code [0, bound)} from two bytes, enough for any fixture's length. */
+    int position(int bound) {
+      int high = Byte.toUnsignedInt(nextByte());
+      return ((high << 8) | Byte.toUnsignedInt(nextByte())) % bound;
+    }
+
+    byte nextByte() {
+      return next < input.length ? input[next++] : 0;
+    }
   }
 
   /** A committed vector with the configuration that opens it. */

@@ -14,18 +14,16 @@
 # limitations under the License.
 #
 
-# The OSS-Fuzz JVM builder (clang, libFuzzer, Jazzer). Pinned by digest; it ships JDK 17.
-FROM gcr.io/oss-fuzz-base/base-builder-jvm@sha256:116354cde87292709f294b38d43e3de3218852884a209d112155c61b846005e4
+# Bulla needs Java 25 and the OSS-Fuzz JVM builder ships JDK 17, so the JDK is copied from the
+# Temurin image. Temurin's JDK is built against an old glibc, so the same JDK also runs in the
+# older runner image once build.sh copies it into $OUT. Both images are pinned by digest, which
+# Dependabot (the docker entry for /.clusterfuzzlite) keeps current.
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS jdk
 
-# Bulla needs Java 25. Eclipse Temurin is built against an old glibc, so the same JDK also runs in
-# the older runner image once build.sh copies it into $OUT. Verified against Adoptium's checksum.
-ARG JDK_URL=https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
-ARG JDK_SHA256=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
-RUN curl -fsSL -o /tmp/jdk.tar.gz "$JDK_URL" \
-    && echo "$JDK_SHA256  /tmp/jdk.tar.gz" | sha256sum -c - \
-    && mkdir -p /opt/jdk-25 \
-    && tar -xzf /tmp/jdk.tar.gz -C /opt/jdk-25 --strip-components=1 \
-    && rm /tmp/jdk.tar.gz
+# The OSS-Fuzz JVM builder (clang, libFuzzer, Jazzer).
+FROM gcr.io/oss-fuzz-base/base-builder-jvm:latest@sha256:116354cde87292709f294b38d43e3de3218852884a209d112155c61b846005e4
+
+COPY --from=jdk /opt/java/openjdk /opt/jdk-25
 ENV JAVA_25_HOME=/opt/jdk-25
 
 COPY . $SRC/bulla

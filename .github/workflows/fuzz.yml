@@ -43,6 +43,16 @@ jobs:
         distribution: 'liberica'
         cache: maven
 
+    # The corpus Jazzer grows (bulla-core/.cifuzz-corpus, gitignored) carries over between nightly
+    # runs, so each run starts where the last one stopped. A new key each run saves the grown
+    # corpus; the prefix restores the newest one.
+    - name: Restore the fuzz corpus
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: bulla-core/.cifuzz-corpus
+        key: fuzz-corpus-${{ github.run_id }}
+        restore-keys: fuzz-corpus-
+
     - name: Fuzz bulla-core
       run: ./mvnw -B -pl bulla-core -Pfuzz test
 

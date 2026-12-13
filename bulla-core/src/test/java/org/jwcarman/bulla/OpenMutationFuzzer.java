@@ -15,8 +15,6 @@
  */
 package org.jwcarman.bulla;
 
-import com.code_intelligence.jazzer.api.FuzzedDataProvider;
-
 /**
  * ClusterFuzzLite (OSS-Fuzz JVM) entry point for the same check as {@link OpenMutationFuzzTest};
  * see {@code .clusterfuzzlite/build.sh}.
@@ -25,7 +23,7 @@ public final class OpenMutationFuzzer {
 
   private OpenMutationFuzzer() {}
 
-  public static void fuzzerTestOneInput(FuzzedDataProvider data) {
+  public static void fuzzerTestOneInput(byte[] data) {
     FuzzChecks.openMutatedEnvelope(data);
   }
 }

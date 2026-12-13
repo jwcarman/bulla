@@ -24,6 +24,7 @@
 # image has no JDK 25, so a copy ships in $OUT and every driver script points JAVA_HOME at it.
 export JAVA_HOME="$JAVA_25_HOME"
 export PATH="$JAVA_HOME/bin:$PATH"
+rm -rf "$OUT/jdk"
 cp -r "$JAVA_HOME" "$OUT/jdk"
 
 ./mvnw -B -ntp -pl bulla-core test-compile -Dspotless.check.skip=true -Dlicense.skip=true

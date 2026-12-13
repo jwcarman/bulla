@@ -85,3 +85,23 @@ updates:
       include: "scope"
     reviewers:
       - "jwcarman"
+
+  # ClusterFuzzLite images: the OSS-Fuzz JVM builder and the JDK 25 copied from Temurin, both
+  # pinned by digest in .clusterfuzzlite/Dockerfile
+  - package-ecosystem: "docker"
+    directory: "/.clusterfuzzlite"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"
+      - "automated"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    reviewers:
+      - "jwcarman"
