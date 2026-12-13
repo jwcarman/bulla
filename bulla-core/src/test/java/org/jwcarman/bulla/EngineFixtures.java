@@ -32,7 +32,7 @@ final class EngineFixtures {
   static final Context CTX = Context.of("table", "patients", "id", "42");
   static final Context OTHER_CTX = Context.of("table", "patients", "id", "43");
   static final String DEPLOYMENT = "test";
-  static final int FRAME_SIZE = 4096;
+  static final int FRAME_SIZE = 65_536;
 
   static final KeyPair DSA_65 = ConfigFixtures.pair("ML-DSA-65");
   static final KeyPair DSA_65_OTHER = ConfigFixtures.pair("ML-DSA-65");
@@ -102,9 +102,9 @@ final class EngineFixtures {
         key.settings());
   }
 
-  /** A builder with the test deployment and 4 KiB frames. */
+  /** A builder with the test deployment. */
   static BullaBuilder builder() {
-    return Bulla.builder().deployment(DEPLOYMENT).frameSize(FRAME_SIZE);
+    return Bulla.builder().deployment(DEPLOYMENT);
   }
 
   /** Returns {@code size} bytes of a fixed, non-trivial pattern. */

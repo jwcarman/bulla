@@ -120,12 +120,7 @@ class OpenOnlyTest {
               named(
                   "a seal cipher, even the default",
                   (UnaryOperator<BullaBuilder>) b -> b.sealCipher(Ciphers.AES_256_GCM)),
-              "seal.cipher"),
-          Arguments.of(
-              named(
-                  "a frame size, even the default",
-                  (UnaryOperator<BullaBuilder>) b -> b.frameSize(65_536)),
-              "seal.frame-size"));
+              "seal.cipher"));
     }
 
     @ParameterizedTest

@@ -68,11 +68,11 @@ class AddOnCipherTest {
       var bulla = builder().key(LOCAL).dataCipher(toy).sealCipher(TOY).build();
       int before = toy.calls();
 
-      byte[] envelope = bulla.seal(plaintext(10_000), CTX);
+      byte[] envelope = bulla.seal(plaintext(140_000), CTX);
 
       var data = Envelopes.header(envelope).data();
       assertThat(data.enc()).isEqualTo(TOY);
-      assertThat(Envelopes.body(envelope)).hasSize(10_000 + 3 * 32);
+      assertThat(Envelopes.body(envelope)).hasSize(140_000 + 3 * 32);
       var nonces = toy.nonces().subList(before, toy.nonces().size());
       assertThat(nonces).hasSize(3);
       for (int i = 0; i < 3; i++) {
@@ -86,7 +86,7 @@ class AddOnCipherTest {
         assertThat(nonces.get(i)).isEqualTo(expected);
       }
       assertThat(toy.keyLengths()).containsOnly(48);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(10_000));
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(140_000));
     }
 
     @Test

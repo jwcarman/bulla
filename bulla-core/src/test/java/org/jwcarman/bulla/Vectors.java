@@ -56,11 +56,7 @@ final class Vectors {
 
   /** The configuration the vector describes, as a reader would build it. */
   static Bulla opener(VectorFile v) {
-    var builder =
-        Bulla.builder()
-            .deployment(v.get("deployment"))
-            .sealCipher(v.get("enc"))
-            .frameSize(Integer.parseInt(v.get("frame-size")));
+    var builder = Bulla.builder().deployment(v.get("deployment")).sealCipher(v.get("enc"));
     keys(v).forEach(builder::key);
     // A vector's forbidden signer (forbid.sids) is one this reader does not configure.
     var forbiddenSids = v.list("forbid.sids");

@@ -186,7 +186,6 @@ class StartupSummaryTest {
     return Bulla.builder()
         .deployment("prod")
         .sealCipher(Ciphers.CHACHA20_POLY1305)
-        .frameSize(8192)
         .dataCipher(ToyCipher.wide(TOY))
         .allowCipher(TOY)
         .key(local("main", "main-2026", secretBytes(1)))
@@ -281,7 +280,7 @@ class StartupSummaryTest {
           .isEqualTo(
               lines(
                   "Bulla configuration: deployment 'prod', mode sealing, cipher"
-                      + " ChaCha20-Poly1305, frame-size 8192",
+                      + " ChaCha20-Poly1305, frame-size 65536",
                   "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid main-2026'",
                   "  key 'dr': role seal, alg ML-KEM-1024, signatures required,"
@@ -578,7 +577,7 @@ class StartupSummaryTest {
       var model = everything().build().configurationSummary();
 
       assertThat(model.header())
-          .isEqualTo(new Header("prod", "sealing", Ciphers.CHACHA20_POLY1305, 8192));
+          .isEqualTo(new Header("prod", "sealing", Ciphers.CHACHA20_POLY1305, 65_536));
       assertThat(model.keys())
           .containsExactly(
               new Key("main", "seal", LOCAL_ALG, "optional", "kid main-2026"),

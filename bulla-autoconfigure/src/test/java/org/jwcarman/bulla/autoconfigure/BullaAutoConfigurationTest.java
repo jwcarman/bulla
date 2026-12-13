@@ -121,7 +121,6 @@ class BullaAutoConfigurationTest {
           .withPropertyValues(
               localKey(
                   "bulla.seal.cipher=ChaCha20-Poly1305",
-                  "bulla.seal.frame-size=4096",
                   "bulla.seal.keys=main,backup",
                   "bulla.keys.backup.alg=" + LOCAL,
                   "bulla.keys.backup.kid=backup-2026",
@@ -129,7 +128,6 @@ class BullaAutoConfigurationTest {
           .run(context -> {
             var header = Envelope.header(context.getBean(Bulla.class).seal(RECORD, CTX));
             assertThat(header.cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
-            assertThat(header.frameSize()).isEqualTo(4096);
             assertThat(header.slots())
                 .extracting(HeaderView.SlotView::kid)
                 .containsExactly("main-2026", "backup-2026");
@@ -193,7 +191,6 @@ class BullaAutoConfigurationTest {
               localKey("bulla.keys.main.extra.secret=" + SECRET),
               "key 'main': setting secret is set both directly and under extra"),
           Arguments.of(localKey("bulla.seal.cipher=Nope-1"), "seal.cipher: cipher Nope-1"),
-          Arguments.of(localKey("bulla.seal.frame-size=10"), "seal.frame-size must be from"),
           Arguments.of(localKey("bulla.seal.keys=nope"), "seal.keys: key 'nope'"),
           Arguments.of(localKey("bulla.allow.ciphers=Nope-2"), "allow.ciphers: cipher Nope-2"),
           Arguments.of(
@@ -433,13 +430,7 @@ class BullaAutoConfigurationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-        strings = {
-          "seal.keys=intake",
-          "seal.signer=intake",
-          "seal.cipher=AES-256-GCM",
-          "seal.frame-size=65536"
-        })
+    @ValueSource(strings = {"seal.keys=intake", "seal.signer=intake", "seal.cipher=AES-256-GCM"})
     void a_seal_setting_fails_startup_and_the_failure_analyzer_names_it(String setting) {
       var name = setting.substring(0, setting.indexOf('='));
       runner

@@ -245,7 +245,7 @@ Text form:          "bulla1." ‖ base64url(no padding)(any of the above)
 data section
   dataVersion    u8              = 1
   enc            str8            data cipher id (§6.6), e.g. "AES-256-GCM"
-  frameSize      u32             in [4096, 4194304]; default 65536
+  frameSize      u32             in [4096, 4194304]; Bulla seals with 65536
   noncePrefix    7 bytes         random per value
   commit         32 bytes
 key section
@@ -685,7 +685,7 @@ bulla:
   envelopes and never seals one, such as a reader holding an ML-KEM private key and only
   its writer's ML-DSA public key. Its startup validation differs from the above only in
   this:
-  - `seal.keys`, `seal.signer`, `seal.cipher` and `seal.frame-size` must not be set; each
+  - `seal.keys`, `seal.signer` and `seal.cipher` must not be set; each
     one set is a `BullaConfigurationException` naming the setting.
   - No sealing key or seal signer is resolved, so no key need be `active` (all may be
     `decrypt-only`) and signers need only public keys.

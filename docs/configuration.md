@@ -90,10 +90,6 @@ What **new** data uses. None of these may be set on an
 :   The signer (entry name under `bulla.signers`) that signs new envelopes. Required if any
     sealing key requires signatures.
 
-`frame-size`
-:   The frame size of new envelopes, in bytes: 4096 to 4194304, default 65536. Streams are
-    sealed and opened one frame at a time.
-
 ## `bulla.keys.<name>`
 
 The **complete allowlist** of keys. A slot naming any other key is never used, and an
@@ -171,7 +167,7 @@ key and no signing key of its own:
 The key material comes from the environment; only public keys could safely sit in the file.
 On an open-only service:
 
-- none of `seal.keys`, `seal.signer`, `seal.cipher` or `seal.frame-size` may be set; each
+- none of `seal.keys`, `seal.signer` or `seal.cipher` may be set; each
   one set fails startup, naming it,
 - no key needs to be `active`: every key may be `decrypt-only`,
 - signers need only their public keys,

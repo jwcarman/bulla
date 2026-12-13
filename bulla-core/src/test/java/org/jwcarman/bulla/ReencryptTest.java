@@ -74,14 +74,14 @@ class ReencryptTest {
     void reencrypt_changes_cipher_and_body() {
       byte[] envelope =
           builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build().seal(PLAINTEXT, CTX);
-      var bulla = builder().key(A).frameSize(8192).build();
+      var bulla = builder().key(A).build();
 
       byte[] fresh = bulla.reencrypt(envelope, CTX);
 
       DataSection before = header(envelope).data();
       DataSection after = header(fresh).data();
       assertThat(after.enc()).isEqualTo(Ciphers.AES_256_GCM);
-      assertThat(after.frameSize()).isEqualTo(8192);
+      assertThat(after.frameSize()).isEqualTo(65_536);
       assertThat(after.commit()).isNotEqualTo(before.commit());
       assertThat(after.noncePrefix()).isNotEqualTo(before.noncePrefix());
       assertThat(Envelopes.body(fresh)).isNotEqualTo(Envelopes.body(envelope));

@@ -203,7 +203,6 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 | `bulla.seal.keys` | `.sealKeys("main", "dr")` |
 | `bulla.seal.signer` | `.sealSigner("app")` |
 | `bulla.seal.cipher` | `.sealCipher(Ciphers.CHACHA20_POLY1305)` |
-| `bulla.seal.frame-size` | `.frameSize(65536)` |
 | `bulla.allow.ciphers` | `.allowCipher(id)` |
 | `bulla.forbid.keys`, `algs`, `ciphers` | `.forbidKid(kid)`, `.forbidAlg(alg)`, `.forbidCipher(id)` |
 

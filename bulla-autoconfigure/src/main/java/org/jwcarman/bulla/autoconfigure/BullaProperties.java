@@ -128,11 +128,8 @@ public record BullaProperties(
    *     seals.
    * @param signer The entry name of the signer that signs new envelopes. Required when a sealing
    *     key requires signatures.
-   * @param frameSize The frame size of new envelopes in bytes, from 4096 to 4194304. Defaults to
-   *     65536.
    */
-  public record Seal(
-      String cipher, @DefaultValue List<String> keys, String signer, Integer frameSize) {
+  public record Seal(String cipher, @DefaultValue List<String> keys, String signer) {
 
     /** Copies the key names. */
     public Seal {
@@ -145,7 +142,6 @@ public record BullaProperties(
         builder.sealKeys(keys.toArray(String[]::new));
       }
       Optional.ofNullable(signer).ifPresent(builder::sealSigner);
-      Optional.ofNullable(frameSize).ifPresent(builder::frameSize);
     }
   }
 

@@ -63,9 +63,7 @@ public final class BullaBuilder {
   private static final int MAX_STR8_BYTES = 255;
   private static final int MAX_KID_BYTES = 2048;
   private static final int MAX_SEAL_KEYS = 8;
-  private static final int MIN_FRAME_SIZE = 4096;
-  private static final int MAX_FRAME_SIZE = 4_194_304;
-  private static final int DEFAULT_FRAME_SIZE = 65_536;
+  private static final int FRAME_SIZE = 65_536;
   private static final byte[] PROBE = {'b', 'u', 'l', 'l', 'a'};
 
   private final System.Logger logger;
@@ -73,8 +71,6 @@ public final class BullaBuilder {
   private boolean openOnly;
   private String sealCipher = Ciphers.AES_256_GCM;
   private boolean sealCipherSet;
-  private int frameSize = DEFAULT_FRAME_SIZE;
-  private boolean frameSizeSet;
   private final List<String> sealKeys = new ArrayList<>();
   private String sealSigner;
   private final List<KeyConfig> keys = new ArrayList<>();
@@ -131,19 +127,6 @@ public final class BullaBuilder {
   }
 
   /**
-   * Sets the frame size for new envelopes; the default is 65536. Not allowed in an open-only
-   * configuration.
-   *
-   * @param frameSize the size in bytes, from 4096 to 4194304
-   * @return this builder
-   */
-  public BullaBuilder frameSize(int frameSize) {
-    this.frameSize = frameSize;
-    this.frameSizeSet = true;
-    return this;
-  }
-
-  /**
    * Names the keys every new envelope gets a slot for, first is primary. Optional when exactly one
    * key is {@code ACTIVE}. Not allowed in an open-only configuration; naming no keys is the same as
    * not calling this.
@@ -177,10 +160,9 @@ public final class BullaBuilder {
    * a service that holds an ML-KEM private key and only the public keys of the writers it trusts.
    *
    * <p>No sealing key or seal signer is resolved, so no key needs to be {@code ACTIVE} and signers
-   * need only their public keys. The seal settings ({@link #sealKeys}, {@link #sealSigner}, {@link
-   * #sealCipher} and {@link #frameSize}) must not be set, every key must be able to open (a
-   * writer-only key is refused), and at least one key must not be forbidden. Every other check is
-   * unchanged.
+   * need only their public keys. The seal settings ({@link #sealKeys}, {@link #sealSigner} and
+   * {@link #sealCipher}) must not be set, every key must be able to open (a writer-only key is
+   * refused), and at least one key must not be forbidden. Every other check is unchanged.
    *
    * <p>On the instance built, every operation that produces an envelope (seal in each form, rewrap,
    * re-context, reencrypt, resign and attest) throws {@link IllegalStateException}, and {@link
@@ -353,7 +335,7 @@ public final class BullaBuilder {
         deployment,
         keys,
         trusted,
-        new Seal(enabled.get(sealCipher), frameSize, sealKeyConfigs, signer),
+        new Seal(enabled.get(sealCipher), FRAME_SIZE, sealKeyConfigs, signer),
         forbidden,
         List.copyOf(enabled.values()),
         algorithms::wrapper);
@@ -419,7 +401,6 @@ public final class BullaBuilder {
     refuseIfSet(!sealKeys.isEmpty(), "seal.keys");
     refuseIfSet(sealSigner != null, "seal.signer");
     refuseIfSet(sealCipherSet, "seal.cipher");
-    refuseIfSet(frameSizeSet, "seal.frame-size");
   }
 
   private static void refuseIfSet(boolean set, String setting) {
@@ -684,10 +665,6 @@ public final class BullaBuilder {
   private void checkSealing() {
     if (forbidCiphers.contains(sealCipher)) {
       throw new BullaConfigurationException("seal.cipher " + sealCipher + " is forbidden");
-    }
-    if (frameSize < MIN_FRAME_SIZE || frameSize > MAX_FRAME_SIZE) {
-      throw new BullaConfigurationException(
-          "seal.frame-size must be from " + MIN_FRAME_SIZE + " to " + MAX_FRAME_SIZE);
     }
   }
 

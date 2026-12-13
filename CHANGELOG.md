@@ -15,8 +15,8 @@ The first release. The envelope byte format is `headerVersion` 1 / `dataVersion`
 by the published test vectors.
 
 - **Core format and API** (`bulla-core`, no dependencies beyond the JDK): self-describing
-  envelopes with AES-256-GCM or ChaCha20-Poly1305 data, a fresh data key per value, key
-  commitment, context binding through one header MAC, up to 8 key slots per envelope, and
+  envelopes with AES-256-GCM or ChaCha20-Poly1305 data in 64 KiB frames (any valid frame size
+  opens), a fresh data key per value, key commitment, context binding through one header MAC, up to 8 key slots per envelope, and
   one generic `EnvelopeOpenException` for every failed check. `Bulla.builder()`, `KeyConfig`,
   `SignerConfig`, allow and forbid lists (`forbid.keys`, `forbid.algs`, `forbid.ciphers`; a
   signer is retired by removing its entry), `decrypt-only` keys and stale reporting on open.

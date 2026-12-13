@@ -61,8 +61,8 @@ class BodySignatureTest {
   private static final KeyConfig KEY = ConfigFixtures.local("key");
   private static final KeyConfig OTHER_KEY = ConfigFixtures.local("other");
   private static final int ONE_FRAME = 100;
-  private static final int THREE_FRAMES = 9000;
-  private static final int FRAME_SIZE = 4096;
+  private static final int THREE_FRAMES = 140_000;
+  private static final int FRAME_SIZE = 65_536;
   private static final String TOY = "PADDED-TOY";
   private static final byte[] TOY_KEY = new byte[32];
 

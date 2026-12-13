@@ -133,7 +133,6 @@ class BullaBuilderTest {
           Bulla.builder()
               .deployment("prod")
               .sealCipher(Ciphers.CHACHA20_POLY1305)
-              .frameSize(4096)
               .key(local("a"))
               .signer(signer)
               .sealSigner("api")
@@ -142,7 +141,7 @@ class BullaBuilderTest {
 
       assertThat(policy.deployment()).isEqualTo("prod");
       assertThat(policy.sealCipher().id()).isEqualTo(Ciphers.CHACHA20_POLY1305);
-      assertThat(policy.frameSize()).isEqualTo(4096);
+      assertThat(policy.frameSize()).isEqualTo(65_536);
       assertThat(policy.sealSigner()).get().extracting(TrustedSigner::config).isEqualTo(signer);
       assertThat(policy.trustedSigner("api-sid"))
           .get()
@@ -162,7 +161,7 @@ class BullaBuilderTest {
       var first = local("a");
       var builder = Bulla.builder().key(first);
       var policy = builder.build().policy();
-      builder.key(local("b")).forbidKid("a-kid").frameSize(8192);
+      builder.key(local("b")).forbidKid("a-kid");
 
       assertThat(policy.sealKeys()).containsExactly(first);
       assertThat(policy.matchSlot(ConfigFixtures.LOCAL_ALG, "a-kid")).containsSame(first);
@@ -735,22 +734,6 @@ class BullaBuilderTest {
       var builder = Bulla.builder().key(local("a")).forbidCipher(Ciphers.CHACHA20_POLY1305);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {4096, 65536, 4_194_304})
-    void frame_sizes_in_range_accepted(int size) {
-      var builder = Bulla.builder().key(local("a")).frameSize(size);
-
-      assertThatCode(builder::build).doesNotThrowAnyException();
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {-1, 0, 4095, 4_194_305})
-    void frame_sizes_out_of_range_refused(int size) {
-      var builder = Bulla.builder().key(local("a")).frameSize(size);
-
-      assertRefused(builder, "seal.frame-size", "4096", "4194304");
     }
   }
 
