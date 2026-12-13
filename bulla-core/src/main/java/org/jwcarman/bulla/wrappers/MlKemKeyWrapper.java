@@ -190,7 +190,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     var kemct = fields.require(KEMCT);
     var secret = decapsulate(key, kemct);
     try {
-      return new RecoveredKwk(deriveKwk(alg, secret, ekRaw, kemct), key.kid(), Optional.empty());
+      return new RecoveredKwk(deriveKwk(alg, secret, ekRaw, kemct), Optional.empty());
     } finally {
       Arrays.fill(secret, (byte) 0);
       Arrays.fill(kemct, (byte) 0);

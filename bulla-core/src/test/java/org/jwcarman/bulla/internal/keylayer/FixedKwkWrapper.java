@@ -46,6 +46,6 @@ final class FixedKwkWrapper implements KeyWrapper {
 
   @Override
   public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
-    return new RecoveredKwk(Kwk.of(kwkBytes), key.kid(), Optional.empty());
+    return new RecoveredKwk(Kwk.of(kwkBytes), Optional.empty());
   }
 }

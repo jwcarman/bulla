@@ -88,8 +88,6 @@ both). It must never return key material, a credential, a hash of either, or an 
 Core calls it once per key, possibly from any thread after startup, so it must be cheap and
 do no I/O. Core keeps its first 256 code points; the log escapes control and format
 characters and quotes it.
-`RecoveredKwk.kid` is informational: core ignores it, and a wrapper may report the backend's
-actual key id there for diagnostics.
 
 Register it with `ServiceLoader` (a `META-INF/services/org.jwcarman.bulla.spi.KeyWrapper`
 entry), on the builder with `Bulla.builder().keyWrapper(wrapper)`, or with Spring Boot as a

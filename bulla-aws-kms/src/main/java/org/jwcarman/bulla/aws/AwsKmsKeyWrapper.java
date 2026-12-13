@@ -222,8 +222,7 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
       if (plaintext.length != Kwk.LENGTH || !target.arn().equals(response.keyId())) {
         throw new EnvelopeOpenException();
       }
-      return new RecoveredKwk(
-          Kwk.of(plaintext), response.keyId(), Optional.ofNullable(response.keyMaterialId()));
+      return new RecoveredKwk(Kwk.of(plaintext), Optional.ofNullable(response.keyMaterialId()));
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }

@@ -461,7 +461,7 @@ public interface KeyWrapper {
 
 record KeyRef(String name, String alg, String kid, KeySettings settings) {}   // from configuration only; name = configured key name, used in exceptions
 record NewKwk(Kwk kwk, Fields fields, Optional<String> keyVersion) {}
-record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
+record RecoveredKwk(Kwk kwk, Optional<String> keyVersion) {}
 ```
 
 - `Fields` and `BindHash` are immutable, defensively copied, value-equal, and never print
@@ -493,8 +493,6 @@ record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
   summary (§8): never secret, never derived from a secret; AWS KMS shows Region and key id instead
   of the `kid` ARN, OpenBao adds its address, mount, key, namespace and auth method, ML-KEM
   a public-key fingerprint.
-- `RecoveredKwk.kid` is informational: core ignores it (the slot's `kid` is what is bound).
-  A wrapper may report the backend's actual key id there, for diagnostics.
 - Backends never see the DEK, the context or plaintext. Every rewrap, including a move
   between backends, is done by core: recover the old KWK, unwrap the DEK, check `commit`,
   get a new KWK from the target, wrap again.

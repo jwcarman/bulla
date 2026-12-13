@@ -541,22 +541,20 @@ class AwsKmsKeyWrapperTest {
   class RecoverKwk {
 
     @Test
-    void recovers_the_kwk_and_reports_the_key_kms_used() {
+    void recovers_the_kwk_and_reports_the_key_material() {
       var ref = key(EAST);
       var created = wrapper.newKwk(ref, BIND);
       var recovered = wrapper.recoverKwk(ref, created.fields(), BIND);
 
       assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
-      assertThat(recovered.kid()).isEqualTo(EAST);
       assertThat(recovered.keyVersion()).contains(FakeKmsClient.keyMaterialId(EAST));
     }
 
     @Test
     void decrypt_always_names_the_call_as_key_and_the_bind_context() {
       var created = wrapper.newKwk(key(EAST), BIND);
-      var recovered = wrapper.recoverKwk(key(EAST, WEST), created.fields(), BIND);
+      wrapper.recoverKwk(key(EAST, WEST), created.fields(), BIND);
 
-      assertThat(recovered.kid()).isEqualTo(WEST);
       assertThat(kms.decryptRequests())
           .singleElement()
           .satisfies(r -> {

@@ -79,7 +79,6 @@ class LocalHkdfKeyWrapperTest {
       var recovered = wrapper.recoverKwk(key, created.fields(), BIND);
 
       assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
-      assertThat(recovered.kid()).isEqualTo("k1");
       assertThat(recovered.keyVersion()).isEmpty();
       assertThat(created.keyVersion()).isEmpty();
       assertThat(created.fields().names()).containsExactly("salt");

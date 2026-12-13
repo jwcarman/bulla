@@ -146,7 +146,7 @@ public final class OpenBaoTransitKeyWrapper implements KeyWrapper {
     validateFields(fields);
     var ciphertext = new String(fields.require(CIPHERTEXT), UTF_8);
     var kwk = client.decrypt(key.name(), connection(key), ciphertext, bind);
-    return new RecoveredKwk(kwk, key.kid(), Optional.of(TransitClient.version(ciphertext)));
+    return new RecoveredKwk(kwk, Optional.of(TransitClient.version(ciphertext)));
   }
 
   @Override

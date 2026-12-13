@@ -129,13 +129,13 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
     recoveries.add(key.name());
     return switch (outcomes.getOrDefault(key.name(), Outcome.RECOVER)) {
-      case RECOVER -> new RecoveredKwk(kwkFor(key), key.kid(), recoverVersion);
+      case RECOVER -> new RecoveredKwk(kwkFor(key), recoverVersion);
       case UNAVAILABLE ->
           throw new KeyServiceUnavailableException(key.name(), new IllegalStateException("x"));
       case UNUSABLE -> throw new KeyUnusableException(key.name(), new IllegalStateException("x"));
       case GENERIC -> throw new EnvelopeOpenException();
       case BROKEN -> throw new IllegalStateException("a buggy backend");
-      case WRONG_KWK -> new RecoveredKwk(Kwk.of(new byte[Kwk.LENGTH]), key.kid(), recoverVersion);
+      case WRONG_KWK -> new RecoveredKwk(Kwk.of(new byte[Kwk.LENGTH]), recoverVersion);
     };
   }
 

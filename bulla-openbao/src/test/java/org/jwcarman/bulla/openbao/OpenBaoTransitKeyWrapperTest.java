@@ -675,7 +675,6 @@ class OpenBaoTransitKeyWrapperTest {
       var recovered = wrapper.recoverKwk(ref, created.fields(), BIND);
 
       assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
-      assertThat(recovered.kid()).isEqualTo(KID);
       assertThat(recovered.keyVersion()).contains("1");
     }
 

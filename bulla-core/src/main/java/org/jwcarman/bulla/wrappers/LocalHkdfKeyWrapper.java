@@ -97,7 +97,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     validateFields(fields);
     var salt = fields.require(SALT);
     try {
-      return new RecoveredKwk(derive(key, salt), key.kid(), Optional.empty());
+      return new RecoveredKwk(derive(key, salt), Optional.empty());
     } finally {
       Arrays.fill(salt, (byte) 0);
     }

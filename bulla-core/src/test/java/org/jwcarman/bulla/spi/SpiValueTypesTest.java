@@ -380,9 +380,8 @@ class SpiValueTypesTest {
     @Test
     void recovered_kwk_holds_components() {
       var kwk = Kwk.of(filled(32, 1));
-      var recovered = new RecoveredKwk(kwk, "k1", Optional.empty());
+      var recovered = new RecoveredKwk(kwk, Optional.empty());
       assertThat(recovered.kwk()).isSameAs(kwk);
-      assertThat(recovered.kid()).isEqualTo("k1");
       assertThat(recovered.keyVersion()).isEmpty();
     }
 
@@ -390,11 +389,9 @@ class SpiValueTypesTest {
     void recovered_kwk_rejects_nulls() {
       var kwk = Kwk.of(filled(32, 1));
       var version = Optional.<String>empty();
-      assertThatThrownBy(() -> new RecoveredKwk(null, "k", version))
+      assertThatThrownBy(() -> new RecoveredKwk(null, version))
           .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new RecoveredKwk(kwk, null, version))
-          .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new RecoveredKwk(kwk, "k", null))
+      assertThatThrownBy(() -> new RecoveredKwk(kwk, null))
           .isExactlyInstanceOf(NullPointerException.class);
     }
   }
@@ -416,7 +413,7 @@ class SpiValueTypesTest {
 
           @Override
           public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
-            return new RecoveredKwk(Kwk.of(filled(32, 1)), key.kid(), Optional.empty());
+            return new RecoveredKwk(Kwk.of(filled(32, 1)), Optional.empty());
           }
         };
 
@@ -442,8 +439,9 @@ class SpiValueTypesTest {
       wrapper.validate(ref);
       wrapper.validateFields(Fields.of(Map.of()));
       assertThat(wrapper.newKwk(ref, BindHash.of(filled(32, 0))).keyVersion()).isEmpty();
-      assertThat(wrapper.recoverKwk(ref, Fields.of(Map.of()), BindHash.of(filled(32, 0))).kid())
-          .isEqualTo("k");
+      assertThat(
+              wrapper.recoverKwk(ref, Fields.of(Map.of()), BindHash.of(filled(32, 0))).keyVersion())
+          .isEmpty();
     }
   }
 }
