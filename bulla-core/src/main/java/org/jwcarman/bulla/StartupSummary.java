@@ -16,10 +16,15 @@
 package org.jwcarman.bulla;
 
 import java.lang.System.Logger.Level;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.stream.Collectors;
+import org.jwcarman.bulla.ConfigurationSummary.Header;
+import org.jwcarman.bulla.ConfigurationSummary.Key;
+import org.jwcarman.bulla.ConfigurationSummary.Restrictions;
+import org.jwcarman.bulla.ConfigurationSummary.Signer;
 import org.jwcarman.bulla.internal.crypto.Fingerprint;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Forbidden;
@@ -33,11 +38,11 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  * #LOGGER} logger: what the instance uses, one line per item. Silence it by setting that logger's
  * level above {@code INFO}; nothing is computed then.
  *
- * <p>It never shows a secret or anything derived from one: no master key, private key, seed or
- * credential, and no hash or fingerprint of one. Public keys appear only as a short fingerprint,
- * and each key's backend details come from {@link KeyWrapper#describe(KeyRef)}. Forbidden key ids
- * are counted, not listed, since an id can be a full AWS key ARN. Free text is escaped so that no
- * value can start a line of its own.
+ * <p>The text is rendered from a {@link ConfigurationSummary}, the same redacted model {@link
+ * Bulla#configurationSummary()} returns, so neither can show something the other leaves out. It
+ * never shows a secret or anything derived from one. Free text is escaped so that no value can
+ * start a line of its own, and every name, {@code sid}, deployment and wrapper description is
+ * quoted, with its own quotes escaped, so that no value can forge a field.
  */
 final class StartupSummary {
 
@@ -46,11 +51,11 @@ final class StartupSummary {
 
   private static final System.Logger SUMMARY = System.getLogger(LOGGER);
   private static final String LINE = "\n  ";
-  private static final String ROLE = "': role ";
+  private static final String ROLE = ": role ";
 
   private StartupSummary() {}
 
-  /** The configuration of one build, already validated. */
+  /** The configuration of one build, already validated. Never leaves this package. */
   record Built(
       Policy policy,
       Algorithms algorithms,
@@ -62,56 +67,100 @@ final class StartupSummary {
   /** Logs the summary of a successful build, unless the logger is above {@code INFO}. */
   static void log(Built built) {
     if (SUMMARY.isLoggable(Level.INFO)) {
-      SUMMARY.log(Level.INFO, text(built));
+      SUMMARY.log(Level.INFO, text(model(built)));
     }
   }
 
-  private static String text(Built built) {
+  /** The redacted model of a build; it asks each key's wrapper for its description. */
+  static ConfigurationSummary model(Built built) {
     var policy = built.policy();
-    var out = new StringBuilder("Bulla configuration: deployment ").append(deployment(policy));
-    if (policy.openOnly()) {
-      out.append(", mode open-only");
-    } else {
-      out.append(", mode sealing, cipher ")
-          .append(policy.sealCipher().id())
-          .append(", frame-size ")
-          .append(policy.frameSize());
-    }
-    for (KeyConfig key : built.keys()) {
-      out.append(LINE).append(key(policy, built.algorithms(), key));
-    }
-    for (TrustedSigner signer : built.signers()) {
-      out.append(LINE).append(signer(policy, signer));
-    }
-    list(out, "allow.ciphers", built.allowCiphers());
+    var header =
+        policy.openOnly()
+            ? new Header(Identifiers.escapeText(policy.deployment()), "open-only", null, null)
+            : new Header(
+                Identifiers.escapeText(policy.deployment()),
+                "sealing",
+                policy.sealCipher().id(),
+                policy.frameSize());
+    var keys = built.keys().stream().map(key -> key(policy, built.algorithms(), key)).toList();
+    var signers = built.signers().stream().map(signer -> signer(policy, signer)).toList();
     var forbidden = built.forbidden();
-    if (!forbidden.kids().isEmpty()) {
+    var restrictions =
+        new Restrictions(
+            sorted(built.allowCiphers()),
+            forbidden.kids().size(),
+            sorted(forbidden.algs()),
+            sorted(forbidden.ciphers()),
+            sorted(forbidden.sids()));
+    return new ConfigurationSummary(header, keys, signers, restrictions);
+  }
+
+  /** The log text of a model: a header line, then one indented line per item. */
+  static String text(ConfigurationSummary summary) {
+    var header = summary.header();
+    var out =
+        new StringBuilder("Bulla configuration: deployment ")
+            .append(header.deployment().isEmpty() ? "(none)" : quoteEscaped(header.deployment()))
+            .append(", mode ")
+            .append(header.mode());
+    if (header.cipher() != null) {
+      out.append(", cipher ")
+          .append(header.cipher())
+          .append(", frame-size ")
+          .append(header.frameSize());
+    }
+    for (Key key : summary.keys()) {
+      out.append(LINE).append(line(key));
+    }
+    for (Signer signer : summary.signers()) {
+      out.append(LINE).append(line(signer));
+    }
+    var restrictions = summary.restrictions();
+    list(out, "allow.ciphers", restrictions.allowCiphers());
+    if (restrictions.forbiddenKeys() > 0) {
       out.append(LINE)
           .append("forbid.keys: ")
-          .append(forbidden.kids().size())
+          .append(restrictions.forbiddenKeys())
           .append(" (kids not shown)");
     }
-    list(out, "forbid.algs", forbidden.algs());
-    list(out, "forbid.ciphers", forbidden.ciphers());
-    list(out, "forbid.signers", forbidden.sids());
+    list(out, "forbid.algs", restrictions.forbidAlgs());
+    list(out, "forbid.ciphers", restrictions.forbidCiphers());
+    if (!restrictions.forbidSigners().isEmpty()) {
+      out.append(LINE)
+          .append("forbid.signers: ")
+          .append(
+              restrictions.forbidSigners().stream()
+                  .map(StartupSummary::quote)
+                  .collect(Collectors.joining(", ")));
+    }
     return out.toString();
   }
 
-  private static String deployment(Policy policy) {
-    var deployment = policy.deployment();
-    return deployment.isEmpty() ? "(none)" : "'" + Identifiers.escapeText(deployment) + "'";
+  private static Key key(Policy policy, Algorithms algorithms, KeyConfig key) {
+    return new Key(
+        key.name(),
+        role(policy, key),
+        key.alg(),
+        policy.signaturesFor(key).name().toLowerCase(Locale.ROOT),
+        describe(algorithms.wrapper(key.alg()).orElseThrow(), key));
   }
 
-  private static String key(Policy policy, Algorithms algorithms, KeyConfig key) {
-    return "key '"
-        + key.name()
-        + ROLE
-        + role(policy, key)
-        + ", alg "
-        + key.alg()
-        + ", signatures "
-        + policy.signaturesFor(key).name().toLowerCase(Locale.ROOT)
-        + describe(algorithms.wrapper(key.alg()).orElseThrow(), key);
+  private static String line(Key key) {
+    var line =
+        "key "
+            + quote(key.name())
+            + ROLE
+            + key.role()
+            + ", alg "
+            + key.alg()
+            + ", signatures "
+            + key.signatures();
+    if (key.description() == null) {
+      return line + ", description unavailable";
+    }
+    return key.description().isEmpty()
+        ? line
+        : line + ", description " + quoteEscaped(key.description());
   }
 
   private static String role(Policy policy, KeyConfig key) {
@@ -124,28 +173,49 @@ final class StartupSummary {
     return key.state() == KeyState.DECRYPT_ONLY ? "decrypt-only" : "open";
   }
 
-  /** The wrapper's description after a comma; a failing add-on never fails the build. */
+  /**
+   * The wrapper's description, cut to {@link ConfigurationSummary#MAX_DESCRIPTION_LENGTH} code
+   * points and escaped; {@code null} if asking failed. A failing add-on never fails the build.
+   */
   private static String describe(KeyWrapper wrapper, KeyConfig key) {
     String text;
     try {
       text = wrapper.describe(new KeyRef(key.name(), key.alg(), key.kid(), key.settings()));
-    } catch (RuntimeException _) {
-      return ", description unavailable";
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an add-on compiled elsewhere may throw an
+      // undeclared checked one, and its message may hold anything.
+      return null;
     }
-    return text == null || text.isEmpty() ? "" : ", " + Identifiers.escapeText(text);
+    return text == null ? "" : Identifiers.escapeText(cut(text));
   }
 
-  private static String signer(Policy policy, TrustedSigner signer) {
-    return "signer '"
-        + signer.config().name()
+  private static String cut(String text) {
+    int max = ConfigurationSummary.MAX_DESCRIPTION_LENGTH;
+    return text.codePointCount(0, text.length()) <= max
+        ? text
+        : text.substring(0, text.offsetByCodePoints(0, max));
+  }
+
+  private static Signer signer(Policy policy, TrustedSigner signer) {
+    return new Signer(
+        signer.config().name(),
+        role(policy, signer),
+        signer.sid(),
+        signer.alg(),
+        Fingerprint.of(signer.config().publicKey()));
+  }
+
+  private static String line(Signer signer) {
+    return "signer "
+        + quote(signer.name())
         + ROLE
-        + role(policy, signer)
+        + signer.role()
         + ", sid "
-        + signer.sid()
+        + quote(signer.sid())
         + ", alg "
         + signer.alg()
         + ", public-key "
-        + Fingerprint.of(signer.config().publicKey());
+        + signer.publicKey();
   }
 
   private static String role(Policy policy, TrustedSigner signer) {
@@ -157,9 +227,26 @@ final class StartupSummary {
     return policy.trustedSigner(signer.sid()).isEmpty() ? "forbidden" : "verify";
   }
 
-  private static void list(StringBuilder out, String setting, Set<String> ids) {
+  private static List<String> sorted(Collection<String> ids) {
+    return ids.stream().sorted().toList();
+  }
+
+  private static void list(StringBuilder out, String setting, List<String> ids) {
     if (!ids.isEmpty()) {
-      out.append(LINE).append(setting).append(": ").append(String.join(", ", new TreeSet<>(ids)));
+      out.append(LINE).append(setting).append(": ").append(String.join(", ", ids));
     }
+  }
+
+  /** A raw identifier in single quotes: escaped, with its own quotes escaped too. */
+  private static String quote(String raw) {
+    return quoteEscaped(Identifiers.escape(raw));
+  }
+
+  /**
+   * Already escaped text in single quotes. Its backslashes are already doubled, so a quote escaped
+   * as {@code \'} can't be confused with text.
+   */
+  private static String quoteEscaped(String escaped) {
+    return "'" + escaped.replace("'", "\\'") + "'";
   }
 }

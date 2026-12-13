@@ -226,9 +226,10 @@ public final class BullaBuilder {
   /**
    * Refuses an algorithm id, whatever else is configured. Key algorithms and signature schemes
    * share one namespace, so this refuses keys and signers of that id alike. Ids are case-sensitive.
-   * So that a typo never forbids nothing, {@link #build()} refuses a data cipher id here (use
-   * {@link #forbidCipher(String)}) and an id that differs from a known id only in case; an unknown
-   * id is allowed.
+   * So that a typo never forbids nothing, {@link #build()} refuses an entry that is not 1 to 64
+   * characters of {@code [A-Za-z0-9._+-]}, a data cipher id here (use {@link
+   * #forbidCipher(String)}) and an id that differs from a known id only in case; an unknown id is
+   * allowed.
    *
    * @param alg the algorithm id
    * @return this builder
@@ -240,10 +241,11 @@ public final class BullaBuilder {
 
   /**
    * Refuses a data cipher for sealing and opening, whatever else is configured; it beats {@link
-   * #allowCipher(String)}. Forbidding an unknown id is allowed, but {@link #build()} refuses a key
-   * or signature algorithm id here (use {@link #forbidAlg(String)}) and an id that differs from a
-   * known id only in case, so that a typo never forbids nothing. It never affects the key layer,
-   * whose AES-256-GCM is part of the format.
+   * #allowCipher(String)}. Forbidding an unknown id is allowed, but {@link #build()} refuses an
+   * entry that is not 1 to 64 characters of {@code [A-Za-z0-9._+-]}, a key or signature algorithm
+   * id here (use {@link #forbidAlg(String)}) and an id that differs from a known id only in case,
+   * so that a typo never forbids nothing. It never affects the key layer, whose AES-256-GCM is part
+   * of the format.
    *
    * @param id the cipher id
    * @return this builder
@@ -305,7 +307,8 @@ public final class BullaBuilder {
    * Validates the configuration and builds an instance. On success it logs one {@code INFO} record
    * on the {@code org.jwcarman.bulla.config} logger summarizing what the instance uses (mode,
    * cipher, keys, signers, policy and non-secret backend details, never a secret); raise that
-   * logger's level to silence it.
+   * logger's level to silence it. {@link Bulla#configurationSummary()} returns the same summary as
+   * a {@link ConfigurationSummary}.
    *
    * @return the instance
    * @throws BullaConfigurationException naming the entry and setting at fault
@@ -319,8 +322,8 @@ public final class BullaBuilder {
     }
     checkForbidden(forbidKids, "forbid.keys: a kid ");
     checkForbidden(forbidSids, "forbid.signers: a sid ");
-    checkForbidden(forbidAlgs, "forbid.algs: an alg ");
-    checkForbidden(forbidCiphers, "forbid.ciphers: a cipher ");
+    checkForbiddenForm(forbidAlgs, "forbid.algs: an alg ");
+    checkForbiddenForm(forbidCiphers, "forbid.ciphers: a cipher ");
     var algorithms =
         Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
     checkForbiddenIds(algorithms);
@@ -333,9 +336,11 @@ public final class BullaBuilder {
             ? openOnlyPolicy(algorithms, trusted, forbidden)
             : sealingPolicy(algorithms, trusted, forbidden);
     warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
-    StartupSummary.log(
-        new StartupSummary.Built(policy, algorithms, keys, trusted, allowCiphers, forbidden));
-    return new Bulla(policy, algorithms);
+    var built =
+        new StartupSummary.Built(
+            policy, algorithms, List.copyOf(keys), trusted, Set.copyOf(allowCiphers), forbidden);
+    StartupSummary.log(built);
+    return new Bulla(policy, algorithms, () -> StartupSummary.model(built));
   }
 
   private Policy sealingPolicy(
@@ -440,6 +445,19 @@ public final class BullaBuilder {
   private static void checkForbidden(Set<String> ids, String setting) {
     if (!ids.stream().allMatch(Identifiers::isPrintable)) {
       throw new BullaConfigurationException(setting + Identifiers.NOT_PRINTABLE);
+    }
+  }
+
+  /**
+   * An alg or cipher entry that is not in the form of an id can't match one, so it would silently
+   * forbid nothing; it could also be a pasted ARN, which the startup summary would then show.
+   * Refuse it without its value. Signer ids are only required to be printable, as every {@code sid}
+   * is.
+   */
+  private static void checkForbiddenForm(Set<String> ids, String setting) {
+    if (!ids.stream().allMatch(Algorithms::isId)) {
+      throw new BullaConfigurationException(
+          setting + "is not 1 to 64 characters of [A-Za-z0-9._+-]");
     }
   }
 

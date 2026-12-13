@@ -1,0 +1,126 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import java.util.List;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeyWrapper;
+
+/**
+ * What a {@link Bulla} instance uses, already redacted: the one model behind both the startup
+ * summary that {@link BullaBuilder#build()} logs and {@link Bulla#configurationSummary()}, so
+ * neither can show something the other leaves out.
+ *
+ * <p>It never holds a secret or anything derived from one: no master key, private key, seed or
+ * credential, and no hash or fingerprint of one. Public keys appear only as a short fingerprint
+ * ({@code sha256:} and the first 8 and last 4 hex characters of SHA-256 over the raw key). Each
+ * key's backend details come from {@link KeyWrapper#describe(KeyRef)}. Forbidden key ids are
+ * counted, not listed, since an id can be a full AWS key ARN.
+ *
+ * @param header the deployment, the mode and the seal settings
+ * @param keys one entry per configured key, in configuration order
+ * @param signers one entry per configured signer, in configuration order
+ * @param restrictions the allow and forbid lists
+ */
+public record ConfigurationSummary(
+    Header header, List<Key> keys, List<Signer> signers, Restrictions restrictions) {
+
+  /** The longest description kept from {@link KeyWrapper#describe(KeyRef)}, in code points. */
+  public static final int MAX_DESCRIPTION_LENGTH = 256;
+
+  /**
+   * Copies the lists.
+   *
+   * @param header the deployment, the mode and the seal settings
+   * @param keys one entry per configured key, in configuration order
+   * @param signers one entry per configured signer, in configuration order
+   * @param restrictions the allow and forbid lists
+   */
+  public ConfigurationSummary {
+    keys = List.copyOf(keys);
+    signers = List.copyOf(signers);
+  }
+
+  /**
+   * The deployment, the mode and the seal settings.
+   *
+   * @param deployment the deployment name, escaped so that it is one visible line ({@code \}{@code
+   *     uXXXX} for a control, format or separator character other than a space, and every backslash
+   *     doubled); empty when none is set
+   * @param mode {@code sealing} or {@code open-only}
+   * @param cipher the data cipher id for new envelopes; {@code null} when open-only
+   * @param frameSize the frame size for new envelopes; {@code null} when open-only
+   */
+  public record Header(String deployment, String mode, String cipher, Integer frameSize) {}
+
+  /**
+   * One configured key.
+   *
+   * @param name the key's name
+   * @param role {@code seal} (it gets a slot in every new envelope), {@code open}, {@code
+   *     decrypt-only} or {@code forbidden}
+   * @param alg the key algorithm id
+   * @param signatures the signature policy in force: {@code required} or {@code optional}
+   * @param description what the key's wrapper reports, cut to {@value
+   *     ConfigurationSummary#MAX_DESCRIPTION_LENGTH} code points and then escaped as {@code
+   *     deployment} is; empty when it reports nothing, and {@code null} when asking it failed
+   */
+  public record Key(String name, String role, String alg, String signatures, String description) {}
+
+  /**
+   * One configured signer.
+   *
+   * @param name the signer's name
+   * @param role {@code seal} (it signs new envelopes), {@code verify} or {@code forbidden}
+   * @param sid the signer id
+   * @param alg the signature scheme id
+   * @param publicKey the public key's fingerprint
+   */
+  public record Signer(String name, String role, String sid, String alg, String publicKey) {}
+
+  /**
+   * The allow and forbid lists, each sorted.
+   *
+   * @param allowCiphers the add-on data ciphers allowed
+   * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
+   * @param forbidAlgs the forbidden key and signature algorithm ids
+   * @param forbidCiphers the forbidden data cipher ids
+   * @param forbidSigners the forbidden signer ids
+   */
+  public record Restrictions(
+      List<String> allowCiphers,
+      int forbiddenKeys,
+      List<String> forbidAlgs,
+      List<String> forbidCiphers,
+      List<String> forbidSigners) {
+
+    /**
+     * Copies the lists.
+     *
+     * @param allowCiphers the add-on data ciphers allowed
+     * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
+     * @param forbidAlgs the forbidden key and signature algorithm ids
+     * @param forbidCiphers the forbidden data cipher ids
+     * @param forbidSigners the forbidden signer ids
+     */
+    public Restrictions {
+      allowCiphers = List.copyOf(allowCiphers);
+      forbidAlgs = List.copyOf(forbidAlgs);
+      forbidCiphers = List.copyOf(forbidCiphers);
+      forbidSigners = List.copyOf(forbidSigners);
+    }
+  }
+}

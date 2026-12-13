@@ -48,6 +48,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.KeyAlgs;
@@ -517,7 +518,7 @@ class DocsExamplesTest {
                 "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
                     + " frame-size 65536\n"
                     + "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
-                    + " kid main-2026")
+                    + " description 'kid main-2026'")
             .contains("org.jwcarman.bulla.config")
             .doesNotContain(secret);
       }
@@ -529,6 +530,32 @@ class DocsExamplesTest {
       try (var context = start("drop-in.yml,quiet-summary.yml", environment, App.class)) {
         assertThat(context.getBean(Bulla.class)).isNotNull();
         assertThat(output.getOut()).doesNotContain("Bulla configuration");
+      }
+    }
+  }
+
+  @Nested
+  class Actuator_endpoint {
+
+    private final Map<String, Object> environment =
+        Map.of("BULLA_LOCAL_KEY", TestKeys.localSecret());
+
+    @Test
+    void the_actuator_example_makes_the_endpoint_available() {
+      try (var context = start("drop-in.yml,actuator.yml", environment, App.class)) {
+        var response = context.getBean(BullaEndpoint.class).configuration();
+
+        assertThat(response.keys())
+            .containsExactly(
+                new ConfigurationSummary.Key(
+                    "main", "seal", KeyAlgs.LOCAL_HKDF_SHA256, "optional", "kid main-2026"));
+      }
+    }
+
+    @Test
+    void without_it_there_is_no_endpoint() {
+      try (var context = start("drop-in.yml", environment, App.class)) {
+        assertThat(context.getBeansOfType(BullaEndpoint.class)).isEmpty();
       }
     }
   }
@@ -548,7 +575,8 @@ class DocsExamplesTest {
           "policy.yml",
           "extra.yml",
           "audit-logging.yml",
-          "quiet-summary.yml"
+          "quiet-summary.yml",
+          "actuator.yml"
         })
     void include_each_example_verbatim(String example) throws IOException {
       assertThat(Files.exists(EXAMPLES.resolve(example))).isTrue();

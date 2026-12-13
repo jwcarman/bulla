@@ -1321,13 +1321,34 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {" ", "LOCAL-HKDF-SHA256\u200B"})
-    void unprintable_alg_and_cipher_ids_are_refused(String id) {
+    @ValueSource(
+        strings = {
+          "",
+          " ",
+          "LOCAL-HKDF-SHA256\u200B",
+          "arn:aws:kms:us-east-1:111122223333:key/1234abcd",
+          "ML-KEM-768,ML-KEM-1024",
+          "it's",
+          "A2345678901234567890123456789012345678901234567890123456789012345"
+        })
+    void an_entry_that_is_not_an_id_is_refused_without_its_value(String id) {
       var algs = Bulla.builder().key(local("a")).forbidAlg(id);
       var ciphers = Bulla.builder().key(local("a")).forbidCipher(id);
 
-      assertRefused(algs, "forbid.algs: an alg ", Identifiers.NOT_PRINTABLE);
-      assertRefused(ciphers, "forbid.ciphers: a cipher ", Identifiers.NOT_PRINTABLE);
+      assertThatThrownBy(algs::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("forbid.algs: an alg is not 1 to 64 characters of [A-Za-z0-9._+-]");
+      assertThatThrownBy(ciphers::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("forbid.ciphers: a cipher is not 1 to 64 characters of [A-Za-z0-9._+-]");
+    }
+
+    @Test
+    void an_id_of_64_characters_of_every_allowed_kind_is_accepted() {
+      var id = "Az09._+-".repeat(8);
+      var builder = Bulla.builder().key(local("a")).forbidAlg(id).forbidCipher(id);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
     }
   }
 

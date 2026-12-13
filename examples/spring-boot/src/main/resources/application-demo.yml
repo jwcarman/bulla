@@ -17,3 +17,16 @@
 # so no key is written anywhere, and the database is in memory, so nothing outlives the process
 # either. The key rotation walkthrough in README.md uses the default profile instead, whose keys
 # survive a restart.
+
+# DEV ONLY: the read-only bulla actuator endpoint (GET /actuator/bulla) shows what Bulla uses,
+# redacted: keys, signers and policy, never a secret. It is off by default and takes both of these
+# opt-ins. It is on here only because this profile runs on your machine with a throwaway key; in
+# production keep it on the management port (management.server.port) or behind Spring Security.
+management:
+  endpoint:
+    bulla:
+      access: read-only
+  endpoints:
+    web:
+      exposure:
+        include: health, bulla

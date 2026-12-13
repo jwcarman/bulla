@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
@@ -743,13 +744,14 @@ class AwsKmsKeyWrapperTest {
     @Test
     void the_startup_summary_shows_no_arn_or_account_id() {
       try (var capture = SummaryCapture.start()) {
-        Bulla.builder()
-            .keyWrapper(wrapper)
-            .key(config("prod-aws", EAST, List.of(WEST)))
-            .key(config("single", SINGLE, List.of()))
-            .sealKeys("prod-aws")
-            .forbidKid(FOREIGN)
-            .build();
+        var bulla =
+            Bulla.builder()
+                .keyWrapper(wrapper)
+                .key(config("prod-aws", EAST, List.of(WEST)))
+                .key(config("single", SINGLE, List.of()))
+                .sealKeys("prod-aws")
+                .forbidKid(FOREIGN)
+                .build();
 
         assertThat(capture.messages())
             .singleElement()
@@ -757,10 +759,18 @@ class AwsKmsKeyWrapperTest {
                 "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
                     + " frame-size 65536\n"
                     + "  key 'prod-aws': role seal, alg AWS-KMS, signatures optional,"
-                    + " region us-east-2, key mrk-1234abcd\n"
+                    + " description 'region us-east-2, key mrk-1234abcd'\n"
                     + "  key 'single': role open, alg AWS-KMS, signatures optional,"
-                    + " region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab\n"
+                    + " description 'region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab'\n"
                     + "  forbid.keys: 1 (kids not shown)")
+            .asString()
+            .doesNotContain(ACCOUNT, "444455556666", "arn:");
+        assertThat(bulla.configurationSummary().keys())
+            .extracting(ConfigurationSummary.Key::description)
+            .containsExactly(
+                "region us-east-2, key mrk-1234abcd",
+                "region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab");
+        assertThat(bulla.configurationSummary())
             .asString()
             .doesNotContain(ACCOUNT, "444455556666", "arn:");
       }

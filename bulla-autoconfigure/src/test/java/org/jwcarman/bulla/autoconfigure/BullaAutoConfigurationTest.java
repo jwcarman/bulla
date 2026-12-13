@@ -838,6 +838,7 @@ class BullaAutoConfigurationTest {
                 "\"bulla.signers\"",
                 "\"bulla.deployment\"",
                 "\"bulla.open-only\"",
+                "\"management.endpoint.bulla.access\"",
                 "The data cipher for new envelopes");
       }
     }

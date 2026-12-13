@@ -285,8 +285,19 @@ public final class Algorithms {
     return checkId(kind, add, report(kind.noun(), add, "id", () -> kind.id().apply(add)), reserved);
   }
 
+  /**
+   * Whether {@code id} has the form of an algorithm id: 1 to 64 characters of {@code
+   * [A-Za-z0-9._+-]}.
+   *
+   * @param id the candidate
+   * @return whether it has that form
+   */
+  public static boolean isId(String id) {
+    return ID.matcher(id).matches();
+  }
+
   private static <T> String checkId(Kind<T> kind, T add, String id, Map<String, String> reserved) {
-    if (id == null || !ID.matcher(id).matches()) {
+    if (id == null || !isId(id)) {
       throw new BullaConfigurationException(
           kind.noun()
               + " "

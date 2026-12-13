@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.Policy;
@@ -41,11 +42,13 @@ public final class Bulla {
   private final Policy policy;
   private final Algorithms algorithms;
   private final Engine engine;
+  private final Supplier<ConfigurationSummary> summary;
 
-  Bulla(Policy policy, Algorithms algorithms) {
+  Bulla(Policy policy, Algorithms algorithms, Supplier<ConfigurationSummary> summary) {
     this.policy = policy;
     this.algorithms = algorithms;
     this.engine = new Engine(policy, algorithms);
+    this.summary = summary;
   }
 
   /**
@@ -55,6 +58,18 @@ public final class Bulla {
    */
   public static BullaBuilder builder() {
     return new BullaBuilder(System.getLogger(Bulla.class.getName()));
+  }
+
+  /**
+   * Describes what this instance uses, already redacted: the same model the startup summary that
+   * {@link BullaBuilder#build()} logs is rendered from. It never holds a secret or anything derived
+   * from one (see {@link ConfigurationSummary}). It is computed on every call, which asks each
+   * key's wrapper for its description again.
+   *
+   * @return the summary
+   */
+  public ConfigurationSummary configurationSummary() {
+    return summary.get();
   }
 
   /**

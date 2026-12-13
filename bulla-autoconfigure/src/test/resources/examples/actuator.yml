@@ -1,0 +1,8 @@
+management:
+  endpoint:
+    bulla:
+      access: read-only                 # opt-in 1: the endpoint's access is none by default
+  endpoints:
+    web:
+      exposure:
+        include: health, bulla          # opt-in 2: expose it over HTTP

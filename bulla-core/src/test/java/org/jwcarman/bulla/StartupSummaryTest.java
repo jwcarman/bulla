@@ -16,6 +16,7 @@
 package org.jwcarman.bulla;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.security.KeyPair;
@@ -34,6 +35,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -41,12 +43,18 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.jwcarman.bulla.ConfigurationSummary.Header;
+import org.jwcarman.bulla.ConfigurationSummary.Key;
+import org.jwcarman.bulla.ConfigurationSummary.Restrictions;
+import org.jwcarman.bulla.ConfigurationSummary.Signer;
 import org.jwcarman.bulla.spi.KeyRef;
 
 /**
  * The startup summary: one INFO record on {@code org.jwcarman.bulla.config} for every successful
- * build, showing what the instance uses and never a secret.
+ * build, showing what the instance uses and never a secret, rendered from the same redacted model
+ * that {@link Bulla#configurationSummary()} returns.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StartupSummaryTest {
@@ -158,6 +166,46 @@ class StartupSummaryTest {
     return summary();
   }
 
+  /** The description the model holds for a stub key described as {@code describer} says. */
+  private static String modelDescription(Function<KeyRef, String> describer) {
+    var bulla =
+        Bulla.builder()
+            .keyWrapper(StubKeyWrapper.describing(STUB_ALG, describer))
+            .key(stubKey("x"))
+            .build();
+    return bulla.configurationSummary().keys().getFirst().description();
+  }
+
+  /** The full sealing configuration: every key role, signer role and policy list. */
+  private static BullaBuilder everything() {
+    var api = ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65);
+    var partner =
+        ConfigFixtures.verifyOnly("partner", "partner-2026", SignatureSchemes.ML_DSA_44, DSA_44);
+    var revoked =
+        ConfigFixtures.verifyOnly(
+            "revoked", "revoked-2025", SignatureSchemes.ML_DSA_65, DSA_65_OTHER);
+    return Bulla.builder()
+        .deployment("prod")
+        .sealCipher(Ciphers.CHACHA20_POLY1305)
+        .frameSize(8192)
+        .dataCipher(ToyCipher.wide(TOY))
+        .allowCipher(TOY)
+        .key(local("main", "main-2026", secretBytes(1)))
+        .key(kemWriterOnly("dr", KeyAlgs.ML_KEM_1024, "dr-2026", KEM_1024))
+        .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
+        .key(local("old", "old-2025", secretBytes(2)).withState(KeyState.DECRYPT_ONLY))
+        .key(local("gone", "gone-2024", secretBytes(3)))
+        .signer(api)
+        .signer(partner)
+        .signer(revoked)
+        .sealKeys("main", "dr")
+        .sealSigner("api")
+        .forbidKid("gone-2024")
+        .forbidAlg(SignatureSchemes.ML_DSA_87)
+        .forbidCipher("AES-128-GCM")
+        .forbidSid("revoked-2025");
+  }
+
   @Nested
   class The_record {
 
@@ -223,38 +271,13 @@ class StartupSummaryTest {
               lines(
                   "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
                       + " frame-size 65536",
-                  "  key 'a': role seal, alg LOCAL-HKDF-SHA256, signatures optional, kid a-kid"));
+                  "  key 'a': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
+                      + " description 'kid a-kid'"));
     }
 
     @Test
     void shows_every_key_role_signer_and_policy_list() {
-      var api = ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65);
-      var partner =
-          ConfigFixtures.verifyOnly("partner", "partner-2026", SignatureSchemes.ML_DSA_44, DSA_44);
-      var revoked =
-          ConfigFixtures.verifyOnly(
-              "revoked", "revoked-2025", SignatureSchemes.ML_DSA_65, DSA_65_OTHER);
-      Bulla.builder()
-          .deployment("prod")
-          .sealCipher(Ciphers.CHACHA20_POLY1305)
-          .frameSize(8192)
-          .dataCipher(ToyCipher.wide(TOY))
-          .allowCipher(TOY)
-          .key(local("main", "main-2026", secretBytes(1)))
-          .key(kemWriterOnly("dr", KeyAlgs.ML_KEM_1024, "dr-2026", KEM_1024))
-          .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
-          .key(local("old", "old-2025", secretBytes(2)).withState(KeyState.DECRYPT_ONLY))
-          .key(local("gone", "gone-2024", secretBytes(3)))
-          .signer(api)
-          .signer(partner)
-          .signer(revoked)
-          .sealKeys("main", "dr")
-          .sealSigner("api")
-          .forbidKid("gone-2024")
-          .forbidAlg(SignatureSchemes.ML_DSA_87)
-          .forbidCipher("AES-128-GCM")
-          .forbidSid("revoked-2025")
-          .build();
+      everything().build();
 
       assertThat(summary())
           .isEqualTo(
@@ -262,30 +285,32 @@ class StartupSummaryTest {
                   "Bulla configuration: deployment 'prod', mode sealing, cipher"
                       + " ChaCha20-Poly1305, frame-size 8192",
                   "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
-                      + " kid main-2026",
-                  "  key 'dr': role seal, alg ML-KEM-1024, signatures required, kid dr-2026,"
-                      + " public-key "
+                      + " description 'kid main-2026'",
+                  "  key 'dr': role seal, alg ML-KEM-1024, signatures required,"
+                      + " description 'kid dr-2026, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(KEM_1024))
-                      + ", writer-only",
+                      + ", writer-only'",
                   "  key 'intake': role open, alg ML-KEM-768, signatures required,"
-                      + " kid intake-2026, public-key "
-                      + fingerprint(ConfigFixtures.rawPublic(KEM_768)),
+                      + " description 'kid intake-2026, public-key "
+                      + fingerprint(ConfigFixtures.rawPublic(KEM_768))
+                      + "'",
                   "  key 'old': role decrypt-only, alg LOCAL-HKDF-SHA256, signatures optional,"
-                      + " kid old-2025",
+                      + " description 'kid old-2025'",
                   "  key 'gone': role forbidden, alg LOCAL-HKDF-SHA256, signatures optional,"
-                      + " kid gone-2024",
-                  "  signer 'api': role seal, sid api-2026, alg ML-DSA-65, public-key "
+                      + " description 'kid gone-2024'",
+                  "  signer 'api': role seal, sid 'api-2026', alg ML-DSA-65, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_65)),
-                  "  signer 'partner': role verify, sid partner-2026, alg ML-DSA-44, public-key "
+                  "  signer 'partner': role verify, sid 'partner-2026', alg ML-DSA-44,"
+                      + " public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_44)),
-                  "  signer 'revoked': role forbidden, sid revoked-2025, alg ML-DSA-65,"
+                  "  signer 'revoked': role forbidden, sid 'revoked-2025', alg ML-DSA-65,"
                       + " public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_65_OTHER)),
                   "  allow.ciphers: TOY-CIPHER",
                   "  forbid.keys: 1 (kids not shown)",
                   "  forbid.algs: ML-DSA-87",
                   "  forbid.ciphers: AES-128-GCM",
-                  "  forbid.signers: revoked-2025"));
+                  "  forbid.signers: 'revoked-2025'"));
     }
 
     @Test
@@ -296,11 +321,16 @@ class StartupSummaryTest {
           .forbidKid("b-kid")
           .forbidAlg("ML-KEM-512")
           .forbidAlg("FRODO-KEM")
+          .forbidSid("z-sid")
+          .forbidSid("a-sid")
           .build();
 
       assertThat(summary())
           .endsWith(
-              lines("  forbid.keys: 2 (kids not shown)", "  forbid.algs: FRODO-KEM, ML-KEM-512"));
+              lines(
+                  "  forbid.keys: 2 (kids not shown)",
+                  "  forbid.algs: FRODO-KEM, ML-KEM-512",
+                  "  forbid.signers: 'a-sid', 'z-sid'"));
     }
 
     @Test
@@ -338,11 +368,13 @@ class StartupSummaryTest {
               lines(
                   "Bulla configuration: deployment 'prod', mode open-only",
                   "  key 'intake': role open, alg ML-KEM-768, signatures required,"
-                      + " kid intake-2026, public-key "
-                      + fingerprint(ConfigFixtures.rawPublic(KEM_768)),
+                      + " description 'kid intake-2026, public-key "
+                      + fingerprint(ConfigFixtures.rawPublic(KEM_768))
+                      + "'",
                   "  key 'old': role decrypt-only, alg LOCAL-HKDF-SHA256, signatures optional,"
-                      + " kid old-2025",
-                  "  signer 'writer': role verify, sid writer-2026, alg ML-DSA-65, public-key "
+                      + " description 'kid old-2025'",
+                  "  signer 'writer': role verify, sid 'writer-2026', alg ML-DSA-65,"
+                      + " public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_65))));
     }
 
@@ -369,31 +401,75 @@ class StartupSummaryTest {
         "  key 'x': role seal, alg STUB-WRAP, signatures optional";
 
     @Test
-    void follows_the_key_line() {
+    void follows_the_key_line_in_quotes() {
       assertThat(describedAs(key -> "region here, key " + key.name()))
-          .endsWith(KEY_LINE + ", region here, key x");
+          .endsWith(KEY_LINE + ", description 'region here, key x'");
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     void that_is_null_or_empty_adds_nothing(String text) {
       assertThat(describedAs(_ -> text)).endsWith(KEY_LINE);
+      assertThat(modelDescription(_ -> text)).isEmpty();
     }
 
-    @Test
-    void that_throws_is_reported_as_unavailable_and_the_build_still_succeeds() {
-      assertThat(
-              describedAs(_ -> {
-                throw new IllegalStateException("secret-value");
-              }))
+    static Stream<Exception> failures() {
+      return Stream.of(new IllegalStateException("secret-value"), new Exception("secret-value"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("failures")
+    void that_throws_is_reported_as_unavailable_and_the_build_still_succeeds(Exception failure) {
+      Function<KeyRef, String> failing = _ -> Sneaky.raise(failure);
+
+      assertThat(describedAs(failing))
           .endsWith(KEY_LINE + ", description unavailable")
           .doesNotContain("secret-value");
+      assertThat(modelDescription(failing)).isNull();
     }
 
     @Test
     void cannot_start_a_new_line_or_hide_text() {
       assertThat(describedAs(_ -> "kid x\nforged line\u202Ehidden"))
-          .endsWith(KEY_LINE + ", kid x\\u000Aforged line\\u202Ehidden");
+          .endsWith(KEY_LINE + ", description 'kid x\\u000Aforged line\\u202Ehidden'");
+    }
+
+    @Test
+    void cannot_close_its_quotes_to_forge_a_field() {
+      assertThat(describedAs(_ -> "kid x', role forbidden, path C:\\keys"))
+          .endsWith(KEY_LINE + ", description 'kid x\\', role forbidden, path C:\\\\keys'")
+          .hasLineCount(2);
+    }
+
+    @Test
+    void is_cut_to_the_documented_length() {
+      var longText = "kid " + "k".repeat(400);
+      var kept = longText.substring(0, ConfigurationSummary.MAX_DESCRIPTION_LENGTH);
+
+      var bulla =
+          Bulla.builder()
+              .keyWrapper(StubKeyWrapper.describing(STUB_ALG, _ -> longText))
+              .key(stubKey("x"))
+              .build();
+
+      assertThat(bulla.configurationSummary().keys().getFirst().description()).isEqualTo(kept);
+      assertThat(summary()).endsWith(", description '" + kept + "'");
+    }
+
+    @Test
+    void is_cut_by_code_point_not_inside_a_surrogate_pair() {
+      var emoji = new String(Character.toChars(0x1F511));
+      var longText = emoji.repeat(300);
+
+      assertThat(modelDescription(_ -> longText))
+          .isEqualTo(emoji.repeat(ConfigurationSummary.MAX_DESCRIPTION_LENGTH));
+    }
+
+    @Test
+    void of_exactly_the_documented_length_is_kept_whole() {
+      var text = "k".repeat(ConfigurationSummary.MAX_DESCRIPTION_LENGTH);
+
+      assertThat(modelDescription(_ -> text)).isEqualTo(text);
     }
   }
 
@@ -405,8 +481,179 @@ class StartupSummaryTest {
       Bulla.builder().deployment("prod\n  key 'fake'").key(ConfigFixtures.local("a")).build();
 
       assertThat(summary())
-          .startsWith("Bulla configuration: deployment 'prod\\u000A  key 'fake'', mode sealing")
+          .startsWith("Bulla configuration: deployment 'prod\\u000A  key \\'fake\\'', mode sealing")
           .hasLineCount(2);
+    }
+
+    @Test
+    void cannot_close_its_quotes_to_forge_a_field() {
+      var bulla =
+          Bulla.builder()
+              .deployment("x', mode open-only, cipher \\")
+              .key(ConfigFixtures.local("a"))
+              .build();
+
+      assertThat(summary())
+          .startsWith(
+              "Bulla configuration: deployment 'x\\', mode open-only, cipher \\\\', mode"
+                  + " sealing");
+      assertThat(bulla.configurationSummary().header().deployment())
+          .isEqualTo("x', mode open-only, cipher \\\\");
+    }
+  }
+
+  @Nested
+  class Names_and_sids {
+
+    @Test
+    void are_quoted_so_a_quote_or_comma_cannot_forge_a_field() {
+      var signer =
+          ConfigFixtures.verifyOnly("s',role", "sid',alg:x\\", SignatureSchemes.ML_DSA_65, DSA_65);
+      Bulla.builder()
+          .deployment("prod")
+          .key(ConfigFixtures.local("k',role"))
+          .signer(signer)
+          .forbidSid("f',x")
+          .build();
+
+      assertThat(summary())
+          .contains(
+              "  key 'k\\',role': role seal,",
+              "  signer 's\\',role': role verify, sid 'sid\\',alg:x\\\\', alg ML-DSA-65",
+              "  forbid.signers: 'f\\',x'");
+    }
+  }
+
+  @Nested
+  class The_model {
+
+    @Test
+    void holds_every_key_role_signer_and_policy_list() {
+      var model = everything().build().configurationSummary();
+
+      assertThat(model.header())
+          .isEqualTo(new Header("prod", "sealing", Ciphers.CHACHA20_POLY1305, 8192));
+      assertThat(model.keys())
+          .containsExactly(
+              new Key("main", "seal", LOCAL_ALG, "optional", "kid main-2026"),
+              new Key(
+                  "dr",
+                  "seal",
+                  KeyAlgs.ML_KEM_1024,
+                  "required",
+                  "kid dr-2026, public-key "
+                      + fingerprint(ConfigFixtures.rawPublic(KEM_1024))
+                      + ", writer-only"),
+              new Key(
+                  "intake",
+                  "open",
+                  KeyAlgs.ML_KEM_768,
+                  "required",
+                  "kid intake-2026, public-key " + fingerprint(ConfigFixtures.rawPublic(KEM_768))),
+              new Key("old", "decrypt-only", LOCAL_ALG, "optional", "kid old-2025"),
+              new Key("gone", "forbidden", LOCAL_ALG, "optional", "kid gone-2024"));
+      assertThat(model.signers())
+          .containsExactly(
+              new Signer(
+                  "api",
+                  "seal",
+                  "api-2026",
+                  SignatureSchemes.ML_DSA_65,
+                  fingerprint(ConfigFixtures.rawPublic(DSA_65))),
+              new Signer(
+                  "partner",
+                  "verify",
+                  "partner-2026",
+                  SignatureSchemes.ML_DSA_44,
+                  fingerprint(ConfigFixtures.rawPublic(DSA_44))),
+              new Signer(
+                  "revoked",
+                  "forbidden",
+                  "revoked-2025",
+                  SignatureSchemes.ML_DSA_65,
+                  fingerprint(ConfigFixtures.rawPublic(DSA_65_OTHER))));
+      assertThat(model.restrictions())
+          .isEqualTo(
+              new Restrictions(
+                  List.of(TOY),
+                  1,
+                  List.of(SignatureSchemes.ML_DSA_87),
+                  List.of("AES-128-GCM"),
+                  List.of("revoked-2025")));
+    }
+
+    @Test
+    void of_an_open_only_configuration_has_no_seal_settings() {
+      var model =
+          Bulla.builder().openOnly().key(ConfigFixtures.local("a")).build().configurationSummary();
+
+      assertThat(model.header()).isEqualTo(new Header("", "open-only", null, null));
+      assertThat(model.signers()).isEmpty();
+      assertThat(model.restrictions())
+          .isEqualTo(new Restrictions(List.of(), 0, List.of(), List.of(), List.of()));
+    }
+
+    @Test
+    void is_what_the_log_renders() {
+      var bulla = everything().build();
+
+      assertThat(StartupSummary.text(bulla.configurationSummary())).isEqualTo(summary());
+    }
+
+    @Test
+    void is_available_even_when_the_log_is_silenced() {
+      julLogger.setLevel(Level.WARNING);
+
+      var model = Bulla.builder().key(ConfigFixtures.local("a")).build().configurationSummary();
+
+      assertThat(records).isEmpty();
+      assertThat(model.keys()).extracting(Key::name).containsExactly("a");
+    }
+
+    @Test
+    void does_not_change_when_the_builder_does() {
+      var builder = Bulla.builder().key(ConfigFixtures.local("a"));
+      var bulla = builder.build();
+      builder.key(ConfigFixtures.local("b")).allowCipher(TOY).forbidKid("x");
+
+      var model = bulla.configurationSummary();
+
+      assertThat(model.keys()).extracting(Key::name).containsExactly("a");
+      assertThat(model.restrictions().allowCiphers()).isEmpty();
+      assertThat(model.restrictions().forbiddenKeys()).isZero();
+    }
+
+    @Test
+    void asks_the_wrappers_again_on_every_call() {
+      var calls = new AtomicInteger();
+      var bulla =
+          Bulla.builder()
+              .keyWrapper(
+                  StubKeyWrapper.describing(STUB_ALG, _ -> "call " + calls.incrementAndGet()))
+              .key(stubKey("x"))
+              .build();
+      calls.set(0);
+
+      assertThat(bulla.configurationSummary().keys().getFirst().description()).isEqualTo("call 1");
+      assertThat(bulla.configurationSummary().keys().getFirst().description()).isEqualTo("call 2");
+    }
+
+    @Test
+    void lists_cannot_be_changed() {
+      var model = Bulla.builder().key(ConfigFixtures.local("a")).build().configurationSummary();
+      var keys = model.keys();
+      var signers = model.signers();
+      var allowCiphers = model.restrictions().allowCiphers();
+      var forbidAlgs = model.restrictions().forbidAlgs();
+      var forbidCiphers = model.restrictions().forbidCiphers();
+      var forbidSigners = model.restrictions().forbidSigners();
+
+      assertThatThrownBy(keys::clear).isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(signers::clear).isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(allowCiphers::clear).isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(forbidAlgs::clear).isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(forbidCiphers::clear).isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(forbidSigners::clear).isInstanceOf(UnsupportedOperationException.class);
     }
   }
 
@@ -441,6 +688,7 @@ class StartupSummaryTest {
           hex.toUpperCase(Locale.ROOT),
           hash.substring(0, 8),
           hash.substring(56),
+          ELLIPSIS + hash.substring(60),
           hash.toUpperCase(Locale.ROOT).substring(0, 8));
     }
 
@@ -452,37 +700,42 @@ class StartupSummaryTest {
 
     @Test
     void a_sealing_configuration_logs_no_form_of_any_secret() {
-      Bulla.builder()
-          .deployment("prod")
-          .key(local("main", "main-2026", localSecret))
-          .key(local("old", "old-2025", otherSecret).withState(KeyState.DECRYPT_ONLY))
-          .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
-          .key(kemPair("dr", KeyAlgs.ML_KEM_1024, "dr-2026", KEM_1024))
-          .signer(ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65))
-          .signer(
-              ConfigFixtures.signer("partner", "partner-2026", SignatureSchemes.ML_DSA_44, DSA_44))
-          .sealKeys("main", "dr")
-          .sealSigner("api")
-          .build();
+      var bulla =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("main", "main-2026", localSecret))
+              .key(local("old", "old-2025", otherSecret).withState(KeyState.DECRYPT_ONLY))
+              .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
+              .key(kemPair("dr", KeyAlgs.ML_KEM_1024, "dr-2026", KEM_1024))
+              .signer(ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65))
+              .signer(
+                  ConfigFixtures.signer(
+                      "partner", "partner-2026", SignatureSchemes.ML_DSA_44, DSA_44))
+              .sealKeys("main", "dr")
+              .sealSigner("api")
+              .build();
 
       var text = summary();
       assertThat(text).contains("key 'main'", "key 'dr'", "signer 'partner'");
       assertNoSecret(text);
+      assertNoSecret(bulla.configurationSummary().toString());
     }
 
     @Test
     void an_open_only_configuration_logs_no_form_of_any_secret() {
-      Bulla.builder()
-          .deployment("prod")
-          .openOnly()
-          .key(local("old", "old-2025", otherSecret).withState(KeyState.DECRYPT_ONLY))
-          .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
-          .signer(ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65))
-          .build();
+      var bulla =
+          Bulla.builder()
+              .deployment("prod")
+              .openOnly()
+              .key(local("old", "old-2025", otherSecret).withState(KeyState.DECRYPT_ONLY))
+              .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
+              .signer(ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65))
+              .build();
 
       var text = summary();
       assertThat(text).contains("mode open-only", "key 'intake'", "signer 'api'");
       assertNoSecret(text);
+      assertNoSecret(bulla.configurationSummary().toString());
     }
 
     @Test

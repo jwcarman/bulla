@@ -1,3 +1,4 @@
 org.jwcarman.bulla.autoconfigure.BullaAutoConfiguration
 org.jwcarman.bulla.autoconfigure.AwsKmsAutoConfiguration
 org.jwcarman.bulla.autoconfigure.OpenBaoAutoConfiguration
+org.jwcarman.bulla.autoconfigure.BullaEndpointAutoConfiguration

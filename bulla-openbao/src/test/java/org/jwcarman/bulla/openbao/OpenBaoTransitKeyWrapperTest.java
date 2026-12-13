@@ -28,7 +28,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
@@ -1036,6 +1038,9 @@ class OpenBaoTransitKeyWrapperTest {
 
     private static final String TOKEN = "s.token-value-0123456789";
     private static final String SA_ROLE = "reader-role";
+    private static final String TOKEN_FILE = "/run/bao/token-file-path";
+    private static final String SECRET_ID_FILE = "/run/bao/secret-id-file-path";
+    private static final String SA_TOKEN_FILE = "/var/run/sa-token-file-path";
 
     private static Map<String, String> settings(String... pairs) {
       var settings = new HashMap<String, String>();
@@ -1094,32 +1099,87 @@ class OpenBaoTransitKeyWrapperTest {
           .isEqualTo("kid bao-main-2026");
     }
 
-    @Test
-    void the_startup_summary_shows_the_backend_and_no_credential() {
-      try (var capture = SummaryCapture.start()) {
-        Bulla.builder()
-            .keyWrapper(wrapper)
-            .key(config(NAME, settings("auth", "token", "token", TOKEN)))
-            .key(
-                config(
-                    "approle",
-                    settings("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID)))
-            .sealKeys(NAME)
-            .build();
+    /** Every form of a credential that must never appear: as is, base64 and hex. */
+    private static List<String> forms(String credential) {
+      var bytes = credential.getBytes(UTF_8);
+      var hex = HexFormat.of().formatHex(bytes);
+      return List.of(
+          credential,
+          Base64.getEncoder().encodeToString(bytes),
+          Base64.getUrlEncoder().withoutPadding().encodeToString(bytes),
+          hex,
+          hex.toUpperCase(Locale.ROOT));
+    }
 
-        assertThat(capture.messages())
-            .singleElement()
+    private static void assertNoCredential(String text) {
+      for (String credential : List.of(TOKEN, ROLE_ID, SECRET_ID, SA_ROLE)) {
+        assertThat(text).doesNotContain(forms(credential));
+      }
+      assertThat(text).doesNotContain(TOKEN_FILE, SECRET_ID_FILE, SA_TOKEN_FILE);
+    }
+
+    private static String line(String name, String role, String auth) {
+      return "  key '"
+          + name
+          + "': role "
+          + role
+          + ", alg OPENBAO-TRANSIT, signatures optional, description 'kid "
+          + name
+          + "-kid, address https://bao.test:8200, mount transit, key bulla, auth "
+          + auth
+          + "'";
+    }
+
+    @Test
+    void the_startup_summary_shows_the_backend_and_no_credential_for_any_auth() {
+      try (var capture = SummaryCapture.start()) {
+        var bulla =
+            Bulla.builder()
+                .keyWrapper(wrapper)
+                .key(config(NAME, settings("auth", "token", "token", TOKEN)))
+                .key(config("token-file", settings("auth", "token", "token-file", TOKEN_FILE)))
+                .key(
+                    config(
+                        "approle",
+                        settings("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID)))
+                .key(
+                    config(
+                        "approle-file",
+                        settings(
+                            "auth",
+                            "approle",
+                            "role-id",
+                            ROLE_ID,
+                            "secret-id-file",
+                            SECRET_ID_FILE)))
+                .key(
+                    config(
+                        "k8s",
+                        settings(
+                            "auth",
+                            "kubernetes",
+                            "role",
+                            SA_ROLE,
+                            "service-account-token-file",
+                            SA_TOKEN_FILE)))
+                .sealKeys(NAME)
+                .build();
+
+        var text = capture.messages().getFirst();
+        assertThat(capture.messages()).hasSize(1);
+        assertThat(text)
             .isEqualTo(
-                "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
-                    + " frame-size 65536\n"
-                    + "  key 'bao-main': role seal, alg OPENBAO-TRANSIT, signatures optional,"
-                    + " kid bao-main-kid, address https://bao.test:8200, mount transit, key"
-                    + " bulla, auth token\n"
-                    + "  key 'approle': role open, alg OPENBAO-TRANSIT, signatures optional,"
-                    + " kid approle-kid, address https://bao.test:8200, mount transit, key"
-                    + " bulla, auth approle")
-            .asString()
-            .doesNotContain(TOKEN, ROLE_ID, SECRET_ID);
+                String.join(
+                    "\n",
+                    "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
+                        + " frame-size 65536",
+                    line(NAME, "seal", "token"),
+                    line("token-file", "open", "token"),
+                    line("approle", "open", "approle"),
+                    line("approle-file", "open", "approle"),
+                    line("k8s", "open", "kubernetes")));
+        assertNoCredential(text);
+        assertNoCredential(bulla.configurationSummary().toString());
       }
     }
   }
