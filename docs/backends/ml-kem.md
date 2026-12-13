@@ -65,11 +65,12 @@ your secrets manager, never in the repository ([Where secrets live](../secrets.m
 
 ## Why there is no ML-KEM-512
 
-ML-KEM-512 is NIST security category 1, roughly the strength of AES-128. Everything else in an
-envelope is 256-bit: the data ciphers (AES-256-GCM, ChaCha20-Poly1305) and the key-wrapping
-keys. A 512 slot would be the weakest link, and the reason to choose ML-KEM is usually data
-that must stay confidential for decades. `ML-KEM-768` (category 3) is the default choice;
-`ML-KEM-1024` (category 5) is what CNSA 2.0 requires for national security systems.
+The key layer caps an envelope's confidentiality: whoever breaks the KEM recovers the data
+key, however strong the data cipher. ML-KEM-512 is NIST security category 1 (about AES-128),
+so it would cap every envelope sealed to it at category 1, beside 256-bit data ciphers
+(AES-256-GCM, ChaCha20-Poly1305). `ML-KEM-768` is category 3, the default choice.
+`ML-KEM-1024` is category 5, which matches the 256-bit ciphers, and is what CNSA 2.0 requires
+for national security systems.
 
 ## Signatures are required by default
 

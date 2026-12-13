@@ -1,7 +1,8 @@
 spring:
   config:
-    # Each file under the directory is one property, named after the file: Kubernetes or
-    # Docker mounts the secret /run/secrets/bulla.keys.main.secret, and it binds below.
+    # Each file under the directory is one property, named after the file: Docker mounts the
+    # secret /run/secrets/bulla.keys.main.secret, and it binds below. (On Kubernetes, mount
+    # it in a directory of its own instead; see docs/secrets.md.)
     import: "configtree:/run/secrets/"
 bulla:
   keys:

@@ -46,7 +46,7 @@ bulla:
       namespace: team-a/
       key: batch
       auth: approle
-      role-id: 59d6d1ca-47bb-4e7e-a40b-8be3bc5a0ba8
+      role-id: ${BULLA_ROLE_ID}         # not secret, but deployment-specific
       secret-id-file: /run/secrets/bao-secret-id
 
     bao-dev:
@@ -256,12 +256,13 @@ The unit tests use an in-memory fake of the Transit and login endpoints that fai
 statuses and messages a real OpenBao 2.7 server returns. `OpenBaoLiveTest` runs in every build
 against a real OpenBao: by default an OpenBao 2.7.3 dev server it starts in a container
 (Testcontainers, so the build needs Docker), set up as below. To run it against a server of
-your own instead:
+your own instead (the variables are Bulla's own, so the `bao` CLI's `BAO_ADDR` never
+redirects a build):
 
 | Variable | |
 |---|---|
-| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200`; unset, the test starts a container |
-| `BAO_TOKEN` | a token allowed to use the Transit key (the dev root token is fine) |
+| `BULLA_OPENBAO_ADDR` | the server, such as `http://127.0.0.1:8200`; unset, the test starts a container |
+| `BULLA_OPENBAO_TOKEN` | a token allowed to use the Transit key (the dev root token is fine) |
 | `BULLA_OPENBAO_KEY` | optional: the Transit key on the `transit` mount; default `bulla` |
 | `BULLA_OPENBAO_ROLE_ID`, `BULLA_OPENBAO_SECRET_ID` | optional: an AppRole for the AppRole test; without them it is skipped |
 
@@ -272,6 +273,7 @@ container image):
 bao server -dev -dev-root-token-id=dev-root   # DEV ONLY: a dev server's fixed root token
 # or: docker run --rm --cap-add=IPC_LOCK -p 127.0.0.1:8200:8200 \
 #       -e BAO_DEV_ROOT_TOKEN_ID=dev-root openbao/openbao server -dev -dev-listen-address=0.0.0.0:8200
+#     (DEV ONLY: dev-root is a dev server's fixed root token)
 
 export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=dev-root   # DEV ONLY
 bao secrets enable transit
@@ -285,6 +287,7 @@ bao auth enable approle
 bao write auth/approle/role/bulla token_policies=bulla token_ttl=20m
 export BULLA_OPENBAO_ROLE_ID=$(bao read -field=role_id auth/approle/role/bulla/role-id)
 export BULLA_OPENBAO_SECRET_ID=$(bao write -f -field=secret_id auth/approle/role/bulla/secret-id)
+export BULLA_OPENBAO_ADDR=$BAO_ADDR BULLA_OPENBAO_TOKEN=$BAO_TOKEN
 ```
 
 Then run:

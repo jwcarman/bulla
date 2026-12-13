@@ -6,9 +6,9 @@ service (an OpenBao `token` or AppRole `secret-id`) belong in a secrets manager 
 secret. The configuration file, the repository and the container image only say where each
 one comes from.
 
-**Public keys and ids are not secret.** A `kid`, a `sid`, an ML-KEM `public-key` and a
-signer's `public-key` can sit in `application.yml` in plain sight; they are written into
-every envelope anyway. A service that only seals to an ML-KEM key needs nothing secret for
+**Public keys and ids are not secret.** An ML-KEM `public-key` and a signer's `public-key`
+are public by design, and a `kid` or `sid` is written into every envelope (the `sid` into
+signed ones) anyway: all of them can sit in `application.yml` in plain sight. A service that only seals to an ML-KEM key needs nothing secret for
 that key at all (`KeyConfig.mlKemWriterOnly`, or a key with no `private-key`).
 
 Every example in these docs follows the rule: secrets arrive as `${ENVIRONMENT_VARIABLES}`
@@ -52,15 +52,20 @@ works against OpenBao and HashiCorp Vault alike. It is version 5.1.0 in the Spri
 </dependency>
 ```
 
-Store the secrets under their property names, in a KV v2 secret named after the application:
+Store the secrets under their property names, in a KV v2 secret named after the application.
+Write them as one JSON object, generated where it is stored (a throwaway container, as the
+example does with its `GenerateVaultSecrets.java`), and delete the file afterwards:
 
 ```bash
-bao kv put -mount=secret orders-api \
-  bulla.keys.main.secret=@main.secret.b64 \
-  bulla.signers.app.private-key=@app.seed.b64
+# bulla-secrets.json: {"bulla.keys.main.secret": "<base64>", "bulla.signers.app.private-key": "<base64>"}
+bao kv put -mount=secret orders-api @bulla-secrets.json
 ```
 
-and import it. The [example application's `vault` profile](examples.md) does exactly this and
+Prefer the JSON form to `bao kv put ... bulla.keys.main.secret=@main.b64`: that form stores
+the file byte for byte, including the newline `openssl rand -base64 32 > main.b64` ends it
+with, and Bulla's strict base64 decoding then refuses the value at startup.
+
+Then import it. The [example application's `vault` profile](examples.md) does exactly this and
 is tested end to end against a real OpenBao:
 
 ```yaml
@@ -176,22 +181,25 @@ store at all, only IAM permissions.
 ## Mounted secrets: `configtree:`
 
 Spring Boot reads a directory of files as properties: each file is one property, named after
-the file, and its contents are the value (a trailing newline is dropped). Kubernetes secret
-volumes and Docker secrets both produce exactly that:
+the file, and its contents are the value (a trailing newline is dropped). Docker secrets
+(mounted under `/run/secrets/`) and Kubernetes secret volumes both produce exactly that:
 
 ```yaml
 --8<-- "bulla-autoconfigure/src/test/resources/examples/configtree.yml"
 ```
 
+On Kubernetes, mount the secret somewhere of its own, such as `/etc/bulla/secrets`, and import
+`configtree:/etc/bulla/secrets/` instead: Kubernetes mounts the service account token under
+`/var/run/secrets/`, and `/var/run` is usually a link to `/run`, so a volume at `/run/secrets`
+collides with it. Create the secret with its key
+named after the property, without writing the key to disk:
+
+```bash
+kubectl create secret generic orders-api-bulla \
+  --from-file=bulla.keys.main.secret=<(openssl rand -base64 32)
+```
+
 ```yaml
-# Kubernetes: the secret's key is the property name.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: orders-api-bulla
-stringData:
-  bulla.keys.main.secret: <generated, never committed>
----
 # in the pod spec
 volumes:
   - name: bulla
@@ -201,7 +209,7 @@ containers:
   - name: orders-api
     volumeMounts:
       - name: bulla
-        mountPath: /run/secrets
+        mountPath: /etc/bulla/secrets
         readOnly: true
 ```
 
@@ -222,27 +230,31 @@ anyone who can inspect it; mounted files are easier to contain.
 
 ## Without Spring
 
-Fetch the values with your secrets manager's SDK, then build the configuration from them:
+Fetch the values with your secrets manager's SDK, then build the configuration from them.
+Here `secrets.fetch(name)` stands for your secrets manager's client and returns the stored
+base64 string:
 
 ```java
-// Any secrets manager: fetch(name) returns the stored base64 string.
+Base64.Decoder base64 = Base64.getDecoder();
 Bulla bulla =
     Bulla.builder()
+        .deployment("prod") // bound into every signature
         .key(KeyConfig.local("main", "main-2026", secrets.fetch("bulla/main-secret")))
         .key(
             KeyConfig.mlKem(
                 "kem",
                 KeyAlgs.ML_KEM_768,
                 "kem-2026",
-                KEM_PUBLIC_KEY,                              // not secret: a constant is fine
+                kemPublicKey, // not secret: configuration is fine
                 secrets.fetch("bulla/kem-private-key")))
         .signer(
             new SignerConfig(
                 "app",
                 "app-2026",
                 SignatureSchemes.ML_DSA_65,
-                Base64.getDecoder().decode(SIGNER_PUBLIC_KEY),  // not secret
-                Optional.of(Base64.getDecoder().decode(secrets.fetch("bulla/app-seed")))))
+                base64.decode(signerPublicKey), // not secret
+                Optional.of(base64.decode(secrets.fetch("bulla/app-seed")))))
+        .sealKeys("main", "kem")
         .sealSigner("app")
         .build();
 ```

@@ -71,7 +71,9 @@ class PatientStore {
 
 The [context](concepts/context.md) names the record the value belongs to: an envelope
 copied to another record doesn't open. Make a master key with
-`openssl rand -base64 32`, and keep it in your secret store.
+`openssl rand -base64 32`, and keep it in your secret store: [Where secrets live](secrets.md)
+shows how to load it from Spring Cloud Vault, Spring Cloud AWS, a mounted secret or the
+environment.
 
 An ML-KEM key from the environment works the same way: `alg: ML-KEM-768`, with
 `public-key` and `private-key` placeholders instead of `secret`. ML-KEM keys require

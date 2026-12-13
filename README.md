@@ -121,7 +121,8 @@ dependencies {
 
 One local key, and a context per record that binds each envelope to the record it belongs
 to. `masterKey` is 32 random bytes in base64 (`openssl rand -base64 32`), from a secret
-store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`):
+store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`), never from a literal
+([where secrets live](https://jwcarman.github.io/bulla/secrets/)):
 
 ```java
 // "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
@@ -141,7 +142,8 @@ signers and policy.
 ## Quick start (Spring Boot)
 
 Add `bulla-spring-boot-starter`, and configure one key with its master key from the
-environment:
+environment (or a secrets manager or mounted secret: see
+[where secrets live](https://jwcarman.github.io/bulla/secrets/)):
 
 ```yaml
 bulla:

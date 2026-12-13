@@ -61,7 +61,7 @@ bulla:
 
 Or, with no key management service at all, a local key: a 32-byte master key in base64
 (`openssl rand -base64 32`), from a secret store or the environment, never from a file in
-your repository:
+your repository ([Where secrets live](secrets.md) shows the options):
 
 ```yaml
 --8<-- "bulla-autoconfigure/src/test/resources/examples/drop-in.yml"

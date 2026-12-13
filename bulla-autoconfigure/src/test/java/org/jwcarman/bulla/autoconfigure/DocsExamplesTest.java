@@ -25,6 +25,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,8 +43,11 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.SignatureSchemes;
+import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -66,6 +70,9 @@ class DocsExamplesTest {
 
   private static final Path EXAMPLES = Path.of("src/test/resources/examples");
   private static final Path DOCS = Path.of("../docs");
+  private static final String ROLE_ID = "59d6d1ca-47bb-4e7e-a40b-8be3bc5a0ba8";
+  private static final Path SOURCE =
+      Path.of("src/test/java/org/jwcarman/bulla/autoconfigure/DocsExamplesTest.java");
   private static final String AUDIT = "org.jwcarman.bulla.audit";
   private static final String INCLUDE = "--8<-- \"bulla-autoconfigure/src/test/resources/examples/";
   private static final Context CTX = Context.of("table", "patients", "id", "42");
@@ -92,6 +99,53 @@ class DocsExamplesTest {
     DataCipher gcmSiv() {
       return new StandInCipher("AES-256-GCM-SIV");
     }
+  }
+
+  /** Your secrets manager's client, as the plain-Java example on docs/secrets.md uses it. */
+  @FunctionalInterface
+  interface Secrets {
+    /** The stored value, in base64. */
+    String fetch(String name);
+  }
+
+  /** The plain-Java example on docs/secrets.md: the lines between the marker comments. */
+  static Bulla withoutSpring(Secrets secrets, String kemPublicKey, String signerPublicKey) {
+    // secrets.md without Spring: begin
+    Base64.Decoder base64 = Base64.getDecoder();
+    Bulla bulla =
+        Bulla.builder()
+            .deployment("prod") // bound into every signature
+            .key(KeyConfig.local("main", "main-2026", secrets.fetch("bulla/main-secret")))
+            .key(
+                KeyConfig.mlKem(
+                    "kem",
+                    KeyAlgs.ML_KEM_768,
+                    "kem-2026",
+                    kemPublicKey, // not secret: configuration is fine
+                    secrets.fetch("bulla/kem-private-key")))
+            .signer(
+                new SignerConfig(
+                    "app",
+                    "app-2026",
+                    SignatureSchemes.ML_DSA_65,
+                    base64.decode(signerPublicKey), // not secret
+                    Optional.of(base64.decode(secrets.fetch("bulla/app-seed")))))
+            .sealKeys("main", "kem")
+            .sealSigner("app")
+            .build();
+    // secrets.md without Spring: end
+    return bulla;
+  }
+
+  /** The marked lines of {@link #withoutSpring}, without the method's indentation. */
+  private static String withoutSpringSnippet() throws IOException {
+    List<String> lines = Files.readAllLines(SOURCE, UTF_8);
+    int begin = lines.indexOf("    // secrets.md without Spring: begin");
+    int end = lines.indexOf("    // secrets.md without Spring: end");
+    assertThat(begin).isNotNegative().isLessThan(end);
+    return lines.subList(begin + 1, end).stream()
+        .map(line -> line.startsWith("    ") ? line.substring(4) : line)
+        .collect(Collectors.joining("\n", "", "\n"));
   }
 
   private static ConfigurableApplicationContext start(
@@ -191,7 +245,8 @@ class DocsExamplesTest {
 
     @Test
     void the_openbao_example_binds_its_dashed_settings_and_starts() {
-      try (var context = start("openbao-approle.yml", Map.of(), App.class)) {
+      var environment = Map.<String, Object>of("BULLA_ROLE_ID", ROLE_ID);
+      try (var context = start("openbao-approle.yml", environment, App.class)) {
         var key = context.getBean(BullaProperties.class).keys().get("bao-main");
         assertThat(key.toConfig("bao-main").settings())
             .isEqualTo(
@@ -201,7 +256,7 @@ class DocsExamplesTest {
                         "mount", "transit",
                         "key", "orders",
                         "auth", "approle",
-                        "role-id", "59d6d1ca-47bb-4e7e-a40b-8be3bc5a0ba8",
+                        "role-id", ROLE_ID,
                         "secret-id-file", "/run/secrets/bao-secret-id",
                         "auth-mount", "approle")));
         assertThat(context.getBean(Bulla.class)).isNotNull();
@@ -335,6 +390,38 @@ class DocsExamplesTest {
     void quick_start_shows_the_drop_in_example_verbatim() throws IOException {
       var readme = Files.readString(Path.of("../README.md"), UTF_8);
       assertThat(readme).contains(Files.readString(EXAMPLES.resolve("drop-in.yml"), UTF_8));
+    }
+  }
+
+  @Nested
+  class Without_spring {
+
+    @Test
+    void the_secrets_page_example_seals_signed_to_both_keys_and_either_opens() {
+      Map<String, String> stored =
+          Map.of(
+              "bulla/main-secret", TestKeys.localSecret(),
+              "bulla/kem-private-key", TestKeys.pkcs8(TestKeys.ML_KEM_768),
+              "bulla/app-seed", TestKeys.seed(TestKeys.ML_DSA_65));
+      var bulla =
+          withoutSpring(
+              stored::get,
+              TestKeys.rawPublic(TestKeys.ML_KEM_768),
+              TestKeys.rawPublic(TestKeys.ML_DSA_65));
+
+      var envelope = bulla.seal(RECORD, CTX);
+      var opened = bulla.open(envelope, CTX);
+
+      assertThat(Envelope.header(envelope).slots()).hasSize(2);
+      assertThat(opened.bytes()).isEqualTo(RECORD);
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("app-2026", "ML-DSA-65"));
+    }
+
+    @Test
+    void the_secrets_page_shows_it_verbatim() throws IOException {
+      var page = Files.readString(DOCS.resolve("secrets.md"), UTF_8);
+
+      assertThat(page).contains(withoutSpringSnippet());
     }
   }
 
