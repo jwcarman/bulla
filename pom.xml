@@ -61,7 +61,7 @@
         <jacocoArgLine></jacocoArgLine>
 
         <!-- Dependency versions -->
-        <spring-boot.version>4.1.1</spring-boot.version>
+        <spring-boot.version>4.2.0</spring-boot.version>
 
         <!-- Build plugin versions -->
         <compiler.plugin.version>3.16.0</compiler.plugin.version>
