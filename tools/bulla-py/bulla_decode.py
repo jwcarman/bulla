@@ -150,10 +150,15 @@ def suite_hash_len(enc: str) -> int:
     return hashlib.new(suite_hash(enc)).digest_size
 
 
-def hkdf_suite(enc: str, ikm: bytes, info: bytes, length: int) -> bytes:
-    """HKDF over the suite's hash H, no salt (§6.4)."""
-    algorithm = hashes.SHA384() if suite_hash(enc) == "sha384" else hashes.SHA256()
+def hkdf_with(hash_name: str, ikm: bytes, info: bytes, length: int) -> bytes:
+    """HKDF over a suite's declared hash (a hashlib name), no salt (§6.4)."""
+    algorithm = hashes.SHA384() if hash_name == "sha384" else hashes.SHA256()
     return HKDF(algorithm=algorithm, length=length, salt=None, info=info).derive(ikm)
+
+
+def hkdf_suite(enc: str, ikm: bytes, info: bytes, length: int) -> bytes:
+    """HKDF over the data suite's hash H, no salt (§6.4)."""
+    return hkdf_with(suite_hash(enc), ikm, info, length)
 
 
 def sha256(data: bytes) -> bytes:
@@ -486,6 +491,9 @@ LOCAL: Final = "LOCAL-HKDF-SHA256"
 ML_KEM_768: Final = "ML-KEM-768-SHA256"
 ML_KEM_1024: Final = "ML-KEM-1024-SHA256"
 
+# The hash each slot suite declares (§6.4): it drives the slot's wrap derivation.
+KEY_HASH: Final[Mapping[str, str]] = {LOCAL: "sha256", ML_KEM_768: "sha256", ML_KEM_1024: "sha256"}
+
 # Exact field set and lengths per key alg (§7.3).
 KEY_FIELDS: Final[Mapping[str, Mapping[str, int]]] = {
     LOCAL: {"salt": 32},
@@ -666,8 +674,11 @@ def slot_aad(data: DataSection, slot: Slot) -> bytes:
 
 
 def wrap_key_and_nonce(kwk: bytes, data: DataSection, slot: Slot) -> tuple[bytes, bytes]:
-    """``wrapKey ‖ wrapNonce = HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotId), L = 44)``."""
-    okm = hkdf_sha256(kwk, label("key1/wrap") + sha256(slot_id(data, slot)), 44)
+    """``wrapKey ‖ wrapNonce = HKDF-H(KWK, info = label(key1/wrap) ‖ H(slotId), L = 44)``, H the
+    slot suite's declared hash."""
+    hash_name = KEY_HASH[slot.alg]
+    digest = hashlib.new(hash_name, slot_id(data, slot)).digest()
+    okm = hkdf_with(hash_name, kwk, label("key1/wrap") + digest, 44)
     return okm[:32], okm[32:]
 
 
