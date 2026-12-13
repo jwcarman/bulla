@@ -23,6 +23,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -852,9 +853,18 @@ public final class Engine {
   /**
    * Authenticates a parsed header: cipher enablement, slot selection and unwrap, header MAC,
    * commitment, then signature and signature policy. The body is not read.
+   *
+   * <p>A signature naming a signer that is not configured here, is forbidden, or whose configured
+   * scheme is not the header's {@code sigAlg} is refused before any slot is tried, so no backend is
+   * called for it (spec invariant 6). The check after the MAC stays authoritative. Attest and
+   * migrate go through {@link #unlock} directly: replacing such a signature is their purpose.
    */
   Unwrapped authenticate(Parsed parsed, Context ctx) {
     Header header = parsed.header();
+    if (header.signature() instanceof SignatureSection.Present present
+        && trustedSignerFor(present).isEmpty()) {
+      throw new EnvelopeOpenException();
+    }
     return unlock(
         parsed,
         ctx,
@@ -1126,13 +1136,7 @@ public final class Engine {
 
   private Writer verified(
       SignatureSection.Present present, DataSection data, Selection selection, byte[] ctx) {
-    TrustedSigner signer =
-        policy
-            .trustedSigner(present.sid())
-            .filter(candidate -> candidate.alg().equals(present.sigAlg()))
-            .filter(candidate ->
-                present.encSig().length <= candidate.maxSignatureLength() + BOX_TAG_LENGTH)
-            .orElseThrow(EnvelopeOpenException::new);
+    TrustedSigner signer = trustedSignerFor(present).orElseThrow(EnvelopeOpenException::new);
     byte[] sig = selection.openSignature(present);
     try {
       byte[] input =
@@ -1144,6 +1148,19 @@ public final class Engine {
       Arrays.fill(sig, (byte) 0);
     }
     return new Writer.Signed(present.sid(), present.sigAlg());
+  }
+
+  /**
+   * Returns the trusted, non-forbidden signer a signature section names, provided its configured
+   * scheme is the header's {@code sigAlg} and the encrypted signature fits that scheme's limit.
+   * Reads only the header; the scheme always comes from configuration.
+   */
+  private Optional<TrustedSigner> trustedSignerFor(SignatureSection.Present present) {
+    return policy
+        .trustedSigner(present.sid())
+        .filter(candidate -> candidate.alg().equals(present.sigAlg()))
+        .filter(candidate ->
+            present.encSig().length <= candidate.maxSignatureLength() + BOX_TAG_LENGTH);
   }
 
   /**
