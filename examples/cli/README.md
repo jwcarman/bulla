@@ -108,7 +108,7 @@ own scripts the same way: one command per line, `#` for comments. The story:
 | `write <text>` | Seals the text under `Context.of("record", <id>)` for a new record id, and stores the envelope |
 | `read` | Opens every record, and says which key opened it and who wrote it |
 | `list` | One line per record: cipher, key slots and signature from its header, size, and whether it is current or stale (and why) |
-| `show [record]` | Draws a record's header field by field (format versions, cipher, frame size, each slot's algorithm and kid with a `symmetric`, `post-quantum` or `classical` badge, the signature, the size), with a bar drawn to scale for the byte length of each slot field, wrapped key, the signature and the data. Nothing is decrypted |
+| `show [record]` | Draws a record's header field by field (format versions, cipher, frame size, each slot's algorithm and kid with a `symmetric`, `post-quantum` or `classical` badge, the signature, the size), with a bar per slot field, wrapped key, signature and the data, one block per 128 bytes, so envelopes compare at a glance. Nothing is decrypted |
 | `refresh` | Opens each record and applies the fix its staleness names: rewrap, reencrypt or resign. Reports what it did and what is still stale |
 | `attest <record> <reason>` | Signs an unsigned record with the current signer, on your word, and shows the audit record Bulla logs for it. A record that is already signed has nothing to vouch for |
 | `retire <alg> [--force]` | Forbids a key algorithm, or makes it decrypt-only while records still need it, naming them |
