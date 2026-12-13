@@ -65,7 +65,10 @@ public interface SignatureScheme {
   String alg();
 
   /**
-   * The longest signature this scheme produces.
+   * The longest signature this scheme produces. It is an exact format constant, not a limit: every
+   * signature is padded to it, and its value fixes the length of the signature trailer of every
+   * envelope signed under this {@link #alg() id}. Changing it makes every existing envelope of this
+   * scheme fail to open, so a scheme whose maximum must change needs a new id.
    *
    * @return bytes, 1 to 65517, so that the encrypted signature (a 2-byte length, the signature
    *     padded to this maximum and a 16-byte tag) fits its 16-bit length

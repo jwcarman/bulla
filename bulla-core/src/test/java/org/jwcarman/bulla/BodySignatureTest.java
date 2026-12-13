@@ -16,6 +16,7 @@
 package org.jwcarman.bulla;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65_OTHER;
@@ -31,12 +32,15 @@ import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -268,6 +272,21 @@ class BodySignatureTest {
     }
 
     @Test
+    void a_signature_re_boxed_into_a_sibling_under_the_same_data_key_is_refused() {
+      Context next = Context.of("table", "patients", "id", "43");
+      byte[] sibling = bulla.recontext(envelope, CTX, next);
+      byte[] plain = Envelopes.sigPlain(envelope, KEY);
+      byte[] siblingPlain = Envelopes.sigPlain(sibling, KEY);
+      byte[] graftedOntoSibling = Envelopes.withSealedTrailer(sibling, KEY, plain);
+      byte[] graftedBack = Envelopes.withSealedTrailer(envelope, KEY, siblingPlain);
+
+      assertThat(plain).isNotEqualTo(siblingPlain);
+      assertThat(bulla.open(sibling, next).bytes()).isEqualTo(plaintext(THREE_FRAMES));
+      assertOpenFails(bulla, graftedOntoSibling, next);
+      assertOpenFails(bulla, graftedBack, CTX);
+    }
+
+    @Test
     void the_boundary_shifted_between_the_frames_and_the_trailer_is_refused() {
       byte[] body = Envelopes.body(envelope);
       byte[] shifted =
@@ -432,12 +451,11 @@ class BodySignatureTest {
       Set<Verify> verify = Set.of(Verify.BODY);
       byte[] header = detached.header();
 
-      assertThat(
-              rewrapper.rewrapHeader(
-                  header, new ByteArrayInputStream(detached.body()), CTX, verify))
-          .isNotEmpty();
-      assertGeneric(
-          () -> rewrapper.rewrapHeader(header, new ByteArrayInputStream(body), CTX, verify));
+      var honest = new ByteArrayInputStream(detached.body());
+      var tampered = new ByteArrayInputStream(body);
+
+      assertThat(rewrapper.rewrapHeader(header, honest, CTX, verify)).isNotEmpty();
+      assertGeneric(() -> rewrapper.rewrapHeader(header, tampered, CTX, verify));
     }
   }
 
@@ -497,12 +515,150 @@ class BodySignatureTest {
       byte[] forged = forger.seal(plaintext(THREE_FRAMES), CTX);
 
       Drained drained = drain(bulla.opening(new ByteArrayInputStream(forged), CTX));
+      var verified = new ByteArrayInputStream(forged);
 
       assertThat(drained.sawEnd()).isFalse();
       assertThat(drained.released()).isEqualTo(2 * FRAME_SIZE);
       assertOpenFails(bulla, forged, CTX);
-      assertGeneric(
-          () -> bulla.openVerified(new ByteArrayInputStream(forged), CTX, Long.MAX_VALUE));
+      assertGeneric(() -> bulla.openVerified(verified, CTX, Long.MAX_VALUE));
+    }
+
+    /** A single-frame forgery whose tags still authenticate, so only the signature catches it. */
+    private InputStream forgedStream() {
+      var bulla = signed(BodyForgery.AES_GCM);
+      byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX);
+      byte[] forged = BodyForgery.keepTags(envelope, KEY, true);
+      return bulla.opening(new ByteArrayInputStream(forged), CTX);
+    }
+
+    /** The call fails generically, and nothing is released or readable afterwards. */
+    private void assertPoisoned(InputStream in, ThrowingCallable call) throws IOException {
+      assertGeneric(call);
+      assertThat(in.available()).isZero();
+      assertGeneric(in::read);
+    }
+
+    @Test
+    void a_single_byte_read_releases_nothing_of_a_forgery() throws IOException {
+      InputStream in = forgedStream();
+
+      assertPoisoned(in, in::read);
+    }
+
+    @Test
+    void skipping_releases_nothing_of_a_forgery() throws IOException {
+      InputStream in = forgedStream();
+
+      assertPoisoned(in, () -> in.skip(50));
+    }
+
+    @Test
+    void transferring_releases_nothing_of_a_forgery() throws IOException {
+      InputStream in = forgedStream();
+      var sink = new ByteArrayOutputStream();
+
+      assertPoisoned(in, () -> in.transferTo(sink));
+      assertThat(sink.size()).isZero();
+    }
+
+    @Test
+    void reading_everything_releases_nothing_of_a_forgery() throws IOException {
+      InputStream in = forgedStream();
+
+      assertPoisoned(in, in::readAllBytes);
+    }
+
+    @Test
+    void reading_a_number_of_bytes_releases_nothing_of_a_forgery() throws IOException {
+      InputStream in = forgedStream();
+
+      assertPoisoned(in, () -> in.readNBytes(10));
+    }
+
+    @Test
+    void available_is_zero_before_the_signature_verifies() throws IOException {
+      try (InputStream in = forgedStream()) {
+        assertThat(in.available()).isZero();
+        assertGeneric(in::read);
+        assertThat(in.available()).isZero();
+      }
+    }
+
+    /** A scheme whose signer can be made to fail, as an HSM that goes away mid-stream would. */
+    private record Flaky(SignatureScheme inner, AtomicBoolean fail) implements SignatureScheme {
+
+      @Override
+      public String alg() {
+        return inner.alg();
+      }
+
+      @Override
+      public int maxSignatureLength() {
+        return inner.maxSignatureLength();
+      }
+
+      @Override
+      public Signer signer(byte[] encodedPrivateKey) {
+        Signer real = inner.signer(encodedPrivateKey);
+        return message -> {
+          if (fail.get()) {
+            throw new IllegalStateException("hsm down");
+          }
+          return real.sign(message);
+        };
+      }
+
+      @Override
+      public Verifier verifier(byte[] encodedPublicKey) {
+        return inner.verifier(encodedPublicKey);
+      }
+    }
+
+    /** A target that remembers it was closed. */
+    private static final class Tracking extends FilterOutputStream {
+
+      private boolean closed;
+
+      Tracking(OutputStream target) {
+        super(target);
+      }
+
+      @Override
+      public void close() throws IOException {
+        closed = true;
+        super.close();
+      }
+    }
+
+    @Test
+    void a_signing_failure_on_close_leaves_bytes_that_never_open() throws IOException {
+      var fail = new AtomicBoolean();
+      var bulla =
+          builder()
+              .key(KEY)
+              .signatureScheme(new Flaky(new ToyScheme("FLAKY", 64), fail))
+              .signer(new SignerConfig("toy", "toy-sid", "FLAKY", TOY_KEY, Optional.of(TOY_KEY)))
+              .sealSigner("toy")
+              .build();
+      var out = new ByteArrayOutputStream();
+      var target = new Tracking(out);
+      OutputStream sealing = bulla.sealing(target, CTX);
+      sealing.write(plaintext(THREE_FRAMES));
+      fail.set(true);
+
+      assertThatThrownBy(sealing::close)
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("hsm down");
+      fail.set(false);
+
+      assertThat(target.closed).isTrue();
+      assertThatCode(sealing::close).doesNotThrowAnyException();
+      byte[] emitted = out.toByteArray();
+      assertThat(emitted).isNotEmpty();
+      assertOpenFails(bulla, emitted, CTX);
+      Drained drained = streamed(bulla, emitted);
+      assertThat(drained.sawEnd()).isFalse();
+      assertThat(drained.failure()).isExactlyInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
