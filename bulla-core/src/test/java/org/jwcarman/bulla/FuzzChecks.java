@@ -30,8 +30,9 @@ import java.util.logging.Logger;
 
 /**
  * The checks behind the fuzz targets, shared by the JUnit {@code @FuzzTest} classes ({@link
- * HeaderDecodeFuzzTest}, {@link OpenMutationFuzzTest}) and the ClusterFuzzLite entry points ({@link
- * HeaderDecodeFuzzer}, {@link OpenMutationFuzzer}) so both run one implementation.
+ * HeaderDecodeFuzzTest}, {@link OpenMutationFuzzTest}, {@link EntryPointFuzzTest}) and the
+ * ClusterFuzzLite entry points ({@link HeaderDecodeFuzzer}, {@link OpenMutationFuzzer}, {@link
+ * EntryPointFuzzer}) so both run one implementation.
  *
  * <p>The only accepted outcomes are success and the bare generic {@link EnvelopeOpenException}.
  * Every other {@code Throwable} escapes and the fuzzer records it as a finding.

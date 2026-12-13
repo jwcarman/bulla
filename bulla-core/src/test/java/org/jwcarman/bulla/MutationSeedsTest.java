@@ -34,11 +34,14 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.FuzzChecks.Form;
 
 /**
  * Keeps the committed {@link OpenMutationFuzzTest} seeds honest: each is named after the form it
- * selects, and together they select every form.
+ * selects, and together they select every form. Jazzer's own finding files ({@code crash-}, {@code
+ * timeout-}, {@code leak-} and {@code oom-} inputs, written beside the seeds) are not seeds, so
+ * they are exempt from the name check.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class MutationSeedsTest {
@@ -59,6 +62,18 @@ class MutationSeedsTest {
     }
   }
 
+  private static final List<String> FINDING_PREFIXES =
+      List.of("crash-", "timeout-", "leak-", "oom-");
+
+  static boolean isFinding(Path file) {
+    String name = file.getFileName().toString();
+    return FINDING_PREFIXES.stream().anyMatch(name::startsWith);
+  }
+
+  static List<Path> namedSeeds() {
+    return seeds().stream().filter(seed -> !isFinding(seed)).toList();
+  }
+
   private static Form form(Path seed) {
     try {
       return FuzzChecks.form(Files.readAllBytes(seed));
@@ -75,7 +90,7 @@ class MutationSeedsTest {
   class Each_seed {
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("org.jwcarman.bulla.MutationSeedsTest#seeds")
+    @MethodSource("org.jwcarman.bulla.MutationSeedsTest#namedSeeds")
     void is_named_after_the_form_it_selects(Path seed) {
       String name = seed.getFileName().toString();
       String label = label(form(seed));
@@ -87,12 +102,28 @@ class MutationSeedsTest {
   }
 
   @Nested
+  class Jazzer_findings {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"crash-0a1b", "timeout-2c3d", "leak-4e5f", "oom-6a7b"})
+    void are_exempt_from_the_name_check(String name) {
+      assertThat(isFinding(Path.of(name))).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"attached", "detached-header-1", "text", "crashed-text"})
+    void do_not_include_seeds(String name) {
+      assertThat(isFinding(Path.of(name))).isFalse();
+    }
+  }
+
+  @Nested
   class The_seeds {
 
     @Test
     void select_every_form() {
       Set<Form> selected =
-          seeds().stream()
+          namedSeeds().stream()
               .map(MutationSeedsTest::form)
               .collect(Collectors.toCollection(() -> EnumSet.noneOf(Form.class)));
 

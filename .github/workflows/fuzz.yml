@@ -66,3 +66,5 @@ jobs:
           bulla-core/.cifuzz-corpus/**
           bulla-core/target/surefire-reports/**
         if-no-files-found: ignore
+        # .cifuzz-corpus is a dot directory, which upload-artifact skips unless told otherwise
+        include-hidden-files: true
