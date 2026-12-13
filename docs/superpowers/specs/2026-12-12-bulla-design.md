@@ -836,7 +836,7 @@ the rest (local and KMS).
 **Operations:**
 - `rewrap` keeps an existing signature (only the header MAC is recomputed). It checks that
   the signer is configured and allowed and carries the signature section and the trailer
-  over unchanged; `Verify.BODY` reads the body and verifies the frames and the signature.
+  over unchanged; `RewrapOption.VERIFY_BODY` reads the body and verifies the frames and the signature.
   It must verify the signature anyway when the key whose slot opened the envelope is
   `required` and any sealing key is `optional`: a holder of an ML-KEM public key can fake a
   signature, and once the slot is moved onto an `optional` key they could strip it and the
@@ -915,19 +915,19 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
   slot set `seal.keys` (fresh KWK per new slot; slots already present for those keys are
   rewrapped too), drops slots for `decrypt-only` and forbidden keys, and **keeps slots for
   keys not configured here** unchanged (they still wrap the same DEK), unless called with
-  `Slots.DROP_FOREIGN`. Then it recomputes the header MAC. Adding a disaster-recovery key
+  `RewrapOption.DROP_FOREIGN`. Then it recomputes the header MAC. Adding a disaster-recovery key
   to existing data is just adding it to `seal.keys` and rewrapping: no re-encryption.
 - **Re-context** keeps every slot and only recomputes the header MAC (and re-signs if
   signed, §9).
 - **`reencrypt`** changes the DEK, which invalidates every slot, including foreign ones this
   service can't recreate. It refuses when foreign slots are present unless called with
-  `Slots.DROP_FOREIGN`, so a disaster-recovery copy is never lost silently. (Writer-only ML-KEM keys configured here *can* be recreated, since
+  `RewrapOption.DROP_FOREIGN`, so a disaster-recovery copy is never lost silently. (Writer-only ML-KEM keys configured here *can* be recreated, since
   only the public key is needed.)
 - **Header authentication:** `rewrap` recovers the KWK, unwraps the DEK, verifies the
   header MAC under the given context (which authenticates every header byte per inv. 5),
   checks `commit` and checks that any signer is allowed. It doesn't read the body, so a
   detached multi-GB body is never read to change keys; the body, and the signature over it,
-  are checked on every open. `rewrap(…, Verify.BODY)` also reads and authenticates the body
+  are checked on every open. `rewrap(…, RewrapOption.VERIFY_BODY)` also reads and authenticates the body
   and verifies the signature, for migrations that want proof before retiring a key.
   `resign`, the re-context of a signed envelope, `reencrypt` and `attest` always read
   the whole body.

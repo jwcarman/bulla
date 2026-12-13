@@ -102,10 +102,11 @@ bulla:
 
 ## Operations that touch signatures
 
-- [`rewrap`](../operations.md#rewrap) keeps an existing signature. It reads no body, so it
-  checks that the signer is trusted but carries the signature over without verifying it;
-  with `Verify.BODY` it verifies it too. Rewrapping an **unsigned** envelope onto a key that
-  requires signatures is refused.
+- [`rewrap`](../operations.md#rewrap) keeps an existing signature. It usually reads no
+  body, so it checks that the signer is trusted but carries the signature over without
+  verifying it; with `RewrapOption.VERIFY_BODY` it verifies it too, and it always does when
+  the opening key requires signatures and a sealing key does not. Rewrapping an
+  **unsigned** envelope onto a key that requires signatures is refused.
 - A [`recontext`](../operations.md#recontext) re-signs a signed envelope over the new
   context with the current `seal.signer`, and is refused when there is none. It reads the
   body and first verifies the existing signature, so a changed body is refused.

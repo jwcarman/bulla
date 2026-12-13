@@ -35,7 +35,6 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -483,19 +482,18 @@ class OpenOnlyTest {
           named("seal", b -> b.seal(PLAINTEXT, CTX)),
           named("sealDetached", b -> b.sealDetached(PLAINTEXT, CTX)),
           named("rewrap", b -> b.rewrap(envelope, CTX)),
-          named("rewrap with options", b -> b.rewrap(envelope, CTX, Set.of(Verify.BODY))),
+          named("rewrap with options", b -> b.rewrap(envelope, CTX, RewrapOption.VERIFY_BODY)),
           named("rewrapHeader", b -> b.rewrapHeader(header, CTX)),
           named(
               "rewrapHeader with options",
-              b -> b.rewrapHeader(header, CTX, Set.of(Slots.DROP_FOREIGN))),
+              b -> b.rewrapHeader(header, CTX, RewrapOption.DROP_FOREIGN)),
           named(
               "rewrapHeader with a body",
-              b -> b.rewrapHeader(header, body, CTX, Set.of(Verify.BODY))),
+              b -> b.rewrapHeader(header, body, CTX, RewrapOption.VERIFY_BODY)),
           named("recontext", b -> b.recontext(envelope, CTX, OTHER_CTX)),
           named("reencrypt", b -> b.reencrypt(envelope, CTX)),
           named(
-              "reencrypt with options",
-              b -> b.reencrypt(envelope, CTX, Set.of(Slots.DROP_FOREIGN))),
+              "reencrypt with options", b -> b.reencrypt(envelope, CTX, RewrapOption.DROP_FOREIGN)),
           named("resign", b -> b.resign(envelope, CTX)),
           named("attest", b -> b.attest(envelope, CTX, "checked by hand")));
     }

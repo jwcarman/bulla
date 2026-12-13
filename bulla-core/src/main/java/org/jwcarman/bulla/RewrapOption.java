@@ -15,7 +15,21 @@
  */
 package org.jwcarman.bulla;
 
-/**
- * An option for {@code rewrap} and {@code rewrapHeader}: one of {@link Slots} or {@link Verify}.
- */
-public sealed interface RewrapOption permits Slots, Verify {}
+/** A flag for {@code rewrap}, {@code rewrapHeader} and {@code reencrypt}. */
+public enum RewrapOption {
+
+  /**
+   * Drops slots for keys not configured here (foreign slots, such as a disaster-recovery key
+   * another team holds) instead of keeping them. Without it, {@code rewrap} keeps them unchanged
+   * and {@code reencrypt}, which cannot recreate them, refuses.
+   */
+  DROP_FOREIGN,
+
+  /**
+   * Also reads and authenticates every frame of the body, and the signature after them, before
+   * rewrapping, for migrations that want proof the data opens before a key is retired. Without it,
+   * {@code rewrap} reads the body only when it must verify the signature. {@code reencrypt} always
+   * does this; {@code rewrapHeader} without a body refuses it.
+   */
+  VERIFY_BODY
+}

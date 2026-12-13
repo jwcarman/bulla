@@ -144,7 +144,7 @@ slot set:
 - a fresh slot for every key in `seal.keys`, in that order, each with a new key-wrapping
   key (slots already present for those keys are rewrapped too),
 - then the **slots for keys not configured here**, unchanged and in their original order
-  (they still wrap the same data key), unless called with `Slots.DROP_FOREIGN`,
+  (they still wrap the same data key), unless called with `RewrapOption.DROP_FOREIGN`,
 - and nothing else: slots for `decrypt-only` keys, forbidden keys and configured keys no
   longer in `seal.keys` are dropped.
 
@@ -153,11 +153,11 @@ and the signature section stay byte for byte the same; only the header MAC is re
 
 ```java
 byte[] moved   = bulla.rewrap(env, ctx);
-byte[] checked = bulla.rewrap(env, ctx, Set.of(Verify.BODY));      // also open every frame
-byte[] trimmed = bulla.rewrap(env, ctx, Set.of(Slots.DROP_FOREIGN)); // drop foreign slots
+byte[] checked = bulla.rewrap(env, ctx, RewrapOption.VERIFY_BODY);  // also open every frame
+byte[] trimmed = bulla.rewrap(env, ctx, RewrapOption.DROP_FOREIGN); // drop foreign slots
 
 byte[] header2 = bulla.rewrapHeader(header, ctx);                    // detached: body untouched
-byte[] header3 = bulla.rewrapHeader(header, bodyIn, ctx, Set.of(Verify.BODY));
+byte[] header3 = bulla.rewrapHeader(header, bodyIn, ctx, RewrapOption.VERIFY_BODY);
 ```
 
 Rewrap authenticates the whole header first (it unwraps the data key, verifies the header
@@ -165,8 +165,8 @@ MAC under the given context, checks the key commitment and checks any signer aga
 allowlist and signature policy), before any key service is asked for a new key. It usually
 doesn't read the body, so a detached multi-gigabyte body is never read to change keys, and it
 then can't verify the signature, which covers the body; the body and the signature are still
-checked on every open. With `Verify.BODY` every frame and the signature are verified too, for
-migrations that want proof before retiring a key. `rewrapHeader` then streams the body frame
+checked on every open. With `RewrapOption.VERIFY_BODY` every frame and the signature are
+verified too, for migrations that want proof before retiring a key. `rewrapHeader` then streams the body frame
 by frame and never buffers it; it reads the stream you pass to the end but never closes it.
 
 One case always verifies the signature: a signed envelope whose opening key requires
@@ -182,7 +182,7 @@ carried over unchanged. Rewrapping an **unsigned** envelope onto a key that
 requires signatures is refused with `IllegalStateException`: it would be unopenable, and
 signing it automatically would launder it. [Attest it first](#moving-unsigned-data-onto-a-key-that-requires-signatures).
 A rewrap whose result would have more than 8 slots is refused the same way; drop the
-foreign slots with `Slots.DROP_FOREIGN`.
+foreign slots with `RewrapOption.DROP_FOREIGN`.
 
 ## Recontext
 
@@ -215,7 +215,7 @@ keys configured here *can* be recreated, since only the public key is needed.)
 
 ```java
 byte[] fresh   = bulla.reencrypt(env, ctx);
-byte[] dropped = bulla.reencrypt(env, ctx, Set.of(Slots.DROP_FOREIGN));
+byte[] dropped = bulla.reencrypt(env, ctx, RewrapOption.DROP_FOREIGN);
 ```
 
 Reencrypt always fully opens and verifies the envelope first, every frame included, then

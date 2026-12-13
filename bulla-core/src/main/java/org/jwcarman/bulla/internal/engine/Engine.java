@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -41,8 +40,6 @@ import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.Slots;
-import org.jwcarman.bulla.Verify;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -384,22 +381,22 @@ public final class Engine {
 
   /**
    * Rewraps an attached envelope onto the current sealing keys (spec section 10). The header is
-   * authenticated as on open, and with {@link Verify#BODY} every frame too, before any backend is
-   * asked for a new key-wrapping key. The new key section is a fresh slot for each sealing key, in
-   * order, then the foreign slots (keys not configured here) unchanged and in header order, unless
-   * {@link Slots#DROP_FOREIGN}; slots for other configured keys, decrypt-only and forbidden keys
-   * are dropped. The data key, data section, signature section and body are kept byte for byte;
-   * only the header MAC is recomputed, under the same context.
+   * authenticated as on open, and with {@link RewrapOption#VERIFY_BODY} every frame too, before any
+   * backend is asked for a new key-wrapping key. The new key section is a fresh slot for each
+   * sealing key, in order, then the foreign slots (keys not configured here) unchanged and in
+   * header order, unless {@link RewrapOption#DROP_FOREIGN}; slots for other configured keys,
+   * decrypt-only and forbidden keys are dropped. The data key, data section, signature section and
+   * body are kept byte for byte; only the header MAC is recomputed, under the same context.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}
+   * @param options the options
    * @return the rewrapped envelope
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if an unsigned envelope would go onto a key that requires
    *     signatures, or the result would have more than eight slots
    */
-  public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
+  public byte[] rewrap(byte[] envelope, Context ctx, RewrapOption... options) {
     policy.requireSealing();
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
@@ -415,14 +412,20 @@ public final class Engine {
    *
    * @param header the detached header
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN}
+   * @param options the options, without {@link RewrapOption#VERIFY_BODY}
    * @return the rewrapped detached header
+   * @throws IllegalArgumentException if {@link RewrapOption#VERIFY_BODY} is given
    */
-  public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
+  public byte[] rewrapHeader(byte[] header, Context ctx, RewrapOption... options) {
+    Choices choices = Choices.of(options);
+    if (choices.verifyBody()) {
+      throw new IllegalArgumentException(
+          "VERIFY_BODY needs the body; pass it to rewrapHeader with the body");
+    }
     return rewrapDetached(
         header,
         ctx,
-        Choices.of(options),
+        choices,
         (_, _) -> {
           throw new IllegalStateException(
               "the envelope's key requires signatures and a sealing key does not, so its signature"
@@ -431,19 +434,19 @@ public final class Engine {
   }
 
   /**
-   * As {@link #rewrap}, for a detached header. With {@link Verify#BODY} the body is checked to
-   * belong to the header and every frame is authenticated as it streams past, before anything is
-   * rewrapped; otherwise it is never read. It is never closed.
+   * As {@link #rewrap}, for a detached header. With {@link RewrapOption#VERIFY_BODY} the body is
+   * checked to belong to the header and every frame is authenticated as it streams past, before
+   * anything is rewrapped; otherwise it is never read. It is never closed.
    *
    * @param header the detached header
    * @param body the detached body
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}
+   * @param options the options
    * @return the rewrapped detached header
    * @throws UncheckedIOException if reading the body fails
    */
   public byte[] rewrapHeader(
-      byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
+      byte[] header, InputStream body, Context ctx, RewrapOption... options) {
     return rewrapDetached(
         header,
         ctx,
@@ -661,16 +664,16 @@ public final class Engine {
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN}
+   * @param options the options; the body is always verified
    * @return the re-encrypted envelope
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if foreign slots would be lost without {@link
-   *     Slots#DROP_FOREIGN}, an unsigned envelope would go onto a key that requires signatures, or
-   *     a signed envelope has no seal signer to re-sign it
+   *     RewrapOption#DROP_FOREIGN}, an unsigned envelope would go onto a key that requires
+   *     signatures, or a signed envelope has no seal signer to re-sign it
    */
-  public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
+  public byte[] reencrypt(byte[] envelope, Context ctx, RewrapOption... options) {
     policy.requireSealing();
-    boolean dropForeign = options.stream().anyMatch(Slots.DROP_FOREIGN::equals);
+    boolean dropForeign = Choices.of(options).dropForeign();
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
@@ -681,7 +684,7 @@ public final class Engine {
       if (!dropForeign && !foreignSlots(header).isEmpty()) {
         throw new IllegalStateException(
             "the envelope has slots for keys not configured here, which a new data key would lose;"
-                + " pass Slots.DROP_FOREIGN to drop them");
+                + " pass RewrapOption.DROP_FOREIGN to drop them");
       }
       requireSignedOnto(header.signature(), "reencrypted");
       signing = resigning(header.signature(), "reencrypted");
@@ -746,7 +749,7 @@ public final class Engine {
               + slotCount
               + " slots, more than "
               + MAX_SLOTS
-              + "; drop the slots for keys not configured here with Slots.DROP_FOREIGN");
+              + "; drop the slots for keys not configured here with RewrapOption.DROP_FOREIGN");
     }
   }
 
@@ -866,16 +869,13 @@ public final class Engine {
     }
   }
 
-  /**
-   * The rewrap options, read once: a snapshot of a set the caller might change, and safe for any
-   * set, including a sorted one whose {@code contains} would fail on an option of the other type.
-   */
+  /** The rewrap options, read once. */
   private record Choices(boolean dropForeign, boolean verifyBody) {
 
-    static Choices of(Set<? extends RewrapOption> options) {
+    static Choices of(RewrapOption... options) {
+      List<RewrapOption> chosen = List.of(options);
       return new Choices(
-          options.stream().anyMatch(Slots.DROP_FOREIGN::equals),
-          options.stream().anyMatch(Verify.BODY::equals));
+          chosen.contains(RewrapOption.DROP_FOREIGN), chosen.contains(RewrapOption.VERIFY_BODY));
     }
   }
 

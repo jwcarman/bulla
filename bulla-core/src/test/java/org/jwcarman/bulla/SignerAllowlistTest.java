@@ -30,7 +30,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
-import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -115,7 +114,8 @@ class SignerAllowlistTest {
               "openVerified",
               b -> b.openVerified(new ByteArrayInputStream(ATTACHED), CTX, Long.MAX_VALUE)),
           new Route("rewrap", b -> b.rewrap(ATTACHED, CTX)),
-          new Route("rewrap with body check", b -> b.rewrap(ATTACHED, CTX, Set.of(Verify.BODY))),
+          new Route(
+              "rewrap with body check", b -> b.rewrap(ATTACHED, CTX, RewrapOption.VERIFY_BODY)),
           new Route("rewrapHeader", b -> b.rewrapHeader(DETACHED.header(), CTX)),
           new Route("recontext", b -> b.recontext(ATTACHED, CTX, OTHER_CTX)),
           new Route("reencrypt", b -> b.reencrypt(ATTACHED, CTX)),

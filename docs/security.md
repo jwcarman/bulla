@@ -69,7 +69,7 @@ requires signatures and a sealing key does not, the rewrap first verifies the si
 the body, and a header-only rewrap of a detached envelope refuses: otherwise anyone who can
 make a slot for the first key (any holder of an ML-KEM public key) could fake a signature,
 have it moved onto the second key, strip it, and open the result as unsigned. In every other
-case the body is read only when asked (`Verify.BODY`), and a forged body that is carried
+case the body is read only when asked (`RewrapOption.VERIFY_BODY`), and a forged body that is carried
 over gains nothing: it still fails under a key that requires signatures, and a key that does
 not already accepted unsigned envelopes. `attest`, which is operator-run, verifies an
 existing signature over the body before it replaces it when its signer is configured and not

@@ -19,7 +19,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
@@ -296,46 +295,30 @@ public final class Bulla {
   }
 
   /**
-   * Moves an envelope onto the current sealing keys without touching the data; see {@link
-   * #rewrap(byte[], Context, Set)}. Foreign slots are kept.
-   *
-   * @param envelope the envelope
-   * @param ctx the context it was sealed with
-   * @return the rewrapped envelope, with the same data section, body and signature
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
-   *     context; it carries no detail
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned and a
-   *     sealing key requires signatures, or the result would have more than 8 slots
-   */
-  public byte[] rewrap(byte[] envelope, Context ctx) {
-    return rewrap(envelope, ctx, Set.of());
-  }
-
-  /**
    * Moves an envelope onto the current sealing keys without touching the data. The header is
    * authenticated first exactly as on open (slot unwrap, header MAC under {@code ctx}, key
    * commitment, the signer allowlist and signature policy), then the slots are rebuilt: a fresh
    * slot for every sealing key, in order, each with a new key-wrapping key; then, unless {@link
-   * Slots#DROP_FOREIGN} is given, the slots for keys not configured here, unchanged and in their
-   * original order. Slots for other configured keys, decrypt-only keys and forbidden keys are
+   * RewrapOption#DROP_FOREIGN} is given, the slots for keys not configured here, unchanged and in
+   * their original order. Slots for other configured keys, decrypt-only keys and forbidden keys are
    * dropped. The data key, the data section, the body and the signature section are kept byte for
    * byte, so a signature, which covers the body but not the slots, stays valid; only the header MAC
    * is recomputed.
    *
-   * <p>With {@link Verify#BODY}, every frame, and the signature over them, is verified before
-   * anything is rewrapped. The signature is also verified, whatever the options, when the key whose
-   * slot opened the envelope requires signatures and a sealing key does not: a holder of an ML-KEM
-   * public key could otherwise fake one, have it moved onto that key, then strip it and open the
-   * forgery as unsigned. In every other case the body is not read and a signature is carried over
-   * unverified; it is never recreated, so a body it does not cover still fails under a key that
-   * requires signatures, and gains nothing under one that already accepts unsigned envelopes.
+   * <p>With {@link RewrapOption#VERIFY_BODY}, every frame, and the signature over them, is verified
+   * before anything is rewrapped. The signature is also verified, whatever the options, when the
+   * key whose slot opened the envelope requires signatures and a sealing key does not: a holder of
+   * an ML-KEM public key could otherwise fake one, have it moved onto that key, then strip it and
+   * open the forgery as unsigned. In every other case the body is not read and a signature is
+   * carried over unverified; it is never recreated, so a body it does not cover still fails under a
+   * key that requires signatures, and gains nothing under one that already accepts unsigned
+   * envelopes.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}, as wanted
-   * @return the rewrapped envelope
+   * @param options {@link RewrapOption#DROP_FOREIGN} and {@link RewrapOption#VERIFY_BODY}, as
+   *     wanted
+   * @return the rewrapped envelope, with the same data section, body and signature
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope or body, or a
    *     wrong context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
@@ -344,7 +327,7 @@ public final class Bulla {
    *     sealing key requires signatures (attest it first), or the result would have more than 8
    *     slots
    */
-  public byte[] rewrap(byte[] envelope, Context ctx, Set<? extends RewrapOption> options) {
+  public byte[] rewrap(byte[] envelope, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);
@@ -352,38 +335,22 @@ public final class Bulla {
   }
 
   /**
-   * As {@link #rewrap(byte[], Context)}, for a detached header: only the header changes, and the
-   * body, which this never reads, stays valid with the new header. See {@link #rewrapHeader(byte[],
-   * Context, Set)} for when that is refused.
+   * As {@link #rewrap}, for a detached header, without reading the body: only the header changes,
+   * and the body stays valid with the new header. So it refuses an envelope whose signature a
+   * rewrap must verify (see there), and {@link RewrapOption#VERIFY_BODY}: pass the body instead.
    *
    * @param header the detached header
    * @param ctx the context it was sealed with
+   * @param options {@link RewrapOption#DROP_FOREIGN}, if wanted
    * @return the rewrapped detached header
-   * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}
+   * @throws EnvelopeOpenException as for {@link #rewrap}
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
-   *     open-only instance
+   * @throws IllegalArgumentException if {@link RewrapOption#VERIFY_BODY} is given
+   * @throws IllegalStateException as for {@link #rewrap}, including on an open-only instance; if
+   *     the signature must be verified over the body
    */
-  public byte[] rewrapHeader(byte[] header, Context ctx) {
-    return rewrapHeader(header, ctx, Set.of());
-  }
-
-  /**
-   * As {@link #rewrap(byte[], Context, Set)}, for a detached header, without reading the body. So
-   * it refuses an envelope whose signature a rewrap must verify (see there): pass the body instead.
-   *
-   * @param header the detached header
-   * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN}, if wanted
-   * @return the rewrapped detached header
-   * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
-   *     open-only instance; if the signature must be verified over the body
-   */
-  public byte[] rewrapHeader(byte[] header, Context ctx, Set<Slots> options) {
+  public byte[] rewrapHeader(byte[] header, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);
@@ -391,26 +358,26 @@ public final class Bulla {
   }
 
   /**
-   * As {@link #rewrap(byte[], Context, Set)}, for a detached header whose body is available as a
-   * stream. The body is read only when {@link Verify#BODY} is given or the signature must be
-   * verified (see there): then it is read to the end and every frame is authenticated, frame by
-   * frame and never buffered whole, before anything is rewrapped. It must belong to the header.
+   * As {@link #rewrap}, for a detached header whose body is available as a stream. The body is read
+   * only when {@link RewrapOption#VERIFY_BODY} is given or the signature must be verified (see
+   * there): then it is read to the end and every frame is authenticated, frame by frame and never
+   * buffered whole, before anything is rewrapped. It must belong to the header.
    *
    * @param header the detached header
    * @param body the detached body; never closed: the caller owns it
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN} and {@link Verify#BODY}, as wanted
+   * @param options {@link RewrapOption#DROP_FOREIGN} and {@link RewrapOption#VERIFY_BODY}, as
+   *     wanted
    * @return the rewrapped detached header
-   * @throws EnvelopeOpenException as for {@link #rewrap(byte[], Context, Set)}, and for a body that
-   *     does not belong to the header
+   * @throws EnvelopeOpenException as for {@link #rewrap}, and for a body that does not belong to
+   *     the header
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #rewrap(byte[], Context, Set)}, including on an
-   *     open-only instance
+   * @throws IllegalStateException as for {@link #rewrap}, including on an open-only instance
    * @throws UncheckedIOException if reading the body fails
    */
   public byte[] rewrapHeader(
-      byte[] header, InputStream body, Context ctx, Set<? extends RewrapOption> options) {
+      byte[] header, InputStream body, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
@@ -447,24 +414,6 @@ public final class Bulla {
   }
 
   /**
-   * Re-encrypts an envelope under the current policy; see {@link #reencrypt(byte[], Context, Set)}.
-   * Refuses an envelope with slots for keys not configured here.
-   *
-   * @param envelope the envelope
-   * @param ctx the context it was sealed with
-   * @return the re-encrypted envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
-   *     context; it carries no detail
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   * @throws IllegalStateException as for {@link #reencrypt(byte[], Context, Set)}, including on an
-   *     open-only instance
-   */
-  public byte[] reencrypt(byte[] envelope, Context ctx) {
-    return reencrypt(envelope, ctx, Set.of());
-  }
-
-  /**
    * Re-encrypts an envelope under the current policy, for a stale data cipher: the envelope is
    * fully opened and verified first (every frame), then sealed again with a new data key, a new
    * nonce prefix, the current cipher and frame size, and a fresh slot for every sealing key. A
@@ -474,21 +423,22 @@ public final class Bulla {
    *
    * <p>A new data key invalidates every old slot, including slots for keys not configured here,
    * which this service cannot recreate; so an envelope with such slots is refused unless {@link
-   * Slots#DROP_FOREIGN} is given.
+   * RewrapOption#DROP_FOREIGN} is given. {@link RewrapOption#VERIFY_BODY} changes nothing: the body
+   * is always verified.
    *
    * @param envelope the envelope
    * @param ctx the context it was sealed with
-   * @param options {@link Slots#DROP_FOREIGN}, if wanted
+   * @param options {@link RewrapOption#DROP_FOREIGN}, if wanted
    * @return the re-encrypted envelope
    * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException if this instance is open-only; if the envelope has foreign slots
-   *     and {@link Slots#DROP_FOREIGN} is not given, if it is unsigned and a sealing key requires
-   *     signatures (attest it first), or if it is signed and no seal signer is configured
+   *     and {@link RewrapOption#DROP_FOREIGN} is not given, if it is unsigned and a sealing key
+   *     requires signatures (attest it first), or if it is signed and no seal signer is configured
    */
-  public byte[] reencrypt(byte[] envelope, Context ctx, Set<Slots> options) {
+  public byte[] reencrypt(byte[] envelope, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);

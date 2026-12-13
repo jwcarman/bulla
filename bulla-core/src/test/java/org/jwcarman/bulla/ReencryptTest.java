@@ -28,7 +28,6 @@ import static org.jwcarman.bulla.EngineFixtures.withState;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -176,7 +175,7 @@ class ReencryptTest {
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "the envelope has slots for keys not configured here, which a new data key would"
-                  + " lose; pass Slots.DROP_FOREIGN to drop them")
+                  + " lose; pass RewrapOption.DROP_FOREIGN to drop them")
           .hasNoCause();
     }
 
@@ -189,15 +188,8 @@ class ReencryptTest {
     }
 
     @Test
-    void a_sorted_option_set_works() {
-      byte[] fresh = bulla.reencrypt(envelope, CTX, new TreeSet<>(Set.of(Slots.DROP_FOREIGN)));
-
-      assertThat(header(fresh).slots()).extracting(Slot::kid).containsExactly("a-kid");
-    }
-
-    @Test
     void drop_foreign_lets_it_through() {
-      byte[] fresh = bulla.reencrypt(envelope, CTX, Set.of(Slots.DROP_FOREIGN));
+      byte[] fresh = bulla.reencrypt(envelope, CTX, RewrapOption.DROP_FOREIGN);
 
       assertThat(header(fresh).slots()).extracting(Slot::kid).containsExactly("a-kid");
       assertThat(bulla.open(fresh, CTX).bytes()).isEqualTo(PLAINTEXT);

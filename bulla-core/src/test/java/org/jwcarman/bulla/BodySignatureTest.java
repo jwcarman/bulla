@@ -40,7 +40,6 @@ import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -433,7 +432,7 @@ class BodySignatureTest {
 
     @Test
     void the_signature_still_verifies_afterwards() {
-      byte[] rewrapped = rewrapper.rewrap(envelope, CTX, Set.of(Verify.BODY));
+      byte[] rewrapped = rewrapper.rewrap(envelope, CTX, RewrapOption.VERIFY_BODY);
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
       assertThat(otherReader.open(rewrapped, CTX).writer())
@@ -442,7 +441,7 @@ class BodySignatureTest {
 
     @Test
     void verifying_the_body_catches_a_forged_body() {
-      Set<Verify> verify = Set.of(Verify.BODY);
+      var verify = RewrapOption.VERIFY_BODY;
 
       assertGeneric(() -> rewrapper.rewrap(forged, CTX, verify));
     }
@@ -459,7 +458,7 @@ class BodySignatureTest {
       Detached detached = writer.sealDetached(plaintext(THREE_FRAMES), CTX);
       byte[] body = detached.body().clone();
       body[6] ^= 1;
-      Set<Verify> verify = Set.of(Verify.BODY);
+      var verify = RewrapOption.VERIFY_BODY;
       byte[] header = detached.header();
 
       var honest = new ByteArrayInputStream(detached.body());

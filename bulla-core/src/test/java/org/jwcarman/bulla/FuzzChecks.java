@@ -23,7 +23,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -171,7 +170,8 @@ final class FuzzChecks {
     allowGenericFailure(() -> bulla.open(input, ctx));
     allowGenericFailure(() -> readAll(bulla.opening(stream(input), ctx)));
     allowGenericFailure(() -> bulla.rewrap(input, ctx));
-    allowGenericFailure(() -> bulla.rewrap(input, ctx, Set.of(Verify.BODY, Slots.DROP_FOREIGN)));
+    allowGenericFailure(
+        () -> bulla.rewrap(input, ctx, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN));
     allowGenericFailure(() -> bulla.recontext(input, ctx, OTHER_CTX));
     allowGenericFailure(() -> bulla.reencrypt(input, ctx));
     allowGenericFailure(() -> bulla.resign(input, ctx));
@@ -182,11 +182,11 @@ final class FuzzChecks {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
     allowGenericFailure(() -> bulla.rewrapHeader(input, ctx));
-    allowGenericFailure(() -> bulla.rewrapHeader(input, ctx, Set.of(Slots.DROP_FOREIGN)));
+    allowGenericFailure(() -> bulla.rewrapHeader(input, ctx, RewrapOption.DROP_FOREIGN));
     allowGenericFailure(
-        () -> bulla.rewrapHeader(input, stream(DETACHED.body), ctx, Set.of(Verify.BODY)));
+        () -> bulla.rewrapHeader(input, stream(DETACHED.body), ctx, RewrapOption.VERIFY_BODY));
     allowGenericFailure(
-        () -> bulla.rewrapHeader(DETACHED.header, stream(input), ctx, Set.of(Verify.BODY)));
+        () -> bulla.rewrapHeader(DETACHED.header, stream(input), ctx, RewrapOption.VERIFY_BODY));
   }
 
   private static InputStream stream(byte[] bytes) {
