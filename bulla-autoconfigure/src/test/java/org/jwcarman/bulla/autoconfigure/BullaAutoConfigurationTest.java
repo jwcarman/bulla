@@ -74,6 +74,9 @@ class BullaAutoConfigurationTest {
                   AwsKmsAutoConfiguration.class,
                   OpenBaoAutoConfiguration.class));
 
+  /** An environment variable no test sets. */
+  private static final String UNSET = "BULLA_TEST_UNSET_VARIABLE";
+
   /** A single LOCAL key named {@code main}: the drop-in shape. */
   private static String[] localKey(String... more) {
     var values =
@@ -266,6 +269,59 @@ class BullaAutoConfigurationTest {
             assertThat(rootCause(context))
                 .isInstanceOf(BullaConfigurationException.class)
                 .hasMessageContaining(message);
+          });
+    }
+
+    static Stream<Arguments> unresolvedPlaceholders() {
+      var dsaPublic = TestKeys.rawPublic(TestKeys.ML_DSA_65);
+      return Stream.of(
+          Arguments.of(
+              new String[] {
+                "bulla.keys.main.alg=" + LOCAL,
+                "bulla.keys.main.kid=main-2026",
+                "bulla.keys.main.secret=${" + UNSET + "}"
+              },
+              "key 'main': secret"),
+          Arguments.of(
+              new String[] {
+                "bulla.keys.main.alg=" + LOCAL,
+                "bulla.keys.main.kid=${" + UNSET + "}",
+                "bulla.keys.main.secret=" + SECRET
+              },
+              "key 'main': kid"),
+          Arguments.of(
+              localKey("bulla.keys.main.extra.region=${" + UNSET + "}"), "key 'main': region"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=" + dsaPublic,
+                  "bulla.signers.api.private-key=${" + UNSET + "}"),
+              "signer 'api': private-key"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=${" + UNSET + "}"),
+              "signer 'api': public-key"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unresolvedPlaceholders")
+    void an_unresolved_placeholder_is_reported_naming_the_setting_not_the_value(
+        String[] properties, String setting) {
+      runner
+          .withPropertyValues(properties)
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootCause(context))
+                .isInstanceOf(BullaConfigurationException.class)
+                .hasMessageStartingWith(
+                    setting + " still contains an unresolved ${...} placeholder")
+                .hasMessageContaining("environment variable")
+                .hasMessageNotContaining(UNSET);
           });
     }
 

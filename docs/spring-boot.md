@@ -190,6 +190,10 @@ Action:
 Fix the bulla.* setting named above. Bulla never prints configured values, so check the value you gave that setting.
 ```
 
+A setting whose `${...}` placeholder Spring couldn't resolve (an unset environment variable,
+say) is reported as such, for example `key 'main': secret still contains an unresolved
+${...} placeholder`, rather than as an invalid key.
+
 Without any `bulla.keys`, startup fails too: an application that has the starter is
 expected to configure a key, or to define its own `Bulla` bean.
 

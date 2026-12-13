@@ -90,6 +90,22 @@ public record BullaProperties(
     if (value == null) {
       throw new BullaConfigurationException(label + setting + " is required");
     }
+    return resolved(label, setting, value);
+  }
+
+  /**
+   * Spring leaves a placeholder whose environment variable or property is unset in the value as
+   * written, which would otherwise surface as a confusing "not valid base64" or, for an id, be
+   * silently accepted. The message names the setting, never the value or the placeholder.
+   */
+  private static String resolved(String label, String setting, String value) {
+    if (value.contains("${")) {
+      throw new BullaConfigurationException(
+          label
+              + setting
+              + " still contains an unresolved ${...} placeholder: check that the environment"
+              + " variable or property it names is set");
+    }
     return value;
   }
 
@@ -230,6 +246,7 @@ public record BullaProperties(
                   label + "setting " + setting + " is set both directly and under extra");
             }
           });
+      settings.forEach((setting, value) -> resolved(label, setting, value));
       return settings;
     }
 
@@ -365,7 +382,7 @@ public record BullaProperties(
 
     private static byte[] decode(String label, String setting, String value) {
       try {
-        return Base64.getDecoder().decode(value);
+        return Base64.getDecoder().decode(resolved(label, setting, value));
       } catch (IllegalArgumentException _) {
         throw new BullaConfigurationException(label + setting + " is not valid base64");
       }

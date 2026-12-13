@@ -16,12 +16,19 @@
 package org.jwcarman.bulla;
 
 /**
- * Root of every exception Bulla throws on purpose.
+ * Root of the exceptions Bulla throws about keys, configuration and envelopes.
  *
- * <p>Only four kinds are distinguishable to callers, so a failure never reveals more than the
- * caller is entitled to know: {@link EnvelopeOpenException}, {@link
+ * <p>Only four kinds of {@code BullaException} are distinguishable to callers, so a failure never
+ * reveals more than the caller is entitled to know: {@link EnvelopeOpenException}, {@link
  * KeyServiceUnavailableException}, {@link KeyUnusableException} and {@link
  * BullaConfigurationException}.
+ *
+ * <p>Bulla also throws standard exceptions that are about the caller's own request, never about
+ * what an envelope contains: {@link IllegalStateException} for an operation this instance refuses
+ * by configuration (for example re-signing with no seal signer, or an {@code attest} with no audit
+ * logger) and for an envelope larger than a caller's {@code maxBytes}; {@code UncheckedIOException}
+ * when the stream given to {@code opening()} or another streaming method fails to read or write;
+ * and {@link NullPointerException} or {@link IllegalArgumentException} for invalid arguments.
  */
 public abstract sealed class BullaException extends RuntimeException
     permits EnvelopeOpenException,

@@ -195,6 +195,14 @@ nobody can trigger them by editing an envelope, so reporting them distinctly lea
 A credential that is permanently wrong therefore looks retryable; watch for repeated
 `KeyServiceUnavailableException` causes.
 
+**Troubleshooting an open that fails with `EnvelopeOpenException`.** On open, an IAM
+`AccessDenied` (a missing `kms:Decrypt` grant, a key policy that does not name the role, or an
+encryption-context condition that does not match) is reported as the generic failure, the
+same as a tampered envelope, because KMS answers a forged ciphertext and a refused request
+alike. If every open through a KMS key fails while seals succeed, check the role's
+`kms:Decrypt` permission and the key policy in CloudTrail (`Decrypt` events with
+`errorCode` `AccessDenied`) before suspecting the data.
+
 ## HTTP client and TLS
 
 The default wrapper builds one `KmsClient` per Region, on first use, with the SDK's default

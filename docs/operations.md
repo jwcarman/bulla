@@ -26,6 +26,11 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
 | [`attest`](#attest) | Sign unsigned data | No | Yes |
 | [`migrate`](#migrate) | `attest` + `rewrap` | No | Yes |
 
+!!! note "Detached envelopes"
+    In 0.1.0 only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
+    `resign`, `attest` and `migrate` take attached envelopes only; detached variants are
+    planned.
+
 ## Seal and open
 
 `seal` and `open` work on in-memory bytes. `open` verifies everything (header, context, key
