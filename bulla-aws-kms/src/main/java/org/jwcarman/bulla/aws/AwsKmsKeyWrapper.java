@@ -69,9 +69,8 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
  * Decrypt} with the same {@code KeyId}, the blob and the same encryption context; the plaintext
  * must be exactly 32 bytes and the response's {@code KeyId} must be the {@code call-as} ARN, else
  * the generic open failure. The same {@code KeyId} check applies on seal, where a mismatch is
- * {@link KeyUnusableException}. {@link RecoveredKwk#kid()} reports the {@code KeyId} KMS returned.
- * The key version is the response's {@code KeyMaterialId}, when present. Errors map per {@link
- * AwsErrors}.
+ * {@link KeyUnusableException}. The key version is the response's {@code KeyMaterialId}, when
+ * present. Errors map per {@link AwsErrors}.
  *
  * <p><b>Verified against the AWS documentation (via Context7, 2026-12-13).</b>
  *

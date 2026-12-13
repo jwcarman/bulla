@@ -59,11 +59,10 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * KeyUnusableException}. Opening calls {@code POST {address}/v1/{mount}/decrypt/{key}} with {@code
  * {"ciphertext": ..., "associated_data": base64(bindHash)}}; the plaintext must decode to exactly
  * 32 bytes, else the generic {@link EnvelopeOpenException}. The key version reported on seal and
- * open is {@code N}, from the ciphertext prefix. {@link RecoveredKwk#kid()} is the configured
- * {@code kid} (core ignores it). Errors map per {@link OpenBaoErrors}; a 403 also drops a cached
- * login token at least 30 seconds old so the next call logs in again. Tokens, secret ids, JWTs and
- * key bytes never appear in exception messages, {@code toString} or logs (this module logs
- * nothing).
+ * open is {@code N}, from the ciphertext prefix. Errors map per {@link OpenBaoErrors}; a 403 also
+ * drops a cached login token at least 30 seconds old so the next call logs in again. Tokens, secret
+ * ids, JWTs and key bytes never appear in exception messages, {@code toString} or logs (this module
+ * logs nothing).
  *
  * <p><b>Verified (2026-12-13)</b> against the OpenBao docs (openbao.org/docs/api/secret/transit,
  * /docs/api/auth/approle, /docs/api/auth/kubernetes, /docs/api, /docs/concepts/namespaces, via
