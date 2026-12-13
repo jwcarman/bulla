@@ -154,6 +154,7 @@ class ConnectionsTest {
       var report =
           http.post()
               .uri("/maintenance/refresh")
+              .header(ConnectionController.MARKER, "1")
               .exchange()
               .expectStatus()
               .isOk()

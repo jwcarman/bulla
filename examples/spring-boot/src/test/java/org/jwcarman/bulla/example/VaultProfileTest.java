@@ -223,7 +223,12 @@ class VaultProfileTest {
       var http = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
 
       assertThat(app.getBeanNamesForType(DemoController.class)).isEmpty();
-      http.post().uri("/demo/connections/{id}/tamper", 1).exchange().expectStatus().isNotFound();
+      http.post()
+          .uri("/demo/connections/{id}/tamper", 1)
+          .header(ConnectionController.MARKER, "1")
+          .exchange()
+          .expectStatus()
+          .isNotFound();
     }
 
     @Test

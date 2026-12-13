@@ -105,6 +105,7 @@ class OpenBaoProfileTest {
     var report =
         http.post()
             .uri("/maintenance/refresh")
+            .header(ConnectionController.MARKER, "1")
             .exchange()
             .expectStatus()
             .isOk()
@@ -126,7 +127,12 @@ class OpenBaoProfileTest {
   @Test
   void has_no_demo_endpoints() {
     assertThat(context.getBeanNamesForType(DemoController.class)).isEmpty();
-    http.post().uri("/demo/connections/{id}/tamper", 1).exchange().expectStatus().isNotFound();
+    http.post()
+        .uri("/demo/connections/{id}/tamper", 1)
+        .header(ConnectionController.MARKER, "1")
+        .exchange()
+        .expectStatus()
+        .isNotFound();
     http.get()
         .uri("/demo/connections/{id}/open-as/{otherId}", 1, 2)
         .exchange()

@@ -51,6 +51,12 @@ function path(template, values) {
 /** Calls an endpoint; resolves to {ok, status, data}, where data is the parsed JSON or null. */
 async function call(method, template, values = {}, body = undefined, query = '') {
   const options = { method, headers: { Accept: 'application/json' } };
+  if (method !== 'GET') {
+    // The marker header the server requires on every POST that changes data without a JSON body:
+    // a cross-site form can't send it, and a cross-site script can't without a CORS preflight,
+    // which this application never answers.
+    Object.assign(options.headers, { 'X-Bulla-Example': '1' });
+  }
   if (body !== undefined) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
@@ -349,7 +355,7 @@ async function start() {
   state.demo = features.ok && features.data.demo;
   $('mode').textContent = state.demo
     ? 'Demo profile: the keys live in memory only. Tamper and Open as another record are on.'
-    : 'Read-only: the demo-only buttons are off in this profile.';
+    : 'Demo-only actions are off in this profile: no tampering, no opening as another record.';
   $('store').addEventListener('submit', store);
   $('refresh').addEventListener('click', refresh);
   $('open').addEventListener('click', open);

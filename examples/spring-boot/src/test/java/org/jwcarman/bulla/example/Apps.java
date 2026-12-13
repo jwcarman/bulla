@@ -41,6 +41,19 @@ final class Apps {
         .getApplicationContext();
   }
 
+  /**
+   * Starts the application on any free port with its own configured database, for the tests of a
+   * profile's datasource itself.
+   */
+  static ConfigurableApplicationContext startWithItsOwnDatabase(String... more) {
+    List<String> args = new ArrayList<>();
+    args.add("--server.port=0");
+    args.addAll(List.of(more));
+    return SpringApplication.from(ExampleApplication::main)
+        .run(args.toArray(String[]::new))
+        .getApplicationContext();
+  }
+
   /** Every stored token, in id order, in text form. */
   static List<String> storedTokens(ConfigurableApplicationContext app) {
     return app.getBean(JdbcClient.class)

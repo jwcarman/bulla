@@ -33,6 +33,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
@@ -81,12 +83,20 @@ class DemoProfileTest {
   @Qualifier("requestMappingHandlerMapping")
   private RequestMappingHandlerMapping mappings;
 
+  /** Sends the page's marker header, as the explorer does. */
   private RestTestClient http;
+
+  /** Sends no marker header, as a cross-site form would. */
+  private RestTestClient bare;
 
   @BeforeEach
   void setUp() {
     jdbc.sql("delete from connection").update();
-    http = RestTestClient.bindToApplicationContext(context).build();
+    http =
+        RestTestClient.bindToApplicationContext(context)
+            .defaultHeader(ConnectionController.MARKER, "1")
+            .build();
+    bare = RestTestClient.bindToApplicationContext(context).build();
   }
 
   private long store(String token) {
@@ -218,6 +228,14 @@ class DemoProfileTest {
     }
 
     @Test
+    void a_tampered_envelope_opened_as_its_own_record_is_refused_without_the_context_explanation() {
+      long id = store(TOKEN);
+      tamper(id);
+
+      assertThat(refused(OPEN_AS_PATH, id, id)).isEqualTo(new Refusal(NOT_OPENED, null));
+    }
+
+    @Test
     void it_opens_as_its_own_record() {
       long id = store(TOKEN);
 
@@ -293,6 +311,21 @@ class DemoProfileTest {
       http.post().uri(TAMPER_PATH, 404).exchange().expectStatus().isNotFound();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "0", "yes"})
+    void is_refused_without_the_marker_header_a_cross_site_form_cannot_send(String marker) {
+      long id = store(TOKEN);
+      byte[] before = stored(id);
+      var request = bare.post().uri(TAMPER_PATH, id);
+      if (!marker.isEmpty()) {
+        request = request.header(ConnectionController.MARKER, marker);
+      }
+
+      request.exchange().expectStatus().isBadRequest();
+
+      assertThat(stored(id)).isEqualTo(before);
+    }
+
     @Test
     void a_broken_header_cannot_be_shown() {
       long id = store(TOKEN);
@@ -315,6 +348,22 @@ class DemoProfileTest {
           .containsExactly(
               new Listed(current, PROVIDER, "current"),
               new Listed(unreadable, PROVIDER, "unreadable"));
+    }
+  }
+
+  @Nested
+  class Refresh {
+
+    @Test
+    void runs_with_the_marker_header() {
+      store(TOKEN);
+
+      http.post().uri("/maintenance/refresh").exchange().expectStatus().isOk();
+    }
+
+    @Test
+    void is_refused_without_the_marker_header() {
+      bare.post().uri("/maintenance/refresh").exchange().expectStatus().isBadRequest();
     }
   }
 
@@ -378,6 +427,29 @@ class DemoProfileTest {
           .doesNotContain("innerHTML");
       assertThat(text("/explorer.js")).contains("textContent");
       assertThat(text("/explorer.css")).isNotEmpty();
+    }
+
+    @Test
+    void keeps_hidden_elements_hidden_whatever_their_display() throws IOException {
+      assertThat(resource("explorer.css"))
+          .containsPattern("\\[hidden\\]\\s*\\{\\s*display:\\s*none\\s*!important;?\\s*}");
+    }
+
+    @Test
+    void has_a_content_security_policy_that_its_own_markup_keeps() throws IOException {
+      var page = resource("index.html");
+
+      assertThat(page)
+          .contains("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\">")
+          .doesNotContain("style=", "<style", "<script>", "onclick=", "javascript:");
+    }
+
+    @Test
+    void sends_the_marker_header_and_says_what_is_off_outside_the_demo() throws IOException {
+      assertThat(resource("explorer.js"))
+          .contains("'" + ConnectionController.MARKER + "': '1'")
+          .contains("Demo-only actions are off in this profile")
+          .doesNotContain("Read-only");
     }
 
     @Test

@@ -20,6 +20,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Only this application's own script, styles and endpoints: no inline script or style. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
   <title>Bulla explorer</title>
   <link rel="stylesheet" href="explorer.css">
   <script src="explorer.js" defer></script>

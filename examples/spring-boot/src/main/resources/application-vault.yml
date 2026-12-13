@@ -24,8 +24,10 @@ spring:
     vault:
       enabled: true
       uri: http://127.0.0.1:8200
-      # Without it, an OpenBao that is down, or has no secret/bulla-example yet, is skipped
-      # silently and startup fails later with a misleading Bulla error about a missing key.
+      # Fails startup with Spring Cloud Vault's own error when OpenBao is unreachable or refuses
+      # the token, instead of skipping the import silently. It does not catch a running OpenBao
+      # that was never initialised: a missing secret/bulla-example is still skipped, and startup
+      # then fails on the first key setting Bulla misses (README.md, "If it doesn't work").
       fail-fast: true
       # Spring Cloud Vault's own credential, from the environment. Production uses AppRole or
       # Kubernetes auth instead of a token: see docs/secrets.md.

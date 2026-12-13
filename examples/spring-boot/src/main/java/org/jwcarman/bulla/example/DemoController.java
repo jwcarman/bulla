@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -60,16 +61,40 @@ class DemoController {
     this.connections = connections;
   }
 
-  /** Opens record {@code id}'s envelope under record {@code otherId}'s context. */
+  /** Refused under another record's context: the refusal can name context binding as the reason. */
+  private static final class OtherContext extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    OtherContext(EnvelopeOpenException refusal) {
+      super(refusal.getMessage(), null, false, false);
+    }
+  }
+
+  /**
+   * Opens record {@code id}'s envelope under record {@code otherId}'s context. When the two differ,
+   * a refusal explains context binding; under its own context an envelope that doesn't open (one
+   * tampered with, say) is refused with Bulla's message alone.
+   */
   @GetMapping("/demo/connections/{id}/open-as/{otherId}")
   ResponseEntity<OpenedToken> openAs(@PathVariable long id, @PathVariable long otherId) {
-    return ResponseEntity.of(connections.open(id, otherId).map(OpenedToken::of));
+    try {
+      return ResponseEntity.of(connections.open(id, otherId).map(OpenedToken::of));
+    } catch (EnvelopeOpenException e) {
+      if (id == otherId) {
+        throw e;
+      }
+      throw new OtherContext(e);
+    }
   }
 
   /** Flips the lowest bit of one stored byte: the last one unless {@code offset} is given. */
   @PostMapping("/demo/connections/{id}/tamper")
   ResponseEntity<Tampered> tamper(
-      @PathVariable long id, @RequestParam(required = false) Integer offset) {
+      @PathVariable long id,
+      @RequestParam(required = false) Integer offset,
+      @RequestHeader(name = ConnectionController.MARKER, required = false) String marker) {
+    ConnectionController.requireMarker(marker);
     return ResponseEntity.of(
         connections
             .envelope(id)
@@ -91,9 +116,15 @@ class DemoController {
         HexFormat.of().toHexDigits(envelope[offset]));
   }
 
+  @ExceptionHandler(OtherContext.class)
+  @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+  Refusal refusedUnderAnotherContext(OtherContext e) {
+    return new Refusal(e.getMessage(), CONTEXT_BINDING);
+  }
+
   @ExceptionHandler(EnvelopeOpenException.class)
   @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
   Refusal refused(EnvelopeOpenException e) {
-    return new Refusal(e.getMessage(), CONTEXT_BINDING);
+    return new Refusal(e.getMessage(), null);
   }
 }

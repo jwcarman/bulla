@@ -30,12 +30,21 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class ConnectionController {
+
+  /**
+   * The header every POST that changes data without a JSON body must carry, with the value {@code
+   * 1}. A cross-site HTML form can't send a custom header, and a cross-site script can't without a
+   * CORS preflight, which this application never answers; so a page on another site can't make a
+   * visitor's browser refresh or tamper with anything.
+   */
+  static final String MARKER = "X-Bulla-Example";
 
   record NewConnection(String provider, String accessToken) {}
 
@@ -111,8 +120,17 @@ class ConnectionController {
   }
 
   @PostMapping("/maintenance/refresh")
-  RefreshReport refresh() {
+  RefreshReport refresh(@RequestHeader(name = MARKER, required = false) String marker) {
+    requireMarker(marker);
     return connections.refreshStale();
+  }
+
+  /** Refuses a request without the {@link #MARKER} header. */
+  static void requireMarker(String marker) {
+    if (!"1".equals(marker)) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "send the header " + MARKER + ": 1 with this request");
+    }
   }
 
   /**

@@ -18,9 +18,18 @@
 # writes or logs them; this file only names them. The database is a file under target/, so the
 # envelopes outlive a restart but the keys don't: after a restart nothing stored before opens.
 # The key rotation walkthrough in README.md uses the env profile instead, whose keys survive.
+# The demo serves plaintext tokens, tampering and the actuator endpoint without any
+# authentication, so it listens on the loopback address only. To reach it from another machine
+# anyway, override it deliberately: -Dspring-boot.run.arguments=--server.address=0.0.0.0
+server:
+  address: 127.0.0.1
+
+example:
+  demo-db: ./target/demo-db             # relative to the working directory: examples/spring-boot
+
 spring:
   datasource:
-    url: jdbc:h2:file:./target/demo-db/connections
+    url: jdbc:h2:file:${example.demo-db}/connections
   sql:
     init:
       mode: always                      # schema.sql: a file database is not "embedded"

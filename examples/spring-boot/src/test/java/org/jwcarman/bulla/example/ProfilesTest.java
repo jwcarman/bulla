@@ -16,9 +16,9 @@
 package org.jwcarman.bulla.example;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
@@ -27,11 +27,13 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
+import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
@@ -77,7 +79,12 @@ class ProfilesTest {
 
         assertThat(app.getBeanNamesForType(DemoController.class)).isEmpty();
         assertThat(app.getBeanNamesForType(DemoKeys.class)).isEmpty();
-        http.post().uri("/demo/connections/{id}/tamper", id).exchange().expectStatus().isNotFound();
+        http.post()
+            .uri("/demo/connections/{id}/tamper", id)
+            .header(ConnectionController.MARKER, "1")
+            .exchange()
+            .expectStatus()
+            .isNotFound();
         http.get()
             .uri("/demo/connections/{id}/open-as/{otherId}", id, id)
             .exchange()
@@ -165,17 +172,40 @@ class ProfilesTest {
     }
 
     @Test
-    void after_a_restart_nothing_stored_before_opens() {
-      long id;
-      try (var before = Apps.start("demo-restart", DEMO)) {
-        id = before.getBean(ConnectionService.class).create("github", TOKEN);
-        try (var after = Apps.start("demo-restart", DEMO)) {
-          var restarted = after.getBean(ConnectionService.class);
+    void listens_on_the_loopback_address_only() {
+      try (var app = Apps.start("demo-loopback", DEMO)) {
+        assertThat(app.getEnvironment().getProperty("server.address")).isEqualTo("127.0.0.1");
+        var server = ((WebServerApplicationContext) app).getWebServer();
 
-          assertThatThrownBy(() -> restarted.accessToken(id))
-              .isExactlyInstanceOf(EnvelopeOpenException.class);
-        }
+        http(app)
+            .get()
+            .uri("http://127.0.0.1:" + server.getPort() + "/explorer/features")
+            .exchange()
+            .expectStatus()
+            .isOk();
       }
+    }
+
+    /**
+     * The demo's own datasource, as application-demo.yml configures it (an H2 file and {@code
+     * sql.init.mode: always}), only moved into a temporary directory: its envelopes outlive a
+     * restart, and its keys don't.
+     */
+    @Test
+    void keeps_its_envelopes_in_a_file_that_outlives_a_restart(@TempDir Path directory) {
+      var database = "--example.demo-db=" + directory;
+      long id;
+      try (var before = Apps.startWithItsOwnDatabase(DEMO, database)) {
+        assertThat(before.getEnvironment().getProperty("spring.datasource.url"))
+            .isEqualTo("jdbc:h2:file:" + directory + "/connections");
+        id = before.getBean(ConnectionService.class).create("github", TOKEN);
+        assertThat(before.getBean(ConnectionService.class).accessToken(id)).contains(TOKEN);
+      }
+      try (var after = Apps.startWithItsOwnDatabase(DEMO, database)) {
+        assertThat(after.getBean(ConnectionService.class).list())
+            .containsExactly(new Listed(id, "github", "unreadable"));
+      }
+      assertThat(directory.resolve("connections.mv.db")).isRegularFile();
     }
   }
 }
