@@ -63,7 +63,9 @@ final class SetupCommands {
     return choices;
   }
 
-  /** {@code ML-KEM-768}, then {@code + ChaCha20-Poly1305} and {@code + ML-DSA-65} if chosen. */
+  /**
+   * {@code ML-KEM-768}, then {@code + ChaCha20-Poly1305-SHA256} and {@code + ML-DSA-65} if chosen.
+   */
   String promptLabel() {
     return Workspace.label(ws.setup());
   }

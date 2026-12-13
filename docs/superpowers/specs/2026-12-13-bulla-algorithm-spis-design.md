@@ -19,7 +19,7 @@ break, and the extension contract ships reviewed with the library.
 
 - Two new SPIs in `org.jwcarman.bulla.spi`: `DataCipher` and `SignatureScheme`, discovered
   through `ServiceLoader` like `KeyWrapper`, with explicit registration on the builder.
-- The built-in algorithms (AES-256-GCM, ChaCha20-Poly1305, ML-DSA-44/65/87, and the existing
+- The built-in algorithms (AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256, ML-DSA-44/65/87, and the existing
   LOCAL/ML-KEM key wrappers) are ordinary implementations of the SPIs.
 - The envelope format accommodates any nonce-based AEAD with a 12..32-byte nonce and a
   16..32-byte tag, and any signature up to the `encSig` limit, with byte-identical output
@@ -280,8 +280,8 @@ default String describe(KeyRef key) { return "kid " + key.kid(); } // startup su
 
   | Kind | Id | Meaning |
   |---|---|---|
-  | cipher | `AES-256-GCM` | built-in (12-byte nonce, 16-byte tag) |
-  | cipher | `ChaCha20-Poly1305` | built-in (12, 16) |
+  | cipher | `AES-256-GCM-SHA256` | built-in (12-byte nonce, 16-byte tag) |
+  | cipher | `ChaCha20-Poly1305-SHA256` | built-in (12, 16) |
   | cipher | `AES-256-GCM-SIV` | RFC 8452 (12, 16) |
   | cipher | `XChaCha20-Poly1305` | draft-irtf-cfrg-xchacha (24, 16) |
   | cipher | `AEGIS-256` | RFC/draft AEGIS-256 with a 32-byte tag (32, 32) |
@@ -314,7 +314,7 @@ default String describe(KeyRef key) { return "kid " + key.kid(); } // startup su
   `sigAlg`-must-match-configured-signer rule, and the verify-only startup check.
 - Hostile-SPI tests: wrong `seal`/`open` lengths, null results, runtime exceptions from
   `open`/`verify` → generic failure with no cause; no add-on call before the header MAC.
-- A data-layer `AES-256-GCM` that is forbidden leaves slot `ek` and `encSig` bytes unchanged
+- A data-layer `AES-256-GCM-SHA256` that is forbidden leaves slot `ek` and `encSig` bytes unchanged
   (they use the private primitive).
 - Registry tests: built-in id claimed by an add-on, two add-ons with one id (only fails when
   named), explicit registration settling it, lazy loading (an unnamed provider is never

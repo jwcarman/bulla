@@ -250,7 +250,7 @@ Text form:          "bulla1." ‖ base64url(no padding)(any of the above)
 ```
 data section
   dataVersion    u8              = 1
-  enc            str8            data cipher id (§6.6), e.g. "AES-256-GCM"
+  enc            str8            data cipher id (§6.6), e.g. "AES-256-GCM-SHA256"
   frameSize      u32             in [4096, 4194304]; Bulla seals with 65536
   noncePrefix    7 bytes         random per value
   commit         |H| bytes       |H| = the output length of the suite's hash (§6.4): 32 for SHA-256
@@ -362,7 +362,7 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
 
 - The key-layer wrap is always AES-256-GCM with this derivation; it is part of
   `headerVersion` 1. A different wrap construction is a new key-layer version. It does not
-  depend on the data cipher registry: forbidding the data cipher `AES-256-GCM` changes
+  depend on the data cipher registry: forbidding the data cipher `AES-256-GCM-SHA256` changes
   neither `ek` nor `encSig` (the signature box is AES-256-GCM too, §9).
 - `encKey` is as long as the data cipher's key (32 bytes for both built-ins). Its `info`
   contains `enc`, so keys for different cipher ids are independent. Changing `enc` changes
@@ -449,8 +449,8 @@ An add-on may not use a built-in id. Reserved:
 
 | Kind | Id | Meaning |
 |---|---|---|
-| cipher | `AES-256-GCM` | built-in, default (12-byte nonce, 16-byte tag) |
-| cipher | `ChaCha20-Poly1305` | built-in (12, 16). The key layer's wrap is AES-256-GCM regardless. |
+| cipher | `AES-256-GCM-SHA256` | built-in, default (12-byte nonce, 16-byte tag) |
+| cipher | `ChaCha20-Poly1305-SHA256` | built-in (12, 16). The key layer's wrap is AES-256-GCM regardless. |
 | cipher | `AES-256-GCM-SIV` | RFC 8452 (12, 16) |
 | cipher | `XChaCha20-Poly1305` | draft-irtf-cfrg-xchacha (24, 16) |
 | cipher | `AEGIS-256` | AEGIS-256 with a 32-byte tag (32, 32) |
@@ -603,7 +603,7 @@ bulla:
   deployment: prod                       # bound into signatures (§9)
   open-only: false                       # true: opens, never seals (see Open-only below)
   seal:
-    cipher: AES-256-GCM
+    cipher: AES-256-GCM-SHA256
     keys: [ prod-aws, dr-kem ]           # one slot per key; first is the primary
     signer: api-svc                      # required if any sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
@@ -686,7 +686,7 @@ bulla:
 - **Startup validation:** every algorithm present in the runtime's security providers,
   checked by lookup only (`getInstance`, no key material, no I/O), each once and before
   anything uses it: the format's own (HKDF-SHA256 `KDF`, `HmacSHA256`, SHA-256 and the key
-  layer's AES-256-GCM), every enabled, non-forbidden data cipher and its suite's hash H, every configured key's
+  layer's AES-256-GCM-SHA256), every enabled, non-forbidden data cipher and its suite's hash H, every configured key's
   alg and every configured signer's scheme, the last three through the SPIs'
   `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its
   own, and the default accepts); a missing one is a `BullaConfigurationException` naming
@@ -1026,7 +1026,7 @@ byte[] env = bulla.seal(record, Context.of("table", "patients", "id", id));
 byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 ```
 
-- Defaults: AES-256-GCM, 64 KiB frames, `seal.keys` = the only configured key when there
+- Defaults: AES-256-GCM-SHA256, 64 KiB frames, `seal.keys` = the only configured key when there
   is exactly one, `signatures` per §9, `deployment` required only when signers are
   configured. Everything else in §8 is optional.
 - There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: those are

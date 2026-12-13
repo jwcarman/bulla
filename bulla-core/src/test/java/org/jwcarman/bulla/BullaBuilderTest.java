@@ -1234,7 +1234,7 @@ class BullaBuilderTest {
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "forbid.algs: ChaCha20-Poly1305 is a data cipher id; forbid it in forbid.ciphers");
+              "forbid.algs: ChaCha20-Poly1305-SHA256 is a data cipher id; forbid it in forbid.ciphers");
     }
 
     @ParameterizedTest
@@ -1246,7 +1246,7 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"aes-256-gcm", "CHACHA20-POLY1305", "ml-kem-768"})
+    @ValueSource(strings = {"aes-256-gcm-sha256", "CHACHA20-POLY1305-SHA256", "ml-kem-768"})
     void a_cipher_that_differs_only_in_case_is_refused(String id) {
       var builder = Bulla.builder().key(local("a")).forbidCipher(id);
 
@@ -1254,7 +1254,7 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ml-kem-768", "Ml-Dsa-44", "aws-kms", "chacha20-poly1305"})
+    @ValueSource(strings = {"ml-kem-768", "Ml-Dsa-44", "aws-kms", "chacha20-poly1305-sha256"})
     void an_alg_that_differs_only_in_case_is_refused(String id) {
       var builder = Bulla.builder().key(local("a")).forbidAlg(id);
 

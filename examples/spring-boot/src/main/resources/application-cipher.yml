@@ -18,4 +18,4 @@
 # a rewrap can't fix.
 bulla:
   seal:
-    cipher: ChaCha20-Poly1305
+    cipher: ChaCha20-Poly1305-SHA256

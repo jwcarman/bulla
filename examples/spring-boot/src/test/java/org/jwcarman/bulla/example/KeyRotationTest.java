@@ -124,7 +124,7 @@ class KeyRotationTest {
 
           assertThat(headers(after))
               .singleElement()
-              .returns("ChaCha20-Poly1305", HeaderView::cipher);
+              .returns("ChaCha20-Poly1305-SHA256", HeaderView::cipher);
           assertThat(kids(after)).containsExactly(NEXT);
           assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
           assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));

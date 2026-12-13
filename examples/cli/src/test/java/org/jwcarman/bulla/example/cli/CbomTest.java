@@ -106,7 +106,7 @@ class CbomTest {
           "write one",
           "sign ML-DSA-65",
           "use " + KEM_768,
-          "use ChaCha20-Poly1305",
+          "use ChaCha20-Poly1305-SHA256",
           "write two",
           "retire ML-KEM-1024");
 
@@ -160,7 +160,7 @@ class CbomTest {
           .contains(
               "algorithm:" + KEM_768,
               "algorithm:LOCAL-HKDF-SHA256",
-              "algorithm:AES-256-GCM",
+              "algorithm:AES-256-GCM-SHA256",
               "algorithm:HMAC-SHA256",
               "algorithm:ML-DSA-65");
       List<String> app = new ArrayList<>();
@@ -243,12 +243,12 @@ class CbomTest {
 
     @Test
     void counts_every_record_for_the_algorithms_in_the_format_itself() throws IOException {
-      driver.run("use ChaCha20-Poly1305", "write one", "write two");
+      driver.run("use ChaCha20-Poly1305-SHA256", "write one", "write two");
       JsonNode bom = JSON.readTree(cbom());
 
       assertThat(records(component(bom, "algorithm:HKDF-SHA256"))).isEqualTo("2");
       assertThat(records(component(bom, "algorithm:HMAC-SHA256"))).isEqualTo("2");
-      assertThat(records(component(bom, "algorithm:AES-256-GCM"))).isEqualTo("2");
+      assertThat(records(component(bom, "algorithm:AES-256-GCM-SHA256"))).isEqualTo("2");
     }
 
     @Test

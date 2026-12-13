@@ -755,7 +755,7 @@ class AwsKmsKeyWrapperTest {
             .singleElement()
             .isEqualTo(
                 """
-                Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM, \
+                Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256, \
                 frame-size 65536
                   key 'prod-aws': role seal, alg AWS-KMS, signatures optional, \
                 description 'region us-east-2, key mrk-1234abcd'

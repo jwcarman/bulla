@@ -48,7 +48,7 @@ class DataSectionTest {
       byte[] prefix = filled(6, 1);
       byte[] commit = filled(32, 2);
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> with(1, "AES-256-GCM", 1, prefix, commit))
+          .isThrownBy(() -> with(1, "AES-256-GCM-SHA256", 1, prefix, commit))
           .withMessage("noncePrefix must be 7 bytes");
     }
 
@@ -57,7 +57,7 @@ class DataSectionTest {
       byte[] prefix = filled(7, 1);
       byte[] commit = filled(31, 2);
       assertThatIllegalArgumentException()
-          .isThrownBy(() -> with(1, "AES-256-GCM", 1, prefix, commit))
+          .isThrownBy(() -> with(1, "AES-256-GCM-SHA256", 1, prefix, commit))
           .withMessage("commit must be as long as the suite's hash");
     }
 
@@ -90,7 +90,7 @@ class DataSectionTest {
     void constructor_copies_its_inputs() {
       byte[] prefix = filled(7, 1);
       byte[] commit = filled(32, 2);
-      DataSection section = with(1, "AES-256-GCM", 1, prefix, commit);
+      DataSection section = with(1, "AES-256-GCM-SHA256", 1, prefix, commit);
 
       prefix[0] = 99;
       commit[0] = 99;
@@ -103,38 +103,43 @@ class DataSectionTest {
   @Nested
   class Equality {
 
-    private final DataSection base = with(1, "AES-256-GCM", 4096, filled(7, 1), filled(32, 2));
+    private final DataSection base =
+        with(1, "AES-256-GCM-SHA256", 4096, filled(7, 1), filled(32, 2));
 
     @Test
     void equal_content_is_equal_with_the_same_hash_code() {
-      DataSection same = with(1, "AES-256-GCM", 4096, filled(7, 1), filled(32, 2));
+      DataSection same = with(1, "AES-256-GCM-SHA256", 4096, filled(7, 1), filled(32, 2));
       assertThat(base).isEqualTo(same).hasSameHashCodeAs(same).isEqualTo(base);
     }
 
     @Test
     void a_different_data_version_is_not_equal() {
-      assertThat(base).isNotEqualTo(with(2, "AES-256-GCM", 4096, filled(7, 1), filled(32, 2)));
+      assertThat(base)
+          .isNotEqualTo(with(2, "AES-256-GCM-SHA256", 4096, filled(7, 1), filled(32, 2)));
     }
 
     @Test
     void a_different_cipher_is_not_equal() {
       assertThat(base)
-          .isNotEqualTo(with(1, "ChaCha20-Poly1305", 4096, filled(7, 1), filled(32, 2)));
+          .isNotEqualTo(with(1, "ChaCha20-Poly1305-SHA256", 4096, filled(7, 1), filled(32, 2)));
     }
 
     @Test
     void a_different_frame_size_is_not_equal() {
-      assertThat(base).isNotEqualTo(with(1, "AES-256-GCM", 4097, filled(7, 1), filled(32, 2)));
+      assertThat(base)
+          .isNotEqualTo(with(1, "AES-256-GCM-SHA256", 4097, filled(7, 1), filled(32, 2)));
     }
 
     @Test
     void a_different_nonce_prefix_is_not_equal() {
-      assertThat(base).isNotEqualTo(with(1, "AES-256-GCM", 4096, filled(7, 9), filled(32, 2)));
+      assertThat(base)
+          .isNotEqualTo(with(1, "AES-256-GCM-SHA256", 4096, filled(7, 9), filled(32, 2)));
     }
 
     @Test
     void a_different_commit_is_not_equal() {
-      assertThat(base).isNotEqualTo(with(1, "AES-256-GCM", 4096, filled(7, 1), filled(32, 9)));
+      assertThat(base)
+          .isNotEqualTo(with(1, "AES-256-GCM-SHA256", 4096, filled(7, 1), filled(32, 9)));
     }
 
     @Test
@@ -146,6 +151,6 @@ class DataSectionTest {
   @Test
   void to_string_omits_nonce_prefix_and_commit() {
     assertThat(HeaderFixtures.data())
-        .hasToString("DataSection[dataVersion=1, enc=AES-256-GCM, frameSize=65536]");
+        .hasToString("DataSection[dataVersion=1, enc=AES-256-GCM-SHA256, frameSize=65536]");
   }
 }

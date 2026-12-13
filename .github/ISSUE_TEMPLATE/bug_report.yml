@@ -83,7 +83,7 @@ body:
     attributes:
       label: Key Wrappers and Cipher
       description: Which key wrapper(s) and data cipher are involved? Never paste keys, key ids you consider sensitive, plaintext, or envelopes holding real data.
-      placeholder: e.g., AWS-KMS, ML-KEM-768, AES-256-GCM
+      placeholder: e.g., AWS-KMS, ML-KEM-768, AES-256-GCM-SHA256
     validations:
       required: false
 

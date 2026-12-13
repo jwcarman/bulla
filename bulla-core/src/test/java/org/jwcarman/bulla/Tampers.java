@@ -268,7 +268,7 @@ final class Tampers {
     }
   }
 
-  /** AES-256-GCM frame {@code index} per spec section 6.5. */
+  /** AES-256-GCM-SHA256 frame {@code index} per spec section 6.5. */
   private static byte[] gcm(
       byte[] key, byte[] prefix, long index, boolean last, byte[] plaintext, byte[] aad) {
     byte[] nonce = new ByteWriter().raw(prefix).u32(index).u8(last ? 1 : 0).toByteArray();

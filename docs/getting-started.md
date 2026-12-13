@@ -98,7 +98,7 @@ logger.
 
 | Setting | Default |
 |---|---|
-| Data cipher | AES-256-GCM |
+| Data cipher | AES-256-GCM-SHA256 |
 | Frame size | 64 KiB |
 | Sealing keys | The only configured key, when there is exactly one |
 | Signatures | Required for ML-KEM keys (and add-on KEMs), optional for local and KMS keys |

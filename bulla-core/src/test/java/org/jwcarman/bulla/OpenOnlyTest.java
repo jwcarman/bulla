@@ -335,7 +335,8 @@ class OpenOnlyTest {
       var builder = openOnlyLocal().forbidAlg(Ciphers.AES_256_GCM);
 
       assertRefused(
-          builder, "forbid.algs: AES-256-GCM is a data cipher id; forbid it in forbid.ciphers");
+          builder,
+          "forbid.algs: AES-256-GCM-SHA256 is a data cipher id; forbid it in forbid.ciphers");
     }
 
     @Test

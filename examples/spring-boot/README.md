@@ -35,7 +35,7 @@ post-quantum slot (either one opens it), and signed. Bulla logs what it is confi
 and the demo adds a line with where to start:
 
 ```
-Bulla configuration: deployment 'demo', mode sealing, cipher AES-256-GCM, frame-size 65536
+Bulla configuration: deployment 'demo', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures required, description 'kid demo-main'
   key 'kem': role seal, alg ML-KEM-768, signatures required, description 'kid demo-kem, public-key sha256:…'
   signer 'app': role seal, sid 'demo-app', alg ML-DSA-65, public-key sha256:…
@@ -61,13 +61,13 @@ curl -s -X POST localhost:8080/connections \
 # {"id":1}
 
 curl -s localhost:8080/connections/1/envelope
-# {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM","frameSize":65536,
+# {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
 #  "slots":[{"alg":"LOCAL-HKDF-SHA256","kid":"demo-main","kind":"classical"},
 #           {"alg":"ML-KEM-768","kid":"demo-kem","kind":"post-quantum"}],
-#  "writer":{"signed":true,"sid":"demo-app","scheme":"ML-DSA-65"},"size":4792,"authenticated":false}
+#  "writer":{"signed":true,"sid":"demo-app","scheme":"ML-DSA-65"},"size":4799,"authenticated":false}
 ```
 
-Most of the 4792 bytes are post-quantum: the ML-KEM-768 encapsulation and the ML-DSA-65
+Most of the 4799 bytes are post-quantum: the ML-KEM-768 encapsulation and the ML-DSA-65
 signature. The token itself is 11 bytes.
 
 **2. Read it back.** Opening checks everything: the slot, the header, every frame and the
@@ -235,7 +235,7 @@ panel reads it:
 
 ```bash
 curl -s localhost:8080/actuator/bulla
-# {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM","frameSize":65536},
+# {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536},
 #  "keys":[{"name":"main","role":"seal","alg":"LOCAL-HKDF-SHA256","signatures":"required",
 #  "description":"kid demo-main"},{"name":"kem",...}],"signers":[{"name":"app",...}],
 #  "restrictions":{...}}
@@ -332,7 +332,7 @@ Only the key layer changed: the token was not re-encrypted.
 
 **4. Change the cipher.** A new data cipher is a change a rewrap can't make: the staleness
 report asks for a re-encrypt instead. The `cipher` profile sets
-`bulla.seal.cipher: ChaCha20-Poly1305`. Stop the application (Ctrl-C) and start it with all
+`bulla.seal.cipher: ChaCha20-Poly1305-SHA256`. Stop the application (Ctrl-C) and start it with all
 three profiles:
 
 ```bash
@@ -459,7 +459,7 @@ curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example","writer":{"signed":false}}
 
 curl -s localhost:8080/connections/1/envelope
-# {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM","frameSize":65536,
+# {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
 #  "slots":[{"alg":"OPENBAO-TRANSIT","kid":"bao-example-2026","kind":"classical"}],
 #  "writer":{"signed":false},"size":314,"authenticated":false}
 ```
@@ -471,7 +471,7 @@ curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example","writer":{"signed":true,"sid":"example-app-2026","scheme":"ML-DSA-65"}}
 
 curl -s localhost:8080/connections/1/envelope
-# {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM","frameSize":65536,
+# {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
 #  "slots":[{"alg":"LOCAL-HKDF-SHA256","kid":"vault-main-2026","kind":"classical"},
 #           {"alg":"ML-KEM-768","kid":"vault-kem-2026","kind":"post-quantum"}],
 #  "writer":{"signed":true,"sid":"example-app-2026","scheme":"ML-DSA-65"},"size":4812,"authenticated":false}

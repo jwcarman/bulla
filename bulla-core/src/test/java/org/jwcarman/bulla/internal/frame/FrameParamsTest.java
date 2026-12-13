@@ -174,7 +174,7 @@ class FrameParamsTest {
     String text = with((byte) 0x5A).toString();
 
     assertThat(text)
-        .contains("AES-256-GCM", "4096")
+        .contains("AES-256-GCM-SHA256", "4096")
         .doesNotContain(HexFormat.of().formatHex(new byte[] {0x5A, 0x5A}))
         .doesNotContain("90");
   }

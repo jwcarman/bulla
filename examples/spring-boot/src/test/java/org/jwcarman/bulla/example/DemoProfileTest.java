@@ -174,7 +174,7 @@ class DemoProfileTest {
       assertThat(envelope.id()).isEqualTo(id);
       assertThat(envelope.format()).isEqualTo("bulla1");
       assertThat(envelope.headerVersion()).isPositive();
-      assertThat(envelope.cipher()).isEqualTo("AES-256-GCM");
+      assertThat(envelope.cipher()).isEqualTo("AES-256-GCM-SHA256");
       assertThat(envelope.frameSize()).isEqualTo(65536);
       assertThat(envelope.slots())
           .extracting(Slot::alg, Slot::kid, Slot::kind)

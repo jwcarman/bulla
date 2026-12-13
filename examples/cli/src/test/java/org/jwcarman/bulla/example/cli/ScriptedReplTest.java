@@ -130,7 +130,7 @@ class ScriptedReplTest {
     void enter_runs_the_next_command() throws IOException {
       String screen = play(TestTerminal.dumb(List.of("\n", "\n", "\n")), COMMANDS, INSTANT);
 
-      assertThat(screen).contains("sealed record-0001").contains("record-0001  AES-256-GCM");
+      assertThat(screen).contains("sealed record-0001").contains("record-0001  AES-256-GCM-SHA256");
     }
 
     @Test

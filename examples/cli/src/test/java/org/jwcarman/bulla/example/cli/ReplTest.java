@@ -88,7 +88,7 @@ class ReplTest {
             "exit\n");
 
     assertThat(screen)
-        .contains("encrypted with ChaCha20-Poly1305")
+        .contains("encrypted with ChaCha20-Poly1305-SHA256")
         .contains("signed with ML-DSA-87")
         .contains("ML-KEM-1024 is forbidden")
         .contains("ML-KEM-1024 is back");

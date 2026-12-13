@@ -19,7 +19,7 @@ import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.spec.GCMParameterSpec;
 import org.jwcarman.bulla.Ciphers;
 
-/** The built-in {@code AES-256-GCM} data cipher (12-byte nonce, 128-bit tag). */
+/** The built-in {@code AES-256-GCM-SHA256} data cipher (12-byte nonce, 128-bit tag). */
 public final class AesGcm256Cipher extends JdkAeadCipher {
 
   private static final int TAG_BITS = 128;

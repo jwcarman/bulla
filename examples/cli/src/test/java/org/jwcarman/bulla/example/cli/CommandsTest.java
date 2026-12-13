@@ -38,7 +38,7 @@ class CommandsTest {
 
   private static final String KEM_768 = "ML-KEM-768";
   private static final String LOCAL = "LOCAL-HKDF-SHA256";
-  private static final String CHACHA = "ChaCha20-Poly1305";
+  private static final String CHACHA = "ChaCha20-Poly1305-SHA256";
 
   @TempDir Path dir;
   private Driver driver;
@@ -57,7 +57,7 @@ class CommandsTest {
 
       assertThat(out)
           .contains("sealing with      " + LOCAL)
-          .contains("encrypting with   AES-256-GCM")
+          .contains("encrypting with   AES-256-GCM-SHA256")
           .contains("signing           off")
           .contains("ML-KEM-1024")
           .contains(CHACHA);
@@ -142,7 +142,7 @@ class CommandsTest {
     @Test
     void write_seals_the_text_under_a_new_record_id() {
       assertThat(driver.run("write Patient MRN-4471"))
-          .contains("sealed record-0001: " + LOCAL + " slot, AES-256-GCM, unsigned");
+          .contains("sealed record-0001: " + LOCAL + " slot, AES-256-GCM-SHA256, unsigned");
       assertThat(driver.run("write Patient MRN-4472")).contains("sealed record-0002");
     }
 
@@ -195,7 +195,7 @@ class CommandsTest {
 
       assertThat(out)
           .contains("record       cipher")
-          .contains("record-0001  AES-256-GCM        " + LOCAL + "  unsigned")
+          .contains("record-0001  AES-256-GCM-SHA256        " + LOCAL + "  unsigned")
           .contains("stale: reencrypt (cipher)")
           .containsPattern("record-0002  " + CHACHA + ".*current");
     }
@@ -216,7 +216,8 @@ class CommandsTest {
           dir.resolve("envelopes/record-0002.bulla"),
           StandardCopyOption.REPLACE_EXISTING);
 
-      assertThat(driver.run("list")).containsPattern("record-0002  AES-256-GCM.*does not open");
+      assertThat(driver.run("list"))
+          .containsPattern("record-0002  AES-256-GCM-SHA256.*does not open");
     }
 
     @Test
@@ -227,7 +228,7 @@ class CommandsTest {
       assertThat(out)
           .contains("record-0001")
           .contains("header v1, data v1")
-          .contains("AES-256-GCM, 65,536-byte frames")
+          .contains("AES-256-GCM-SHA256, 65,536-byte frames")
           .containsPattern("slot 1 +" + KEM_768 + "  kid kem768-[0-9a-f]{6} +post-quantum")
           .containsPattern("signature +ML-DSA-65  by writer-65-[0-9a-f]{6} +post-quantum")
           .containsPattern("kemct +\u2587{9} 1,088")
@@ -578,7 +579,7 @@ class CommandsTest {
           .containsPattern("key algorithm +role +signatures +records +kind")
           .containsPattern(LOCAL + " +seal +optional +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(KEM_768 + " +open +required +0 +post-quantum: NIST category 3")
-          .containsPattern("AES-256-GCM +open +1 +symmetric: 256-bit key, quantum-safe")
+          .containsPattern("AES-256-GCM-SHA256 +open +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(CHACHA + " +seal +0")
           .containsPattern("ML-DSA-87 +verify +0 +post-quantum: NIST category 5")
           .contains("forbidden: algorithms none; ciphers none")
@@ -699,7 +700,7 @@ class CommandsTest {
       Shell shell = driver.shell();
 
       assertThat(shell.useChoices())
-          .containsExactly(LOCAL, KEM_768, "ML-KEM-1024", "AES-256-GCM", CHACHA);
+          .containsExactly(LOCAL, KEM_768, "ML-KEM-1024", "AES-256-GCM-SHA256", CHACHA);
       assertThat(shell.signChoices()).containsExactly("ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "off");
       assertThat(shell.keyAlgs()).containsExactly(LOCAL, KEM_768, "ML-KEM-1024");
       assertThat(shell.recordIds()).containsExactly("record-0001");

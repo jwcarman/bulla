@@ -59,7 +59,7 @@ class WorkspaceTest {
         Setup.START
             .withSignScheme(Optional.of("ML-DSA-65"))
             .withSealAlg("ML-KEM-768")
-            .withCipher("ChaCha20-Poly1305")
+            .withCipher("ChaCha20-Poly1305-SHA256")
             .retire("LOCAL-HKDF-SHA256", Retirement.DECRYPT_ONLY)
             .retire("ML-KEM-1024", Retirement.FORBIDDEN);
     Workspace.open(dir).apply(changed);
@@ -71,7 +71,7 @@ class WorkspaceTest {
         .hasValueSatisfying(notice ->
             assertThat(notice)
                 .contains("resuming from setup.properties")
-                .contains("ML-KEM-768 + ChaCha20-Poly1305 + ML-DSA-65"));
+                .contains("ML-KEM-768 + ChaCha20-Poly1305-SHA256 + ML-DSA-65"));
     assertThat(Files.readString(dir.resolve(Workspace.SETUP_FILE), UTF_8))
         .doesNotContain("secret")
         .doesNotContain("private");
@@ -80,7 +80,7 @@ class WorkspaceTest {
   @Test
   void the_starting_setup_needs_no_notice() throws IOException, GeneralSecurityException {
     Workspace ws = Workspace.open(dir);
-    ws.apply(Setup.START.withCipher("ChaCha20-Poly1305"));
+    ws.apply(Setup.START.withCipher("ChaCha20-Poly1305-SHA256"));
     ws.apply(Setup.START);
 
     assertThat(Workspace.open(dir).notice()).isEmpty();
@@ -109,7 +109,7 @@ class WorkspaceTest {
         .hasValueSatisfying(notice ->
             assertThat(notice)
                 .contains("setup.properties could not be used")
-                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM-SHA256, unsigned"));
   }
 
   @Test
@@ -125,7 +125,7 @@ class WorkspaceTest {
         .hasValueSatisfying(notice ->
             assertThat(notice)
                 .contains("setup.properties could not be used")
-                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM-SHA256, unsigned"));
   }
 
   @Test
@@ -142,7 +142,7 @@ class WorkspaceTest {
         .hasValueSatisfying(notice ->
             assertThat(notice)
                 .contains("setup.properties could not be used")
-                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM-SHA256, unsigned"));
   }
 
   @Test
@@ -152,7 +152,7 @@ class WorkspaceTest {
     Bulla before = ws.bulla();
     Path blocked = Files.createDirectory(dir.resolve(Workspace.SETUP_FILE));
     Files.writeString(blocked.resolve("file"), "x", UTF_8);
-    Setup changed = Setup.START.withCipher("ChaCha20-Poly1305");
+    Setup changed = Setup.START.withCipher("ChaCha20-Poly1305-SHA256");
 
     assertThatThrownBy(() -> ws.apply(changed)).isInstanceOf(IOException.class);
 

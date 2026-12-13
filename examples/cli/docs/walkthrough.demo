@@ -53,7 +53,7 @@ write Patient MRN-4472, dob 1990-07-30, dx asthma
 read
 
 # 4. Change the data cipher too. Still one setting.
-use ChaCha20-Poly1305
+use ChaCha20-Poly1305-SHA256
 write Patient MRN-4473, dob 1975-12-02, dx diabetes
 
 # What is out of date, and why? Bulla tells us for every record.

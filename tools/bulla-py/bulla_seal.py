@@ -35,8 +35,10 @@ import mlkem_encaps
 
 # The data ciphers' seal direction (the decoder only needs open).
 _SEAL: dict[str, Callable[[bytes, bytes, bytes, bytes], bytes]] = {
-    "AES-256-GCM": lambda key, nonce, pt, aad: AESGCM(key).encrypt(nonce, pt, aad),
-    "ChaCha20-Poly1305": lambda key, nonce, pt, aad: ChaCha20Poly1305(key).encrypt(nonce, pt, aad),
+    "AES-256-GCM-SHA256": lambda key, nonce, pt, aad: AESGCM(key).encrypt(nonce, pt, aad),
+    "ChaCha20-Poly1305-SHA256": lambda key, nonce, pt, aad: ChaCha20Poly1305(key).encrypt(
+        nonce, pt, aad
+    ),
 }
 
 

@@ -120,8 +120,8 @@ public record BullaProperties(
   /**
    * What new envelopes use.
    *
-   * @param cipher The data cipher for new envelopes: AES-256-GCM (the default), ChaCha20-Poly1305,
-   *     or an add-on cipher's id, which naming here also allows.
+   * @param cipher The data cipher for new envelopes: AES-256-GCM-SHA256 (the default),
+   *     ChaCha20-Poly1305-SHA256, or an add-on cipher's id, which naming here also allows.
    * @param keys The entry names of the keys every new envelope gets a slot for, at most 8, all
    *     active; the first is the primary. Defaults to the only active key when there is exactly
    *     one. An empty list is the same as leaving it unset; use open-only for a service that never

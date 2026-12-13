@@ -66,7 +66,7 @@ class SlotCryptoTest {
   }
 
   private static DataSection data(byte[] noncePrefix, byte[] commit) {
-    return new DataSection(1, "AES-256-GCM", 65536, noncePrefix, commit);
+    return new DataSection(1, "AES-256-GCM-SHA256", 65536, noncePrefix, commit);
   }
 
   private static DataSection fixedData() {
@@ -103,20 +103,21 @@ class SlotCryptoTest {
     void slot_id_matches_the_independently_computed_value() {
       assertThat(Hex.encode(slotId))
           .isEqualTo(
-              "0f62756c6c612f6b6579312f736c6f7401010b4145532d3235362d47434d0001000011111111111111"
+              "0f62756c6c612f6b6579312f736c6f740101124145532d3235362d47434d2d534841323536000100"
+                  + "0011111111111111"
                   + "2222222222222222222222222222222222222222222222222222222222222222054c4f43414c00056b65792d30");
     }
 
     @Test
     void wrap_key_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrapKey(kwk, slotId)))
-          .isEqualTo("15d8499fbe92c07678d6b03bd70a1d50433e5b5f5b60b0acb7569a7014c96c98");
+          .isEqualTo("2573d14152717eecd2121caea452874add7003b4eb25b9da96eef9055986534e");
     }
 
     @Test
     void wrap_nonce_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrapNonce(kwk, slotId)))
-          .isEqualTo("be12d4121202494364b0cd8e");
+          .isEqualTo("fcdeb544f58fd131be55fc2c");
     }
 
     @Test
@@ -133,8 +134,8 @@ class SlotCryptoTest {
     void wrap_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, aad, dek)))
           .isEqualTo(
-              "6ba469403f33cbd82d4b1d8e038c0853842c90f72c8585390370d1d4f7c09968"
-                  + "284d0e8abf2dab08c672beacdab77c43");
+              "163fec197ef2a48dd5b3c0c55381293165c8203fb73cf3d2afa0f24aad6b8fb8"
+                  + "0013acf19546d4e0727331b242a022fb");
     }
 
     @Test
@@ -142,15 +143,15 @@ class SlotCryptoTest {
       byte[] absentAad = SlotCrypto.slotAad(slotId, Optional.empty(), fieldBytes);
       assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, absentAad, dek)))
           .isEqualTo(
-              "6ba469403f33cbd82d4b1d8e038c0853842c90f72c8585390370d1d4f7c09968"
-                  + "4dd1d63dffc37eaad29ecc246ed109a2");
+              "163fec197ef2a48dd5b3c0c55381293165c8203fb73cf3d2afa0f24aad6b8fb8"
+                  + "8159381c54d5b07ba0a6d8f5fa660528");
     }
 
     @Test
     void bind_hash_matches_the_independently_computed_value() {
       assertThat(SlotCrypto.bindHash(slotId))
           .hasToString(
-              "BindHash[855506c3428abe78ea097132bcd67c9f356bda95e828375a627b49a72e6a2ed9]");
+              "BindHash[e67fb25bacaf29d936b8851223544f079dadc8a176f9defd39a2fe9c8b175c54]");
     }
   }
 
@@ -282,7 +283,7 @@ class SlotCryptoTest {
     }
 
     private byte[] slotIdFor(byte[] dataKey) {
-      try (DataKeys keys = DataKeys.derive(dataKey, "AES-256-GCM", 32)) {
+      try (DataKeys keys = DataKeys.derive(dataKey, "AES-256-GCM-SHA256", 32)) {
         return SlotCrypto.slotId(1, data(filled(7, 0x11), keys.commit()), "FIXED", "kid");
       }
     }

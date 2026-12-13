@@ -212,17 +212,18 @@ class PolicyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
     void every_enabled_cipher_is_usable_unless_forbidden(String id) {
       assertThat(withSigner(NOTHING).cipher(id)).containsSame(TestCiphers.of(id));
     }
 
     @Test
     void a_forbidden_cipher_is_not_usable() {
-      var policy = withSigner(new Forbidden(Set.of(), Set.of(), Set.of("ChaCha20-Poly1305")));
+      var policy =
+          withSigner(new Forbidden(Set.of(), Set.of(), Set.of("ChaCha20-Poly1305-SHA256")));
 
-      assertThat(policy.cipher("ChaCha20-Poly1305")).isEmpty();
-      assertThat(policy.cipher("AES-256-GCM")).containsSame(TestCiphers.AES);
+      assertThat(policy.cipher("ChaCha20-Poly1305-SHA256")).isEmpty();
+      assertThat(policy.cipher("AES-256-GCM-SHA256")).containsSame(TestCiphers.AES);
     }
 
     @Test

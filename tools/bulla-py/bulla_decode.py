@@ -464,8 +464,8 @@ def _chacha_open(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes) -> byt
 
 
 DATA_CIPHERS: Final[Mapping[str, DataCipher]] = {
-    "AES-256-GCM": DataCipher(32, 12, 16, _aes_gcm_open),
-    "ChaCha20-Poly1305": DataCipher(32, 12, 16, _chacha_open),
+    "AES-256-GCM-SHA256": DataCipher(32, 12, 16, _aes_gcm_open),
+    "ChaCha20-Poly1305-SHA256": DataCipher(32, 12, 16, _chacha_open),
 }
 
 MlDsaPublicKey = mldsa.MLDSA44PublicKey | mldsa.MLDSA65PublicKey | mldsa.MLDSA87PublicKey

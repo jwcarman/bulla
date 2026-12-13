@@ -266,7 +266,7 @@ class StartupSummaryTest {
       assertThat(summary())
           .isEqualTo(
               lines(
-                  "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
+                  "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256,"
                       + " frame-size 65536",
                   "  key 'a': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid a-kid'"));
@@ -280,7 +280,7 @@ class StartupSummaryTest {
           .isEqualTo(
               lines(
                   "Bulla configuration: deployment 'prod', mode sealing, cipher"
-                      + " ChaCha20-Poly1305, frame-size 65536",
+                      + " ChaCha20-Poly1305-SHA256, frame-size 65536",
                   "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid main-2026'",
                   "  key 'dr': role seal, alg ML-KEM-1024, signatures required,"

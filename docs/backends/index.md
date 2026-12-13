@@ -96,8 +96,8 @@ are planned as add-on modules), and a future `bulla-bouncycastle` module would a
 the JDK lacks, such as X-Wing.
 
 Data ciphers and signature schemes plug in the same way, through the `DataCipher` and
-`SignatureScheme` SPIs in the same package. The built-in ids (`AES-256-GCM`,
-`ChaCha20-Poly1305`, `ML-DSA-44/65/87`) are fixed forever and can't be replaced, and an add-on
+`SignatureScheme` SPIs in the same package. The built-in ids (`AES-256-GCM-SHA256`,
+`ChaCha20-Poly1305-SHA256`, `ML-DSA-44/65/87`) are fixed forever and can't be replaced, and an add-on
 cipher is never used until configuration allows its id: adding a jar never widens what a
 service accepts. See [`bulla.allow`](../configuration.md#bullaallow).
 

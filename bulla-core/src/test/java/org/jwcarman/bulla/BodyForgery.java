@@ -36,8 +36,8 @@ import org.jwcarman.bulla.internal.header.Header;
  */
 final class BodyForgery {
 
-  static final String AES_GCM = "AES-256-GCM";
-  static final String CHACHA = "ChaCha20-Poly1305";
+  static final String AES_GCM = "AES-256-GCM-SHA256";
+  static final String CHACHA = "ChaCha20-Poly1305-SHA256";
 
   private static final int TAG_LENGTH = 16;
   private static final int TAG_BITS = 128;

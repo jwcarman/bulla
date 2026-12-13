@@ -324,7 +324,7 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
   "header": {
     "deployment": "",
     "mode": "sealing",
-    "cipher": "AES-256-GCM",
+    "cipher": "AES-256-GCM-SHA256",
     "frameSize": 65536
   },
   "keys": [

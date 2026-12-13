@@ -23,8 +23,8 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *
  * <p>Implementations are discovered with {@link ServiceLoader} or registered explicitly, and an
  * add-on cipher is usable only once configuration allows its id (or names it as the seal cipher):
- * adding a jar never widens what a service accepts. The built-in {@code AES-256-GCM} and {@code
- * ChaCha20-Poly1305} are part of core and cannot be replaced.
+ * adding a jar never widens what a service accepts. The built-in {@code AES-256-GCM-SHA256} and
+ * {@code ChaCha20-Poly1305-SHA256} are part of core and cannot be replaced.
  *
  * <p>Contract:
  *

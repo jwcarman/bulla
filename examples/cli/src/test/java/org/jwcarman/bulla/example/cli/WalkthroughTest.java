@@ -62,7 +62,7 @@ class WalkthroughTest {
   void starts_on_a_local_key() {
     assertThat(screen)
         .contains("[LOCAL-HKDF-SHA256] > use")
-        .contains("sealed record-0001: LOCAL-HKDF-SHA256 slot, AES-256-GCM, unsigned");
+        .contains("sealed record-0001: LOCAL-HKDF-SHA256 slot, AES-256-GCM-SHA256, unsigned");
   }
 
   @Test
@@ -84,7 +84,7 @@ class WalkthroughTest {
   @Test
   void changes_the_cipher_and_reports_what_is_stale() {
     assertThat(screen)
-        .contains("[ML-KEM-768 + ChaCha20-Poly1305 + ML-DSA-65] > write")
+        .contains("[ML-KEM-768 + ChaCha20-Poly1305-SHA256 + ML-DSA-65] > write")
         .contains("stale: reencrypt (cipher, slot set)")
         .contains("stale: reencrypt (cipher)");
   }
@@ -111,7 +111,7 @@ class WalkthroughTest {
     assertThat(screen)
         .contains("wrote " + dir.getFileName().resolve(CbomCommand.FILE) + " (CycloneDX 1.6)")
         .containsPattern("ML-KEM-768 +3 records +post-quantum")
-        .containsPattern("ChaCha20-Poly1305 +3 records +symmetric")
+        .containsPattern("ChaCha20-Poly1305-SHA256 +3 records +symmetric")
         .containsPattern("ML-DSA-65 +3 records +post-quantum");
     assertThat(dir.resolve(CbomCommand.FILE)).isRegularFile();
   }

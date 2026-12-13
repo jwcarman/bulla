@@ -13,7 +13,7 @@ With Spring Boot, `bulla-autoconfigure` binds these properties (see
 bulla:
   deployment: prod                       # bound into signatures
   seal:
-    cipher: AES-256-GCM
+    cipher: AES-256-GCM-SHA256
     keys: [ prod-aws, dr-kem ]           # one slot per key; first is the primary
     signer: api-svc                      # required if any sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
@@ -77,7 +77,7 @@ What **new** data uses. None of these may be set on an
 [open-only service](#open-only-services).
 
 `cipher`
-:   The data cipher id: `AES-256-GCM` (default) or `ChaCha20-Poly1305`, or an add-on
+:   The data cipher id: `AES-256-GCM-SHA256` (default) or `ChaCha20-Poly1305-SHA256`, or an add-on
     cipher's id. Naming an add-on cipher here also allows it.
 
 `keys`
@@ -212,7 +212,7 @@ Ids are case-sensitive. So that a typo can't silently forbid nothing, startup re
 `algs` or `ciphers` entry that is not 1 to 64 characters of `[A-Za-z0-9._+-]` (the form of
 every algorithm id; a pasted ARN or a comma-joined list is not), a data cipher id under
 `algs`, a key or signature algorithm id under `ciphers`, and any `algs` or `ciphers` entry
-that differs from a known id only in case (`aes-256-gcm`). The refusal never shows the
+that differs from a known id only in case (`aes-256-gcm-sha256`). The refusal never shows the
 entry. Unknown ids are still allowed, for example to forbid an add-on before it is ever
 installed.
 
@@ -231,7 +231,7 @@ Bulla validates the whole configuration at startup and fails fast with a
 
 - every algorithm the configuration uses is available from the installed security providers:
   the format's own (HKDF-SHA256, HMAC-SHA256, SHA-256, AES-256-GCM), every enabled cipher
-  that is not forbidden (so a provider without `ChaCha20-Poly1305` needs it listed in
+  that is not forbidden (so a provider without ChaCha20-Poly1305 needs `ChaCha20-Poly1305-SHA256` listed in
   `forbid.ciphers`), every key's alg and every signer's scheme. Each is
   only looked up, never used with a key, and the error names the missing algorithm,
 - every configured key's backend module is present,

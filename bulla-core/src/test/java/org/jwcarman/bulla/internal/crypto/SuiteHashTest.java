@@ -29,7 +29,13 @@ class SuiteHashTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"AES-256-GCM", "ChaCha20-Poly1305", "AEGIS-256", "X-SHA384-1", "x-sha384"})
+      strings = {
+        "AES-256-GCM-SHA256",
+        "ChaCha20-Poly1305-SHA256",
+        "AEGIS-256",
+        "X-SHA384-1",
+        "x-sha384"
+      })
   void any_id_not_ending_in_the_sha384_suffix_is_a_sha256_suite(String enc) {
     assertThat(SuiteHash.of(enc)).isEqualTo(SuiteHash.SHA_256);
     assertThat(SuiteHash.of(enc).length()).isEqualTo(32);

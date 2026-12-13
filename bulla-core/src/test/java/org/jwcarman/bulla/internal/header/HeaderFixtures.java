@@ -35,7 +35,7 @@ final class HeaderFixtures {
   }
 
   static DataSection data() {
-    return new DataSection(1, "AES-256-GCM", 65536, filled(7, 0x11), filled(32, 0x22));
+    return new DataSection(1, "AES-256-GCM-SHA256", 65536, filled(7, 0x11), filled(32, 0x22));
   }
 
   static Slot slot(String alg, String kid) {
@@ -73,7 +73,7 @@ final class HeaderFixtures {
   }
 
   static byte[] rawData() {
-    return rawData(1, "AES-256-GCM", 65536);
+    return rawData(1, "AES-256-GCM-SHA256", 65536);
   }
 
   static byte[] fieldBytes(Field... fields) {

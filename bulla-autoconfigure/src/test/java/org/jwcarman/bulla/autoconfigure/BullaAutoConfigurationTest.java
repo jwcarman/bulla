@@ -120,7 +120,7 @@ class BullaAutoConfigurationTest {
       runner
           .withPropertyValues(
               localKey(
-                  "bulla.seal.cipher=ChaCha20-Poly1305",
+                  "bulla.seal.cipher=ChaCha20-Poly1305-SHA256",
                   "bulla.seal.keys=main,backup",
                   "bulla.keys.backup.alg=" + LOCAL,
                   "bulla.keys.backup.kid=backup-2026",
@@ -148,7 +148,7 @@ class BullaAutoConfigurationTest {
     @Test
     void customizers_run_after_the_properties() {
       runner
-          .withPropertyValues(localKey("bulla.seal.cipher=AES-256-GCM"))
+          .withPropertyValues(localKey("bulla.seal.cipher=AES-256-GCM-SHA256"))
           .withBean(
               BullaBuilderCustomizer.class,
               () -> builder -> builder.sealCipher(Ciphers.CHACHA20_POLY1305))
@@ -194,17 +194,18 @@ class BullaAutoConfigurationTest {
           Arguments.of(localKey("bulla.seal.keys=nope"), "seal.keys: key 'nope'"),
           Arguments.of(localKey("bulla.allow.ciphers=Nope-2"), "allow.ciphers: cipher Nope-2"),
           Arguments.of(
-              localKey("bulla.forbid.ciphers=AES-256-GCM"), "seal.cipher AES-256-GCM is forbidden"),
+              localKey("bulla.forbid.ciphers=AES-256-GCM-SHA256"),
+              "seal.cipher AES-256-GCM-SHA256 is forbidden"),
           Arguments.of(
               localKey("bulla.forbid.keys=main-2026"), "seal.keys: key 'main' is forbidden"),
           Arguments.of(
               localKey("bulla.forbid.algs=" + LOCAL), "seal.keys: key 'main' is forbidden"),
           Arguments.of(
-              localKey("bulla.forbid.algs=ChaCha20-Poly1305"),
-              "forbid.algs: ChaCha20-Poly1305 is a data cipher id"),
+              localKey("bulla.forbid.algs=ChaCha20-Poly1305-SHA256"),
+              "forbid.algs: ChaCha20-Poly1305-SHA256 is a data cipher id"),
           Arguments.of(
-              localKey("bulla.forbid.ciphers=aes-256-gcm"),
-              "forbid.ciphers: aes-256-gcm differs only in case"),
+              localKey("bulla.forbid.ciphers=aes-256-gcm-sha256"),
+              "forbid.ciphers: aes-256-gcm-sha256 differs only in case"),
           Arguments.of(localKey(signer), "deployment must be set"),
           Arguments.of(
               localKey(concat(signer, "bulla.deployment=" + "d".repeat(256))),
@@ -328,13 +329,13 @@ class BullaAutoConfigurationTest {
     @Test
     void a_misplaced_forbid_entry_is_reported_by_the_failure_analyzer_naming_the_setting() {
       runner
-          .withPropertyValues(localKey("bulla.forbid.algs=ChaCha20-Poly1305"))
+          .withPropertyValues(localKey("bulla.forbid.algs=ChaCha20-Poly1305-SHA256"))
           .run(context -> {
             assertThat(context).hasFailed();
             var analysis =
                 new BullaConfigurationFailureAnalyzer().analyze(context.getStartupFailure());
             assertThat(analysis.getDescription())
-                .contains("forbid.algs", "ChaCha20-Poly1305", "forbid.ciphers");
+                .contains("forbid.algs", "ChaCha20-Poly1305-SHA256", "forbid.ciphers");
           });
     }
 
@@ -430,7 +431,8 @@ class BullaAutoConfigurationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"seal.keys=intake", "seal.signer=intake", "seal.cipher=AES-256-GCM"})
+    @ValueSource(
+        strings = {"seal.keys=intake", "seal.signer=intake", "seal.cipher=AES-256-GCM-SHA256"})
     void a_seal_setting_fails_startup_and_the_failure_analyzer_names_it(String setting) {
       var name = setting.substring(0, setting.indexOf('='));
       runner

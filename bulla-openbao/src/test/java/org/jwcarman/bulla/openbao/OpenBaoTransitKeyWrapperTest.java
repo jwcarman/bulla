@@ -1170,7 +1170,7 @@ class OpenBaoTransitKeyWrapperTest {
             .isEqualTo(
                 String.join(
                     "\n",
-                    "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM,"
+                    "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256,"
                         + " frame-size 65536",
                     line(NAME, "seal", "token"),
                     line("token-file", "open", "token"),

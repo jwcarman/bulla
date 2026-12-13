@@ -59,7 +59,8 @@ class DataCipherContractTest {
 
     @Test
     void have_the_reserved_ids() {
-      assertThat(ciphers().map(DataCipher::id)).containsExactly("AES-256-GCM", "ChaCha20-Poly1305");
+      assertThat(ciphers().map(DataCipher::id))
+          .containsExactly("AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256");
     }
 
     @ParameterizedTest

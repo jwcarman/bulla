@@ -96,7 +96,8 @@ class TextTest {
   @Test
   void a_256_bit_symmetric_algorithm_is_symmetric_not_classical() {
     for (String id :
-        List.of("LOCAL-HKDF-SHA256", "AES-256-GCM", "ChaCha20-Poly1305", "HKDF-SHA256")) {
+        List.of(
+            "LOCAL-HKDF-SHA256", "AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256", "HKDF-SHA256")) {
       assertThat(AlgorithmFacts.of(id).kind()).as(id).isEqualTo(AlgorithmFacts.Kind.SYMMETRIC);
       assertThat(AlgorithmFacts.of(id).note()).as(id).startsWith("symmetric: ");
     }

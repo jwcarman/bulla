@@ -325,7 +325,7 @@ class FramingOutputStreamTest {
   @Nested
   class A_cipher_that_throws_while_sealing_a_frame {
 
-    /** AES-256-GCM's lengths, but every seal fails. */
+    /** AES-256-GCM-SHA256's lengths, but every seal fails. */
     private static final class Throwing implements DataCipher {
 
       @Override

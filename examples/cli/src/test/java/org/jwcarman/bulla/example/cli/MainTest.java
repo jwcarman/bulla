@@ -220,7 +220,7 @@ class MainTest {
 
       assertThat(out)
           .contains("setup.properties could not be used")
-          .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned")
+          .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM-SHA256, unsigned")
           .contains("sealing with      LOCAL-HKDF-SHA256");
     }
   }

@@ -33,7 +33,7 @@ write access to the store they can replace a record that is already there.
 Diffie-Hellman) can be broken by a large enough quantum computer. Ciphertext recorded today
 can be kept until then, so anything that must stay confidential for years is exposed already.
 ML-KEM-768 (FIPS 203) is a post-quantum key encapsulation mechanism, designed to resist that.
-The data itself is sealed with AES-256-GCM, which a quantum computer doesn't break; only the
+The data itself is sealed with AES-256-GCM-SHA256, which a quantum computer doesn't break; only the
 key wrapping needs to change.
 
 ## Why signatures are required
@@ -135,7 +135,7 @@ Bulla logs what it is configured with. The key is `writer-only`: a public key an
 key. The fingerprints differ every run:
 
 ```
-Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM, frame-size 65536
+Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   key 'submissions': role seal, alg ML-KEM-768, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
   signer 'intake': role seal, sid 'intake-2026', alg ML-DSA-65, public-key sha256:03cfbe19…95d9
 ```
@@ -182,7 +182,7 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/submissions/1
 # 404
 
 curl -s localhost:8081/actuator/bulla
-# {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM","frameSize":65536},
+# {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536},
 #  "keys":[{"name":"submissions","role":"seal","alg":"ML-KEM-768","signatures":"required",
 #  "description":"kid submissions-2026, public-key sha256:…, writer-only"}],...}
 ```

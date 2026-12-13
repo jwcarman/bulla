@@ -60,7 +60,7 @@ class FramingStreamsTest {
   @Nested
   class Writing {
     @ParameterizedTest
-    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
     void streams_match_in_memory_bytes_for_all_sizes(String id) throws IOException {
       CheckedCipher cipher = TestCiphers.of(id);
       for (int n : SIZES) {
@@ -132,7 +132,7 @@ class FramingStreamsTest {
   @Nested
   class Reading {
     @ParameterizedTest
-    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
     void reads_back_every_size(String id) throws IOException {
       CheckedCipher cipher = TestCiphers.of(id);
       for (int n : SIZES) {

@@ -153,7 +153,10 @@ final class Workspace {
     }
   }
 
-  /** {@code ML-KEM-768 + ChaCha20-Poly1305 + ML-DSA-65}: the seal algorithm, then any choices. */
+  /**
+   * {@code ML-KEM-768 + ChaCha20-Poly1305-SHA256 + ML-DSA-65}: the seal algorithm, then any
+   * choices.
+   */
   static String label(Setup setup) {
     String label = setup.sealAlg();
     if (!setup.cipher().equals(Ciphers.AES_256_GCM)) {

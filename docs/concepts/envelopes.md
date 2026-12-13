@@ -8,7 +8,7 @@ outside and the contents sealed inside.
 
 The header records, in the clear:
 
-- the **data cipher** (`AES-256-GCM` or `ChaCha20-Poly1305`) and frame size,
+- the **data cipher** (`AES-256-GCM-SHA256` or `ChaCha20-Poly1305-SHA256`) and frame size,
 - for each [slot](slots.md): the **key-wrapping scheme** (`alg`), the **key id** (`kid`)
   and an advisory **key version**,
 - whether it is **signed**, and if so the **signature algorithm** and **signer id** (`sid`).

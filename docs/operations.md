@@ -346,7 +346,7 @@ length and the encrypted signature's length, as unauthenticated as the rest.
 
 ```java
 HeaderView h = Envelope.header(env);           // text form: Envelope.header(Envelope.fromText(text))
-h.cipher();                                    // "AES-256-GCM"
+h.cipher();                                    // "AES-256-GCM-SHA256"
 h.slots();                                     // [SlotView[alg=AWS-KMS, kid=arn:…, keyVersion=Optional.empty,
                                                //   fields=[FieldView[name=…, length=…]], wrappedKeyLength=48], …]
 h.signer();                                    // Optional[SignerView[sid=api-svc-2026, sigAlg=ML-DSA-65, encSigLength=3327]]
@@ -389,7 +389,7 @@ Every successful `build()`, and so every Spring Boot start, logs one `INFO` reco
 example application's `vault` profile:
 
 ```
-INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM, frame-size 65536
+INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   key 'kem': role seal, alg ML-KEM-768, signatures required, description 'kid vault-kem-2026, public-key sha256:874b9f26…fe01'
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, description 'kid vault-main-2026'
   signer 'app': role seal, sid 'example-app-2026', alg ML-DSA-65, public-key sha256:80d36ea4…fee1

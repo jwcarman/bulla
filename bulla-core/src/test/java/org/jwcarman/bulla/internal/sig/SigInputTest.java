@@ -46,7 +46,7 @@ class SigInputTest {
   }
 
   private static DataSection baseData() {
-    return data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22));
+    return data(65536, "AES-256-GCM-SHA256", filled(7, 0x11), filled(32, 0x22));
   }
 
   private static byte[] base() {
@@ -57,9 +57,9 @@ class SigInputTest {
   void matches_the_independently_computed_value() {
     assertThat(Hex.encode(base()))
         .isEqualTo(
-            "0a62756c6c612f736967310470726f64094d4c2d4453412d3635087369676e65722d31010b414553"
-                + "2d3235362d47434d0001000011111111111111222222222222222222222222222222222222222222"
-                + "22222222222222222222220011010001000674656e616e74000461636d65"
+            "0a62756c6c612f736967310470726f64094d4c2d4453412d3635087369676e65722d310112414553"
+                + "2d3235362d47434d2d53484132353600010000111111111111112222222222222222222222222222"
+                + "2222222222222222222222222222222222220011010001000674656e616e74000461636d65"
                 + "3333333333333333333333333333333333333333333333333333333333333333");
   }
 
@@ -84,7 +84,7 @@ class SigInputTest {
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
-                    data(4096, "AES-256-GCM", filled(7, 0x11), filled(32, 0x22)),
+                    data(4096, "AES-256-GCM-SHA256", filled(7, 0x11), filled(32, 0x22)),
                     CTX)
                 .withBodyHash(BODY)),
         argumentSet(
@@ -93,7 +93,7 @@ class SigInputTest {
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
-                    data(65536, "ChaCha20-Poly1305", filled(7, 0x11), filled(32, 0x22)),
+                    data(65536, "ChaCha20-Poly1305-SHA256", filled(7, 0x11), filled(32, 0x22)),
                     CTX)
                 .withBodyHash(BODY)),
         argumentSet(
@@ -102,7 +102,7 @@ class SigInputTest {
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
-                    data(65536, "AES-256-GCM", filled(7, 0x12), filled(32, 0x22)),
+                    data(65536, "AES-256-GCM-SHA256", filled(7, 0x12), filled(32, 0x22)),
                     CTX)
                 .withBodyHash(BODY)),
         argumentSet(
@@ -111,7 +111,7 @@ class SigInputTest {
                     "prod",
                     "ML-DSA-65",
                     "signer-1",
-                    data(65536, "AES-256-GCM", filled(7, 0x11), filled(32, 0x23)),
+                    data(65536, "AES-256-GCM-SHA256", filled(7, 0x11), filled(32, 0x23)),
                     CTX)
                 .withBodyHash(BODY)),
         argumentSet(
@@ -142,6 +142,6 @@ class SigInputTest {
   @Test
   void to_string_shows_only_the_length() {
     assertThat(new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX))
-        .hasToString("SigInput[110 bytes]");
+        .hasToString("SigInput[117 bytes]");
   }
 }

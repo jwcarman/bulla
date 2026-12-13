@@ -91,13 +91,14 @@ class FramesTest {
     @Test
     void data_aad_is_label_version_enc_frame_size_prefix_commit() {
       byte[] commit = new byte[32];
-      byte[] aad = FrameSealer.dataAAD(1, "AES-256-GCM", FRAME, new byte[7], commit);
-      // label(data1/frame) = 0x11 "bulla/data1/frame" ; then 01 ; 0b "AES-256-GCM" ; u32 ; 7 ; 32
-      assertThat(aad).hasSize(1 + 17 + 1 + 1 + 11 + 4 + 7 + 32);
+      byte[] aad = FrameSealer.dataAAD(1, "AES-256-GCM-SHA256", FRAME, new byte[7], commit);
+      // label(data1/frame) = 0x11 "bulla/data1/frame" ; then 01 ; 0x12 "AES-256-GCM-SHA256" ; u32
+      // ; 7 ; 32
+      assertThat(aad).hasSize(1 + 17 + 1 + 1 + 18 + 4 + 7 + 32);
       assertThat(aad[0]).isEqualTo((byte) 17);
       assertThat(aad[18]).isEqualTo((byte) 1);
-      assertThat(aad[19]).isEqualTo((byte) 11);
-      assertThat(Arrays.copyOfRange(aad, 31, 35)).containsExactly(0, 0, 0x10, 0);
+      assertThat(aad[19]).isEqualTo((byte) 18);
+      assertThat(Arrays.copyOfRange(aad, 38, 42)).containsExactly(0, 0, 0x10, 0);
     }
   }
 
@@ -158,7 +159,7 @@ class FramesTest {
   @Nested
   class RoundTrips {
     @ParameterizedTest
-    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
     void round_trips_sizes_0_1_4095_4096_4097_12288(String id) {
       FrameParams p = params(TestCiphers.of(id));
       for (int n : new int[] {0, 1, 4095, 4096, 4097, 12288}) {

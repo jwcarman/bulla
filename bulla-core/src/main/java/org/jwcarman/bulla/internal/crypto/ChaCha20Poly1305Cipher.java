@@ -19,7 +19,7 @@ import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import org.jwcarman.bulla.Ciphers;
 
-/** The built-in {@code ChaCha20-Poly1305} data cipher (RFC 8439). */
+/** The built-in {@code ChaCha20-Poly1305-SHA256} data cipher (RFC 8439). */
 public final class ChaCha20Poly1305Cipher extends JdkAeadCipher {
 
   public ChaCha20Poly1305Cipher() {

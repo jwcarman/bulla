@@ -38,7 +38,9 @@ import org.jwcarman.bulla.KeyAlgs;
 record Setup(
     String sealAlg, String cipher, Optional<String> signScheme, Map<String, Retirement> retired) {
 
-  /** Where every session starts: a local key, AES-256-GCM, no signatures, nothing retired. */
+  /**
+   * Where every session starts: a local key, AES-256-GCM-SHA256, no signatures, nothing retired.
+   */
   static final Setup START =
       new Setup(KeyAlgs.LOCAL_HKDF_SHA256, Ciphers.AES_256_GCM, Optional.empty(), Map.of());
 

@@ -118,7 +118,7 @@ class HeaderTest {
     @Test
     void different_data_is_not_equal() {
       DataSection other =
-          new DataSection(1, "ChaCha20-Poly1305", 65536, filled(7, 0x11), filled(32, 0x22));
+          new DataSection(1, "ChaCha20-Poly1305-SHA256", 65536, filled(7, 0x11), filled(32, 0x22));
       assertThat(base())
           .isNotEqualTo(header(1, other, List.of(slot("LOCAL", "k")), ABSENT, filled(32, 7)));
     }

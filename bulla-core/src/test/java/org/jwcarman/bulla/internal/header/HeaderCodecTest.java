@@ -86,7 +86,7 @@ class HeaderCodecTest {
       Header original =
           new Header(
               1,
-              new DataSection(1, "ChaCha20-Poly1305", 4096, filled(7, 1), filled(32, 2)),
+              new DataSection(1, "ChaCha20-Poly1305-SHA256", 4096, filled(7, 1), filled(32, 2)),
               List.of(slot("LOCAL", "k")),
               new SignatureSection.Absent(),
               filled(32, 3));
@@ -98,7 +98,7 @@ class HeaderCodecTest {
       for (long size : new long[] {4096, 4194304}) {
         byte[] bytes =
             rawHeader(
-                rawData(1, "AES-256-GCM", size),
+                rawData(1, "AES-256-GCM-SHA256", size),
                 1,
                 List.of(rawSlot("LOCAL", "k")),
                 ABSENT_SIGNATURE);
@@ -132,7 +132,10 @@ class HeaderCodecTest {
     void unknown_data_version_refused() {
       assertRefused(
           rawHeader(
-              rawData(2, "AES-256-GCM", 65536), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
+              rawData(2, "AES-256-GCM-SHA256", 65536),
+              1,
+              List.of(rawSlot("A", "k")),
+              ABSENT_SIGNATURE));
     }
 
     @ParameterizedTest
@@ -149,7 +152,7 @@ class HeaderCodecTest {
     void non_ascii_cipher_refused() {
       assertRefused(
           rawHeader(
-              rawData(1, "AES-256-GCM\u00E9", 65536),
+              rawData(1, "AES-256-GCM-SHA256\u00E9", 65536),
               1,
               List.of(rawSlot("A", "k")),
               ABSENT_SIGNATURE));
@@ -159,21 +162,27 @@ class HeaderCodecTest {
     void frame_size_4095_refused() {
       assertRefused(
           rawHeader(
-              rawData(1, "AES-256-GCM", 4095), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
+              rawData(1, "AES-256-GCM-SHA256", 4095),
+              1,
+              List.of(rawSlot("A", "k")),
+              ABSENT_SIGNATURE));
     }
 
     @Test
     void frame_size_above_maximum_refused() {
       assertRefused(
           rawHeader(
-              rawData(1, "AES-256-GCM", 4194305), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
+              rawData(1, "AES-256-GCM-SHA256", 4194305),
+              1,
+              List.of(rawSlot("A", "k")),
+              ABSENT_SIGNATURE));
     }
 
     @Test
     void frame_size_with_high_bit_set_refused() {
       assertRefused(
           rawHeader(
-              rawData(1, "AES-256-GCM", 0xFFFFFFFFL),
+              rawData(1, "AES-256-GCM-SHA256", 0xFFFFFFFFL),
               1,
               List.of(rawSlot("A", "k")),
               ABSENT_SIGNATURE));
@@ -534,7 +543,7 @@ class HeaderCodecTest {
 
     @Test
     void out_of_range_frame_size_is_an_illegal_argument() {
-      DataSection data = new DataSection(1, "AES-256-GCM", 100, filled(7, 0), filled(32, 0));
+      DataSection data = new DataSection(1, "AES-256-GCM-SHA256", 100, filled(7, 0), filled(32, 0));
       Header header =
           new Header(
               1, data, List.of(slot("A", "k")), new SignatureSection.Absent(), filled(32, 1));

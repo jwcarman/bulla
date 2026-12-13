@@ -18,11 +18,17 @@ package org.jwcarman.bulla;
 /** The ids of the built-in data ciphers. */
 public final class Ciphers {
 
-  /** AES-256-GCM: 32-byte key, 12-byte nonce, 16-byte tag. The default seal cipher. */
-  public static final String AES_256_GCM = "AES-256-GCM";
+  /**
+   * AES-256-GCM with SHA-256 as the suite's hash: 32-byte key, 12-byte nonce, 16-byte tag. The
+   * default seal cipher.
+   */
+  public static final String AES_256_GCM = "AES-256-GCM-SHA256";
 
-  /** ChaCha20-Poly1305 (RFC 8439): 32-byte key, 12-byte nonce, 16-byte tag. */
-  public static final String CHACHA20_POLY1305 = "ChaCha20-Poly1305";
+  /**
+   * ChaCha20-Poly1305 (RFC 8439) with SHA-256 as the suite's hash: 32-byte key, 12-byte nonce,
+   * 16-byte tag.
+   */
+  public static final String CHACHA20_POLY1305 = "ChaCha20-Poly1305-SHA256";
 
   private Ciphers() {}
 }

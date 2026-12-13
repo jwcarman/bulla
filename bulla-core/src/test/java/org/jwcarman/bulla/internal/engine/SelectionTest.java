@@ -72,7 +72,7 @@ class SelectionTest {
       return Stream.of(
           Arguments.of("dek", (Consumer<Selection>) Selection::dek),
           Arguments.of("copy", (Consumer<Selection>) Selection::copy),
-          Arguments.of("keys", (Consumer<Selection>) s -> s.keys("AES-256-GCM", 32)),
+          Arguments.of("keys", (Consumer<Selection>) s -> s.keys("AES-256-GCM-SHA256", 32)),
           Arguments.of(
               "signatureBox",
               (Consumer<Selection>)

@@ -90,7 +90,7 @@ class AlgorithmsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AES-256-GCM", "ChaCha20-Poly1305"})
+    @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
     void data_ciphers_are_constructed_by_core(String id) {
       assertThat(algorithms.cipher(id)).get().extracting(CheckedCipher::id).isEqualTo(id);
       assertThat(algorithms.builtinCipher(id)).isTrue();
@@ -105,7 +105,7 @@ class AlgorithmsTest {
     @Test
     void the_built_in_cipher_ids_are_listed() {
       assertThat(algorithms.builtinCiphers())
-          .containsExactlyInAnyOrder("AES-256-GCM", "ChaCha20-Poly1305");
+          .containsExactlyInAnyOrder("AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256");
       assertThat(algorithms.builtinCipher("XChaCha20-Poly1305")).isFalse();
     }
 
@@ -266,7 +266,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
       var named =
           new Algorithms.Names(
-              Set.of("LOCAL-HKDF-SHA256"), Set.of("AES-256-GCM"), Set.of("ML-DSA-65"));
+              Set.of("LOCAL-HKDF-SHA256"), Set.of("AES-256-GCM-SHA256"), Set.of("ML-DSA-65"));
 
       assertThatCode(() -> Algorithms.of(builtins, discovery, NONE, named))
           .doesNotThrowAnyException();
@@ -332,13 +332,13 @@ class AlgorithmsTest {
               "key wrapper LOCAL-HKDF-SHA256 (org.jwcarman.bulla.StubKeyWrapper) clashes with the"
                   + " built-in LOCAL-HKDF-SHA256"),
           Arguments.of(
-              ciphers(ToyCipher.wide("AES-256-GCM")),
-              "data cipher AES-256-GCM (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
-                  + " AES-256-GCM"),
+              ciphers(ToyCipher.wide("AES-256-GCM-SHA256")),
+              "data cipher AES-256-GCM-SHA256 (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
+                  + " AES-256-GCM-SHA256"),
           Arguments.of(
-              ciphers(ToyCipher.wide("aes-256-gcm")),
-              "data cipher aes-256-gcm (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
-                  + " AES-256-GCM"),
+              ciphers(ToyCipher.wide("aes-256-gcm-sha256")),
+              "data cipher aes-256-gcm-sha256 (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
+                  + " AES-256-GCM-SHA256"),
           Arguments.of(
               ciphers(ToyCipher.wide("ML-DSA-65")),
               "data cipher ML-DSA-65 (org.jwcarman.bulla.ToyCipher) clashes with the built-in"
@@ -365,32 +365,33 @@ class AlgorithmsTest {
     @Test
     void a_discovered_add_on_claiming_a_built_in_id_is_ignored_unless_named() {
       var builtins = Algorithms.builtins();
-      var claim = ToyCipher.wide("chacha20-poly1305");
+      var claim = ToyCipher.wide("chacha20-poly1305-sha256");
       var discovery =
-          discoveredCiphers(ToyCipher.wide("ChaCha20-Poly1305"), claim, ToyCipher.wide("TOY"));
+          discoveredCiphers(
+              ToyCipher.wide("ChaCha20-Poly1305-SHA256"), claim, ToyCipher.wide("TOY"));
       var named = namedCiphers("TOY");
 
       var algorithms = Algorithms.of(builtins, discovery, NONE, named);
 
       assertThat(algorithms.cipher("TOY")).isPresent();
-      assertThat(algorithms.cipher("ChaCha20-Poly1305"))
+      assertThat(algorithms.cipher("ChaCha20-Poly1305-SHA256"))
           .get()
           .extracting(CheckedCipher::cipher)
           .isNotSameAs(claim);
-      assertThat(algorithms.cipher("chacha20-poly1305")).isEmpty();
+      assertThat(algorithms.cipher("chacha20-poly1305-sha256")).isEmpty();
     }
 
     @Test
     void a_discovered_add_on_claiming_a_built_in_id_is_refused_when_named() {
       var builtins = Algorithms.builtins();
-      var discovery = discoveredCiphers(ToyCipher.wide("chacha20-poly1305"));
-      var named = namedCiphers("chacha20-poly1305");
+      var discovery = discoveredCiphers(ToyCipher.wide("chacha20-poly1305-sha256"));
+      var named = namedCiphers("chacha20-poly1305-sha256");
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "data cipher chacha20-poly1305 (org.jwcarman.bulla.ToyCipher) clashes with the"
-                  + " built-in ChaCha20-Poly1305")
+              "data cipher chacha20-poly1305-sha256 (org.jwcarman.bulla.ToyCipher) clashes with the"
+                  + " built-in ChaCha20-Poly1305-SHA256")
           .hasNoCause();
     }
 

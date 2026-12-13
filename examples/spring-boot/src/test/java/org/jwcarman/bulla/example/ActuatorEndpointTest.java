@@ -80,7 +80,7 @@ class ActuatorEndpointTest {
       assertThat(read(app))
           .startsWith(
               "{\"header\":{\"deployment\":\"demo\",\"mode\":\"sealing\","
-                  + "\"cipher\":\"AES-256-GCM\",\"frameSize\":65536},\"keys\":["
+                  + "\"cipher\":\"AES-256-GCM-SHA256\",\"frameSize\":65536},\"keys\":["
                   + "{\"name\":\"main\",\"role\":\"seal\",\"alg\":\"LOCAL-HKDF-SHA256\","
                   + "\"signatures\":\"required\",\"description\":\"kid demo-main\"},"
                   + "{\"name\":\"kem\",\"role\":\"seal\",\"alg\":\"ML-KEM-768\","

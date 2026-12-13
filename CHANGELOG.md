@@ -16,7 +16,7 @@ readable forever), pinned by the published test vectors; the Java API may change
 releases until 1.0. The design and the code have not been independently audited.
 
 - **Core format and API** (`bulla-core`, no dependencies beyond the JDK): self-describing
-  envelopes with AES-256-GCM or ChaCha20-Poly1305 data in 64 KiB frames (any valid frame size
+  envelopes with AES-256-GCM-SHA256 or ChaCha20-Poly1305-SHA256 data in 64 KiB frames (any valid frame size
   opens), a fresh data key per value, key commitment, context binding through one header MAC, up to 8 key slots per envelope, and
   one generic `EnvelopeOpenException` for every failed check. `Bulla.builder()`, `KeyConfig`,
   `SignerConfig`, allow and forbid lists (`forbid.keys`, `forbid.algs`, `forbid.ciphers`; a
@@ -28,8 +28,9 @@ releases until 1.0. The design and the code have not been independently audited.
   also names the data layer's hash, used for every derivation from the data key, the header
   MAC and the signature's body hash, and sets the length of the header's `commit` and
   `hdrMac`: an id ending in `-SHA384` is a SHA-384 suite (48-byte fields), any other a
-  SHA-256 suite (32-byte fields). The built-ins are SHA-256 suites; SHA-384 suites, which
-  CNSA 2.0 needs, are planned for 0.2.0 and need no new format version.
+  SHA-256 suite (32-byte fields). The built-in ids say so: `AES-256-GCM-SHA256` and
+  `ChaCha20-Poly1305-SHA256`. SHA-384 suites, which CNSA 2.0 needs, are planned for 0.2.0
+  and need no new format version.
 - **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024, including writer-only
   keys.
 - **Writer signatures:** ML-DSA-44/65/87 over the header and every frame of the body,
@@ -96,7 +97,7 @@ releases until 1.0. The design and the code have not been independently audited.
   missing one refuses startup with a `BullaConfigurationException` naming it and the fix:
   add the cipher to `forbid.ciphers`, or remove the keys or signers that use the alg. A
   security provider without ChaCha20-Poly1305 (BC-FIPS in approved mode, for one) therefore
-  needs `forbid.ciphers: ChaCha20-Poly1305`; on a standard JDK nothing changes.
+  needs `forbid.ciphers: ChaCha20-Poly1305-SHA256`; on a standard JDK nothing changes.
   `BullaConfigurationException` gains a constructor that keeps a cause.
 - **AWS KMS** (`bulla-aws-kms`): any number of keys, multi-Region equivalents, `call-as`
   aliases, encryption-context binding.

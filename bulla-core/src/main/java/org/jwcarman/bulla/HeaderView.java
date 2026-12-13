@@ -44,7 +44,7 @@ import java.util.Optional;
  *
  * @param headerVersion the header layout version
  * @param dataVersion the data format version
- * @param cipher the data cipher id, for example {@code AES-256-GCM}
+ * @param cipher the data cipher id, for example {@code AES-256-GCM-SHA256}
  * @param frameSize the plaintext bytes per body frame
  * @param slots the key slots in header order; the first is the primary
  * @param signer the writer signature's signer, if the header names one

@@ -56,7 +56,10 @@ import org.jwcarman.bulla.internal.wrappers.SeededWrappers;
  * (commit b90d35e) with the same deterministic entropy, a LOCAL key, an ML-DSA-65 key pair
  * generated from a fixed seed and hedged signing with all-zero randomness (FIPS 204's deterministic
  * variant). Its two signed envelopes were captured again, the same way, when the writer signature
- * moved into a trailer that covers the body (Task 29); the unsigned ones are unchanged.
+ * moved into a trailer that covers the body (Task 29); the unsigned ones are unchanged. All four
+ * were captured again, the same way, when the built-in cipher ids were renamed to name their hash
+ * ({@code AES-256-GCM-SHA256}, {@code ChaCha20-Poly1305-SHA256}): only {@code enc} and the bytes
+ * derived from it changed.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ByteIdentityTest {
@@ -144,10 +147,10 @@ class ByteIdentityTest {
 
   @ParameterizedTest(name = "{0} {1}")
   @CsvSource({
-    "AES-256-GCM, unsigned",
-    "AES-256-GCM, signed",
-    "ChaCha20-Poly1305, unsigned",
-    "ChaCha20-Poly1305, signed"
+    "AES-256-GCM-SHA256, unsigned",
+    "AES-256-GCM-SHA256, signed",
+    "ChaCha20-Poly1305-SHA256, unsigned",
+    "ChaCha20-Poly1305-SHA256, signed"
   })
   void built_in_envelopes_are_byte_identical(String cipher, String signing) {
     byte[] envelope = seal(TestCiphers.of(cipher), signing.equals("signed"), Set.of());
@@ -157,10 +160,10 @@ class ByteIdentityTest {
 
   @ParameterizedTest(name = "{0} {1}")
   @CsvSource({
-    "AES-256-GCM, unsigned",
-    "AES-256-GCM, signed",
-    "ChaCha20-Poly1305, unsigned",
-    "ChaCha20-Poly1305, signed"
+    "AES-256-GCM-SHA256, unsigned",
+    "AES-256-GCM-SHA256, signed",
+    "ChaCha20-Poly1305-SHA256, unsigned",
+    "ChaCha20-Poly1305-SHA256, signed"
   })
   void envelopes_sealed_before_the_change_still_open(String cipher, String signing) {
     var bulla = Bulla.builder().deployment("test").key(KEY).signer(signerConfig).build();
@@ -179,11 +182,11 @@ class ByteIdentityTest {
   @Test
   void forbidding_the_data_cipher_aes_gcm_leaves_slot_and_signature_bytes_unchanged() {
     byte[] allowed = seal(TestCiphers.CHACHA, true, Set.of());
-    byte[] forbidden = seal(TestCiphers.CHACHA, true, Set.of("AES-256-GCM"));
+    byte[] forbidden = seal(TestCiphers.CHACHA, true, Set.of("AES-256-GCM-SHA256"));
 
     assertThat(forbidden).isEqualTo(allowed);
     assertThat(HexFormat.of().formatHex(forbidden))
-        .isEqualTo(fixture.get("ChaCha20-Poly1305 signed"));
+        .isEqualTo(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
   }
 
   @Test
@@ -193,10 +196,10 @@ class ByteIdentityTest {
             .deployment("test")
             .key(KEY)
             .signer(signerConfig)
-            .sealCipher("ChaCha20-Poly1305")
-            .forbidCipher("AES-256-GCM")
+            .sealCipher("ChaCha20-Poly1305-SHA256")
+            .forbidCipher("AES-256-GCM-SHA256")
             .build();
-    byte[] envelope = HexFormat.of().parseHex(fixture.get("ChaCha20-Poly1305 signed"));
+    byte[] envelope = HexFormat.of().parseHex(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
 
     assertThat(bulla.open(envelope, CTX).writer())
         .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));

@@ -267,13 +267,13 @@ class BullaEndpointTest {
           .run(context -> {
             var response = context.getBean(BullaEndpoint.class).configuration();
             assertThat(response.header())
-                .isEqualTo(new Header("prod", "sealing", "AES-256-GCM", 65536));
+                .isEqualTo(new Header("prod", "sealing", "AES-256-GCM-SHA256", 65536));
             assertThat(response.keys())
                 .containsExactly(new Key("main", "seal", LOCAL, "optional", "kid main-2026"));
             assertThat(json(context))
                 .isEqualTo(
                     "{\"header\":{\"deployment\":\"prod\",\"mode\":\"sealing\","
-                        + "\"cipher\":\"AES-256-GCM\",\"frameSize\":65536},"
+                        + "\"cipher\":\"AES-256-GCM-SHA256\",\"frameSize\":65536},"
                         + "\"keys\":[{\"name\":\"main\",\"role\":\"seal\","
                         + "\"alg\":\"LOCAL-HKDF-SHA256\",\"signatures\":\"optional\","
                         + "\"description\":\"kid main-2026\"}],"

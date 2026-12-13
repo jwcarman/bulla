@@ -53,7 +53,7 @@ public final class Bulla {
   /**
    * Starts configuring a new instance.
    *
-   * @return a builder with the safe defaults: AES-256-GCM and 64 KiB frames
+   * @return a builder with the safe defaults: AES-256-GCM-SHA256 and 64 KiB frames
    */
   public static BullaBuilder builder() {
     return new BullaBuilder(System.getLogger(Bulla.class.getName()));

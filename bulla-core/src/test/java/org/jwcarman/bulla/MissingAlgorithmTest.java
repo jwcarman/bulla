@@ -252,7 +252,7 @@ class MissingAlgorithmTest {
         assertRefused(
             builder().key(LOCAL),
             "data cipher "
-                + CHACHA
+                + Ciphers.CHACHA20_POLY1305
                 + " is unavailable: "
                 + CIPHER
                 + " "
@@ -265,7 +265,7 @@ class MissingAlgorithmTest {
     @Test
     void a_forbidden_cipher_is_not_checked() {
       try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
-        var bulla = builder().key(LOCAL).forbidCipher(CHACHA).build();
+        var bulla = builder().key(LOCAL).forbidCipher(Ciphers.CHACHA20_POLY1305).build();
 
         assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).bytes())
             .isEqualTo(plaintext(10));
@@ -455,7 +455,7 @@ class MissingAlgorithmTest {
 
     @Test
     void a_built_in_cipher_gone_after_startup_is_a_configuration_error_not_tampering() {
-      var bulla = builder().key(LOCAL).sealCipher(CHACHA).build();
+      var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       byte[] envelope = bulla.seal(plaintext(100), CTX);
 
       try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
@@ -502,7 +502,7 @@ class MissingAlgorithmTest {
 
     @Test
     void a_real_tag_mismatch_is_still_the_generic_failure() {
-      var bulla = builder().key(LOCAL).sealCipher(CHACHA).build();
+      var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       byte[] envelope = bulla.seal(plaintext(100), CTX);
       envelope[envelope.length - 1] ^= 1;
 
@@ -596,7 +596,7 @@ class MissingAlgorithmTest {
     @Test
     void a_cipher_gone_mid_stream_poisons_the_stream_with_the_configuration_error()
         throws IOException {
-      var bulla = builder().key(LOCAL).sealCipher(CHACHA).build();
+      var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       byte[] envelope = bulla.seal(plaintext(10_000), CTX);
       byte[] buffer = new byte[100];
 
