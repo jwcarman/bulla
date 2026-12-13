@@ -46,14 +46,17 @@ by the published test vectors.
   description keeps at most 256 code points. Raise the logger's level to silence it.
   `KeyWrapper.canOpen(KeyRef)` lets a wrapper mark a writer-only key.
 - **Configuration summary model:** `Bulla.configurationSummary()` returns the same redacted
-  summary as a `ConfigurationSummary` record (header, keys, signers, restrictions). The log
-  is rendered from it, so no view can show what another redacts.
+  summary as a `ConfigurationSummary` record (header, keys, signers, restrictions), computed
+  once and shared. It holds raw strings; the log escapes and quotes them, and JSON does its
+  own escaping. The log is rendered from it, so no view can show what another redacts.
+  `KeyWrapper.describe` must be cheap, thread-safe and free of I/O; when it throws, startup
+  logs one warning naming the key.
 - **Actuator endpoint:** `bulla-autoconfigure` adds a read-only `bulla` actuator endpoint
   that serves the configuration summary as JSON. Its default access is `none`: it needs
   `management.endpoint.bulla.access=read-only` and `bulla` in
   `management.endpoints.web.exposure.include`. Actuator is an optional dependency of
-  `bulla-autoconfigure` and the starter, so an application without it is unaffected. Keep it
-  on the management port or behind Spring Security. The example application turns it on in
+  `bulla-autoconfigure`, and the starter never brings it, so an application without it is
+  unaffected. Keep it on the management port or behind Spring Security. The example application turns it on in
   its `demo` profile only.
 - **Pluggable algorithms:** the `KeyWrapper`, `DataCipher` and `SignatureScheme` SPIs, by
   `ServiceLoader` or on the builder; add-on ciphers are used only once allowed. A key

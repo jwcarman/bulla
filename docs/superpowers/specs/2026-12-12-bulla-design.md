@@ -668,6 +668,9 @@ bulla:
   text is rendered from one redacted model, `ConfigurationSummary`, which
   `Bulla.configurationSummary()` returns and the Spring Boot `bulla` actuator endpoint
   (read-only, default access `none`) serializes, so no view can show what another redacts.
+  The model is computed once and holds raw strings; the log escapes and quotes them, and
+  JSON does its own escaping. `describe` must be cheap and do no I/O; a throwing one logs
+  one warning naming the key.
   `forbid.algs` and `forbid.ciphers` entries must have the form of an algorithm id (§6.6),
   so a pasted ARN is refused rather than shown or silently matching nothing.
 

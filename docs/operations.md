@@ -393,7 +393,8 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
 The same summary, as JSON, is what Spring Boot's read-only
 [`bulla` actuator endpoint](spring-boot.md#actuator-endpoint) shows, and
 `Bulla.configurationSummary()` returns it as a `ConfigurationSummary` record. The log is
-rendered from that record, so neither can show something the other leaves out.
+rendered from that record, so neither can show something the other leaves out. The record
+is computed once and holds raw strings; each view escapes them for its own medium.
 
 A fingerprint is `sha256:`, then the first 8 and last 4 hex characters of SHA-256 over the raw
 public key. Compare it with the same digest of the key you deployed.
@@ -411,7 +412,8 @@ Free text such as the deployment name is escaped, so no value can start a line o
 Names, `sid`s, the deployment and each description are in single quotes, with any quote
 inside escaped as `\'`, so no value can forge a field either. A description keeps at most
 its first 256 characters (code points); a backend whose `describe` throws shows
-`description unavailable`, and startup goes on.
+`description unavailable`, startup logs one warning on the `org.jwcarman.bulla.Bulla` logger
+naming the key (never the exception's message), and startup goes on.
 
 To silence the summary, raise the `org.jwcarman.bulla.config` logger above `INFO`. Nothing is
 computed then. Bulla's startup warnings use another logger and still show. A root level of
