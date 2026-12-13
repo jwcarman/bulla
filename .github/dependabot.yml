@@ -134,7 +134,7 @@ updates:
 
   # The OpenBao dev server image for the Spring Boot example, pinned by digest in its compose.yaml
   - package-ecosystem: "docker-compose"
-    directory: "/bulla-examples/bulla-example-spring-boot"
+    directory: "/examples/spring-boot"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -64,7 +64,7 @@ The `demo` profile runs with zero setup. Its key is new on every start and its d
 in memory, so nothing outlives the process:
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
+./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
 In another terminal:
@@ -85,7 +85,7 @@ deployment would (a file `/run/secrets/BULLA_MAIN_SECRET` works too, through Spr
 
 ```bash
 export BULLA_MAIN_SECRET=$(openssl rand -base64 32)
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run
+./mvnw -pl examples/spring-boot spring-boot:run
 ```
 
 ## Rotating the key and the cipher
@@ -102,8 +102,8 @@ start:
 export BULLA_MAIN_SECRET=$(openssl rand -base64 32)
 export SPRING_DATASOURCE_URL=jdbc:h2:file:./target/walkthrough-db/connections
 export SPRING_SQL_INIT_MODE=always
-rm -rf bulla-examples/bulla-example-spring-boot/target/walkthrough-db
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run
+rm -rf examples/spring-boot/target/walkthrough-db
+./mvnw -pl examples/spring-boot spring-boot:run
 ```
 
 In another terminal:
@@ -142,7 +142,7 @@ Stop the application (Ctrl-C), generate the new key, and start it with the profi
 
 ```bash
 export BULLA_NEXT_SECRET=$(openssl rand -base64 32)
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=rotated
+./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.profiles=rotated
 ```
 
 The existing token still opens, through `main`:
@@ -174,7 +174,7 @@ report asks for a re-encrypt instead. The `cipher` profile sets
 profiles:
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=rotated,cipher
+./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.profiles=rotated,cipher
 ```
 
 ```bash
@@ -221,7 +221,7 @@ anywhere else. Its init step enables Transit and creates the Transit key, and st
 generated keys for the `vault` profile in KV. A throwaway JDK container generates them into
 a Docker volume, not a file in your working tree; they stay in that volume until
 `docker compose down -v` removes it. From this directory
-(`bulla-examples/bulla-example-spring-boot`):
+(`examples/spring-boot`):
 
 ```bash
 export VAULT_TOKEN=bulla-example-dev-root   # DEV ONLY: the dev server's fixed root token
@@ -238,7 +238,7 @@ sees the variable.
 ### The `openbao` profile (Transit)
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=openbao
+./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.profiles=openbao
 ```
 
 The same `curl` commands work. Stop the server (`docker compose stop openbao`) and opening a
@@ -253,7 +253,7 @@ a real deployment uses instead of a token.
 ### The `vault` profile (KV)
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=vault
+./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.profiles=vault
 ```
 
 `application-vault.yml` holds no key material. It imports the KV secret
@@ -315,7 +315,7 @@ process's memory.
 ## Tests
 
 ```bash
-./mvnw -pl bulla-examples/bulla-example-spring-boot verify
+./mvnw -pl examples/spring-boot verify
 ```
 
 `ConnectionsTest` covers the round trip over HTTP, refuses incomplete requests, and shows

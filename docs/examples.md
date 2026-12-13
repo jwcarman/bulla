@@ -2,7 +2,7 @@
 
 ## Spring Boot
 
-[`bulla-examples/bulla-example-spring-boot`](https://github.com/jwcarman/bulla/tree/main/bulla-examples/bulla-example-spring-boot)
+[`examples/spring-boot`](https://github.com/jwcarman/bulla/tree/main/examples/spring-boot)
 is a runnable Spring Boot application to copy from. It stores access tokens for third-party
 APIs, each sealed with Bulla in its database column, and shows:
 
@@ -28,7 +28,7 @@ It uses Spring Boot web, `JdbcClient` and an H2 database, and only Bulla's publi
 
 ```bash
 ./mvnw -B install -DskipTests
-./mvnw -pl bulla-examples/bulla-example-spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
+./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.profiles=demo
 ```
 
 The example's README has the `curl` commands, the rotation walkthrough and the steps for

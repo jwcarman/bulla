@@ -106,7 +106,7 @@
         <module>bulla-openbao</module>
         <module>bulla-autoconfigure</module>
         <module>bulla-spring-boot-starter</module>
-        <module>bulla-examples</module>
+        <module>examples</module>
     </modules>
 
     <dependencyManagement>

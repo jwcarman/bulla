@@ -49,6 +49,6 @@
     </properties>
 
     <modules>
-        <module>bulla-example-spring-boot</module>
+        <module>spring-boot</module>
     </modules>
 </project>

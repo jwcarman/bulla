@@ -178,9 +178,7 @@ class OpenBaoLiveTest {
 
   @Test
   void uses_the_image_the_example_compose_file_runs() throws IOException {
-    var compose =
-        Files.readString(
-            Path.of("../bulla-examples/bulla-example-spring-boot/compose.yaml"), UTF_8);
+    var compose = Files.readString(Path.of("../examples/spring-boot/compose.yaml"), UTF_8);
 
     assertThat(compose).contains("image: " + IMAGE);
   }
