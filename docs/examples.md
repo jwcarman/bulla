@@ -5,7 +5,7 @@
 [`examples/spring-boot`](https://github.com/jwcarman/bulla/tree/main/examples/spring-boot)
 is a runnable Spring Boot application to copy from. It stores access tokens for third-party
 APIs, each sealed with Bulla in its database column. Run with no flags, it is a zero-setup
-demo: post-quantum hybrid keys generated at startup, and an explorer page at `/` that draws
+demo: an ML-KEM key and a local key generated at startup, and an explorer page at `/` that draws
 each envelope's layers. Its README opens with
 [Try it in 60 seconds](https://github.com/jwcarman/bulla/tree/main/examples/spring-boot#try-it-in-60-seconds):
 store a token and see its ML-KEM-768 and local slots and its ML-DSA-65 signature, read it

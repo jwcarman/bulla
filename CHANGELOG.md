@@ -11,8 +11,9 @@ version they introduce.
 
 ### Added
 
-The first release. The envelope byte format is `headerVersion` 1 / `dataVersion` 1, frozen
-by the published test vectors.
+The first release. The byte format is frozen at 0.1.0 (`headerVersion` 1 / `dataVersion` 1,
+readable forever), pinned by the published test vectors; the Java API may change in 0.x minor
+releases until 1.0. The design and the code have not been independently audited.
 
 - **Core format and API** (`bulla-core`, no dependencies beyond the JDK): self-describing
   envelopes with AES-256-GCM or ChaCha20-Poly1305 data in 64 KiB frames (any valid frame size
@@ -80,6 +81,7 @@ by the published test vectors.
   Each SPI has a retention contract: an implementation never keeps a call's arguments
   beyond the call, though caches of configuration or of the key service's own state are
   allowed.
+  `DataCipher` and `SignatureScheme` are provisional until 0.2.0; `KeyWrapper` is stable.
 - **Algorithm availability check:** `DataCipher`, `KeyWrapper` and `SignatureScheme` gain a
   default `checkAvailable()`, which looks the algorithm up and nothing else (no key material,
   no I/O). At startup Bulla checks, once each, the format's own algorithms (HKDF-SHA256,

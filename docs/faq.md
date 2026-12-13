@@ -7,10 +7,10 @@ Mesopotamian clay envelope; see [What's in a name?](index.md#whats-in-a-name)
 
 ## Can I use it yet?
 
-Bulla is pre-1.0. The envelope byte format is frozen for `headerVersion` 1 and
-`dataVersion` 1: envelopes written today will always open, and the published
-[test vectors](format/vectors.md) pin it. The Java API may still change before 1.0, and the
-design has not yet had the outside cryptographic review planned before 1.0, so weigh that
+Bulla is pre-1.0. The byte format is frozen at 0.1.0 (`headerVersion` 1 / `dataVersion` 1,
+readable forever), and the published [test vectors](format/vectors.md) pin it; the Java API
+may change in 0.x minor releases until 1.0. The design and the code have not been
+independently audited (an outside cryptographic review is planned before 1.0), so weigh that
 before protecting data that matters.
 
 ## Does changing keys re-encrypt my data?

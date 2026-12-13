@@ -62,6 +62,9 @@ import org.jwcarman.bulla.BullaConfigurationException;
  * <p>Core derives the key, builds every nonce and the AAD, passes fresh copies on each call, checks
  * every output length and runs no cipher code before the header MAC of an envelope verifies. An
  * enabled add-on cipher must also pass a startup self-test.
+ *
+ * <p><b>Provisional until 0.2.0.</b> This SPI has no add-on implementation yet and may change when
+ * the first one is written; the {@code KeyWrapper} SPI is the stable one.
  */
 public interface DataCipher {
 

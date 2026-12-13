@@ -176,7 +176,10 @@ most of them):
 A release is cut by creating a GitHub release from `main` whose tag is the version, a plain
 `MAJOR.MINOR.PATCH` such as `0.1.0` (any other tag is refused). The publish workflow sets
 that version, deploys to Maven Central with the `release` profile, attests the jars' build
-provenance, and attaches the signed jars and the provenance to the release.
+provenance, and attaches the signed jars and the provenance to the release. Central
+publishes automatically in the `publish` job, before `provenance` and `attach` run: if either
+of those fails, the release is on Central but GitHub has no assets, so rerun those two jobs by
+hand.
 
 Only `bulla-parent`, `bulla-bom` and the library modules are published; the examples never
 are. The `excludeArtifacts` list in the root pom's `release` profile keeps them out of the

@@ -100,3 +100,7 @@ Data ciphers and signature schemes plug in the same way, through the `DataCipher
 `ChaCha20-Poly1305`, `ML-DSA-44/65/87`) are fixed forever and can't be replaced, and an add-on
 cipher is never used until configuration allows its id: adding a jar never widens what a
 service accepts. See [`bulla.allow`](../configuration.md#bullaallow).
+
+!!! note "Provisional until 0.2.0"
+    The `DataCipher` and `SignatureScheme` SPIs have no add-on implementation yet and may
+    change in 0.2.0, when the first ones are written. `KeyWrapper` is the stable SPI.

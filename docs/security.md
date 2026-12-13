@@ -51,7 +51,9 @@ in the nonce; every plaintext has exactly one valid encoding.
 context, wrong key, commitment, an unknown or forbidden key, cipher or signer, a bad or
 missing required signature, malformed input) is the same `EnvelopeOpenException` with the
 same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableException`
-and a `BullaConfigurationException` are distinguishable. An algorithm the security
+and a `BullaConfigurationException` are distinguishable, and, from `openVerified`, an
+`IllegalStateException` when the envelope exceeds the caller's `maxBytes` (thrown after the
+header authenticates and before any frame does). An algorithm the security
 providers lack is a `BullaConfigurationException` naming it, at startup or, if it disappears
 later, on open, and never reads as tampering. An add-on's report of one reaches you only
 when its argument-free availability check confirms it, so an add-on that keeps its SPI's
@@ -60,7 +62,13 @@ retention contract (never keeping a call's envelope data beyond the call, as the
 envelope.
 
 **No secrets in output.** Key material, plaintext and context values never appear in
-`toString`, logs or exception messages.
+`toString`, logs or exception messages. A `KeyUnusableException` carries the key service's
+own exception as its cause; what that says is up to the key service.
+
+**Fixed primitives in the key layer.** HKDF-SHA256, HMAC-SHA256, SHA-256 and AES-256-GCM
+(for wrapping data keys) are fixed by the format version and are not configurable. Only the
+data cipher, the key-wrapping algorithm and the signature scheme are chosen by
+configuration; a different key-layer primitive would be a new format version.
 
 **No automation launders data.** The library never signs or attests data it has not
 authenticated, header and body. A rewrap authenticates the header and carries an existing
@@ -72,9 +80,9 @@ have it moved onto the second key, strip it, and open the result as unsigned. In
 case the body is read only when asked (`RewrapOption.VERIFY_BODY`), and a forged body that is carried
 over gains nothing: it still fails under a key that requires signatures, and a key that does
 not already accepted unsigned envelopes. `attest`, which is operator-run, verifies an
-existing signature over the body before it replaces it when its signer is configured and not
-forbidden, so a reader's re-bodied forgery under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
-signed by a retired signer (unknown here, or forbidden) has its signature dropped unread, so
+existing signature over the body before it replaces it when its signer is configured and its
+algorithm not forbidden, so a reader's re-bodied forgery under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
+signed by a retired signer (unknown here, or of a forbidden algorithm) has its signature dropped unread, so
 the operator who attests it vouches for it unchecked.
 
 ## Accepted limits
@@ -83,7 +91,7 @@ These are documented, deliberate limits of the design.
 
 **Forwarding.** A signature doesn't name the recipient key. A reader of one key can rewrap
 the writer's exact envelope, unchanged, onto another configured key in the same deployment,
-and it opens there as signed by the writer, as in CMS and OpenPGP. Any change to the body,
+and it opens there as signed by the writer, as in CMS and in OpenPGP before RFC 9580. Any change to the body,
 the context or the deployment makes it fail. Deployments with several tenants or trust
 domains should put a tenant or domain entry in the context.
 

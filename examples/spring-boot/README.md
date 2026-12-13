@@ -2,7 +2,7 @@
 
 A small Spring Boot application that stores access tokens for third-party APIs
 ("connections"), each sealed with Bulla in its database column. Run it with no flags and it
-is a demo: post-quantum hybrid keys generated at startup, and an explorer page that draws
+is a demo: an ML-KEM key and a local key generated at startup, and an explorer page that draws
 each envelope. It also shows:
 
 - a sealed column bound to its row with a [context](../../docs/concepts/context.md), so a

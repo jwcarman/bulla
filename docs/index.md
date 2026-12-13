@@ -22,10 +22,11 @@ hide:
 </div>
 
 !!! note "Pre-1.0"
-    The envelope byte format is frozen for `headerVersion` 1 / `dataVersion` 1: envelopes
-    written today will always open, and the published [test vectors](format/vectors.md) pin
-    it. The Java API may still change before 1.0, and the design has not yet had the outside
-    cryptographic review planned before 1.0. See the [format specification](format/spec.md).
+    The byte format is frozen at 0.1.0 (`headerVersion` 1 / `dataVersion` 1, readable
+    forever), and the published [test vectors](format/vectors.md) pin it; the Java API may
+    change in 0.x minor releases until 1.0. The design and the code have not been
+    independently audited; an outside cryptographic review is planned before 1.0. See the
+    [format specification](format/spec.md).
 
 Bulla is a crypto-agility library for Java: algorithms, keys, KEMs and key management
 services change by configuration, and changing anything about keys never re-encrypts
@@ -71,7 +72,7 @@ That five-thousand-year-old object is this library's design:
 | Tokens sealed inside | Your data, encrypted |
 | Marks on the outside saying what's inside | A self-describing header: cipher, key-wrapping scheme, key, version |
 | The sealer's cylinder seal rolled across it | An optional writer signature |
-| Can't be opened and resealed unnoticed | Authenticated encryption: any change is detected |
+| Can't be opened and resealed unnoticed | Authenticated encryption: any change by someone without a key is detected |
 
 The word itself is Latin for a bubble or knob. It later named the metal seals attached to
 documents, which is how papal decrees came to be called *bulls*.

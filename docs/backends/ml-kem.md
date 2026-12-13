@@ -71,8 +71,7 @@ The key layer caps an envelope's confidentiality: whoever breaks the KEM recover
 key, however strong the data cipher. ML-KEM-512 is NIST security category 1 (about AES-128),
 so it would cap every envelope sealed to it at category 1, beside 256-bit data ciphers
 (AES-256-GCM, ChaCha20-Poly1305). `ML-KEM-768` is category 3, the default choice.
-`ML-KEM-1024` is category 5, which matches the 256-bit ciphers, and is what CNSA 2.0 requires
-for national security systems.
+`ML-KEM-1024` is category 5, which matches the 256-bit ciphers.
 
 ## Signatures are required by default
 

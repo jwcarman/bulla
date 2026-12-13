@@ -75,7 +75,7 @@ signatures).
 | `forbid.kids` | list | Forbidden key ids (§8). |
 | `forbid.algs` | list | Forbidden key algorithm ids. |
 | `forbid.ciphers` | list | Forbidden data cipher ids. |
-| `forbid.sids` | list | Forbidden signer ids. |
+| `forbid.sids` | list | Forbidden signer ids: a reader leaves these signers out of its configuration (Bulla has no setting for it). |
 
 `seal.keys`, `seal.signer`, `enc` and `frame-size` matter to a decoder only for reproducing a
 vector; for opening, ignore them.

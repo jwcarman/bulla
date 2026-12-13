@@ -270,7 +270,7 @@ byte[] attested = bulla.attest(env, ctx, "restored from the 2026-11 audited back
     Attest signs **any** envelope whose header MAC verifies under the context you pass. That
     includes content forged by anyone who can make such an envelope (a holder of an ML-KEM
     public key), envelopes sealed in another deployment, and envelopes signed by a **retired
-    signer** (one that is unknown here or forbidden): their signature is dropped unread, so
+    signer** (one that is unknown here or of a forbidden algorithm): their signature is dropped unread, so
     Bulla can't tell them from genuine data. Your reason and the audit record are the only
     control: attest only what you have vouched for some other way.
 
@@ -283,7 +283,7 @@ happens to the old signature depends on who signed it:
   reader re-bodied under a trusted writer's header, or a header whose algorithm or signature
   length isn't that signer's configured scheme, is refused with the generic
   `EnvelopeOpenException`; attest does not launder it.
-- **A retired signer** (unknown here, or forbidden): the trailer is dropped unread. Nothing
+- **A retired signer** (unknown here, or of a forbidden algorithm): the trailer is dropped unread. Nothing
   checks that the body is what that signer signed, so you are vouching for it unchecked.
 - **No signature:** the envelope is signed as it is.
 

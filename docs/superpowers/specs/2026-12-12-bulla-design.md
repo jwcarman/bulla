@@ -44,8 +44,9 @@ KMS audit logs. The library owns all of them so applications don't.
 - Changing the data cipher is a re-encrypt, supported the same way.
 - A policy in configuration says what new data uses, what old data may still use (and is
   flagged stale), and what is refused. Only configured keys and signers are ever used.
-- One SPI (`KeyWrapper`). Backends are modules that activate by being on the classpath,
-  via Spring Boot auto-configuration, or `ServiceLoader` without Spring.
+- Three SPIs: `KeyWrapper` (stable), and `DataCipher` and `SignatureScheme` (provisional
+  until 0.2.0). Backends are modules that activate by being on the classpath, via Spring Boot
+  auto-configuration, or `ServiceLoader` without Spring.
 - A dependency-free core (JDK 25 only).
 - **Drop-in.** Add the starter, configure a key, inject `Bulla`. Every cryptographic choice
   has a safe default, and nothing unsafe can be configured (§11.1).
@@ -366,8 +367,9 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   `sigInput` (which ends with `bodyHash`) and append `encSig` as the trailer. The signature
   depends on no slot. No step depends on a later one.
 - Because the header MAC (not the slots) covers the signature section and the context,
-  stripping, adding or swapping a signature is detected even under `signatures: optional`,
-  and re-context, `resign` and `attest` only recompute the MAC (and the signature, with the
+  stripping, adding or swapping a signature by anyone who does not hold the data key is
+  detected even under `signatures: optional` (a reader holds the data key and can strip it,
+  so under `optional` the application must check `Opened.writer()`), and re-context, `resign` and `attest` only recompute the MAC (and the signature, with the
   frames kept byte for byte): no backend wraps, and every slot, including ones for keys this
   service can't reach, is preserved.
 - Open order: parse with limits → allowlist → select a slot → `recoverKwk` → unwrap the DEK
@@ -638,7 +640,8 @@ bulla:
   least one, at most 8, all `active`). Writer-only keys (ML-KEM with no private key here)
   can be sealing keys. An empty `seal.keys` means unset, never "seal nothing": a service
   that never seals is open-only (below).
-- `forbid` lists are keyed by `kid` (keys) and `sid` (signers), not by entry name.
+- `forbid.keys` is keyed by `kid`, not by entry name. A signer is retired by removing its
+  entry; `forbid.algs` covers signature schemes.
   `forbid.algs` covers key algs and signature algs in one namespace (ids are globally
   unique, §6.6); `forbid.ciphers` covers data ciphers and beats `allow.ciphers`.
 - **Data ciphers:** built-ins are enabled; an add-on cipher is usable for seal or open only

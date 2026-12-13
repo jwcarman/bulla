@@ -53,6 +53,9 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       #checkAvailable} is given no envelope data, and a scheme that kept none has none to report.
  *   <li>The scheme must not register JCE providers globally.
  * </ul>
+ *
+ * <p><b>Provisional until 0.2.0.</b> This SPI has no add-on implementation yet and may change when
+ * the first one is written; the {@code KeyWrapper} SPI is the stable one.
  */
 public interface SignatureScheme {
 

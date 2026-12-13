@@ -58,8 +58,10 @@ a public key, default to `required`; local and KMS keys to `optional`.
 
 Policy follows **the slot that opened the envelope**: if that slot's key requires
 signatures, an unsigned envelope is refused, whatever other slots say. Because the header
-MAC covers the signature section, stripping, adding or swapping a signature is detected
-even under `optional`.
+MAC covers the signature section, stripping, adding or swapping a signature by anyone who
+does not hold the data key is detected, even under `optional`. Anyone who can open the
+envelope holds the data key and can strip the signature and recompute the MAC, so under
+`optional` an application that cares who wrote a value must check `Opened.writer()` itself.
 
 Opening an envelope reports its writer as either signed (with the signer id and algorithm)
 or unsigned.

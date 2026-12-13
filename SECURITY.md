@@ -4,14 +4,16 @@ Bulla exists to protect sensitive data, so security reports are its highest prio
 
 ## Project status
 
-Bulla is pre-1.0. The envelope format is frozen for `headerVersion` 1 / `dataVersion` 1,
-but until 1.0 the format and its constructions have not had an independent cryptographic
-review; one is planned before 1.0. Weigh that before protecting data that matters.
+Bulla is pre-1.0. **The design and the code have not been independently audited**; an
+outside cryptographic review is planned before 1.0. Weigh that before protecting data that
+matters. The byte format is frozen at 0.1.0 (`headerVersion` 1 / `dataVersion` 1, readable
+forever); the Java API may change in 0.x minor releases until 1.0.
 
 ## Verifying a release
 
 Every artifact on Maven Central, jars and poms alike, carries a GPG signature (`.asc`). The
-GitHub release carries the jars (classes, sources and javadoc for each module), their `.asc`
+GitHub release carries the jars (classes, sources and javadoc for each module;
+`bulla-spring-boot-starter` has no code and ships a jar and pom only), their `.asc`
 signatures, and a SLSA build provenance attestation, `bulla-<version>.intoto.jsonl`, that
 records which workflow built them from which commit. Provenance and the release assets
 cover the jars only; the poms (including `bulla-bom` and `bulla-parent`) are signed on Maven
