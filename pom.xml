@@ -17,6 +17,7 @@
 
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
+         child.project.url.inherit.append.path="false"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
@@ -47,7 +48,9 @@
         </license>
     </licenses>
 
-    <scm>
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
         <url>https://github.com/jwcarman/bulla</url>
         <connection>scm:git:git@github.com:jwcarman/bulla.git</connection>
         <developerConnection>scm:git:git@github.com:jwcarman/bulla.git</developerConnection>
@@ -84,6 +87,8 @@
         <enforcer.plugin.version>3.7.0</enforcer.plugin.version>
         <sonar.plugin.version>5.9.0.7382</sonar.plugin.version>
         <versions.plugin.version>2.26.0</versions.plugin.version>
+        <!-- bulla-bom only; see its pom for why. -->
+        <flatten-maven-plugin.version>1.9.0</flatten-maven-plugin.version>
 
         <!-- License Header Configuration -->
         <license.owner>James Carman</license.owner>
@@ -220,6 +225,12 @@ limitations under the License.]]></inlineHeader>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>versions-maven-plugin</artifactId>
                     <version>${versions.plugin.version}</version>
+                </plugin>
+                <!-- Version only. bulla-bom is the one module that binds it; see its pom for why. -->
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>flatten-maven-plugin</artifactId>
+                    <version>${flatten-maven-plugin.version}</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
