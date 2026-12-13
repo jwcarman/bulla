@@ -13,14 +13,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# The demo profile: runs with zero setup. DemoKeys generates a fresh random key at every start,
-# so no key is written anywhere, and the database is in memory, so nothing outlives the process
-# either. The key rotation walkthrough in README.md uses the default profile instead, whose keys
-# survive a restart.
+# The demo profile, the default: runs with zero setup. DemoKeys generates the keys in memory at
+# every start (a local master key, an ML-KEM-768 key pair and an ML-DSA-65 signer) and never
+# writes or logs them; this file only names them. The database is a file under target/, so the
+# envelopes outlive a restart but the keys don't: after a restart nothing stored before opens.
+# The key rotation walkthrough in README.md uses the env profile instead, whose keys survive.
+spring:
+  datasource:
+    url: jdbc:h2:file:./target/demo-db/connections
+  sql:
+    init:
+      mode: always                      # schema.sql: a file database is not "embedded"
+
+bulla:
+  deployment: demo                      # bound into every signature
+  seal:
+    keys: [ main, kem ]                 # hybrid: a classical and a post-quantum slot; either opens
+    signer: app                         # every envelope is signed; both keys require it
 
 # DEV ONLY: the read-only bulla actuator endpoint (GET /actuator/bulla) shows what Bulla uses,
 # redacted: keys, signers and policy, never a secret. It is off by default and takes both of these
-# opt-ins. It is on here only because this profile runs on your machine with a throwaway key; in
+# opt-ins. It is on here only because this profile runs on your machine with throwaway keys; in
 # production keep it on the management port (management.server.port) or behind Spring Security.
 management:
   endpoint:

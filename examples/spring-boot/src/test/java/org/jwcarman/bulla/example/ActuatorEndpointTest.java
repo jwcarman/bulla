@@ -60,9 +60,10 @@ class ActuatorEndpointTest {
         .getResponseBody();
   }
 
-  /** Starts the default profile with a known master key and the given arguments. */
+  /** Starts the env profile with a known master key and the given arguments. */
   private static ConfigurableApplicationContext startDefault(String secret, String... more) {
-    var args = new ArrayList<>(List.of("--BULLA_MAIN_SECRET=" + secret));
+    var args =
+        new ArrayList<>(List.of("--spring.profiles.active=env", "--BULLA_MAIN_SECRET=" + secret));
     args.addAll(List.of(more));
     return Apps.start("actuator", args.toArray(String[]::new));
   }
@@ -78,16 +79,18 @@ class ActuatorEndpointTest {
     try (var app = Apps.start("actuator-demo", "--spring.profiles.active=demo")) {
       assertThat(read(app))
           .startsWith(
-              "{\"header\":{\"deployment\":\"\",\"mode\":\"sealing\",\"cipher\":\"AES-256-GCM\","
-                  + "\"frameSize\":65536},\"keys\":[{\"name\":\"main\",\"role\":\"seal\","
-                  + "\"alg\":\"LOCAL-HKDF-SHA256\",\"signatures\":\"optional\","
-                  + "\"description\":\"kid demo-main\"}]");
+              "{\"header\":{\"deployment\":\"demo\",\"mode\":\"sealing\","
+                  + "\"cipher\":\"AES-256-GCM\",\"frameSize\":65536},\"keys\":["
+                  + "{\"name\":\"main\",\"role\":\"seal\",\"alg\":\"LOCAL-HKDF-SHA256\","
+                  + "\"signatures\":\"required\",\"description\":\"kid demo-main\"},"
+                  + "{\"name\":\"kem\",\"role\":\"seal\",\"alg\":\"ML-KEM-768\","
+                  + "\"signatures\":\"required\",\"description\":\"kid demo-kem");
     }
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"neither", "access only", "exposure only"})
-  void the_default_profile_answers_404_unless_both_opt_ins_are_set(String optIns) {
+  void the_env_profile_answers_404_unless_both_opt_ins_are_set(String optIns) {
     var args =
         switch (optIns) {
           case "access only" -> new String[] {ACCESS};

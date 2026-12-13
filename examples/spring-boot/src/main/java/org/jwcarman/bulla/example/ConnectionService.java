@@ -18,11 +18,14 @@ package org.jwcarman.bulla.example;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Staleness.Fix;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -66,21 +69,61 @@ public class ConnectionService {
         .param("provider", provider)
         .update(keys, "id");
     long id = keys.getKeyAs(Long.class);
-    jdbc.sql("update connection set access_token = :token where id = :id")
-        .param("token", Envelope.toText(bulla.seal(accessToken.getBytes(UTF_8), context(id))))
-        .param("id", id)
-        .update();
+    overwrite(id, bulla.seal(accessToken.getBytes(UTF_8), context(id)));
     return id;
   }
 
   /** Opens a connection's token; empty if there is no such connection. */
   public Optional<String> accessToken(long id) {
+    return open(id, id).map(opened -> new String(opened.bytes(), UTF_8));
+  }
+
+  /**
+   * Opens connection {@code id}'s token under connection {@code contextId}'s context: only the
+   * demo's "open as another record" passes two different ids, to show that it fails.
+   */
+  Optional<Opened> open(long id, long contextId) {
+    return envelope(id).map(envelope -> bulla.open(envelope, context(contextId)));
+  }
+
+  /** A connection's stored envelope, unopened; empty if there is no such connection. */
+  Optional<byte[]> envelope(long id) {
     return jdbc.sql("select access_token from connection where id = :id")
         .param("id", id)
         .query(String.class)
         .optional()
-        .map(text -> bulla.open(Envelope.fromText(text), context(id)))
-        .map(opened -> new String(opened.bytes(), UTF_8));
+        .map(Envelope::fromText);
+  }
+
+  /** Stores an envelope as it is: a new connection's, or one the demo tampered with. */
+  void overwrite(long id, byte[] envelope) {
+    jdbc.sql("update connection set access_token = :token where id = :id")
+        .param("token", Envelope.toText(envelope))
+        .param("id", id)
+        .update();
+  }
+
+  /**
+   * Every connection, with whether its token opens and is current. It opens each token to find out,
+   * which suits a demo's few rows.
+   */
+  public List<Listed> list() {
+    return jdbc
+        .sql("select id, provider, access_token from connection order by id")
+        .query(Stored.class)
+        .list()
+        .stream()
+        .map(row -> new Listed(row.id(), row.provider(), status(row)))
+        .toList();
+  }
+
+  private String status(Stored row) {
+    try {
+      var opened = bulla.open(Envelope.fromText(row.accessToken()), context(row.id()));
+      return opened.staleness().stale() ? "stale" : "current";
+    } catch (EnvelopeOpenException _) {
+      return "unreadable";
+    }
   }
 
   /**
@@ -150,6 +193,19 @@ public class ConnectionService {
 
   /** A connection row as read for a refresh. */
   record Row(long id, String accessToken) {}
+
+  /**
+   * One connection in the list.
+   *
+   * @param id the connection
+   * @param provider the provider's name
+   * @param status {@code current}, {@code stale} (a refresh would move it on) or {@code unreadable}
+   *     (it does not open)
+   */
+  record Listed(long id, String provider, String status) {}
+
+  /** A connection row as read for the list. */
+  record Stored(long id, String provider, String accessToken) {}
 
   /** What refreshing one row did. */
   record Refreshed(Fix fix, boolean stillStale) {}

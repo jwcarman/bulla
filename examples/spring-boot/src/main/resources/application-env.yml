@@ -1,0 +1,26 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# The env profile: one local key, configured as a real deployment would be. Its master key is
+# never in this file: it comes from the environment variable, or the mounted secret,
+# BULLA_MAIN_SECRET: 32 random bytes in base64 (openssl rand -base64 32), kept in your secrets
+# manager. See docs/secrets.md. The rotated and cipher profiles build on it: run them as
+# env,rotated and env,rotated,cipher.
+bulla:
+  keys:
+    main:
+      alg: LOCAL-HKDF-SHA256
+      kid: main-2026                    # stored in every envelope; never change it
+      secret: ${BULLA_MAIN_SECRET}

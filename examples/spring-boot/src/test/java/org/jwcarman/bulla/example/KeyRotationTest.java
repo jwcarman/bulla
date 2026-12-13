@@ -33,26 +33,29 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.Staleness.Fix;
+import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.jwcarman.bulla.example.ConnectionService.Refreshed;
 import org.jwcarman.bulla.example.ConnectionService.Row;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Key rotation as the README walks through it: the application runs with its default profile and
- * its master key from the environment, then again with more profiles added, against the same
- * database.
+ * Key rotation as the README walks through it: the application runs with its env profile and its
+ * master key from the environment, then again with more profiles added, against the same database.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class KeyRotationTest {
 
+  private static final String ENV = "--spring.profiles.active=env";
   private static final String MAIN_SECRET = "--BULLA_MAIN_SECRET=" + secret();
   private static final String NEXT_SECRET = "--BULLA_NEXT_SECRET=" + secret();
-  private static final String ROTATED = "--spring.profiles.active=rotated";
-  private static final String ROTATED_AND_CIPHER = "--spring.profiles.active=rotated,cipher";
+  private static final String ROTATED = "--spring.profiles.active=env,rotated";
+  private static final String ROTATED_AND_CIPHER = "--spring.profiles.active=env,rotated,cipher";
   private static final String GITHUB = "github";
   private static final String GITHUB_TOKEN = "gho_token";
   private static final String SLACK_TOKEN = "xoxb-token";
+  private static final String STALE = "stale";
+  private static final String CURRENT = "current";
   private static final List<String> MAIN = List.of("main-2026");
   private static final List<String> NEXT = List.of("next-2026");
 
@@ -85,13 +88,14 @@ class KeyRotationTest {
 
     @Test
     void is_reached_by_a_rewrap_that_keeps_every_token() {
-      try (var before = Apps.start("new-key", MAIN_SECRET)) {
+      try (var before = Apps.start("new-key", ENV, MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         long slack = connections(before).create("slack", SLACK_TOKEN);
 
         try (var after = Apps.start("new-key", ROTATED, MAIN_SECRET, NEXT_SECRET)) {
           var rotated = connections(after);
           assertThat(kids(after)).containsExactly(MAIN, MAIN);
+          assertThat(rotated.list()).extracting(Listed::status).containsExactly(STALE, STALE);
 
           assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(2, 2, 0, 0, 0));
 
@@ -99,6 +103,7 @@ class KeyRotationTest {
           assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
           assertThat(rotated.accessToken(slack)).contains(SLACK_TOKEN);
           assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(2, 0, 0, 0, 0));
+          assertThat(rotated.list()).extracting(Listed::status).containsExactly(CURRENT, CURRENT);
         }
       }
     }
@@ -109,7 +114,7 @@ class KeyRotationTest {
 
     @Test
     void is_reached_by_a_reencrypt_which_a_rewrap_could_not_do() {
-      try (var before = Apps.start("new-cipher", MAIN_SECRET)) {
+      try (var before = Apps.start("new-cipher", ENV, MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
         try (var after = Apps.start("new-cipher", ROTATED_AND_CIPHER, MAIN_SECRET, NEXT_SECRET)) {
@@ -184,7 +189,7 @@ class KeyRotationTest {
       var signerA = signer("a", SIGNER_A);
       var signerB = signer("b", SIGNER_B);
       try (var before =
-          Apps.start("signer", signing(List.of(MAIN_SECRET), "a", List.of(signerA)))) {
+          Apps.start("signer", signing(List.of(ENV, MAIN_SECRET), "a", List.of(signerA)))) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
         try (var after =
@@ -211,7 +216,7 @@ class KeyRotationTest {
 
     @Test
     void is_not_overwritten_and_is_counted_as_still_stale() {
-      try (var before = Apps.start("changed", MAIN_SECRET)) {
+      try (var before = Apps.start("changed", ENV, MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         connections(before).create("slack", SLACK_TOKEN);
 

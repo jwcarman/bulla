@@ -16,6 +16,10 @@
 spring:
   application:
     name: bulla-example
+  profiles:
+    # With no profile chosen, the application runs the zero-setup demo (application-demo.yml).
+    # A real deployment chooses its profile, such as env, openbao or vault.
+    default: demo
   config:
     # A mounted secret (Docker or Kubernetes) is a file named after the property it fills, such
     # as /run/secrets/BULLA_MAIN_SECRET; an environment variable of that name works as well.
@@ -23,19 +27,5 @@ spring:
   cloud:
     vault:
       enabled: false                    # on in the vault profile only
-
----
-spring:
-  config:
-    activate:
-      on-profile: "!demo & !openbao & !vault"
-
-# One local key. Its master key is never in this file: it comes from the environment variable,
-# or the mounted secret, BULLA_MAIN_SECRET: 32 random bytes in base64 (openssl rand -base64 32),
-# kept in your secrets manager. See docs/secrets.md.
-bulla:
-  keys:
-    main:
-      alg: LOCAL-HKDF-SHA256
-      kid: main-2026                    # stored in every envelope; never change it
-      secret: ${BULLA_MAIN_SECRET}
+  jackson:
+    default-property-inclusion: non_null   # an unsigned writer is {"signed":false}

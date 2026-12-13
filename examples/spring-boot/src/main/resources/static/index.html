@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!--
+
+    Copyright © 2026 James Carman
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bulla explorer</title>
+  <link rel="stylesheet" href="explorer.css">
+  <script src="explorer.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <h1>Bulla explorer</h1>
+  <p id="mode" class="mode">Loading…</p>
+</header>
+
+<main class="layout">
+  <div class="left">
+    <section class="panel" aria-labelledby="records-heading">
+      <h2 id="records-heading">Records</h2>
+      <p id="records-empty" class="muted">Nothing stored yet.</p>
+      <ul id="records" class="records"></ul>
+      <button id="refresh" type="button" hidden>Refresh stale envelopes</button>
+    </section>
+
+    <section class="panel" aria-labelledby="store-heading">
+      <h2 id="store-heading">Store a secret</h2>
+      <form id="store">
+        <label for="provider">Provider</label>
+        <input id="provider" name="provider" required value="github" autocomplete="off">
+        <label for="token">Access token</label>
+        <input id="token" name="token" required value="gho_example" autocomplete="off">
+        <button type="submit">Seal and store</button>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="config-heading">
+      <h2 id="config-heading">Configuration</h2>
+      <div id="config"></div>
+      <p class="muted small">From <code>/actuator/bulla</code>: names, algorithms and policy,
+        never a secret. Only the demo profile exposes it; in production keep it internal.</p>
+    </section>
+  </div>
+
+  <section class="right panel" aria-labelledby="envelope-heading">
+    <h2 id="envelope-heading">Envelope</h2>
+    <p id="envelope-empty" class="muted">Store a secret, or pick a record, to see its envelope.</p>
+    <div id="envelope" hidden>
+      <p class="muted small">Read from the stored bytes without any key. Until the envelope is
+        opened none of this is authenticated: opening is what checks it all.</p>
+
+      <div class="layer layer-header">
+        <h3>Header</h3>
+        <dl id="header-fields" class="fields"></dl>
+      </div>
+
+      <div class="layer layer-slots">
+        <h3>Key slots <span class="muted small">(the data key, wrapped once per key: any one opens it)</span></h3>
+        <ul id="slots" class="slots"></ul>
+      </div>
+
+      <div class="layer layer-signature">
+        <h3>Writer signature</h3>
+        <dl id="signature-fields" class="fields"></dl>
+      </div>
+
+      <div class="layer layer-body">
+        <h3>Body</h3>
+        <div id="frames" class="frames"></div>
+        <p id="frames-caption" class="muted small"></p>
+        <details>
+          <summary>Raw bytes in hex (<span id="hex-size"></span>)</summary>
+          <pre id="hex" class="hex" tabindex="0" aria-label="The envelope's bytes in hex"></pre>
+        </details>
+      </div>
+
+      <div class="actions">
+        <button id="open" type="button">Open</button>
+        <span id="open-as-group" class="group" hidden>
+          <label for="open-as-id">as record</label>
+          <select id="open-as-id"></select>
+          <button id="open-as" type="button">Open as another record</button>
+        </span>
+        <span id="tamper-group" class="group" hidden>
+          <label for="tamper-offset">byte</label>
+          <input id="tamper-offset" type="number" min="0" step="1">
+          <button id="tamper" type="button" class="danger">Tamper a byte</button>
+        </span>
+      </div>
+      <div id="result" class="result" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

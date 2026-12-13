@@ -14,10 +14,12 @@
 # limitations under the License.
 #
 
-# A local OpenBao dev server for the openbao and vault profiles: export VAULT_TOKEN (below),
-# run docker compose up -d && docker compose wait openbao-init, then run the application with
-# -Dspring-boot.run.profiles=openbao or vault. DEV ONLY: the dev server keeps everything in
-# memory, is unsealed, and its root token is the fixed value below.
+# A local OpenBao dev server for the openbao and vault profiles. From the repository root:
+#   docker compose -f examples/spring-boot/compose.yaml up -d
+#   docker compose -f examples/spring-boot/compose.yaml wait openbao-init
+# then export VAULT_TOKEN (below) and run the application with -Dspring-boot.run.profiles=openbao
+# or vault; README.md has the steps. DEV ONLY: the dev server keeps everything in memory, is
+# unsealed, and its root token is the fixed value below.
 services:
   openbao:
     image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9

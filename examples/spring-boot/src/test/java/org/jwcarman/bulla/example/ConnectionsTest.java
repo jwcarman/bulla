@@ -29,9 +29,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.HeaderView.SlotView;
-import org.jwcarman.bulla.example.ConnectionController.AccessToken;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
+import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -41,7 +41,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.web.context.WebApplicationContext;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:connections")
 @ActiveProfiles("demo")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ConnectionsTest {
@@ -97,10 +97,11 @@ class ConnectionsTest {
               .exchange()
               .expectStatus()
               .isOk()
-              .returnResult(AccessToken.class)
+              .returnResult(OpenedToken.class)
               .getResponseBody();
 
-      assertThat(token).isEqualTo(new AccessToken(GITHUB_TOKEN));
+      assertThat(token)
+          .isEqualTo(new OpenedToken(GITHUB_TOKEN, new WriterView(true, "demo-app", "ML-DSA-65")));
     }
 
     @Test
@@ -111,12 +112,12 @@ class ConnectionsTest {
     }
 
     @Test
-    void seals_with_the_key_the_demo_profile_generates() {
+    void seals_with_the_keys_the_demo_profile_generates() {
       long id = create(GITHUB, GITHUB_TOKEN);
 
       var slots = Envelope.header(Envelope.fromText(storedToken(id))).slots();
 
-      assertThat(slots).extracting(SlotView::kid).containsExactly("demo-main");
+      assertThat(slots).extracting(SlotView::kid).containsExactly("demo-main", "demo-kem");
     }
 
     @Test

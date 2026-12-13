@@ -15,9 +15,17 @@
  */
 package org.jwcarman.bulla.example;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.util.HexFormat;
+import java.util.List;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,12 +41,37 @@ class ConnectionController {
 
   record ConnectionCreated(long id) {}
 
-  record AccessToken(String accessToken) {}
+  /**
+   * An opened token and its verified writer.
+   *
+   * @param accessToken the token
+   * @param writer who signed it, verified by opening
+   */
+  record OpenedToken(String accessToken, WriterView writer) {
+
+    static OpenedToken of(Opened opened) {
+      return new OpenedToken(new String(opened.bytes(), UTF_8), WriterView.of(opened.writer()));
+    }
+  }
+
+  /**
+   * An envelope that did not open.
+   *
+   * @param error Bulla's one message for every failed open
+   * @param why an explanation, where the endpoint has one
+   */
+  record Refusal(String error, String why) {}
 
   private final ConnectionService connections;
 
   ConnectionController(ConnectionService connections) {
     this.connections = connections;
+  }
+
+  /** Every connection, and whether its token opens: current, stale or unreadable. */
+  @GetMapping("/connections")
+  List<Listed> list() {
+    return connections.list();
   }
 
   @PostMapping("/connections")
@@ -58,12 +91,37 @@ class ConnectionController {
    * to call the provider and never returns it.
    */
   @GetMapping("/connections/{id}/token")
-  ResponseEntity<AccessToken> token(@PathVariable long id) {
-    return ResponseEntity.of(connections.accessToken(id).map(AccessToken::new));
+  ResponseEntity<OpenedToken> token(@PathVariable long id) {
+    return ResponseEntity.of(connections.open(id, id).map(OpenedToken::of));
+  }
+
+  /** What a stored envelope's header says, read without a key. */
+  @GetMapping("/connections/{id}/envelope")
+  ResponseEntity<EnvelopeView> envelope(@PathVariable long id) {
+    return ResponseEntity.of(connections.envelope(id).map(bytes -> EnvelopeView.of(id, bytes)));
+  }
+
+  /** A stored envelope's bytes, in hex. */
+  @GetMapping("/connections/{id}/envelope/hex")
+  ResponseEntity<EnvelopeBytes> hex(@PathVariable long id) {
+    return ResponseEntity.of(
+        connections
+            .envelope(id)
+            .map(bytes -> new EnvelopeBytes(id, bytes.length, HexFormat.of().formatHex(bytes))));
   }
 
   @PostMapping("/maintenance/refresh")
   RefreshReport refresh() {
     return connections.refreshStale();
+  }
+
+  /**
+   * A token that doesn't open, or an envelope whose header can't be read, answers 422 with Bulla's
+   * one message, which never says why.
+   */
+  @ExceptionHandler(EnvelopeOpenException.class)
+  @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+  Refusal refused(EnvelopeOpenException e) {
+    return new Refusal(e.getMessage(), null);
   }
 }

@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
@@ -50,6 +51,7 @@ import org.jwcarman.bulla.Writer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -109,12 +111,17 @@ class VaultProfileTest {
 
   /** Starts the application with the vault profile; its KV secret is named after it. */
   private static ConfigurableApplicationContext start(String application) {
+    return start(application, OPENBAO.address(), OpenBaoContainer.ROOT_TOKEN);
+  }
+
+  private static ConfigurableApplicationContext start(
+      String application, String address, String token) {
     return Apps.start(
         application,
         "--spring.profiles.active=vault",
         "--spring.application.name=" + application,
-        "--spring.cloud.vault.uri=" + OPENBAO.address(),
-        "--VAULT_TOKEN=" + OpenBaoContainer.ROOT_TOKEN);
+        "--spring.cloud.vault.uri=" + address,
+        "--VAULT_TOKEN=" + token);
   }
 
   /** The generator's flat JSON object of string values. */
@@ -165,6 +172,58 @@ class VaultProfileTest {
 
       assertThat(yaml).doesNotContain("secret:", "private-key:", "public-key:");
       assertThat(secrets.values()).allSatisfy(value -> assertThat(yaml).doesNotContain(value));
+    }
+
+    @Test
+    void an_unreachable_openbao_fails_startup_with_spring_cloud_vaults_own_error()
+        throws IOException {
+      int closedPort;
+      try (var socket = new ServerSocket(0)) {
+        closedPort = socket.getLocalPort();
+      }
+
+      var address = "http://127.0.0.1:" + closedPort;
+
+      var failure = catchThrowable(() -> start(APPLICATION, address, OpenBaoContainer.ROOT_TOKEN));
+
+      assertThat(failure)
+          .hasMessageContaining("Cannot determine MountInfo for path 'secret/" + APPLICATION + "'")
+          .rootCause()
+          .hasMessageContaining("Connection refused");
+    }
+
+    @Test
+    void a_token_it_refuses_fails_startup_with_spring_cloud_vaults_own_error() {
+      var address = OPENBAO.address();
+
+      var failure = catchThrowable(() -> start(APPLICATION, address, "not-a-token"));
+
+      assertThat(failure)
+          .hasMessage("Status 403 Forbidden [secret/" + APPLICATION + "]: permission denied");
+    }
+
+    /**
+     * Spring Cloud Vault skips a KV path that isn't there even with fail-fast on, so an OpenBao
+     * that is up but was never initialised fails on the first key setting Bulla misses. The
+     * README's troubleshooting list names this message.
+     */
+    @Test
+    void a_kv_secret_that_was_never_stored_fails_on_the_first_missing_bulla_setting() {
+      var failure = catchThrowable(() -> start("bulla-example-never-stored"));
+
+      assertThat(failure)
+          .rootCause()
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessage("signer 'app': public-key is required");
+    }
+
+    @Test
+    void has_no_demo_endpoints() {
+      var port = app.getEnvironment().getProperty("local.server.port");
+      var http = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
+
+      assertThat(app.getBeanNamesForType(DemoController.class)).isEmpty();
+      http.post().uri("/demo/connections/{id}/tamper", 1).exchange().expectStatus().isNotFound();
     }
 
     @Test

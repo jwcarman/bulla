@@ -32,9 +32,9 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.example.ConnectionController.AccessToken;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
+import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -100,7 +100,7 @@ class OpenBaoProfileTest {
             .exchange()
             .expectStatus()
             .isOk()
-            .returnResult(AccessToken.class)
+            .returnResult(OpenedToken.class)
             .getResponseBody();
     var report =
         http.post()
@@ -116,11 +116,22 @@ class OpenBaoProfileTest {
             .query(String.class)
             .single();
 
-    assertThat(token).isEqualTo(new AccessToken(TOKEN));
+    assertThat(token).isEqualTo(new OpenedToken(TOKEN, WriterView.UNSIGNED));
     assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
     assertThat(Envelope.header(Envelope.fromText(stored)).slots())
         .extracting(SlotView::alg, SlotView::kid)
         .containsExactly(tuple("OPENBAO-TRANSIT", "bao-example-2026"));
+  }
+
+  @Test
+  void has_no_demo_endpoints() {
+    assertThat(context.getBeanNamesForType(DemoController.class)).isEmpty();
+    http.post().uri("/demo/connections/{id}/tamper", 1).exchange().expectStatus().isNotFound();
+    http.get()
+        .uri("/demo/connections/{id}/open-as/{otherId}", 1, 2)
+        .exchange()
+        .expectStatus()
+        .isNotFound();
   }
 
   @Test
