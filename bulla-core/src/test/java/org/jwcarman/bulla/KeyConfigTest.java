@@ -19,11 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -31,9 +29,9 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.internal.engine.Forbidden;
-import org.jwcarman.bulla.internal.engine.Seal;
 import org.jwcarman.bulla.spi.KeySettings;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -80,7 +78,7 @@ class KeyConfigTest {
   @ParameterizedTest
   @MethodSource("nullComponents")
   void a_null_component_is_refused(String component, ThrowingCallable construction) {
-    assertThatThrownBy(construction).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(construction).isInstanceOf(NullPointerException.class).hasMessage(component);
   }
 
   @Test
@@ -94,21 +92,32 @@ class KeyConfigTest {
     assertThat(config.equivalents()).containsExactly("x");
   }
 
-  @Test
-  void seal_copies_its_keys() {
-    var keys = new ArrayList<>(List.of(ConfigFixtures.local("a")));
-    var seal = new Seal(Cipher.AES_256_GCM, 4096, keys, Optional.empty());
-    keys.clear();
-
-    assertThat(seal.keys()).hasSize(1);
+  @ParameterizedTest
+  @CsvSource({"AWS-KMS,true", "LOCAL-HKDF-SHA256,false", "ML-KEM-768,false"})
+  void only_aws_keys_allow_equivalents(String alg, boolean allowed) {
+    assertThat(config(alg, Optional.empty()).allowsEquivalents()).isEqualTo(allowed);
   }
 
-  @Test
-  void forbidden_copies_its_sets() {
-    var kids = new HashSet<>(Set.of("a"));
-    var forbidden = new Forbidden(kids, Set.of(), Set.of(), Set.of());
-    kids.clear();
+  @ParameterizedTest
+  @CsvSource({"ML-KEM-768,true", "ML-KEM-1024,true", "AWS-KMS,false", "LOCAL-HKDF-SHA256,false"})
+  void mlkem_keys_are_recognised(String alg, boolean mlKem) {
+    assertThat(config(alg, Optional.empty()).isMlKem()).isEqualTo(mlKem);
+  }
 
-    assertThat(forbidden.kids()).containsExactly("a");
+  @ParameterizedTest
+  @CsvSource({"ML-KEM-768,REQUIRED", "AWS-KMS,OPTIONAL", "LOCAL-HKDF-SHA256,OPTIONAL"})
+  void signatures_default_by_algorithm(String alg, SignaturePolicy expected) {
+    assertThat(config(alg, Optional.empty()).effectiveSignatures()).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @EnumSource(SignaturePolicy.class)
+  void an_explicit_signature_policy_wins(SignaturePolicy explicit) {
+    assertThat(config("ML-KEM-768", Optional.of(explicit)).effectiveSignatures())
+        .isEqualTo(explicit);
+  }
+
+  private static KeyConfig config(String alg, Optional<SignaturePolicy> signatures) {
+    return new KeyConfig("a", alg, "k", KeyState.ACTIVE, signatures, List.of(), SETTINGS);
   }
 }

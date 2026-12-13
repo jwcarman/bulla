@@ -28,9 +28,6 @@ import org.jwcarman.bulla.SignerConfig;
  */
 public final class Policy {
 
-  private static final String AWS_ALG = "AWS-KMS";
-  private static final String ML_KEM_PREFIX = "ML-KEM-";
-
   private final String deployment;
   private final List<KeyConfig> keys;
   private final List<SignerConfig> signers;
@@ -78,8 +75,13 @@ public final class Policy {
         .findFirst();
   }
 
+  /** Returns whether a signer is refused: by its signer id or by its algorithm. */
+  private boolean signerForbidden(SignerConfig signer) {
+    return forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg());
+  }
+
   private static boolean selectedBy(KeyConfig key, String kid) {
-    return key.kid().equals(kid) || (AWS_ALG.equals(key.alg()) && key.equivalents().contains(kid));
+    return key.kid().equals(kid) || (key.allowsEquivalents() && key.equivalents().contains(kid));
   }
 
   /**
@@ -125,10 +127,10 @@ public final class Policy {
    * @return the signer
    */
   public Optional<SignerConfig> trustedSigner(String sid) {
-    if (forbidden.sids().contains(sid)) {
-      return Optional.empty();
-    }
-    return signers.stream().filter(signer -> signer.sid().equals(sid)).findFirst();
+    return signers.stream()
+        .filter(signer -> signer.sid().equals(sid))
+        .filter(signer -> !signerForbidden(signer))
+        .findFirst();
   }
 
   /**
@@ -158,20 +160,6 @@ public final class Policy {
    * @return the signature policy
    */
   public SignaturePolicy signaturesFor(KeyConfig key) {
-    return signaturesOf(key);
-  }
-
-  /**
-   * The signature policy a key has, explicit or default.
-   *
-   * @param key a configured key
-   * @return the signature policy
-   */
-  public static SignaturePolicy signaturesOf(KeyConfig key) {
-    return key.signatures().orElseGet(() -> defaultFor(key.alg()));
-  }
-
-  private static SignaturePolicy defaultFor(String alg) {
-    return alg.startsWith(ML_KEM_PREFIX) ? SignaturePolicy.REQUIRED : SignaturePolicy.OPTIONAL;
+    return key.effectiveSignatures();
   }
 }

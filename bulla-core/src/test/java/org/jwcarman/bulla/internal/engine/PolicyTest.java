@@ -183,6 +183,13 @@ class PolicyTest {
       assertThat(policy.trustedSigner("api-sid")).isEmpty();
     }
 
+    @Test
+    void a_signer_with_a_forbidden_alg_is_not_trusted() {
+      var policy = withSigner(new Forbidden(Set.of(), Set.of("ML-DSA-65"), Set.of(), Set.of()));
+
+      assertThat(policy.trustedSigner("api-sid")).isEmpty();
+    }
+
     @ParameterizedTest
     @EnumSource(Cipher.class)
     void every_cipher_is_allowed_unless_forbidden(Cipher cipher) {

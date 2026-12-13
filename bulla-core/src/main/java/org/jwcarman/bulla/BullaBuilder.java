@@ -19,6 +19,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -47,8 +48,6 @@ public final class BullaBuilder {
   private static final int MIN_FRAME_SIZE = 4096;
   private static final int MAX_FRAME_SIZE = 4_194_304;
   private static final int DEFAULT_FRAME_SIZE = 65_536;
-  private static final String AWS_ALG = "AWS-KMS";
-  private static final String ML_KEM_PREFIX = "ML-KEM-";
   private static final byte[] PROBE = {'b', 'u', 'l', 'l', 'a'};
 
   private final System.Logger logger;
@@ -66,7 +65,7 @@ public final class BullaBuilder {
   private final Set<String> forbidSids = new HashSet<>();
 
   BullaBuilder(System.Logger logger) {
-    this.logger = logger;
+    this.logger = Objects.requireNonNull(logger, "logger");
   }
 
   /**
@@ -111,6 +110,9 @@ public final class BullaBuilder {
    * @return this builder
    */
   public BullaBuilder sealKeys(String... names) {
+    for (String name : names) {
+      Objects.requireNonNull(name, "seal-keys must not contain null");
+    }
     sealKeys.clear();
     sealKeys.addAll(Arrays.asList(names));
     return this;
@@ -216,7 +218,7 @@ public final class BullaBuilder {
       throw new BullaConfigurationException("at least one key must be configured");
     }
     var registry = KeyWrapperRegistry.load(wrappers);
-    checkKeys(registry);
+    var warnings = checkKeys(registry);
     checkSigners();
     checkDeployment();
     checkSealing();
@@ -230,30 +232,47 @@ public final class BullaBuilder {
             signers,
             new Seal(sealCipher, frameSize, sealKeyConfigs, signer),
             forbidden);
+    warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
     return new Bulla(policy, registry);
   }
 
-  private void checkKeys(KeyWrapperRegistry registry) {
+  private List<String> checkKeys(KeyWrapperRegistry registry) {
+    var warnings = new ArrayList<String>();
     var names = new HashSet<String>();
-    var kids = new HashSet<String>();
+    var kidsByAlg = new HashMap<String, Set<String>>();
     for (KeyConfig key : keys) {
       var wrapper = wrapperFor(key, registry);
       if (!names.add(key.name())) {
         throw new BullaConfigurationException("key '" + key.name() + "': name is used twice");
       }
-      if (!kids.add(key.kid())) {
-        throw new BullaConfigurationException("key '" + key.name() + "': kid is used twice");
-      }
-      if (key.kid().getBytes(UTF_8).length > MAX_KID_BYTES) {
+      var kids = kidsByAlg.computeIfAbsent(key.alg(), _ -> new HashSet<>());
+      checkKid(key, key.kid(), "kid", kids);
+      if (!key.equivalents().isEmpty() && !key.allowsEquivalents()) {
         throw new BullaConfigurationException(
-            "key '" + key.name() + "': kid is longer than " + MAX_KID_BYTES + " bytes");
+            "key '" + key.name() + "': equivalents are only allowed for AWS-KMS keys");
       }
-      if (!key.equivalents().isEmpty() && !AWS_ALG.equals(key.alg())) {
-        throw new BullaConfigurationException(
-            "key '" + key.name() + "': equivalents are only allowed for " + AWS_ALG + " keys");
+      for (String equivalent : key.equivalents()) {
+        checkKid(key, equivalent, "an equivalent kid", kids);
       }
       validateWithWrapper(key, wrapper);
-      warnIfOptional(key);
+      if (key.isMlKem() && key.effectiveSignatures() == SignaturePolicy.OPTIONAL) {
+        warnings.add(
+            "key '"
+                + key.name()
+                + "' has signatures OPTIONAL: anyone holding its public key can plant data");
+      }
+    }
+    return warnings;
+  }
+
+  private static void checkKid(KeyConfig key, String kid, String setting, Set<String> seen) {
+    if (kid.getBytes(UTF_8).length > MAX_KID_BYTES) {
+      throw new BullaConfigurationException(
+          "key '" + key.name() + "': " + setting + " is longer than " + MAX_KID_BYTES + " bytes");
+    }
+    if (!seen.add(kid)) {
+      throw new BullaConfigurationException(
+          "key '" + key.name() + "': " + setting + " is used twice for alg " + key.alg());
     }
   }
 
@@ -271,21 +290,16 @@ public final class BullaBuilder {
   }
 
   private static void validateWithWrapper(KeyConfig key, KeyWrapper wrapper) {
+    var ref = new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
     try {
-      wrapper.validate(new KeyRef(key.name(), key.alg(), key.kid(), key.settings()));
+      wrapper.validate(ref);
     } catch (BullaConfigurationException e) {
-      throw new BullaConfigurationException("key '" + key.name() + "': " + e.getMessage());
-    }
-  }
-
-  private void warnIfOptional(KeyConfig key) {
-    if (key.alg().startsWith(ML_KEM_PREFIX)
-        && Policy.signaturesOf(key) == SignaturePolicy.OPTIONAL) {
-      logger.log(
-          System.Logger.Level.WARNING,
-          "key '"
-              + key.name()
-              + "' has signatures OPTIONAL: anyone holding its public key can plant data");
+      var message = e.getMessage();
+      var named = "'" + key.name() + "'";
+      throw new BullaConfigurationException(
+          message.contains(named) ? message : "key " + named + ": " + message);
+    } catch (RuntimeException _) {
+      throw new BullaConfigurationException("key '" + key.name() + "': validation failed");
     }
   }
 
@@ -348,7 +362,7 @@ public final class BullaBuilder {
 
   private void checkSealing() {
     if (forbidCiphers.contains(sealCipher)) {
-      throw new BullaConfigurationException("seal cipher is forbidden");
+      throw new BullaConfigurationException("seal-cipher is forbidden");
     }
     if (frameSize < MIN_FRAME_SIZE || frameSize > MAX_FRAME_SIZE) {
       throw new BullaConfigurationException(
@@ -381,7 +395,11 @@ public final class BullaBuilder {
 
   private List<String> onlyActiveKey() {
     var active = keys.stream().filter(key -> key.state() == KeyState.ACTIVE).toList();
-    if (active.size() != 1) {
+    if (active.isEmpty()) {
+      throw new BullaConfigurationException(
+          "a configuration needs at least one ACTIVE key to seal with");
+    }
+    if (active.size() > 1) {
       throw new BullaConfigurationException(
           "seal-keys must be set unless exactly one key is ACTIVE");
     }
@@ -397,7 +415,7 @@ public final class BullaBuilder {
     if (sealSigner == null) {
       var needsSigner =
           sealKeyConfigs.stream()
-              .filter(key -> Policy.signaturesOf(key) == SignaturePolicy.REQUIRED)
+              .filter(key -> key.effectiveSignatures() == SignaturePolicy.REQUIRED)
               .findFirst();
       if (needsSigner.isPresent()) {
         throw new BullaConfigurationException(
@@ -418,7 +436,7 @@ public final class BullaBuilder {
       throw new BullaConfigurationException(
           "seal-signer: signer '" + sealSigner + "' has no private-key");
     }
-    if (forbidden.sids().contains(signer.sid())) {
+    if (forbidden.sids().contains(signer.sid()) || forbidden.algs().contains(signer.alg())) {
       throw new BullaConfigurationException(
           "seal-signer: signer '" + sealSigner + "' is forbidden");
     }

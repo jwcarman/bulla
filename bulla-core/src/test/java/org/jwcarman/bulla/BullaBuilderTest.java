@@ -125,6 +125,26 @@ class BullaBuilderTest {
     }
 
     @Test
+    void a_null_logger_is_refused() {
+      assertThatThrownBy(() -> new BullaBuilder(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("logger");
+    }
+
+    @Test
+    void reusing_a_builder_after_build_leaves_the_built_policy_alone() {
+      var first = local("a");
+      var builder = Bulla.builder().key(first);
+      var policy = builder.build().policy();
+      builder.key(local("b")).forbidKid("a-kid").frameSize(8192);
+
+      assertThat(policy.sealKeys()).containsExactly(first);
+      assertThat(policy.matchSlot(ConfigFixtures.LOCAL_ALG, "a-kid")).containsSame(first);
+      assertThat(policy.matchSlot(ConfigFixtures.LOCAL_ALG, "b-kid")).isEmpty();
+      assertThat(policy.frameSize()).isEqualTo(65_536);
+    }
+
+    @Test
     void the_built_instance_has_the_service_loaded_wrappers() {
       var bulla = Bulla.builder().key(local("a")).build();
 
@@ -363,6 +383,119 @@ class BullaBuilderTest {
           .containsExactly("a/a-kid", "b/b-kid");
     }
 
+    private KeyConfig aws(String name, String kid, String... equivalents) {
+      return new KeyConfig(
+          name,
+          "AWS-KMS",
+          kid,
+          KeyState.ACTIVE,
+          Optional.empty(),
+          List.of(equivalents),
+          KeySettings.of(Map.of()));
+    }
+
+    private BullaBuilder awsBuilder() {
+      return Bulla.builder().keyWrapper(new StubKeyWrapper("AWS-KMS"));
+    }
+
+    @Test
+    void an_equivalent_equal_to_a_later_keys_kid_refused() {
+      var builder = awsBuilder().key(aws("a", "east", "west")).key(aws("b", "west"));
+
+      assertRefused(builder, "key 'b'", "kid is used twice for alg AWS-KMS");
+    }
+
+    @Test
+    void an_equivalent_equal_to_an_earlier_keys_kid_refused() {
+      var builder = awsBuilder().key(aws("b", "west")).key(aws("a", "east", "west"));
+
+      assertRefused(builder, "key 'a'", "an equivalent kid is used twice for alg AWS-KMS");
+    }
+
+    @Test
+    void an_equivalent_shared_by_two_keys_refused() {
+      var builder = awsBuilder().key(aws("a", "east", "west")).key(aws("b", "north", "west"));
+
+      assertRefused(builder, "key 'b'", "an equivalent kid is used twice");
+    }
+
+    @Test
+    void an_equivalent_equal_to_its_own_kid_refused() {
+      var builder = awsBuilder().key(aws("a", "east", "east"));
+
+      assertRefused(builder, "key 'a'", "an equivalent kid is used twice");
+    }
+
+    @Test
+    void an_equivalent_listed_twice_refused() {
+      var builder = awsBuilder().key(aws("a", "east", "west", "west"));
+
+      assertRefused(builder, "key 'a'", "an equivalent kid is used twice");
+    }
+
+    @Test
+    void an_equivalent_of_2048_bytes_is_accepted() {
+      var builder = awsBuilder().key(aws("a", "east", "w".repeat(2048)));
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void an_equivalent_of_2049_bytes_is_refused() {
+      var builder = awsBuilder().key(aws("a", "east", "w".repeat(2049)));
+
+      assertRefused(builder, "key 'a'", "an equivalent kid is longer than 2048 bytes");
+    }
+
+    @Test
+    void the_same_kid_under_different_algs_is_accepted() {
+      var builder =
+          awsBuilder()
+              .keyWrapper(new StubKeyWrapper("STUB"))
+              .key(aws("a", "same"))
+              .key(key("b", "STUB", "same", KeyState.ACTIVE, Optional.empty()))
+              .sealKeys("a");
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_wrapper_message_that_names_the_entry_is_not_prefixed_again() {
+      var wrapper =
+          new StubKeyWrapper(
+              "STUB",
+              _ -> {
+                throw new BullaConfigurationException("key 'x': setting secret is missing");
+              });
+      var builder =
+          Bulla.builder()
+              .keyWrapper(wrapper)
+              .key(key("x", "STUB", "x-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key 'x': setting secret is missing");
+    }
+
+    @Test
+    void a_wrapper_failing_with_another_exception_is_reported_without_its_message() {
+      var wrapper =
+          new StubKeyWrapper(
+              "STUB",
+              _ -> {
+                throw new IllegalStateException("LEAKED-VALUE");
+              });
+      var builder =
+          Bulla.builder()
+              .keyWrapper(wrapper)
+              .key(key("x", "STUB", "x-kid", KeyState.ACTIVE, Optional.empty()));
+
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key 'x': validation failed")
+          .hasNoCause();
+    }
+
     @Test
     void a_wrapper_refusal_is_reported_with_the_entry_name() {
       var bad =
@@ -394,7 +527,7 @@ class BullaBuilderTest {
     void no_active_key_without_seal_keys_refused() {
       var builder = Bulla.builder().key(decryptOnly("a"));
 
-      assertRefused(builder, "seal-keys", "exactly one key is ACTIVE");
+      assertRefused(builder, "at least one ACTIVE key to seal with");
     }
 
     @Test
@@ -410,6 +543,15 @@ class BullaBuilderTest {
       var bulla = Bulla.builder().key(local("a")).key(local("b")).sealKeys("b", "a").build();
 
       assertThat(bulla.policy().sealKeys()).extracting(KeyConfig::name).containsExactly("b", "a");
+    }
+
+    @Test
+    void a_null_seal_key_name_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.sealKeys("a", null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("seal-keys must not contain null");
     }
 
     @Test
@@ -501,7 +643,7 @@ class BullaBuilderTest {
     void the_seal_cipher_may_not_be_forbidden() {
       var builder = Bulla.builder().key(local("a")).forbidCipher(Cipher.AES_256_GCM);
 
-      assertRefused(builder, "seal cipher", "forbidden");
+      assertRefused(builder, "seal-cipher", "forbidden");
     }
 
     @Test
@@ -607,6 +749,19 @@ class BullaBuilderTest {
               .signer(api())
               .sealSigner("api")
               .forbidSid("api-sid");
+
+      assertRefused(builder, "seal-signer", "'api'", "forbidden");
+    }
+
+    @Test
+    void a_seal_signer_with_a_forbidden_alg_is_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .sealSigner("api")
+              .forbidAlg("ML-DSA-65");
 
       assertRefused(builder, "seal-signer", "'api'", "forbidden");
     }
@@ -846,8 +1001,32 @@ class BullaBuilderTest {
     }
 
     @Test
-    void the_public_builder_uses_the_system_logger() {
-      assertThatCode(() -> Bulla.builder().key(local("a")).build()).doesNotThrowAnyException();
+    void the_public_builder_logs_through_the_system_logger_without_failing() {
+      var optional =
+          key(
+              "kem",
+              "ML-KEM-768",
+              "kem-kid",
+              KeyState.ACTIVE,
+              Optional.of(SignaturePolicy.OPTIONAL));
+      var builder = Bulla.builder().keyWrapper(new StubKeyWrapper("ML-KEM-768")).key(optional);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void nothing_is_logged_when_the_build_fails_validation() {
+      var optional =
+          key(
+              "kem",
+              "ML-KEM-768",
+              "kem-kid",
+              KeyState.ACTIVE,
+              Optional.of(SignaturePolicy.OPTIONAL));
+      var builder = builder().key(optional).key(optional);
+
+      assertRefused(builder, "key 'kem'", "name is used twice");
+      assertThat(warnings).isEmpty();
     }
   }
 
@@ -871,6 +1050,19 @@ class BullaBuilderTest {
                       SECRET,
                       "extra",
                       Base64.getEncoder().encodeToString(SECRET.getBytes()))));
+      return Bulla.builder().key(secretKey);
+    }
+
+    private BullaBuilder withSecretInvalidBase64() {
+      var secretKey =
+          new KeyConfig(
+              "leaky",
+              ConfigFixtures.LOCAL_ALG,
+              "leaky-kid",
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              KeySettings.of(Map.of("secret", SECRET)));
       return Bulla.builder().key(secretKey);
     }
 
@@ -927,6 +1119,7 @@ class BullaBuilderTest {
       var builders =
           List.of(
               withSecretLocalKey(),
+              withSecretInvalidBase64(),
               withSecretKidTooLong(),
               withSecretDuplicateKid(),
               withSecretSid(),

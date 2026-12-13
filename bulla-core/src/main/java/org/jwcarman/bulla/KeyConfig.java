@@ -42,6 +42,9 @@ public record KeyConfig(
     List<String> equivalents,
     KeySettings settings) {
 
+  private static final String AWS_ALG = "AWS-KMS";
+  private static final String ML_KEM_PREFIX = "ML-KEM-";
+
   /** Rejects nulls and copies the equivalents. */
   public KeyConfig {
     Objects.requireNonNull(name, "name");
@@ -49,7 +52,36 @@ public record KeyConfig(
     Objects.requireNonNull(kid, "kid");
     Objects.requireNonNull(state, "state");
     Objects.requireNonNull(signatures, "signatures");
-    equivalents = List.copyOf(equivalents);
+    equivalents = List.copyOf(Objects.requireNonNull(equivalents, "equivalents"));
     Objects.requireNonNull(settings, "settings");
+  }
+
+  /**
+   * Returns whether this key may list {@link #equivalents()}: only {@code AWS-KMS} multi-Region
+   * keys may.
+   *
+   * @return true for an {@code AWS-KMS} key
+   */
+  public boolean allowsEquivalents() {
+    return AWS_ALG.equals(alg);
+  }
+
+  /**
+   * Returns whether this is an ML-KEM key.
+   *
+   * @return true for {@code ML-KEM-768} and {@code ML-KEM-1024}
+   */
+  public boolean isMlKem() {
+    return alg.startsWith(ML_KEM_PREFIX);
+  }
+
+  /**
+   * Returns the signature policy in force: the explicit setting, else {@code REQUIRED} for ML-KEM
+   * keys and {@code OPTIONAL} for the rest.
+   *
+   * @return the signature policy
+   */
+  public SignaturePolicy effectiveSignatures() {
+    return signatures.orElse(isMlKem() ? SignaturePolicy.REQUIRED : SignaturePolicy.OPTIONAL);
   }
 }
