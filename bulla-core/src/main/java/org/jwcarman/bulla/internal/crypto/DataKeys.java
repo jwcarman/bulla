@@ -62,11 +62,6 @@ public final class DataKeys implements AutoCloseable {
     return hdrKey.clone();
   }
 
-  /** Returns the key that encrypts the signature, derived from the DEK and the signature salt. */
-  public byte[] sigKey(byte[] sigSalt) {
-    return Hkdf.derive(dek, null, concat(Labels.label("sig1/enc"), sigSalt), LENGTH);
-  }
-
   @Override
   public void close() {
     Arrays.fill(dek, (byte) 0);

@@ -61,7 +61,7 @@ public final class SlotCrypto {
   }
 
   /** Returns the first 32 bytes of {@code HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotId))}. */
-  public static byte[] wrapKey(Kwk kwk, byte[] slotId) {
+  static byte[] wrapKey(Kwk kwk, byte[] slotId) {
     byte[] material = wrapMaterial(kwk, slotId);
     try {
       return Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);

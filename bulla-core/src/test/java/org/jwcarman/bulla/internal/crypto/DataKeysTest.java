@@ -40,7 +40,6 @@ class DataKeysTest {
     @Test
     void match_the_spec_formulas() {
       byte[] enc = new ByteWriter().str8("AES-256-GCM").toByteArray();
-      byte[] salt = {1, 2, 3};
       try (DataKeys keys = DataKeys.derive(dek, Cipher.AES_256_GCM)) {
         assertThat(keys.encKey())
             .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/enc"), enc), 32));
@@ -48,8 +47,6 @@ class DataKeysTest {
             .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("data1/commit"), enc), 32));
         assertThat(keys.hdrKey())
             .isEqualTo(Hkdf.derive(dek, null, Labels.label("key1/header"), 32));
-        assertThat(keys.sigKey(salt))
-            .isEqualTo(Hkdf.derive(dek, null, cat(Labels.label("sig1/enc"), salt), 32));
       }
     }
 

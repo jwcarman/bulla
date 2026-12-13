@@ -149,7 +149,7 @@ Invariants (enforced by the API, tested):
    hook in production), the wrap key is derived from the KWK *and* `slotId`, which contains
    `commit` (a function of the DEK) and `noncePrefix`: a repeated KWK with a different DEK
    still gives a different wrap key and wrap nonce, so each one-time key encrypts exactly once
-   under its own derived nonce, and the (key, nonce) pair is unique per slot.
+   under its own derived nonce, and the (key, nonce) pair is unique for each (KWK, slotId).
 3. **Context is bound once, by core**, in the header MAC (and in the signature, if signed, which is stored encrypted, §9).
    It is in no slot and is never sent to a backend, not even as a hash, so nobody can test
    guesses of the context without the DEK. Changing the context therefore touches no slot.
@@ -243,7 +243,7 @@ signature section
   if 1:  sigAlg  str8
          sid     str8
          sigSalt 32 bytes      random per signature
-         encSig  bytes16       AES-256-GCM(sigKey, sig) = ciphertext ‖ 16-byte tag (§9)
+         encSig  bytes16       AES-256-GCM(sigKey, sigNonce, sig) = ciphertext ‖ 16-byte tag (§9)
 header MAC
   hdrMac         32 bytes        §6.4; always the last 32 bytes of the header
 ```
