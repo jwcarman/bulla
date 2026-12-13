@@ -95,9 +95,12 @@ jobs:
         run: ./mvnw -P release --batch-mode deploy -DskipUpload=true -DskipTests -Dgpg.skip
 
       # pipefail, so that an unreadable bundle fails here rather than reading as empty; and the
-      # bundle must hold bulla-core, so that an empty one can't pass either.
+      # bundle must hold bulla-core, so that an empty one can't pass either. The BOM inside the bundle
+      # is checked too, since that is the pom consumers get.
       - name: Refuse a bundle that contains an example
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -o pipefail
           bundle=target/central-publishing/central-bundle.zip
@@ -118,6 +121,44 @@ jobs:
             echo "::error::the bundle contains example artifacts; add them to excludeArtifacts in the root pom"
             exit 1
           fi
+          # The pom that is installed and deployed is the one in the bundle, not flatten's
+          # intermediate output, so check the BOM there: it must be fully resolved (no ${
+          # placeholder, no <parent>) and manage every module at the release version. Fail closed:
+          # a missing or unreadable BOM entry fails the step.
+          bom_entry="org/jwcarman/bulla/bulla-bom/$RELEASE_TAG/bulla-bom-$RELEASE_TAG.pom"
+          if ! grep -qxF "$bom_entry" <<< "$entries"; then
+            echo "::error::the bundle does not contain $bom_entry"
+            exit 1
+          fi
+          if ! bom=$(unzip -p "$bundle" "$bom_entry"); then
+            echo "::error::could not read $bom_entry from the bundle"
+            exit 1
+          fi
+          if [ -z "$bom" ]; then
+            echo "::error::$bom_entry in the bundle is empty"
+            exit 1
+          fi
+          dollar='$'
+          if grep -qF "${dollar}{" <<< "$bom"; then
+            echo "::error::the bundled BOM contains an unresolved \${ placeholder"
+            exit 1
+          fi
+          if grep -qF '<parent>' <<< "$bom"; then
+            echo "::error::the bundled BOM still has a <parent>; it must be flattened"
+            exit 1
+          fi
+          compact=$(tr -d '[:space:]' <<< "$bom")
+          if ! grep -qF '<dependencyManagement>' <<< "$compact"; then
+            echo "::error::the bundled BOM has no dependencyManagement"
+            exit 1
+          fi
+          for module in bulla-core bulla-aws-kms bulla-openbao bulla-autoconfigure bulla-spring-boot-starter; do
+            managed="<groupId>org.jwcarman.bulla</groupId><artifactId>$module</artifactId><version>$RELEASE_TAG</version>"
+            if ! grep -qF "$managed" <<< "$compact"; then
+              echo "::error::the bundled BOM does not manage $module at $RELEASE_TAG"
+              exit 1
+            fi
+          done
 
       # Only now: Central credentials (settings.xml, filled from env in the publish step) and the
       # GPG signing key (imported into the runner's keyring).
