@@ -15,7 +15,7 @@ derivation cites the spec line it implements.
 
 | File | What it is |
 |---|---|
-| `bulla_decode.py` | The decoder: containers and strict text form, the header grammar with every parser limit, the allowlist and `forbid` lists, LOCAL and ML-KEM slots with fall-through, the header MAC, key commitment, sign-then-encrypt ML-DSA signatures and signature policy, and STREAM frames. |
+| `bulla_decode.py` | The decoder: containers and strict text form, the header grammar with every parser limit, the allowlist and `forbid` lists, LOCAL and ML-KEM slots with fall-through, the header MAC, key commitment, signature policy, STREAM frames, and the sign-then-encrypt ML-DSA signature in the trailer after the final frame, which covers the header and a hash of every frame. |
 | `bulla_seal.py` | A deterministic sealer that takes every random value as input. Used only to reproduce the `reproduce = true` vectors byte for byte. |
 | `mlkem_encaps.py` | FIPS 203 `ML-KEM.Encaps_internal(ek, m)` in pure Python. `cryptography` does not accept the encapsulation randomness `m`, so the reseal check needs this. Test use only: it is not constant-time. |
 | `test_vectors.py` | Runs every `.vec` file in `bulla-core/src/test/resources/vectors/`. |
@@ -44,8 +44,8 @@ One part of the reseal check is not independent. `cryptography` 51 signs ML-DSA 
 fresh randomness and offers no way to pass the FIPS 204 `rnd` value, so it cannot reproduce
 signatures from `sig-rnd`. For signed vectors the reseal reuses the stored signature, which
 the open has already verified against the same `sigInput`. Everything else in a signed
-envelope is still reproduced: `sigInput`, the signature box, `encSig`, slots, header MAC and
-frames.
+envelope is still reproduced: the body hash, `sigInput`, the signature padding and box, the
+trailer, slots, header MAC and frames.
 
 ## API
 

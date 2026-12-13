@@ -18,7 +18,9 @@
 
 Every random value (DEK, nonce prefix, signature salt, LOCAL salts, ML-KEM ``m``) is an input,
 so sealing must give the vector's bytes exactly. It follows the §6.4 seal order: derive ``encKey``
-and ``commit``, sign, wrap one slot per sealing key, serialize the header, compute ``hdrMac``.
+and ``commit``, wrap one slot per sealing key, serialize the header, compute ``hdrMac``, seal the
+frames and, when signing, sign over the header and every frame and append the encrypted
+signature as the trailer (§9).
 """
 
 from __future__ import annotations
@@ -48,18 +50,20 @@ class SlotEntropy:
 
 @dataclass(frozen=True)
 class Signing:
-    """The signer: ``sign`` receives ``sigInput`` and returns the signature."""
+    """The signer: ``sign`` receives ``sigInput`` and returns the signature, at most
+    ``max_signature_length`` bytes."""
 
     sig_alg: str
     sid: str
     sig_salt: bytes
+    max_signature_length: int
     sign: Callable[[bytes], bytes]
 
 
 @dataclass(frozen=True)
 class Sealed:
     header: bytes  # the §6.2 header (inside the container's bytes32)
-    body: bytes  # the frames
+    body: bytes  # the frames, then the trailer when signed
 
     def attached(self) -> bytes:
         return (
@@ -112,18 +116,12 @@ def seal(
     if signing is not None:
         if deployment is None:
             raise ValueError("signing needs a deployment")
-        message = bd.sig_input(deployment, signing.sig_alg, signing.sid, data, ctx_bytes)
-        signature = signing.sign(message)
-        sig_key, sig_nonce = bd.sig_key_and_nonce(dek, signing.sig_salt)
-        enc_sig = AESGCM(sig_key).encrypt(
-            sig_nonce, signature, bd.sig_box_aad(signing.sig_alg, signing.sid)
-        )
         signature_section = (
             bd.u8(1)
             + bd.str8(signing.sig_alg.encode("ascii"))
             + bd.str8(signing.sid.encode("utf-8"))
             + signing.sig_salt
-            + bd.bytes16(enc_sig)
+            + bd.u16(bd.enc_sig_length(signing.max_signature_length))
         )
 
     slots = b"".join(
@@ -131,7 +129,19 @@ def seal(
     )
     before_mac = data_raw + bd.u8(len(keys)) + slots + signature_section
     header = before_mac + bd.header_mac(dek, before_mac, ctx_bytes)
-    return Sealed(header, _frames(data, cipher, enc, dek, plaintext))
+    frames = _frames(data, cipher, enc, dek, plaintext)
+    if signing is None or deployment is None:
+        return Sealed(header, frames)
+
+    message = bd.sig_input(
+        deployment, signing.sig_alg, signing.sid, data, ctx_bytes, bd.body_hash(frames)
+    )
+    sig_plain = bd.pad_signature(signing.sign(message), signing.max_signature_length)
+    sig_key, sig_nonce = bd.sig_key_and_nonce(dek, signing.sig_salt)
+    trailer = AESGCM(sig_key).encrypt(
+        sig_nonce, sig_plain, bd.sig_box_aad(signing.sig_alg, signing.sid)
+    )
+    return Sealed(header, frames + trailer)
 
 
 def _wrap_slot(data: bd.DataSection, key: bd.KeyConfig, entropy: SlotEntropy, dek: bytes) -> bytes:

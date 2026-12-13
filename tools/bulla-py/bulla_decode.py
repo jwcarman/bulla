@@ -243,7 +243,7 @@ class SignatureSection:
     sig_alg: str
     sid: str
     sig_salt: bytes
-    enc_sig: bytes
+    enc_sig_length: int  # the trailer after the final frame holds encSig (§9)
 
 
 @dataclass(frozen=True)
@@ -296,8 +296,8 @@ def parse_header(header: bytes) -> Header:
         sig_alg = _identifier(reader.str8_raw())
         sid = _utf8(reader.str8_raw())
         sig_salt = reader.take(SIG_SALT_LEN)
-        enc_sig = reader.bytes16()
-        signature = SignatureSection(sig_alg, sid, sig_salt, enc_sig)
+        enc_sig_length = reader.u16()
+        signature = SignatureSection(sig_alg, sid, sig_salt, enc_sig_length)
     else:
         raise _RefusedError("present")
 
@@ -690,11 +690,21 @@ def sig_box_aad(sig_alg: str, sid: str) -> bytes:
     return label("sig1/enc") + str8(sig_alg.encode("ascii")) + str8(sid.encode("utf-8"))
 
 
+def body_hash(frames: bytes) -> bytes:
+    """``bodyHash = SHA-256(label(sig1/body) ‖ every frame as stored)`` (§9)."""
+    return sha256(label("sig1/body") + frames)
+
+
 def sig_input(
-    deployment: str, sig_alg: str, sid: str, data: DataSection, ctx_bytes: bytes
+    deployment: str,
+    sig_alg: str,
+    sid: str,
+    data: DataSection,
+    ctx_bytes: bytes,
+    frames_hash: bytes,
 ) -> bytes:
     """``label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid) ‖ dataSection
-    ‖ bytes16(ctxBytes)`` (§9)."""
+    ‖ bytes16(ctxBytes) ‖ bodyHash`` (§9)."""
     return (
         label("sig1")
         + str8(deployment.encode("utf-8"))
@@ -702,7 +712,30 @@ def sig_input(
         + str8(sid.encode("utf-8"))
         + data.raw
         + bytes16(ctx_bytes)
+        + frames_hash
     )
+
+
+def enc_sig_length(max_signature_length: int) -> int:
+    """``encSigLength = 2 + maxSignatureLength + 16``: the padded plaintext and its tag (§9)."""
+    return 2 + max_signature_length + 16
+
+
+def pad_signature(signature: bytes, max_signature_length: int) -> bytes:
+    """``sigPlain = u16 sigLength ‖ sig ‖ zero padding`` up to ``2 + maxSignatureLength``."""
+    if len(signature) > max_signature_length:
+        raise ValueError("signature longer than the scheme's maximum")
+    return u16(len(signature)) + signature + bytes(max_signature_length - len(signature))
+
+
+def unpad_signature(sig_plain: bytes, max_signature_length: int) -> bytes:
+    """Reverse :func:`pad_signature`; refuse a length beyond the maximum or non-zero padding."""
+    sig_length = int.from_bytes(sig_plain[:2], "big")
+    if len(sig_plain) != 2 + max_signature_length or sig_length > max_signature_length:
+        raise _RefusedError("sigLength")
+    if any(sig_plain[2 + sig_length :]):
+        raise _RefusedError("signature padding")
+    return sig_plain[2 : 2 + sig_length]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -800,11 +833,26 @@ def _open(
     if not hmac.compare_digest(commitment(dek, data.enc), data.commit):
         raise _RefusedError("commit")
 
-    writer, signature = _check_signature(config, header, signer, key, dek, ctx_bytes, stage)
+    section = header.signature
+    if section is None or signer is None:
+        stage.name = "policy"
+        if key.signatures_required:
+            raise _RefusedError("unsigned under required")
+        stage.name = "frames"
+        plaintext = _open_frames(data, cipher, data_key(dek, data.enc, cipher.key_length), body)
+        return Opened(plaintext, None, key.name, None)
 
+    # signed: the last encSigLength bytes of the body are the trailer, after the final frame
     stage.name = "frames"
-    plaintext = _open_frames(data, cipher, data_key(dek, data.enc, cipher.key_length), body)
-    return Opened(plaintext, writer, key.name, signature)
+    if len(body) < section.enc_sig_length:
+        raise _RefusedError("body shorter than the trailer")
+    frames = body[: len(body) - section.enc_sig_length]
+    trailer = body[len(body) - section.enc_sig_length :]
+    plaintext = _open_frames(data, cipher, data_key(dek, data.enc, cipher.key_length), frames)
+
+    stage.name = "signature"
+    signature = _check_signature(config, header, section, signer, dek, ctx_bytes, frames, trailer)
+    return Opened(plaintext, Writer(section.sid, section.sig_alg), key.name, signature)
 
 
 def _allowed_cipher(config: Config, enc: str) -> DataCipher:
@@ -817,7 +865,7 @@ def _allowed_cipher(config: Config, enc: str) -> DataCipher:
 def _allowed_signer(config: Config, section: SignatureSection | None) -> SignerConfig | None:
     """Inv. 6: a header naming an unconfigured or forbidden signer is refused before any
     backend call. The scheme comes from configuration: the header's sigAlg must equal it (§8),
-    and encSig must fit that scheme's limit, maxSignatureLength + the 16-byte tag (§9)."""
+    and encSigLength must be exactly that scheme's 2 + maxSignatureLength + 16 (§9)."""
     if section is None:
         return None
     signer = config.signer_for(section.sid)
@@ -828,8 +876,9 @@ def _allowed_signer(config: Config, section: SignatureSection | None) -> SignerC
         or signer.alg in config.forbid.algs
     ):
         raise _RefusedError("signer not configured or forbidden")
-    if len(section.enc_sig) > SIGNATURE_SCHEMES[signer.alg].max_signature_length + 16:
-        raise _RefusedError("encSig too long")
+    max_length = SIGNATURE_SCHEMES[signer.alg].max_signature_length
+    if section.enc_sig_length != enc_sig_length(max_length):
+        raise _RefusedError("encSigLength")
     return signer
 
 
@@ -887,36 +936,33 @@ def _recover_kwk(slot: Slot, key: KeyConfig) -> bytes:
 def _check_signature(
     config: Config,
     header: Header,
-    signer: SignerConfig | None,
-    key: KeyConfig,
+    section: SignatureSection,
+    signer: SignerConfig,
     dek: bytes,
     ctx_bytes: bytes,
-    stage: _Stage,
-) -> tuple[Writer | None, bytes | None]:
-    """Decrypt and verify the signature, then apply the opening key's signature policy (§9)."""
-    section = header.signature
-    if section is None or signer is None:
-        stage.name = "policy"
-        if key.signatures_required:
-            raise _RefusedError("unsigned under required")
-        return None, None
-
-    stage.name = "signature"
+    frames: bytes,
+    trailer: bytes,
+) -> bytes:
+    """Decrypt the trailer, unpad it and verify the signature over the header and every frame
+    (§9). The caller attributes any failure to the ``signature`` stage."""
     sig_key, sig_nonce = sig_key_and_nonce(dek, section.sig_salt)
     try:
-        signature = AESGCM(sig_key).decrypt(
-            sig_nonce, section.enc_sig, sig_box_aad(section.sig_alg, section.sid)
+        sig_plain = AESGCM(sig_key).decrypt(
+            sig_nonce, trailer, sig_box_aad(section.sig_alg, section.sid)
         )
     except InvalidTag as e:
         raise _RefusedError("signature box") from e
+    signature = unpad_signature(sig_plain, SIGNATURE_SCHEMES[signer.alg].max_signature_length)
     if config.deployment is None:
         raise _RefusedError("no deployment")
-    message = sig_input(config.deployment, section.sig_alg, section.sid, header.data, ctx_bytes)
+    message = sig_input(
+        config.deployment, section.sig_alg, section.sid, header.data, ctx_bytes, body_hash(frames)
+    )
     try:
         signer.verifier.verify(signature, message)  # pure ML-DSA, empty context string
     except InvalidSignature as e:
         raise _RefusedError("signature") from e
-    return Writer(section.sid, section.sig_alg), signature
+    return signature
 
 
 def _open_frames(data: DataSection, cipher: DataCipher, enc_key: bytes, body: bytes) -> bytes:

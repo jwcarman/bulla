@@ -236,6 +236,7 @@ def test_reproducible_vector_reseals_to_the_same_bytes(vector: Vector) -> None:
             opened.writer.sig_alg,
             opened.writer.sid,
             vector.hex("sig-salt"),
+            bd.SIGNATURE_SCHEMES[opened.writer.sig_alg].max_signature_length,
             lambda _message: stored_signature,
         )
 
