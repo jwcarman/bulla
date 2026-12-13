@@ -294,7 +294,7 @@ public final class BullaBuilder {
     try {
       wrapper.validate(ref);
     } catch (BullaConfigurationException e) {
-      var message = e.getMessage();
+      var message = Objects.requireNonNullElse(e.getMessage(), "validation failed");
       var named = "'" + key.name() + "'";
       throw new BullaConfigurationException(
           message.contains(named) ? message : "key " + named + ": " + message);

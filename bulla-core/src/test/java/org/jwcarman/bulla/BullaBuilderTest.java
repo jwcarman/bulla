@@ -32,13 +32,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -383,7 +386,7 @@ class BullaBuilderTest {
           .containsExactly("a/a-kid", "b/b-kid");
     }
 
-    private KeyConfig aws(String name, String kid, String... equivalents) {
+    private static KeyConfig aws(String name, String kid, String... equivalents) {
       return new KeyConfig(
           name,
           "AWS-KMS",
@@ -394,43 +397,52 @@ class BullaBuilderTest {
           KeySettings.of(Map.of()));
     }
 
-    private BullaBuilder awsBuilder() {
+    private static BullaBuilder awsBuilder() {
       return Bulla.builder().keyWrapper(new StubKeyWrapper("AWS-KMS"));
     }
 
-    @Test
-    void an_equivalent_equal_to_a_later_keys_kid_refused() {
-      var builder = awsBuilder().key(aws("a", "east", "west")).key(aws("b", "west"));
-
-      assertRefused(builder, "key 'b'", "kid is used twice for alg AWS-KMS");
+    static Stream<Arguments> refusedEquivalents() {
+      return Stream.of(
+          Arguments.of(
+              "equal to a later key's kid",
+              List.of(aws("a", "east", "west"), aws("b", "west")),
+              "key 'b'",
+              "kid is used twice for alg AWS-KMS"),
+          Arguments.of(
+              "equal to an earlier key's kid",
+              List.of(aws("b", "west"), aws("a", "east", "west")),
+              "key 'a'",
+              "an equivalent kid is used twice for alg AWS-KMS"),
+          Arguments.of(
+              "shared by two keys",
+              List.of(aws("a", "east", "west"), aws("b", "north", "west")),
+              "key 'b'",
+              "an equivalent kid is used twice"),
+          Arguments.of(
+              "equal to its own kid",
+              List.of(aws("a", "east", "east")),
+              "key 'a'",
+              "an equivalent kid is used twice"),
+          Arguments.of(
+              "listed twice",
+              List.of(aws("a", "east", "west", "west")),
+              "key 'a'",
+              "an equivalent kid is used twice"),
+          Arguments.of(
+              "of 2049 bytes",
+              List.of(aws("a", "east", "w".repeat(2049))),
+              "key 'a'",
+              "an equivalent kid is longer than 2048 bytes"));
     }
 
-    @Test
-    void an_equivalent_equal_to_an_earlier_keys_kid_refused() {
-      var builder = awsBuilder().key(aws("b", "west")).key(aws("a", "east", "west"));
+    @ParameterizedTest(name = "an equivalent {0} is refused")
+    @MethodSource("refusedEquivalents")
+    void equivalent_collisions_and_oversize_are_refused(
+        String label, List<KeyConfig> configs, String entry, String problem) {
+      var builder = awsBuilder();
+      configs.forEach(builder::key);
 
-      assertRefused(builder, "key 'a'", "an equivalent kid is used twice for alg AWS-KMS");
-    }
-
-    @Test
-    void an_equivalent_shared_by_two_keys_refused() {
-      var builder = awsBuilder().key(aws("a", "east", "west")).key(aws("b", "north", "west"));
-
-      assertRefused(builder, "key 'b'", "an equivalent kid is used twice");
-    }
-
-    @Test
-    void an_equivalent_equal_to_its_own_kid_refused() {
-      var builder = awsBuilder().key(aws("a", "east", "east"));
-
-      assertRefused(builder, "key 'a'", "an equivalent kid is used twice");
-    }
-
-    @Test
-    void an_equivalent_listed_twice_refused() {
-      var builder = awsBuilder().key(aws("a", "east", "west", "west"));
-
-      assertRefused(builder, "key 'a'", "an equivalent kid is used twice");
+      assertRefused(builder, entry, problem);
     }
 
     @Test
@@ -441,10 +453,21 @@ class BullaBuilderTest {
     }
 
     @Test
-    void an_equivalent_of_2049_bytes_is_refused() {
-      var builder = awsBuilder().key(aws("a", "east", "w".repeat(2049)));
+    void a_wrapper_throwing_without_a_message_is_reported_as_failed_validation() {
+      var wrapper =
+          new StubKeyWrapper(
+              "STUB",
+              _ -> {
+                throw new BullaConfigurationException(null);
+              });
+      var builder =
+          Bulla.builder()
+              .keyWrapper(wrapper)
+              .key(key("x", "STUB", "x-kid", KeyState.ACTIVE, Optional.empty()));
 
-      assertRefused(builder, "key 'a'", "an equivalent kid is longer than 2048 bytes");
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key 'x': validation failed");
     }
 
     @Test
