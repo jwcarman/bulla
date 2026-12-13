@@ -398,7 +398,7 @@ class PqIntakeTest {
   class If_it_does_not_work {
 
     @Test
-    void a_missing_or_unknown_token_fails_startup_with_403() {
+    void an_unknown_token_fails_startup_with_403() {
       var address = OPENBAO.address();
 
       var failure = catchThrowable(() -> Apps.intake(address, "not-a-token", store));

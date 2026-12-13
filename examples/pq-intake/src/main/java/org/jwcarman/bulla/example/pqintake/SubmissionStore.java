@@ -61,9 +61,14 @@ public final class SubmissionStore {
     Files.createDirectories(directory);
     long id = nextId();
     Path partial = Files.createTempFile(directory, "." + id + "-", ".tmp");
-    Files.writeString(partial, seal.apply(id), UTF_8);
-    // A rename, so the reader never sees a half-written file; it fails if the id is taken.
-    Files.move(partial, file(id));
+    try {
+      Files.writeString(partial, seal.apply(id), UTF_8);
+      // A rename, so the reader never sees a half-written file; it fails if the id is taken.
+      Files.move(partial, file(id));
+    } finally {
+      // Gone already after a move; a failed seal or move must not leave it behind.
+      Files.deleteIfExists(partial);
+    }
     return id;
   }
 

@@ -17,10 +17,15 @@ package org.jwcarman.bulla.example.pqintake;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.function.LongFunction;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +39,12 @@ class SubmissionStoreTest {
   private static final String ENVELOPE = "bulla1.example";
 
   @TempDir Path directory;
+
+  private List<String> names() throws IOException {
+    try (var files = Files.list(directory)) {
+      return files.map(Path::getFileName).map(Path::toString).toList();
+    }
+  }
 
   @Nested
   class Adding {
@@ -78,6 +89,43 @@ class SubmissionStoreTest {
       try (var files = Files.list(directory)) {
         assertThat(files).map(Path::getFileName).map(Path::toString).containsExactly("1.bulla");
       }
+    }
+  }
+
+  @Nested
+  class Failing {
+
+    @Test
+    void removes_the_temporary_file_when_sealing_fails() throws IOException {
+      var store = new SubmissionStore(directory);
+      LongFunction<String> failing =
+          n -> {
+            throw new IllegalStateException("cannot seal");
+          };
+
+      assertThatThrownBy(() -> store.add(failing)).isInstanceOf(IllegalStateException.class);
+
+      assertThat(names()).isEmpty();
+    }
+
+    @Test
+    void removes_the_temporary_file_when_the_move_fails() throws IOException {
+      var store = new SubmissionStore(directory);
+      LongFunction<String> takesTheId =
+          n -> {
+            try {
+              Files.writeString(directory.resolve(n + ".bulla"), "taken", UTF_8);
+            } catch (IOException e) {
+              throw new UncheckedIOException(e);
+            }
+            return ENVELOPE;
+          };
+
+      assertThatThrownBy(() -> store.add(takesTheId))
+          .isInstanceOf(FileAlreadyExistsException.class);
+
+      assertThat(names()).containsExactly("1.bulla");
+      assertThat(directory.resolve("1.bulla")).hasContent("taken");
     }
   }
 

@@ -25,7 +25,9 @@ an upload endpoint or a telemetry collector, sits at the edge, where it is the e
 to break into. With a symmetric key (local or KMS) the service that seals can also open, so
 breaking into it exposes everything it ever stored. With public-key wrapping it holds only the
 public key, which isn't secret: whoever takes over the intake can read new submissions as they
-arrive, but nothing already stored, and nothing in the store ever after.
+arrive, but nothing already stored, and nothing in the store ever after. They do hold the
+intake's ML-DSA signing key, so they can forge submissions the reader will accept, and with
+write access to the store they can replace a record that is already there.
 
 **Harvest now, decrypt later.** Classical public-key wrapping (RSA, elliptic-curve
 Diffie-Hellman) can be broken by a large enough quantum computer. Ciphertext recorded today
@@ -229,8 +231,8 @@ the last line deletes it.
 
 - **Port 8200 is in use.** `up -d` fails with `ports are not available: exposing port TCP
   127.0.0.1:8200 … bind: address already in use`. Stop whatever holds the port (`lsof -i
-  :8200` shows it: perhaps the Spring Boot example's OpenBao, which step 5 of its README
-  stops, or an OpenBao or Vault of your own), run step 9's `down -v`, and start again at
+  :8200` shows it: perhaps the Spring Boot example's OpenBao, which the "OpenBao: a key
+  service, or a secrets manager" section of its README stops, or an OpenBao or Vault of your own), run step 9's `down -v`, and start again at
   step 1.
 - **`VAULT_TOKEN` is missing, or OpenBao was not initialised** (step 1's `wait` didn't print
   status code 0). Startup fails with `VaultClientResponseException: Status 403 Forbidden
@@ -243,9 +245,14 @@ the last line deletes it.
 - **OpenBao is not running.** Startup fails with `VaultException: Cannot determine MountInfo
   for path 'secret/pq-intake/intake'`, caused by `Connection refused` (both configurations
   set `spring.cloud.vault.fail-fast: true`, so this is reported at once). Run step 1.
-- **The reader answers `{"error":"envelope could not be opened"}` for a submission you just
-  made.** The store holds envelopes from an earlier run, sealed to keys that were deleted with
-  it, and the intake numbered the new one after them. Run step 9, then start again at step 1.
+- **The id step 5 returned was not 1, and step 7's reader answers
+  `{"error":"envelope could not be opened"}`.** `target/submissions` still holds files from an
+  earlier run, sealed to keys that were deleted with it, and the intake numbered the new
+  submission after them, so `/submissions/1` is an old file. Run step 9, then start again at
+  step 1 (or read the id step 5 returned).
+- **`spring-boot:run` fails with `Unable to find a single main class`.** This module has two
+  applications and the plugin can't choose: add `-Pintake` or `-Preader`, as steps 3 and 4
+  show.
 - **Compose is older than v2.20.0.** `docker compose wait` is not a known command there.
   Upgrade Docker Compose (or Docker Desktop, which bundles it).
 

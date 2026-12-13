@@ -164,8 +164,7 @@ class ReadmeTest {
       var init = Files.readString(Path.of("openbao-init.sh"), UTF_8);
 
       assertThat(init).contains("for app in intake reader;", "-id=\"pq-$app-dev-token\"");
-      assertThat(List.of(OpenBaoContainer.INTAKE_TOKEN, OpenBaoContainer.READER_TOKEN))
-          .containsExactly("pq-intake-dev-token", "pq-reader-dev-token");
+      assertThat(readme).contains(OpenBaoContainer.INTAKE_TOKEN, OpenBaoContainer.READER_TOKEN);
     }
 
     @Test

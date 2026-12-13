@@ -49,9 +49,11 @@ final class Keys {
     Path java = Path.of(System.getProperty("java.home"), "bin", "java");
     var process =
         new ProcessBuilder(java.toString(), "GenerateKeys.java", directory.toString())
-            .inheritIO()
+            .redirectErrorStream(true)
             .start();
-    assertThat(process.waitFor()).isZero();
+    // Read it all, so the child never blocks on a full pipe, and show it only if the run fails.
+    String output = new String(process.getInputStream().readAllBytes(), UTF_8);
+    assertThat(process.waitFor()).as(output).isZero();
   }
 
   /** One of the generator's files: a flat JSON object of string values. */

@@ -132,9 +132,12 @@ updates:
     reviewers:
       - "jwcarman"
 
-  # The OpenBao dev server image for the Spring Boot example, pinned by digest in its compose.yaml
+  # The OpenBao dev server image for the Spring Boot and pq-intake examples, pinned by digest in
+  # each compose.yaml
   - package-ecosystem: "docker-compose"
-    directory: "/examples/spring-boot"
+    directories:
+      - "/examples/spring-boot"
+      - "/examples/pq-intake"
     schedule:
       interval: "weekly"
       day: "monday"

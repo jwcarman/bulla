@@ -26,8 +26,8 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * An OpenBao dev server: the image compose.yaml runs, pinned to the same digest (ComposeTest checks
- * that the two agree), set up by this module's own openbao-init.sh.
+ * An OpenBao dev server: the image compose.yaml runs, pinned to the same digest (ReadmeTest.Compose
+ * checks that the two agree), set up by this module's own openbao-init.sh.
  */
 final class OpenBaoContainer extends GenericContainer<OpenBaoContainer> {
 

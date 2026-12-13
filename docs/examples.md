@@ -72,6 +72,7 @@ a Docker Compose OpenBao dev server:
 ./mvnw -B install -DskipTests
 docker compose -f examples/pq-intake/compose.yaml up -d
 docker compose -f examples/pq-intake/compose.yaml wait openbao-init
+# The two tokens below are DEV ONLY: fixed by the dev server, never use them anywhere else.
 VAULT_TOKEN=pq-intake-dev-token ./mvnw -pl examples/pq-intake spring-boot:run -Pintake
 VAULT_TOKEN=pq-reader-dev-token ./mvnw -pl examples/pq-intake spring-boot:run -Preader
 ```
