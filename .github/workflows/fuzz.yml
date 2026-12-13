@@ -1,0 +1,58 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Long Jazzer runs of the bulla-core fuzz tests. The normal build only replays the committed inputs
+# (regression mode); the fuzz profile fuzzes each @FuzzTest for its maxDuration.
+name: Nightly fuzz
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up JDK 25
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        java-version: '25'
+        distribution: 'liberica'
+        cache: maven
+
+    - name: Fuzz bulla-core
+      run: ./mvnw -B -pl bulla-core -Pfuzz test
+
+    - name: Upload findings
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: fuzz-findings
+        path: |
+          bulla-core/src/test/resources/**/*Inputs/**
+          bulla-core/.cifuzz-corpus/**
+          bulla-core/target/surefire-reports/**
+        if-no-files-found: ignore

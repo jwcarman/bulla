@@ -54,5 +54,47 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.code-intelligence</groupId>
+            <artifactId>jazzer-junit</artifactId>
+            <version>0.30.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.code-intelligence</groupId>
+            <artifactId>jazzer-api</artifactId>
+            <version>0.30.0</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <profiles>
+        <!-- Real fuzzing: ./mvnw -pl bulla-core -Pfuzz test. The normal build replays the committed
+             inputs only (regression mode). Each fuzz test class runs in its own forked JVM
+             (reuseForks=false) because jazzer-junit fuzzes only the first @FuzzTest it finds per JVM. -->
+        <profile>
+            <id>fuzz</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <test>*FuzzTest</test>
+                            <reuseForks>false</reuseForks>
+                            <environmentVariables>
+                                <JAZZER_FUZZ>1</JAZZER_FUZZ>
+                            </environmentVariables>
+                            <!-- Each @FuzzTest's @Timeout becomes libFuzzer's per-input -timeout (a hang is
+                                 a finding); JUnit must not also apply it to the whole fuzzing run. -->
+                            <systemPropertyVariables>
+                                <junit.jupiter.execution.timeout.mode>disabled</junit.jupiter.execution.timeout.mode>
+                            </systemPropertyVariables>
+                            <argLine>@{jacocoArgLine}</argLine>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
