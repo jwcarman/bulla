@@ -108,6 +108,15 @@
             <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Only orders the reactor: PublishedBomTest checks bulla-bom's flattened pom, so
+             bulla-bom builds first, with -pl ... -am too. -->
+        <dependency>
+            <groupId>org.jwcarman.bulla</groupId>
+            <artifactId>bulla-bom</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -125,6 +134,16 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <version>${spring-boot.version}</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- The version PublishedBomTest expects every BOM entry to carry. -->
+                        <bulla.version>${project.version}</bulla.version>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
         </plugins>
     </build>
@@ -167,6 +186,8 @@
                                     <usedDependencies>
                                         <usedDependency>com.h2database:h2</usedDependency>
                                         <usedDependency>org.jwcarman.bulla:bulla-openbao</usedDependency>
+                                        <!-- Orders the reactor for PublishedBomTest, which reads its file. -->
+                                        <usedDependency>org.jwcarman.bulla:bulla-bom</usedDependency>
                                     </usedDependencies>
                                 </configuration>
                             </execution>

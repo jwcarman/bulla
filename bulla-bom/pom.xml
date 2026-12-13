@@ -84,6 +84,10 @@
                 <artifactId>flatten-maven-plugin</artifactId>
                 <configuration>
                     <flattenMode>bom</flattenMode>
+                    <!-- Explicit rather than the plugin's default (which moved to target/ in 1.10):
+                         PublishedBomTest in the example module checks this file. -->
+                    <outputDirectory>${project.basedir}</outputDirectory>
+                    <flattenedPomFilename>.flattened-pom.xml</flattenedPomFilename>
                     <pomElements>
                         <!-- Inherited from bulla-parent, and nothing a consumer of a BOM should see. -->
                         <properties>remove</properties>
