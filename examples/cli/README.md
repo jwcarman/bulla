@@ -32,7 +32,7 @@ algorithms, ciphers, schemes and record ids they take; the up arrow recalls earl
 
 ```
 [LOCAL-HKDF-SHA256] > write Patient MRN-4471, dob 1984-02-11
-  sealed record-0001: LOCAL-HKDF-SHA256 slot, AES-256-GCM-SHA256, unsigned, 276 bytes
+  sealed record-0001: LOCAL-HKDF-SHA256 slot, AES-256-GCM-SHA256, unsigned, 278 bytes
 
 [LOCAL-HKDF-SHA256] > sign ML-DSA-65
   new envelopes are signed with ML-DSA-65 by writer-65-c15188 (deployment bulla-cli-demo)

@@ -16,7 +16,6 @@
 package org.jwcarman.bulla.internal.header;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.data;
 import static org.jwcarman.bulla.internal.header.HeaderFixtures.filled;
@@ -28,6 +27,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class HeaderTest {
@@ -61,14 +62,12 @@ class HeaderTest {
       assertThatNullPointerException().isThrownBy(() -> header(1, data, slots, null, mac));
     }
 
-    @Test
-    void wrong_length_mac_is_refused() {
-      DataSection data = data();
+    @ParameterizedTest
+    @ValueSource(ints = {0, 31, 32, 48, 255})
+    void a_mac_of_any_length_is_kept_as_written(int length) {
       List<Slot> slots = List.of(slot("LOCAL", "k"));
-      byte[] mac = filled(31, 7);
-      assertThatIllegalArgumentException()
-          .isThrownBy(() -> header(1, data, slots, ABSENT, mac))
-          .withMessage("hdrMac must be as long as the suite's hash");
+
+      assertThat(header(1, data(), slots, ABSENT, filled(length, 7)).hdrMac()).hasSize(length);
     }
   }
 

@@ -636,7 +636,8 @@ final class Tampers {
   }
 
   private static byte[] raw(Header header) {
-    return concat(header.bytesBeforeMac(), header.hdrMac());
+    byte[] mac = header.hdrMac();
+    return concat(header.bytesBeforeMac(), new byte[] {(byte) mac.length}, mac);
   }
 
   // ---------------------------------------------------------------- reader forgeries

@@ -71,12 +71,25 @@ class HeaderCodecTest {
     }
 
     @Test
-    void bytes_before_mac_is_the_encoding_without_the_last_32_bytes() {
+    void bytes_before_mac_is_the_encoding_without_the_bytes8_mac_field() {
       Header original = header(2, true);
       byte[] encoded = HeaderCodec.encode(original);
-      assertThat(original.bytesBeforeMac()).isEqualTo(Arrays.copyOf(encoded, encoded.length - 32));
+      assertThat(original.bytesBeforeMac()).isEqualTo(Arrays.copyOf(encoded, encoded.length - 33));
+      assertThat(encoded[encoded.length - 33]).isEqualTo((byte) 32);
       assertThat(Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length))
           .isEqualTo(filled(32, 0x77));
+    }
+
+    @Test
+    void commit_and_mac_parse_structurally_whatever_their_length() {
+      Header original =
+          new Header(
+              1,
+              new DataSection(1, "AES-256-GCM-SHA256", 4096, filled(7, 1), filled(48, 2)),
+              List.of(slot("LOCAL", "k")),
+              new SignatureSection.Absent(),
+              filled(48, 3));
+      assertThat(HeaderCodec.decode(HeaderCodec.encode(original))).isEqualTo(original);
     }
 
     @Test
@@ -582,13 +595,23 @@ class HeaderCodecTest {
     }
 
     @Test
-    void wrong_length_mac_is_an_illegal_argument() {
-      DataSection data = HeaderFixtures.data();
-      List<Slot> slots = List.of(slot("A", "k"));
-      SignatureSection signature = new SignatureSection.Absent();
-      byte[] shortMac = new byte[31];
-      assertThatThrownBy(() -> new Header(1, data, slots, signature, shortMac))
+    void a_mac_over_255_bytes_is_an_illegal_argument() {
+      Header header =
+          new Header(
+              1,
+              HeaderFixtures.data(),
+              List.of(slot("A", "k")),
+              new SignatureSection.Absent(),
+              new byte[256]);
+      assertThatThrownBy(() -> HeaderCodec.encode(header))
           .isExactlyInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void a_commit_over_255_bytes_is_an_illegal_argument() {
+      DataSection data =
+          new DataSection(1, "AES-256-GCM-SHA256", 4096, filled(7, 1), new byte[256]);
+      assertThatThrownBy(data::encode).isExactlyInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

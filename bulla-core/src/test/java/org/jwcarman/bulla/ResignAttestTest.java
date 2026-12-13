@@ -138,7 +138,7 @@ class ResignAttestTest {
   /** The hex SHA-256 of an envelope's header as stored, without its MAC. */
   private static String digest(byte[] envelope) {
     byte[] headerBytes = Containers.parse(envelope).headerBytes();
-    return Hex.encode(Sha256.digest(Arrays.copyOf(headerBytes, headerBytes.length - 32)));
+    return Hex.encode(Sha256.digest(Arrays.copyOf(headerBytes, headerBytes.length - 33)));
   }
 
   /** The audit line expected for {@code in} attested by {@code sid} into {@code out}. */

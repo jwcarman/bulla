@@ -17,7 +17,6 @@ package org.jwcarman.bulla.internal.header;
 
 import java.util.Arrays;
 import java.util.Objects;
-import org.jwcarman.bulla.internal.crypto.SuiteHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 /**
@@ -27,7 +26,7 @@ import org.jwcarman.bulla.internal.format.ByteWriter;
  * @param enc the data cipher id, which need not be known here
  * @param frameSize the plaintext bytes per non-final frame
  * @param noncePrefix the 7-byte nonce prefix
- * @param commit the 32-byte key commitment
+ * @param commit the key commitment, as long as the suite's hash
  */
 public record DataSection(
     int dataVersion, String enc, int frameSize, byte[] noncePrefix, byte[] commit) {
@@ -38,9 +37,6 @@ public record DataSection(
     Objects.requireNonNull(enc);
     if (noncePrefix.length != NONCE_PREFIX_LENGTH) {
       throw new IllegalArgumentException("noncePrefix must be 7 bytes");
-    }
-    if (commit.length != SuiteHash.of(enc).length()) {
-      throw new IllegalArgumentException("commit must be as long as the suite's hash");
     }
     noncePrefix = noncePrefix.clone();
     commit = commit.clone();
@@ -56,14 +52,14 @@ public record DataSection(
     return commit.clone();
   }
 
-  /** Returns {@code u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit}. */
+  /** Returns {@code u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ bytes8(commit)}. */
   public byte[] encode() {
     return new ByteWriter()
         .u8(dataVersion)
         .str8(enc)
         .u32(frameSize)
         .raw(noncePrefix)
-        .raw(commit)
+        .bytes8(commit)
         .toByteArray();
   }
 

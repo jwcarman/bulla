@@ -104,20 +104,20 @@ class SlotCryptoTest {
       assertThat(Hex.encode(slotId))
           .isEqualTo(
               "0f62756c6c612f6b6579312f736c6f740101124145532d3235362d47434d2d534841323536000100"
-                  + "0011111111111111"
+                  + "001111111111111120"
                   + "2222222222222222222222222222222222222222222222222222222222222222054c4f43414c00056b65792d30");
     }
 
     @Test
     void wrap_key_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrapKey(kwk, slotId)))
-          .isEqualTo("2573d14152717eecd2121caea452874add7003b4eb25b9da96eef9055986534e");
+          .isEqualTo("38c9f0be98bc004fb3fd816146ebc76107cbb51eba1597354af4c9b05693c5bd");
     }
 
     @Test
     void wrap_nonce_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrapNonce(kwk, slotId)))
-          .isEqualTo("fcdeb544f58fd131be55fc2c");
+          .isEqualTo("b5527bf453820ad9308e6f01");
     }
 
     @Test
@@ -134,8 +134,8 @@ class SlotCryptoTest {
     void wrap_matches_the_independently_computed_value() {
       assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, aad, dek)))
           .isEqualTo(
-              "163fec197ef2a48dd5b3c0c55381293165c8203fb73cf3d2afa0f24aad6b8fb8"
-                  + "0013acf19546d4e0727331b242a022fb");
+              "22a4d002d5b399f1e065c76286f77650329cd3c1b54aadee42c2408356a993d8"
+                  + "90dfc0187d9c6357718fa3c95a1b9c6c");
     }
 
     @Test
@@ -143,15 +143,15 @@ class SlotCryptoTest {
       byte[] absentAad = SlotCrypto.slotAad(slotId, Optional.empty(), fieldBytes);
       assertThat(Hex.encode(SlotCrypto.wrap(kwk, slotId, absentAad, dek)))
           .isEqualTo(
-              "163fec197ef2a48dd5b3c0c55381293165c8203fb73cf3d2afa0f24aad6b8fb8"
-                  + "8159381c54d5b07ba0a6d8f5fa660528");
+              "22a4d002d5b399f1e065c76286f77650329cd3c1b54aadee42c2408356a993d8"
+                  + "8424bcc3fb504e9d64c15917fdcd2494");
     }
 
     @Test
     void bind_hash_matches_the_independently_computed_value() {
       assertThat(SlotCrypto.bindHash(slotId))
           .hasToString(
-              "BindHash[e67fb25bacaf29d936b8851223544f079dadc8a176f9defd39a2fe9c8b175c54]");
+              "BindHash[2d2de8a895fa902bc1a1e99213d4b934007cc60e9f632cc2f35ebdb51222c830]");
     }
   }
 

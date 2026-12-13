@@ -119,7 +119,7 @@ class HashSuiteTest {
       mac.init(new SecretKeySpec(hdrKey, "HmacSHA384"));
       mac.update(Labels.label("key1/header"));
       mac.update(new byte[] {1});
-      mac.update(Arrays.copyOf(headerBytes, headerBytes.length - 48));
+      mac.update(Arrays.copyOf(headerBytes, headerBytes.length - 49));
       mac.update(new ByteWriter().bytes16(CTX.encoded()).toByteArray());
       assertThat(parsed.header().hdrMac()).isEqualTo(mac.doFinal());
     }

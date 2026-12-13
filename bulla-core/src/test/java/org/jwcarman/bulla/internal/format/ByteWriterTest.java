@@ -132,6 +132,20 @@ class ByteWriterTest {
     }
 
     @Test
+    void bytes8_writes_one_byte_length_then_bytes() {
+      assertThat(new ByteWriter().bytes8(new byte[] {9, 8}).toByteArray()).containsExactly(2, 9, 8);
+    }
+
+    @Test
+    void bytes8_rejects_256_bytes() {
+      ByteWriter writer = new ByteWriter();
+      byte[] value = new byte[256];
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> writer.bytes8(value))
+          .withMessageContaining("bytes8 length");
+    }
+
+    @Test
     void bytes16_writes_length_then_bytes() {
       assertThat(new ByteWriter().bytes16(new byte[] {9}).toByteArray()).containsExactly(0, 1, 9);
     }

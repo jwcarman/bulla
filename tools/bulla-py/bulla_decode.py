@@ -232,7 +232,7 @@ class DataSection:
     frame_size: int
     nonce_prefix: bytes
     commit: bytes
-    # exactly as stored: u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit
+    # exactly as stored: u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ bytes8(commit)
     raw: bytes
 
 
@@ -284,10 +284,7 @@ def parse_header(header: bytes) -> Header:
     if not MIN_FRAME_SIZE <= frame_size <= MAX_FRAME_SIZE:
         raise _RefusedError("frameSize")
     nonce_prefix = reader.take(NONCE_PREFIX_LEN)
-    hash_len = suite_hash_len(
-        enc
-    )  # enc is read before commit; it sets commit's and hdrMac's length
-    commit = reader.take(hash_len)
+    commit = reader.str8_raw()  # bytes8: its length is checked against the suite on open
     data = DataSection(
         data_version, enc, frame_size, nonce_prefix, commit, header[data_start : reader.pos]
     )
@@ -318,7 +315,7 @@ def parse_header(header: bytes) -> Header:
         raise _RefusedError("present")
 
     before_mac = header[: reader.pos]
-    mac = reader.take(hash_len)
+    mac = reader.str8_raw()  # bytes8, not part of bytes_before_mac
     if reader.remaining() != 0:
         raise _RefusedError("trailing header bytes")
     return Header(data, tuple(slots), signature, before_mac, mac)
@@ -690,7 +687,7 @@ def header_mac(dek: bytes, enc: str, bytes_before_mac: bytes, ctx_bytes: bytes) 
 
 def data_aad(data: DataSection) -> bytes:
     """``label(data1/frame) ‖ dataSection``, where dataSection is the stored
-    ``u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit``."""
+    ``u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ bytes8(commit)``."""
     return label("data1/frame") + data.raw
 
 

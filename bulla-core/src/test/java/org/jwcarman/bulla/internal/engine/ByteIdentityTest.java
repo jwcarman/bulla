@@ -59,7 +59,9 @@ import org.jwcarman.bulla.internal.wrappers.SeededWrappers;
  * moved into a trailer that covers the body (Task 29); the unsigned ones are unchanged. All four
  * were captured again, the same way, when the built-in cipher ids were renamed to name their hash
  * ({@code AES-256-GCM-SHA256}, {@code ChaCha20-Poly1305-SHA256}): only {@code enc} and the bytes
- * derived from it changed.
+ * derived from it changed. And again when {@code commit} and {@code hdrMac} became {@code bytes8}
+ * fields: each header is 2 bytes longer, and only the bytes that depend on the data section's
+ * encoding changed.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ByteIdentityTest {

@@ -1220,10 +1220,10 @@ public final class Engine {
     }
   }
 
-  /** The header bytes, as stored, without the trailing MAC. */
+  /** The header bytes, as stored, without the trailing {@code bytes8(hdrMac)} field. */
   private static byte[] beforeMac(Parsed parsed) {
     byte[] headerBytes = parsed.headerBytes();
-    return Arrays.copyOf(headerBytes, headerBytes.length - parsed.header().hdrMac().length);
+    return Arrays.copyOf(headerBytes, headerBytes.length - 1 - parsed.header().hdrMac().length);
   }
 
   /** Verifies the MAC over the header bytes exactly as stored, in constant time. */

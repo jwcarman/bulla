@@ -66,7 +66,7 @@ final class HeaderFixtures {
   /** A well-formed one-slot unsigned header that encodes to exactly {@code size} bytes. */
   static Header headerOfSize(int size) {
     int[] lengths = new int[9];
-    int remaining = size - (HeaderCodec.encodeBeforeMac(withFieldsOf(lengths)).length + 32);
+    int remaining = size - (HeaderCodec.encodeBeforeMac(withFieldsOf(lengths)).length + 33);
     for (int i = 0; i < lengths.length; i++) {
       lengths[i] = Math.min(remaining, 65535);
       remaining -= lengths[i];
@@ -77,7 +77,7 @@ final class HeaderFixtures {
   /** The bytes of {@link #headerOfSize}, assembled without {@code encode}'s own check. */
   static byte[] headerBytesOfSize(int size) {
     Header header = headerOfSize(size);
-    return concat(HeaderCodec.encodeBeforeMac(header), header.hdrMac());
+    return concat(HeaderCodec.encodeBeforeMac(header), new byte[] {32}, header.hdrMac());
   }
 
   private static Header withFieldsOf(int[] lengths) {
@@ -97,7 +97,7 @@ final class HeaderFixtures {
         .str8(enc)
         .u32(frameSize)
         .raw(filled(7, 0x11))
-        .raw(filled(32, 0x22))
+        .bytes8(filled(32, 0x22))
         .toByteArray();
   }
 
@@ -136,7 +136,7 @@ final class HeaderFixtures {
     for (byte[] slot : slots) {
       writer.raw(slot);
     }
-    return writer.raw(signature).raw(filled(32, 0x77)).toByteArray();
+    return writer.raw(signature).bytes8(filled(32, 0x77)).toByteArray();
   }
 
   static byte[] rawHeader(List<byte[]> slots) {

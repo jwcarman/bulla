@@ -92,8 +92,8 @@ public final class ByteWriter {
     return out.size();
   }
 
-  private ByteWriter bytes8(byte[] bytes) {
-    requireRange(bytes.length, MAX_U8, "str8 length");
+  public ByteWriter bytes8(byte[] bytes) {
+    requireRange(bytes.length, MAX_U8, "bytes8 length");
     return u8(bytes.length).raw(bytes);
   }
 

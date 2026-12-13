@@ -73,6 +73,10 @@ public final class ByteReader {
     return Utf8.decode(bytes);
   }
 
+  public byte[] bytes8() {
+    return raw(u8());
+  }
+
   public byte[] bytes16(int max) {
     int length = u16();
     if (length > max) {

@@ -64,10 +64,10 @@ curl -s localhost:8080/connections/1/envelope
 # {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
 #  "slots":[{"alg":"LOCAL-HKDF-SHA256","kid":"demo-main","kind":"classical"},
 #           {"alg":"ML-KEM-768-SHA256","kid":"demo-kem","kind":"post-quantum"}],
-#  "writer":{"signed":true,"sid":"demo-app","scheme":"ML-DSA-65"},"size":4806,"authenticated":false}
+#  "writer":{"signed":true,"sid":"demo-app","scheme":"ML-DSA-65"},"size":4808,"authenticated":false}
 ```
 
-Most of the 4806 bytes are post-quantum: the ML-KEM-768 encapsulation and the ML-DSA-65
+Most of the 4808 bytes are post-quantum: the ML-KEM-768 encapsulation and the ML-DSA-65
 signature. The token itself is 11 bytes.
 
 **2. Read it back.** Opening checks everything: the slot, the header, every frame and the
@@ -164,7 +164,7 @@ so its id exists, then seals the token under `Context.of("connection", id)` and 
 | `GET /connections` | Lists the connections, each with its status: `current`, `stale` or `unreadable` |
 | `GET /connections/{id}/token` | Opens the token: `{"accessToken": "gho_…", "writer": {...}}`; 404 if there is no such connection, 422 if it doesn't open |
 | `GET /connections/{id}/envelope` | The envelope's header, read without a key (see step 1 above); 404, or 422 if the header can't be read |
-| `GET /connections/{id}/envelope/hex` | The envelope's bytes in hex: `{"id": 1, "size": 4806, "hex": "8942554c…"}` |
+| `GET /connections/{id}/envelope/hex` | The envelope's bytes in hex: `{"id": 1, "size": 4808, "hex": "8942554c…"}` |
 | `POST /maintenance/refresh` | Needs the header `X-Bulla-Example: 1`. Brings every stale token up to date: `{"checked": 1, "rewrapped": 1, "reencrypted": 0, "resigned": 0, "stillStale": 0}` |
 | `GET /explorer/features` | Tells the explorer page whether the demo-only endpoints exist: `{"demo": true}` |
 | `GET /demo/connections/{id}/open-as/{otherId}` | **`demo` profile only.** Opens one record's envelope under another record's context: 422 with the refusal |
@@ -461,7 +461,7 @@ curl -s localhost:8080/connections/1/token
 curl -s localhost:8080/connections/1/envelope
 # {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
 #  "slots":[{"alg":"OPENBAO-TRANSIT","kid":"bao-example-2026","kind":"classical"}],
-#  "writer":{"signed":false},"size":321,"authenticated":false}
+#  "writer":{"signed":false},"size":323,"authenticated":false}
 ```
 
 With `vault`, it is signed, and sealed to a local key and an ML-KEM-768 key, both from KV:
@@ -474,7 +474,7 @@ curl -s localhost:8080/connections/1/envelope
 # {"id":1,"format":"bulla1","headerVersion":1,"dataVersion":1,"cipher":"AES-256-GCM-SHA256","frameSize":65536,
 #  "slots":[{"alg":"LOCAL-HKDF-SHA256","kid":"vault-main-2026","kind":"classical"},
 #           {"alg":"ML-KEM-768-SHA256","kid":"vault-kem-2026","kind":"post-quantum"}],
-#  "writer":{"signed":true,"sid":"example-app-2026","scheme":"ML-DSA-65"},"size":4826,"authenticated":false}
+#  "writer":{"signed":true,"sid":"example-app-2026","scheme":"ML-DSA-65"},"size":4828,"authenticated":false}
 ```
 
 The explorer page at <http://localhost:8080/> works too, without the demo-only actions.

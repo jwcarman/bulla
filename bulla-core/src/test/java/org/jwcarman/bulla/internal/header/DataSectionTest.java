@@ -24,6 +24,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class DataSectionTest {
@@ -52,23 +54,13 @@ class DataSectionTest {
           .withMessage("noncePrefix must be 7 bytes");
     }
 
-    @Test
-    void short_commit_is_refused() {
+    @ParameterizedTest
+    @ValueSource(ints = {0, 31, 32, 48, 255})
+    void a_commit_of_any_length_is_kept_as_written(int length) {
       byte[] prefix = filled(7, 1);
-      byte[] commit = filled(31, 2);
-      assertThatIllegalArgumentException()
-          .isThrownBy(() -> with(1, "AES-256-GCM-SHA256", 1, prefix, commit))
-          .withMessage("commit must be as long as the suite's hash");
-    }
 
-    @Test
-    void a_sha384_suite_takes_a_48_byte_commit() {
-      byte[] prefix = filled(7, 1);
-      byte[] commit = filled(32, 2);
-      assertThat(with(1, "X-SHA384", 1, prefix, filled(48, 2)).commit()).hasSize(48);
-      assertThatIllegalArgumentException()
-          .isThrownBy(() -> with(1, "X-SHA384", 1, prefix, commit))
-          .withMessage("commit must be as long as the suite's hash");
+      assertThat(with(1, "AES-256-GCM-SHA256", 1, prefix, filled(length, 2)).commit())
+          .hasSize(length);
     }
   }
 

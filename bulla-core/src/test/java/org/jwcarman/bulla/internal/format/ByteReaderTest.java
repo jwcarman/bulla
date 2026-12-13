@@ -132,6 +132,19 @@ class ByteReaderTest {
   class LengthPrefixedBytes {
 
     @Test
+    void bytes8_reads_what_the_writer_wrote() {
+      byte[] bytes = new ByteWriter().bytes8(new byte[] {1, 2, 3}).toByteArray();
+
+      assertThat(new ByteReader(bytes).bytes8()).containsExactly(1, 2, 3);
+    }
+
+    @Test
+    void bytes8_with_length_beyond_input_throws() {
+      ByteReader reader = new ByteReader(new byte[] {5, 1});
+      assertThatThrownBy(reader::bytes8).isInstanceOf(EnvelopeOpenException.class);
+    }
+
+    @Test
     void bytes16_reads_value_at_the_max() {
       byte[] bytes = new ByteWriter().bytes16(new byte[] {1, 2}).toByteArray();
 

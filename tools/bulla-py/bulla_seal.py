@@ -110,7 +110,7 @@ def seal(
         + bd.str8(enc.encode("ascii"))
         + bd.u32(frame_size)
         + nonce_prefix
-        + commit
+        + bd.str8(commit)
     )
     data = bd.DataSection(bd.DATA_VERSION, enc, frame_size, nonce_prefix, commit, data_raw)
 
@@ -130,7 +130,7 @@ def seal(
         _wrap_slot(data, key, entropy, dek) for key, entropy in zip(keys, slot_entropy, strict=True)
     )
     before_mac = data_raw + bd.u8(len(keys)) + slots + signature_section
-    header = before_mac + bd.header_mac(dek, enc, before_mac, ctx_bytes)
+    header = before_mac + bd.str8(bd.header_mac(dek, enc, before_mac, ctx_bytes))
     frames = _frames(data, cipher, enc, dek, plaintext)
     if signing is None or deployment is None:
         return Sealed(header, frames)

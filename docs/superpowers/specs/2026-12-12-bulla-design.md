@@ -198,7 +198,7 @@ Invariants (enforced by the API, tested):
 Everything in this section is permanent, frozen by published test vectors.
 
 **Primitives.** `u8`, `u16`, `u32` big-endian. `str8` / `str16` = `u8` / `u16` byte length +
-UTF-8 bytes. `bytes16` / `bytes32` = `u16` / `u32` length + bytes. Every variable-length
+UTF-8 bytes. `bytes8` / `bytes16` / `bytes32` = `u8` / `u16` / `u32` length + bytes. Every variable-length
 value is length-prefixed everywhere (headers, AAD, HKDF info, signature input), with two
 exceptions: `headerBytesBeforeMac` in the `hdrMac` input (§6.4) and the data section's bytes
 in `slotId`, `dataAAD` and `sigInput` (§6.4, §9) go in unprefixed. Both are safe: each is a
@@ -253,7 +253,7 @@ data section
   enc            str8            data cipher id (§6.6), e.g. "AES-256-GCM-SHA256"
   frameSize      u32             in [4096, 4194304]; Bulla seals with 65536
   noncePrefix    7 bytes         random per value
-  commit         |H| bytes       |H| = the output length of the suite's hash (§6.4): 32 for SHA-256
+  commit         bytes8          |H| bytes on open (§6.4); 32 for SHA-256
 key section
   slotCount      u8              1..8
   slot (repeated; no two slots with the same (alg, kid)):
@@ -272,7 +272,7 @@ signature section
          encSigLength u16      length of encSig, the trailer after the final frame (§6.1, §9):
                                2 + maxSignatureLength + 16 for the configured scheme
 header MAC
-  hdrMac         |H| bytes       §6.4; always the last |H| bytes of the header
+  hdrMac         bytes8          |H| bytes on open (§6.4); always the last field of the header
 ```
 
 - **Multiple slots** are a common pattern (LUKS key slots, CMS `RecipientInfos`, OpenPGP
@@ -303,8 +303,9 @@ header MAC
   65517 bytes (2 + 65517 + 16 = 65535; room for SLH-DSA, whose largest signature is 49,856
   bytes; JDK 25 does not yet provide it); `kid` ≤ 2 KiB. The parser does not consult the registry: an unknown `enc` or
   `sigAlg` parses, and is refused (generically) by policy on open. `enc` is read before
-  `commit`, and the hash it names (§6.6) gives the length of `commit` and `hdrMac`, so the
-  parser needs no registry for that either.
+  `commit` and `hdrMac` are length-prefixed, so the parser needs no knowledge of the suite;
+  on open, before any slot is tried, both must be exactly |H| bytes long for the data
+  cipher's declared hash, or the open fails generically.
 - Decoders refuse invalid UTF-8, and non-ASCII bytes in identifiers (`enc`, `alg`, field
   names, `sigAlg`). Comparisons are bytewise and case-sensitive.
 
@@ -330,8 +331,8 @@ entry    = str16(key) ‖ str16(value)
 
 ### 6.4 Derivations (no salt unless stated)
 
-H is the data cipher suite's hash, named by `enc` (§6.6): SHA-256 for every id but those
-ending in `-SHA384`, which are SHA-384. `HKDF-H` and `HMAC-H` are HKDF (RFC 5869) and HMAC
+H is the data cipher suite's hash, which the data cipher declares (§6.6): SHA-256 for both
+built-ins. `HKDF-H` and `HMAC-H` are HKDF (RFC 5869) and HMAC
 over H, and |H| is its output length. The key layer's `wrapKey` and `bindHash` are not
 data-layer values: every slot suite of `headerVersion` 1 uses HKDF-SHA256 and SHA-256 for
 them (§7.3).
@@ -339,8 +340,9 @@ them (§7.3).
 ```
 encKey    = HKDF-H(DEK, info = label(data1/enc)    ‖ str8(enc), L = keyLength(enc))
 commit    = HKDF-H(DEK, info = label(data1/commit) ‖ str8(enc), L = |H|)
-dataAAD   = label(data1/frame) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit
-dataSection = u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit   (as stored)
+dataAAD   = label(data1/frame) ‖ dataSection
+dataSection = u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ bytes8(commit)
+                                                                                    (as stored)
 slotId    = label(key1/slot) ‖ u8 headerVersion ‖ dataSection ‖ str8(alg) ‖ str16(kid)
 fieldBytes = u8 fieldCount ‖ (str8(name) ‖ bytes16(value))*        (as stored)
 slotAAD   = slotId ‖ str8(keyVersion) ‖ fieldBytes
@@ -354,7 +356,7 @@ hdrMac    = HMAC-H(hdrKey, label(key1/header) ‖ u8 headerVersion
 ```
 
 `headerBytesBeforeMac` is every byte of the §6.2 header from `dataVersion` up to (not
-including) `hdrMac`, exactly as stored. Verification is constant-time.
+including) the `bytes8(hdrMac)` field, its length byte excluded, exactly as stored. Verification is constant-time.
 
 - `slotId` uses only values known before the backend is called (no circularity);
   `slotAAD` adds the backend's outputs (`keyVersion`, fields), so they are authenticated
@@ -366,8 +368,8 @@ including) `hdrMac`, exactly as stored. Verification is constant-time.
   neither `ek` nor `encSig` (the signature box is AES-256-GCM too, §9).
 - `encKey` is as long as the data cipher's key (32 bytes for both built-ins). Its `info`
   contains `enc`, so keys for different cipher ids are independent. Changing `enc` changes
-  H as well as the `info`, so a swapped `enc` fails the header MAC (or `commit`) like any
-  other edit.
+  the `info` (and H, if the other suite's hash differs), so a swapped `enc` fails the
+  length check, the header MAC or `commit` like any other edit.
 - `commit` in `dataAAD` is redundant with the commitment check but harmless; kept so frames
   are self-contained.
 - HKDF without salt is used only on uniform inputs: the DEK, the KWK and the ML-KEM shared
@@ -441,9 +443,10 @@ tag, the AAD, the first nonce byte or the last nonce byte must each make `open` 
 authentication. A failure, or any exception, refuses the configuration.
 
 **An id permanently fixes the algorithm, its parameter set and all of its lengths**; it is
-never reused. A data cipher id also names the data layer's hash H (§6.4): an id ending in
-`-SHA384` is a SHA-384 suite (48-byte `commit` and `hdrMac`), any other id a SHA-256 suite
-(32 bytes). The hash is never configured or negotiated apart from the id. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
+never reused. A data cipher also declares the data layer's hash H (§6.4), SHA-256 or
+SHA-384, which fixes the length of `commit` and `hdrMac` (32 or 48 bytes); the id names
+it by convention (`-SHA256`, `-SHA384`). The hash is never configured or negotiated apart
+from the cipher. Ids are 1..64 bytes of `[A-Za-z0-9._+-]`, unique across key wrappers, data
 ciphers and signature schemes, and an id differing only by case from another is refused.
 An add-on may not use a built-in id. Reserved:
 
@@ -686,7 +689,7 @@ bulla:
 - **Startup validation:** every algorithm present in the runtime's security providers,
   checked by lookup only (`getInstance`, no key material, no I/O), each once and before
   anything uses it: the format's own (HKDF-SHA256 `KDF`, `HmacSHA256`, SHA-256 and the key
-  layer's AES-256-GCM-SHA256), every enabled, non-forbidden data cipher and its suite's hash H, every configured key's
+  layer's AES-256-GCM), every enabled, non-forbidden data cipher and its suite's hash H, every configured key's
   alg and every configured signer's scheme, the last three through the SPIs'
   `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its
   own, and the default accepts); a missing one is a `BullaConfigurationException` naming
@@ -757,7 +760,7 @@ an empty context string; other schemes plug in through the `SignatureScheme` SPI
 bodyHash = H(label(sig1/body) ‖ frame_0 ‖ frame_1 ‖ … ‖ frame_last)     (H: §6.4)
            (each frame exactly as stored: ciphertext ‖ tag, in order)
 sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
-         ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)
+         ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ bytes8(commit) ‖ bytes16(ctxBytes)
          ‖ bodyHash
 ```
 

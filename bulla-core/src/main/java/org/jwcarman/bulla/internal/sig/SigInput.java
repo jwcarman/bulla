@@ -22,9 +22,9 @@ import org.jwcarman.bulla.internal.header.DataSection;
 
 /**
  * The writer signature's input (spec section 9): {@code label(sig1) ‖ str8(deployment) ‖
- * str8(sigAlg) ‖ str8(sid) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖
- * bytes16(ctxBytes) ‖ bodyHash}. Everything but {@code bodyHash} is known before the first frame,
- * so it is built once and completed when the body has been hashed.
+ * str8(sigAlg) ‖ str8(sid) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖
+ * bytes8(commit) ‖ bytes16(ctxBytes) ‖ bodyHash}. Everything but {@code bodyHash} is known before
+ * the first frame, so it is built once and completed when the body has been hashed.
  */
 public final class SigInput {
 

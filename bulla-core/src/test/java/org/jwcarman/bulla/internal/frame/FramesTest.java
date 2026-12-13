@@ -89,16 +89,17 @@ class FramesTest {
     }
 
     @Test
-    void data_aad_is_label_version_enc_frame_size_prefix_commit() {
+    void data_aad_is_label_version_enc_frame_size_prefix_bytes8_commit() {
       byte[] commit = new byte[32];
       byte[] aad = FrameSealer.dataAAD(1, "AES-256-GCM-SHA256", FRAME, new byte[7], commit);
       // label(data1/frame) = 0x11 "bulla/data1/frame" ; then 01 ; 0x12 "AES-256-GCM-SHA256" ; u32
-      // ; 7 ; 32
-      assertThat(aad).hasSize(1 + 17 + 1 + 1 + 18 + 4 + 7 + 32);
+      // ; 7 ; 0x20 then 32
+      assertThat(aad).hasSize(1 + 17 + 1 + 1 + 18 + 4 + 7 + 1 + 32);
       assertThat(aad[0]).isEqualTo((byte) 17);
       assertThat(aad[18]).isEqualTo((byte) 1);
       assertThat(aad[19]).isEqualTo((byte) 18);
       assertThat(Arrays.copyOfRange(aad, 38, 42)).containsExactly(0, 0, 0x10, 0);
+      assertThat(aad[49]).isEqualTo((byte) 32);
     }
   }
 

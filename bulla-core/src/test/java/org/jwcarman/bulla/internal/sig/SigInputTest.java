@@ -58,7 +58,7 @@ class SigInputTest {
     assertThat(Hex.encode(base()))
         .isEqualTo(
             "0a62756c6c612f736967310470726f64094d4c2d4453412d3635087369676e65722d310112414553"
-                + "2d3235362d47434d2d53484132353600010000111111111111112222222222222222222222222222"
+                + "2d3235362d47434d2d5348413235360001000011111111111111202222222222222222222222222222"
                 + "2222222222222222222222222222222222220011010001000674656e616e74000461636d65"
                 + "3333333333333333333333333333333333333333333333333333333333333333");
   }
@@ -142,6 +142,6 @@ class SigInputTest {
   @Test
   void to_string_shows_only_the_length() {
     assertThat(new SigInput("prod", "ML-DSA-65", "signer-1", baseData(), CTX))
-        .hasToString("SigInput[117 bytes]");
+        .hasToString("SigInput[118 bytes]");
   }
 }

@@ -29,7 +29,7 @@ public final class FrameSealer {
 
   /**
    * Returns {@code label(data1/frame) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ prefix ‖
-   * commit}.
+   * bytes8(commit)}.
    */
   public static byte[] dataAAD(
       int dataVersion, String enc, int frameSize, byte[] noncePrefix, byte[] commit) {
@@ -39,7 +39,7 @@ public final class FrameSealer {
         .str8(enc)
         .u32(frameSize)
         .raw(noncePrefix)
-        .raw(commit)
+        .bytes8(commit)
         .toByteArray();
   }
 
