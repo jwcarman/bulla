@@ -24,6 +24,8 @@ import org.jwcarman.bulla.internal.format.Labels;
 /** Seals a whole plaintext into STREAM frames (spec section 6.5). */
 public final class FrameSealer {
 
+  private static final long MAX_ARRAY = Integer.MAX_VALUE - 8L;
+
   private FrameSealer() {}
 
   /**
@@ -51,10 +53,8 @@ public final class FrameSealer {
 
   public static byte[] sealAll(FrameParams p, byte[] plaintext) {
     int frameSize = p.frameSize();
-    int frames = Math.max(1, (plaintext.length + frameSize - 1) / frameSize);
-    if (!FrameParams.indexInRange(frames - 1L)) {
-      throw new IllegalArgumentException("too many frames");
-    }
+    outputSize(plaintext.length, frameSize);
+    int frames = (int) frameCount(plaintext.length, frameSize);
     ByteWriter out = new ByteWriter();
     for (int i = 0; i < frames; i++) {
       int offset = i * frameSize;
@@ -62,5 +62,24 @@ public final class FrameSealer {
       out.raw(sealFrame(p, i, i == frames - 1, plaintext, offset, length));
     }
     return out.toByteArray();
+  }
+
+  /** Returns the number of frames for a plaintext length; empty plaintext is one frame. */
+  static long frameCount(long plaintextLength, int frameSize) {
+    return Math.max(1, (plaintextLength + frameSize - 1) / frameSize);
+  }
+
+  /**
+   * Returns the sealed length (plaintext plus 16 bytes per frame).
+   *
+   * @throws IllegalArgumentException if it cannot fit in a byte array
+   */
+  static long outputSize(long plaintextLength, int frameSize) {
+    long frames = frameCount(plaintextLength, frameSize);
+    long size = plaintextLength + FrameParams.TAG_LENGTH * frames;
+    if (!FrameParams.indexInRange(frames - 1) || size > MAX_ARRAY) {
+      throw new IllegalArgumentException("plaintext too large");
+    }
+    return size;
   }
 }

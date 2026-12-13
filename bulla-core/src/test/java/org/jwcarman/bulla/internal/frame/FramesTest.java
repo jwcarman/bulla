@@ -84,6 +84,42 @@ class FramesTest {
   }
 
   @Nested
+  class SizeComputation {
+    @Test
+    void frame_count_is_computed_in_long_arithmetic() {
+      assertThat(FrameSealer.frameCount(0, FRAME)).isEqualTo(1);
+      assertThat(FrameSealer.frameCount(FRAME, FRAME)).isEqualTo(1);
+      assertThat(FrameSealer.frameCount(FRAME + 1L, FRAME)).isEqualTo(2);
+      assertThat(FrameSealer.frameCount(Integer.MAX_VALUE, FRAME))
+          .isEqualTo((Integer.MAX_VALUE + (long) FRAME - 1) / FRAME);
+    }
+
+    @Test
+    void output_size_accepts_the_largest_array_that_fits() {
+      long max = Integer.MAX_VALUE - 8L;
+      // plaintext of n frames' worth: find the largest plaintext whose output is exactly <= max
+      long plaintext = max - 16L * 524_160L;
+      assertThat(FrameSealer.outputSize(plaintext, FRAME)).isLessThanOrEqualTo(max);
+    }
+
+    @Test
+    void output_size_refuses_what_int_arithmetic_would_have_wrapped() {
+      long wraps = Integer.MAX_VALUE - FRAME + 2L;
+      assertThatThrownBy(() -> FrameSealer.outputSize(wraps, FRAME))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> FrameSealer.outputSize(Integer.MAX_VALUE, FRAME))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void output_size_refuses_when_the_tags_push_it_over() {
+      long max = Integer.MAX_VALUE - 8L;
+      assertThatThrownBy(() -> FrameSealer.outputSize(max, FRAME))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Nested
   class RoundTrips {
     @ParameterizedTest
     @EnumSource(Cipher.class)
