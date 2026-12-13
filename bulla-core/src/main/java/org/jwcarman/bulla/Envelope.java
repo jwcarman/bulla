@@ -17,6 +17,7 @@ package org.jwcarman.bulla;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jwcarman.bulla.HeaderView.FieldView;
 import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.internal.header.Containers;
@@ -86,11 +87,20 @@ public final class Envelope {
   private static HeaderView view(Header header) {
     var slots =
         header.slots().stream()
-            .map(slot -> new SlotView(slot.alg(), slot.kid(), slot.keyVersion()))
+            .map(slot ->
+                new SlotView(
+                    slot.alg(),
+                    slot.kid(),
+                    slot.keyVersion(),
+                    slot.fields().stream()
+                        .map(field -> new FieldView(field.name(), field.value().length))
+                        .toList(),
+                    slot.ek().length))
             .toList();
     Optional<SignerView> signer =
-        header.signature() instanceof SignatureSection.Present(var sigAlg, var sid, _, _)
-            ? Optional.of(new SignerView(sid, sigAlg))
+        header.signature()
+                instanceof SignatureSection.Present(var sigAlg, var sid, _, var encSigLength)
+            ? Optional.of(new SignerView(sid, sigAlg, encSigLength))
             : Optional.empty();
     return new HeaderView(
         header.headerVersion(),

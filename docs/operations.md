@@ -340,13 +340,16 @@ on read.
 ## Reading a header without keys
 
 `Envelope.header` reads an attached envelope or a detached header without any key, for
-inventory and planning: which cipher, keys, key versions and signer protect what.
+inventory and planning: which cipher, keys, key versions and signer protect what. It also
+gives the names and byte lengths (never the values) of each slot's fields, the wrapped key's
+length and the encrypted signature's length, as unauthenticated as the rest.
 
 ```java
 HeaderView h = Envelope.header(env);           // text form: Envelope.header(Envelope.fromText(text))
 h.cipher();                                    // "AES-256-GCM"
-h.slots();                                     // [SlotView[alg=AWS-KMS, kid=arn:…, keyVersion=Optional.empty], …]
-h.signer();                                    // Optional[SignerView[sid=api-svc-2026, sigAlg=ML-DSA-65]]
+h.slots();                                     // [SlotView[alg=AWS-KMS, kid=arn:…, keyVersion=Optional.empty,
+                                               //   fields=[FieldView[name=…, length=…]], wrappedKeyLength=48], …]
+h.signer();                                    // Optional[SignerView[sid=api-svc-2026, sigAlg=ML-DSA-65, encSigLength=3327]]
 
 boolean stillOnOldKey = h.slots().stream().anyMatch(s -> s.kid().equals("local-2025"));
 ```

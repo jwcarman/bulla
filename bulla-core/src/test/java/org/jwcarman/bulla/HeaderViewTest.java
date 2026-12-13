@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.HeaderView.FieldView;
 import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.internal.header.Containers;
@@ -89,9 +90,14 @@ class HeaderViewTest {
           "FUTURE-CIPHER-9",
           1_048_576,
           List.of(
-              new SlotView("FUTURE-KEM", "dr-key", Optional.of("v7")),
-              new SlotView("LOCAL-HKDF-SHA256", "a-kid", Optional.empty())),
-          Optional.of(new SignerView("dr-sid", "FUTURE-SIG")));
+              new SlotView(
+                  "FUTURE-KEM",
+                  "dr-key",
+                  Optional.of("v7"),
+                  List.of(new FieldView("ct", 1568)),
+                  48),
+              new SlotView("LOCAL-HKDF-SHA256", "a-kid", Optional.empty(), List.of(), 48)),
+          Optional.of(new SignerView("dr-sid", "FUTURE-SIG", 100)));
 
   @Nested
   class Reading {
@@ -109,7 +115,13 @@ class HeaderViewTest {
                   1,
                   Ciphers.AES_256_GCM,
                   FRAME_SIZE,
-                  List.of(new SlotView(ConfigFixtures.LOCAL_ALG, "a-kid", Optional.empty())),
+                  List.of(
+                      new SlotView(
+                          ConfigFixtures.LOCAL_ALG,
+                          "a-kid",
+                          Optional.empty(),
+                          List.of(new FieldView("salt", 32)),
+                          48)),
                   Optional.empty()));
     }
 
@@ -148,7 +160,7 @@ class HeaderViewTest {
 
       HeaderView view = Envelope.header(envelope);
 
-      assertThat(view.signer()).contains(new SignerView("writer-sid", "ML-DSA-65"));
+      assertThat(view.signer()).contains(new SignerView("writer-sid", "ML-DSA-65", 3327));
     }
 
     @Test
@@ -330,9 +342,9 @@ class HeaderViewTest {
               "HeaderView[headerVersion=1, dataVersion=1, cipher=ENC\\u001B[2J, frameSize=4096,"
                   + " slots=[SlotView[alg=ALG\\u000D\\u000A,"
                   + " kid=a\\u000D\\u000Ab\\u001B[31m\\u0000\\u202Ec,"
-                  + " keyVersion=Optional[v\\\\1\\u{E0001}]]],"
+                  + " keyVersion=Optional[v\\\\1\\u{E0001}], fields=[], wrappedKeyLength=48]],"
                   + " signer=Optional[SignerView[sid=s\\u000D\\u000A\\u001B\\u0000\\u202E,"
-                  + " sigAlg=SIG\\u0000]]]");
+                  + " sigAlg=SIG\\u0000, encSigLength=100]]]");
     }
 
     @Test
@@ -343,7 +355,10 @@ class HeaderViewTest {
       assertThat(view.slots().getFirst())
           .extracting(SlotView::alg, SlotView::kid, SlotView::keyVersion)
           .containsExactly("ALG\r\n", KID, Optional.of("v\\1\uDB40\uDC01"));
-      assertThat(view.signer()).contains(new SignerView(SID, "SIG\u0000"));
+      assertThat(view.signer())
+          .get()
+          .extracting(SignerView::sid, SignerView::sigAlg)
+          .containsExactly(SID, "SIG\u0000");
     }
 
     static Stream<Arguments> unprintable() {
@@ -360,18 +375,25 @@ class HeaderViewTest {
     @ParameterizedTest(name = "{1}")
     @MethodSource("unprintable")
     void every_unprintable_kind_is_escaped(String raw, String escaped) {
-      var slot = new SlotView("A", raw, Optional.empty());
+      var slot = new SlotView("A", raw, Optional.empty(), List.of(new FieldView(raw, 2)), 48);
 
       assertThat(slot)
-          .hasToString("SlotView[alg=A, kid=" + escaped + ", keyVersion=Optional.empty]");
+          .hasToString(
+              "SlotView[alg=A, kid="
+                  + escaped
+                  + ", keyVersion=Optional.empty, fields=[FieldView[name="
+                  + escaped
+                  + ", length=2]], wrappedKeyLength=48]");
     }
 
     @Test
     void printable_text_is_shown_as_is() {
-      var signer = new SignerView("cl\u00E9=\u00FC-\uD83D\uDE00/1", "ML-DSA-65");
+      var signer = new SignerView("cl\u00E9=\u00FC-\uD83D\uDE00/1", "ML-DSA-65", 3325);
 
       assertThat(signer)
-          .hasToString("SignerView[sid=cl\u00E9=\u00FC-\uD83D\uDE00/1, sigAlg=ML-DSA-65]");
+          .hasToString(
+              "SignerView[sid=cl\u00E9=\u00FC-\uD83D\uDE00/1, sigAlg=ML-DSA-65,"
+                  + " encSigLength=3325]");
     }
   }
 
@@ -381,7 +403,7 @@ class HeaderViewTest {
     @Test
     void slots_are_copied_and_unmodifiable() {
       var slots = new ArrayList<SlotView>();
-      slots.add(new SlotView("A", "k", Optional.empty()));
+      slots.add(new SlotView("A", "k", Optional.empty(), List.of(), 48));
       var view = new HeaderView(1, 1, "C", 4096, slots, Optional.empty());
       slots.clear();
 
@@ -398,9 +420,11 @@ class HeaderViewTest {
           .hasToString(
               "HeaderView[headerVersion=1, dataVersion=1, cipher=FUTURE-CIPHER-9,"
                   + " frameSize=1048576, slots=[SlotView[alg=FUTURE-KEM, kid=dr-key,"
-                  + " keyVersion=Optional[v7]], SlotView[alg=LOCAL-HKDF-SHA256, kid=a-kid,"
-                  + " keyVersion=Optional.empty]], signer=Optional[SignerView[sid=dr-sid,"
-                  + " sigAlg=FUTURE-SIG]]]");
+                  + " keyVersion=Optional[v7], fields=[FieldView[name=ct, length=1568]],"
+                  + " wrappedKeyLength=48], SlotView[alg=LOCAL-HKDF-SHA256, kid=a-kid,"
+                  + " keyVersion=Optional.empty, fields=[], wrappedKeyLength=48]],"
+                  + " signer=Optional[SignerView[sid=dr-sid, sigAlg=FUTURE-SIG,"
+                  + " encSigLength=100]]]");
     }
 
     @Test
@@ -419,15 +443,18 @@ class HeaderViewTest {
       var slots = List.<SlotView>of();
       Optional<SignerView> noSigner = Optional.empty();
       Optional<String> noVersion = Optional.empty();
+      List<FieldView> noFields = List.of();
       return Stream.of(
           nullCase("cipher", () -> new HeaderView(1, 1, null, 4096, slots, noSigner)),
           nullCase("slots", () -> new HeaderView(1, 1, "C", 4096, null, noSigner)),
           nullCase("signer", () -> new HeaderView(1, 1, "C", 4096, slots, null)),
-          nullCase("alg", () -> new SlotView(null, "k", noVersion)),
-          nullCase("kid", () -> new SlotView("A", null, noVersion)),
-          nullCase("keyVersion", () -> new SlotView("A", "k", null)),
-          nullCase("sid", () -> new SignerView(null, "S")),
-          nullCase("sigAlg", () -> new SignerView("s", null)));
+          nullCase("alg", () -> new SlotView(null, "k", noVersion, noFields, 48)),
+          nullCase("kid", () -> new SlotView("A", null, noVersion, noFields, 48)),
+          nullCase("keyVersion", () -> new SlotView("A", "k", null, noFields, 48)),
+          nullCase("fields", () -> new SlotView("A", "k", noVersion, null, 48)),
+          nullCase("name", () -> new FieldView(null, 1)),
+          nullCase("sid", () -> new SignerView(null, "S", 1)),
+          nullCase("sigAlg", () -> new SignerView("s", null, 1)));
     }
 
     private static Arguments nullCase(String component, ThrowingCallable construction) {

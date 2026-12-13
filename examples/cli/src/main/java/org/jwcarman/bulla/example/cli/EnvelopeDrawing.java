@@ -15,21 +15,31 @@
  */
 package org.jwcarman.bulla.example.cli;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.stream.LongStream;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.HeaderView.FieldView;
+import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.HeaderView.SlotView;
 
 /**
  * Draws a stored envelope's header field by field: what {@code Envelope.header} reads without any
  * key. Nothing is decrypted. Every field is unauthenticated until the envelope is opened, and every
- * string in it is printed through {@link Text#safe}.
+ * string in it is printed through {@link Text#safe}. Below each slot, the signature and the data, a
+ * bar drawn to scale shows how many bytes each part takes: a slot's fields and wrapped key, the
+ * encrypted signature, and the data (the envelope less its header and signature).
  */
 final class EnvelopeDrawing {
 
   private static final int LABEL_WIDTH = 11;
+  private static final int NAME_WIDTH = 14;
+  private static final int BAR_WIDTH = 24;
+  // An attached envelope starts with a six-byte prefix and a u32 header length.
+  private static final int PREFIX_LENGTH = 6;
   private static final String TITLE = " header: read without a key, unauthenticated until opened ";
 
   private final Paint paint;
@@ -45,7 +55,7 @@ final class EnvelopeDrawing {
   List<String> draw(String id, String text) {
     byte[] envelope = Envelope.fromText(text);
     HeaderView header = Envelope.header(envelope);
-    List<Row> rows = rows(header, envelope.length, text.length());
+    List<Row> rows = rows(header, envelope, text.length());
     int valueWidth = rows.stream().mapToInt(row -> row.value().length()).max().orElse(0);
     int badgeWidth = rows.stream().mapToInt(row -> row.badge().length()).max().orElse(0);
     int inner = Math.max(LABEL_WIDTH + valueWidth + 2 + badgeWidth, TITLE.length() + 2);
@@ -61,7 +71,12 @@ final class EnvelopeDrawing {
     return lines;
   }
 
-  private List<Row> rows(HeaderView header, int bytes, int chars) {
+  private List<Row> rows(HeaderView header, byte[] envelope, int chars) {
+    long signature = header.signer().map(SignerView::encSigLength).orElse(0);
+    long headerEnd =
+        PREFIX_LENGTH + Integer.BYTES + Integer.toUnsignedLong(ByteBuffer.wrap(envelope).getInt(6));
+    long data = Math.max(0, envelope.length - headerEnd - signature);
+    long scale = Math.max(1, Math.max(data, Math.max(signature, largestSlotPart(header))));
     var rows = new ArrayList<Row>();
     rows.add(
         new Row(
@@ -79,6 +94,10 @@ final class EnvelopeDrawing {
               "slot " + (i + 1),
               Text.safe(slot.alg()) + "  kid " + Text.safe(slot.kid()),
               AlgorithmFacts.of(slot.alg()).badge()));
+      for (FieldView field : slot.fields()) {
+        rows.add(bar(Text.safe(field.name()), field.length(), scale));
+      }
+      rows.add(bar("wrapped key", slot.wrappedKeyLength(), scale));
     }
     rows.add(
         header
@@ -89,12 +108,34 @@ final class EnvelopeDrawing {
                     Text.safe(signer.sigAlg()) + "  by " + Text.safe(signer.sid()),
                     AlgorithmFacts.of(signer.sigAlg()).badge()))
             .orElseGet(() -> new Row("signature", "none (unsigned)", "")));
+    if (signature > 0) {
+      rows.add(bar("signature", signature, scale));
+    }
+    rows.add(bar("data", data, scale));
     rows.add(
         new Row(
             "size",
-            Text.number(bytes) + " bytes, " + Text.number(chars) + " characters as text",
+            Text.number(envelope.length) + " bytes, " + Text.number(chars) + " characters as text",
             ""));
     return rows;
+  }
+
+  private static long largestSlotPart(HeaderView header) {
+    return header.slots().stream()
+        .flatMapToLong(slot ->
+            LongStream.concat(
+                LongStream.of(slot.wrappedKeyLength()),
+                slot.fields().stream().mapToLong(FieldView::length)))
+        .max()
+        .orElse(0);
+  }
+
+  /** One part's bar, its length relative to the largest part's {@code scale}. */
+  private static Row bar(String name, long length, long scale) {
+    int width = (int) Math.max(1, Math.round((double) length * BAR_WIDTH / scale));
+    String value =
+        "  " + pad(name, NAME_WIDTH) + " " + "\u2587".repeat(width) + " " + Text.number(length);
+    return new Row("", value, "");
   }
 
   /** Quantum-safe badges in green, a classical one in yellow, anything else as it is. */

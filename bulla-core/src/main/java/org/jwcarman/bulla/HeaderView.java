@@ -32,14 +32,15 @@ import java.util.Optional;
  *
  * <p>Every string here is <b>attacker-chosen</b> and may hold line breaks, terminal escapes, NULs
  * or bidirectional overrides: escape it before logging or displaying it. {@link #toString()} (and
- * that of {@link SlotView} and {@link SignerView}) does this for you, writing each whitespace,
- * control, format, separator, surrogate, unassigned or private-use code point as {@code \}{@code
- * uXXXX} ({@code \}{@code u{XXXXX}} beyond the BMP) and doubling backslashes; the accessors return
- * the raw values.
+ * that of {@link SlotView}, {@link FieldView} and {@link SignerView}) does this for you, writing
+ * each whitespace, control, format, separator, surrogate, unassigned or private-use code point as
+ * {@code \}{@code uXXXX} ({@code \}{@code u{XXXXX}} beyond the BMP) and doubling backslashes; the
+ * accessors return the raw values.
  *
  * <p>Names that this deployment doesn't know (a cipher, key algorithm or signature algorithm from a
  * newer version or another team) are shown as they are. Slot contents (wrapped keys, KMS
- * ciphertexts, ML-KEM encapsulations) are not part of the view.
+ * ciphertexts, ML-KEM encapsulations) and the encrypted signature are not part of the view: only
+ * their names and byte lengths are, and those are as unauthenticated as the rest.
  *
  * @param headerVersion the header layout version
  * @param dataVersion the data format version
@@ -87,14 +88,23 @@ public record HeaderView(
    * @param alg the key wrapper algorithm id, for example {@code AWS-KMS}
    * @param kid the key id the slot was wrapped for
    * @param keyVersion the header's claimed key version, if it claims one
+   * @param fields the names and byte lengths of the slot's fields (such as a KMS ciphertext or an
+   *     ML-KEM encapsulation), in header order; never their values
+   * @param wrappedKeyLength the byte length of the wrapped data key
    */
-  public record SlotView(String alg, String kid, Optional<String> keyVersion) {
+  public record SlotView(
+      String alg,
+      String kid,
+      Optional<String> keyVersion,
+      List<FieldView> fields,
+      int wrappedKeyLength) {
 
-    /** Rejects nulls. */
+    /** Rejects nulls and copies the fields. */
     public SlotView {
       Objects.requireNonNull(alg, "alg");
       Objects.requireNonNull(kid, "kid");
       Objects.requireNonNull(keyVersion, "keyVersion");
+      fields = List.copyOf(Objects.requireNonNull(fields, "fields"));
     }
 
     /** Returns the slot with every string escaped, as {@link HeaderView#toString()} describes. */
@@ -106,7 +116,32 @@ public record HeaderView(
           + Identifiers.escape(kid)
           + ", keyVersion="
           + keyVersion.map(Identifiers::escape)
+          + ", fields="
+          + fields
+          + ", wrappedKeyLength="
+          + wrappedKeyLength
           + "]";
+    }
+  }
+
+  /**
+   * A slot field's name and the byte length of its value, as the header states them.
+   * Unauthenticated, like the rest of the view.
+   *
+   * @param name the field name, for example {@code kmsCiphertext}
+   * @param length the byte length of the value
+   */
+  public record FieldView(String name, int length) {
+
+    /** Rejects a null name. */
+    public FieldView {
+      Objects.requireNonNull(name, "name");
+    }
+
+    /** Returns the field with its name escaped, as {@link HeaderView#toString()} describes. */
+    @Override
+    public String toString() {
+      return "FieldView[name=" + Identifiers.escape(name) + ", length=" + length + "]";
     }
   }
 
@@ -116,8 +151,9 @@ public record HeaderView(
    *
    * @param sid the signer id
    * @param sigAlg the signature algorithm id, for example {@code ML-DSA-65}
+   * @param encSigLength the byte length of the encrypted signature in the trailer
    */
-  public record SignerView(String sid, String sigAlg) {
+  public record SignerView(String sid, String sigAlg, int encSigLength) {
 
     /** Rejects nulls. */
     public SignerView {
@@ -132,6 +168,8 @@ public record HeaderView(
           + Identifiers.escape(sid)
           + ", sigAlg="
           + Identifiers.escape(sigAlg)
+          + ", encSigLength="
+          + encSigLength
           + "]";
     }
   }

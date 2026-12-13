@@ -40,7 +40,8 @@ by the published test vectors.
   failed.
 - **Detached and text forms:** header and body stored apart (`sealDetached`,
   `sealingDetached`, `openDetached`, `openingDetached`, `rewrapHeader`), the `bulla1.` text
-  form, and `Envelope.header()` to inspect an envelope without keys.
+  form, and `Envelope.header()` to inspect an envelope without keys (names, slot field and signature
+  byte lengths; never values; unauthenticated until opened).
 - **Maintenance operations:** `rewrap` (data untouched), `recontext`, `reencrypt`, `resign`
   and `attest`. `rewrap`, `rewrapHeader` and `reencrypt` take `RewrapOption` flags
   (`DROP_FOREIGN`, `VERIFY_BODY`) as varargs. Moving unsigned data onto a key that requires

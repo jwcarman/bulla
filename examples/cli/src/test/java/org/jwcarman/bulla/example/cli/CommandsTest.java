@@ -230,6 +230,10 @@ class CommandsTest {
           .contains("AES-256-GCM, 65,536-byte frames")
           .containsPattern("slot 1 +" + KEM_768 + "  kid kem768-[0-9a-f]{6} +post-quantum")
           .containsPattern("signature +ML-DSA-65  by writer-65-[0-9a-f]{6} +post-quantum")
+          .containsPattern("kemct +\u2587{8} 1,088")
+          .containsPattern("wrapped key +\u2587 48")
+          .containsPattern("signature +\u2587{24} 3,327")
+          .containsPattern("data +\u2587 21")
           .doesNotContain("hello");
     }
 
@@ -241,6 +245,9 @@ class CommandsTest {
           .contains("record-0001")
           .contains("record-0002")
           .containsPattern("slot 1 +" + LOCAL + "  kid local-[0-9a-f]{6} +symmetric")
+          .containsPattern("salt +\u2587{16} 32")
+          .containsPattern("wrapped key +\u2587{24} 48")
+          .containsPattern("data +\u2587{10} 19")
           .doesNotContain("classical")
           .contains("none (unsigned)");
     }
