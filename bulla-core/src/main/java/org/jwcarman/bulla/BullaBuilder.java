@@ -193,7 +193,10 @@ public final class BullaBuilder {
 
   /**
    * Refuses an algorithm id, whatever else is configured. Key algorithms and signature schemes
-   * share one namespace, so this refuses keys and signers of that id alike.
+   * share one namespace, so this refuses keys and signers of that id alike. Ids are case-sensitive.
+   * So that a typo never forbids nothing, {@link #build()} refuses a data cipher id here (use
+   * {@link #forbidCipher(String)}) and an id that differs from a known id only in case; an unknown
+   * id is allowed.
    *
    * @param alg the algorithm id
    * @return this builder
@@ -205,7 +208,9 @@ public final class BullaBuilder {
 
   /**
    * Refuses a data cipher for sealing and opening, whatever else is configured; it beats {@link
-   * #allowCipher(String)}. Forbidding an unknown id is allowed. It never affects the key layer,
+   * #allowCipher(String)}. Forbidding an unknown id is allowed, but {@link #build()} refuses a key
+   * or signature algorithm id here (use {@link #forbidAlg(String)}) and an id that differs from a
+   * known id only in case, so that a typo never forbids nothing. It never affects the key layer,
    * whose AES-256-GCM is part of the format.
    *
    * @param id the cipher id
@@ -276,8 +281,11 @@ public final class BullaBuilder {
     }
     checkForbidden(forbidKids, "forbid.keys: a kid ");
     checkForbidden(forbidSids, "forbid.signers: a sid ");
+    checkForbidden(forbidAlgs, "forbid.algs: an alg ");
+    checkForbidden(forbidCiphers, "forbid.ciphers: a cipher ");
     var algorithms =
         Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
+    checkForbiddenIds(algorithms);
     var warnings = checkKeys(algorithms);
     var trusted = checkSigners(algorithms);
     checkDeployment();
@@ -316,6 +324,41 @@ public final class BullaBuilder {
   private static void checkForbidden(Set<String> ids, String setting) {
     if (!ids.stream().allMatch(Identifiers::isPrintable)) {
       throw new BullaConfigurationException(setting + Identifiers.NOT_PRINTABLE);
+    }
+  }
+
+  /**
+   * A forbid entry in the wrong list, or in the wrong case, would match nothing and so silently
+   * forbid nothing: refuse both rather than fail open. Ids are case-sensitive, so an entry that
+   * differs from a known id only in case is a typo. An unknown id stays legal.
+   */
+  private void checkForbiddenIds(Algorithms algorithms) {
+    var algIds = algorithms.algIds();
+    var cipherIds = algorithms.cipherIds();
+    var known = new HashSet<>(algIds);
+    known.addAll(cipherIds);
+    for (String id : forbidAlgs) {
+      if (cipherIds.contains(id)) {
+        throw new BullaConfigurationException(
+            "forbid.algs: " + id + " is a data cipher id; forbid it in forbid.ciphers");
+      }
+      checkCase("forbid.algs: ", id, known);
+    }
+    for (String id : forbidCiphers) {
+      if (algIds.contains(id)) {
+        throw new BullaConfigurationException(
+            "forbid.ciphers: "
+                + id
+                + " is a key or signature algorithm id; forbid it in forbid.algs");
+      }
+      checkCase("forbid.ciphers: ", id, known);
+    }
+  }
+
+  private static void checkCase(String setting, String id, Set<String> known) {
+    if (!known.contains(id) && known.stream().anyMatch(id::equalsIgnoreCase)) {
+      throw new BullaConfigurationException(
+          setting + id + " differs only in case from a known id; ids are case-sensitive");
     }
   }
 

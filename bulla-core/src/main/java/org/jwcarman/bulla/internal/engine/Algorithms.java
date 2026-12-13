@@ -20,6 +20,7 @@ import static org.jwcarman.bulla.internal.crypto.AddOns.report;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -412,6 +413,29 @@ public final class Algorithms {
    */
   public Set<String> builtinCiphers() {
     return builtinCiphers;
+  }
+
+  /**
+   * Returns every data cipher id this registry knows: the built-ins and the loaded add-ons.
+   *
+   * @return the ids
+   */
+  public Set<String> cipherIds() {
+    return ciphers.keySet();
+  }
+
+  /**
+   * Returns every key-wrapping and signature algorithm id this registry knows (they share one
+   * namespace): the built-ins, the loaded add-ons and the ids of the modules Bulla ships outside
+   * core, whether or not they are on the class path.
+   *
+   * @return the ids
+   */
+  public Set<String> algIds() {
+    var ids = new HashSet<>(wrappers.keySet());
+    ids.addAll(schemes.keySet());
+    ids.addAll(OPTIONAL_MODULES.keySet());
+    return Set.copyOf(ids);
   }
 
   /**

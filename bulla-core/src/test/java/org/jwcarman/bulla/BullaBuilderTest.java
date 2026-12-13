@@ -1264,6 +1264,74 @@ class BullaBuilderTest {
   }
 
   @Nested
+  class Forbid_lists {
+
+    @Test
+    void a_cipher_id_in_forbid_algs_is_refused() {
+      var builder = Bulla.builder().key(local("a")).forbidAlg(Ciphers.CHACHA20_POLY1305);
+
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "forbid.algs: ChaCha20-Poly1305 is a data cipher id; forbid it in forbid.ciphers");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-DSA-65", "AWS-KMS"})
+    void a_key_or_signature_alg_in_forbid_ciphers_is_refused(String alg) {
+      var builder = Bulla.builder().key(local("a")).forbidCipher(alg);
+
+      assertRefused(builder, "forbid.ciphers: " + alg, "key or signature algorithm id");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"aes-256-gcm", "CHACHA20-POLY1305", "ml-kem-768"})
+    void a_cipher_that_differs_only_in_case_is_refused(String id) {
+      var builder = Bulla.builder().key(local("a")).forbidCipher(id);
+
+      assertRefused(builder, "forbid.ciphers: " + id, "differs only in case");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ml-kem-768", "Ml-Dsa-44", "aws-kms", "chacha20-poly1305"})
+    void an_alg_that_differs_only_in_case_is_refused(String id) {
+      var builder = Bulla.builder().key(local("a")).forbidAlg(id);
+
+      assertRefused(builder, "forbid.algs: " + id, "differs only in case");
+    }
+
+    @Test
+    void unknown_ids_stay_legal() {
+      var builder =
+          Bulla.builder().key(local("a")).forbidAlg("FUTURE-KEM-1").forbidCipher("Future-Cipher-1");
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @Test
+    void known_ids_in_the_right_list_are_accepted() {
+      var builder =
+          Bulla.builder()
+              .key(local("a"))
+              .forbidAlg("ML-KEM-768")
+              .forbidAlg("OPENBAO-TRANSIT")
+              .forbidCipher(Ciphers.CHACHA20_POLY1305);
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "LOCAL-HKDF-SHA256\u200B"})
+    void unprintable_alg_and_cipher_ids_are_refused(String id) {
+      var algs = Bulla.builder().key(local("a")).forbidAlg(id);
+      var ciphers = Bulla.builder().key(local("a")).forbidCipher(id);
+
+      assertRefused(algs, "forbid.algs: an alg ", Identifiers.NOT_PRINTABLE);
+      assertRefused(ciphers, "forbid.ciphers: a cipher ", Identifiers.NOT_PRINTABLE);
+    }
+  }
+
+  @Nested
   class Identifier_characters {
 
     private static final String NOT_ALLOWED = Identifiers.NOT_PRINTABLE;

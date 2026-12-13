@@ -167,6 +167,11 @@ Refuse things outright: envelopes that use them don't open.
 `signers`
 :   Forbidden signers, by `sid` (not entry name).
 
+Ids are case-sensitive. So that a typo can't silently forbid nothing, startup refuses a data
+cipher id under `algs`, a key or signature algorithm id under `ciphers`, and any `algs` or
+`ciphers` entry that differs from a known id only in case (`aes-256-gcm`). Unknown ids are
+still allowed, for example to forbid an add-on before it is ever installed.
+
 Forbidding strands data. Retire a key through `decrypt-only` and rewrap first.
 
 ## What you can't configure

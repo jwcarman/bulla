@@ -62,3 +62,6 @@ by the published test vectors.
 - Specification clarified, no format change: §6 now names the two inputs that are not
   length-prefixed (`headerBytesBeforeMac` in the header MAC, and the data section's bytes in
   `slotId`, `dataAAD` and `sigInput`) and why that is safe.
+- Forbid lists no longer fail open on a typo: a data cipher id under `forbid.algs`, a key or
+  signature id under `forbid.ciphers`, or an id that differs from a known one only in case is
+  refused at startup, naming the setting and the id. Unknown ids are still allowed.

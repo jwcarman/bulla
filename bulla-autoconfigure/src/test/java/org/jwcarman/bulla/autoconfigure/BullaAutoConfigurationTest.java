@@ -196,6 +196,12 @@ class BullaAutoConfigurationTest {
               localKey("bulla.forbid.keys=main-2026"), "seal-keys: key 'main' is forbidden"),
           Arguments.of(
               localKey("bulla.forbid.algs=" + LOCAL), "seal-keys: key 'main' is forbidden"),
+          Arguments.of(
+              localKey("bulla.forbid.algs=ChaCha20-Poly1305"),
+              "forbid.algs: ChaCha20-Poly1305 is a data cipher id"),
+          Arguments.of(
+              localKey("bulla.forbid.ciphers=aes-256-gcm"),
+              "forbid.ciphers: aes-256-gcm differs only in case"),
           Arguments.of(localKey(signer), "deployment must be set"),
           Arguments.of(
               localKey(concat(signer, "bulla.deployment=" + "d".repeat(256))),
@@ -260,6 +266,19 @@ class BullaAutoConfigurationTest {
             assertThat(rootCause(context))
                 .isInstanceOf(BullaConfigurationException.class)
                 .hasMessageContaining(message);
+          });
+    }
+
+    @Test
+    void a_misplaced_forbid_entry_is_reported_by_the_failure_analyzer_naming_the_setting() {
+      runner
+          .withPropertyValues(localKey("bulla.forbid.algs=ChaCha20-Poly1305"))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            var analysis =
+                new BullaConfigurationFailureAnalyzer().analyze(context.getStartupFailure());
+            assertThat(analysis.getDescription())
+                .contains("forbid.algs", "ChaCha20-Poly1305", "forbid.ciphers");
           });
     }
 
