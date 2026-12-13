@@ -273,7 +273,9 @@ public final class Algorithms {
   private static <T> Optional<String> idOf(Kind<T> kind, T add) {
     try {
       return Optional.ofNullable(kind.id().apply(add));
-    } catch (RuntimeException _) {
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an unrelated jar's add-on may throw an undeclared
+      // checked one, and must not stop startup.
       return Optional.empty();
     }
   }
@@ -320,9 +322,10 @@ public final class Algorithms {
   private static CheckedCipher checked(String id, DataCipher cipher, Set<String> builtins) {
     var checked = new CheckedCipher(cipher);
     if (!builtins.contains(id)) {
-      requireRange(id, "key length", checked.keyLength(), 32, 64);
-      requireRange(id, "nonce length", checked.nonceLength(), 12, 32);
-      requireRange(id, "tag length", checked.tagLength(), 16, 32);
+      var who = describe(CIPHERS, id, cipher);
+      requireRange(who, "key length", checked.keyLength(), 32, 64);
+      requireRange(who, "nonce length", checked.nonceLength(), 12, 32);
+      requireRange(who, "tag length", checked.tagLength(), 16, 32);
     }
     return checked;
   }
@@ -331,15 +334,24 @@ public final class Algorithms {
     int length =
         report(SCHEMES.noun(), scheme, "maximum signature length", scheme::maxSignatureLength);
     if (!builtins.contains(id)) {
-      requireRange(id, "maximum signature length", length, 1, MAX_SIGNATURE_LENGTH);
+      requireRange(
+          describe(SCHEMES, id, scheme),
+          "maximum signature length",
+          length,
+          1,
+          MAX_SIGNATURE_LENGTH);
     }
     return length;
   }
 
-  private static void requireRange(String id, String what, int value, int min, int max) {
+  private static String describe(Kind<?> kind, String id, Object add) {
+    return kind.noun() + " " + id + " (" + className(add) + ")";
+  }
+
+  private static void requireRange(String who, String what, int value, int min, int max) {
     if (value < min || value > max) {
       throw new BullaConfigurationException(
-          id + ": " + what + " must be from " + min + " to " + max + " bytes");
+          who + ": " + what + " must be from " + min + " to " + max + " bytes");
     }
   }
 

@@ -37,9 +37,31 @@ public final class AddOns {
   public static <R> R report(String noun, Object addOn, String what, Supplier<R> getter) {
     try {
       return getter.get();
-    } catch (RuntimeException _) {
+    } catch (Exception _) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
       throw new BullaConfigurationException(
           noun + " " + className(addOn) + " failed to report its " + what);
+    }
+  }
+
+  /**
+   * Calls an add-on on the seal path. Unchecked exceptions pass through unchanged, as the add-on
+   * meant them (a backend's {@code KeyServiceUnavailableException}, say); an undeclared checked
+   * exception, which no caller could expect, becomes an {@link IllegalStateException} with {@code
+   * failure} as its message and no cause, so its type and message do not escape.
+   *
+   * @param failure the message, naming the add-on's id
+   * @param call the call
+   * @param <R> the result's type
+   * @return the result
+   */
+  public static <R> R onSeal(String failure, Supplier<R> call) {
+    try {
+      return call.get();
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception _) {
+      throw new IllegalStateException(failure);
     }
   }
 

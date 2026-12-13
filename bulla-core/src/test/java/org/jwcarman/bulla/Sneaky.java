@@ -78,7 +78,7 @@ public final class Sneaky {
                                     .return_())
                         .withMethodBody(
                             "raise",
-                            MethodTypeDesc.of(CD_void, ClassDesc.of("java.lang.Exception")),
+                            MethodTypeDesc.of(CD_void, ClassDesc.of(Exception.class.getName())),
                             ClassFile.ACC_PUBLIC,
                             code -> code.aload(1).athrow()));
     try {

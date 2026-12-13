@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.GeneralSecurityException;
 import java.util.Iterator;
 import java.util.List;
 import java.util.ServiceConfigurationError;
@@ -36,6 +37,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.Sneaky;
 import org.jwcarman.bulla.StubKeyWrapper;
 import org.jwcarman.bulla.ToyCipher;
 import org.jwcarman.bulla.ToyScheme;
@@ -164,7 +166,14 @@ class AlgorithmsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"id, id", "key, key length", "nonce, nonce length", "tag, tag length"})
+    @CsvSource({
+      "id, id",
+      "sneaky-id, id",
+      "key, key length",
+      "sneaky-key, key length",
+      "nonce, nonce length",
+      "tag, tag length"
+    })
     void a_cipher_getter_that_throws_is_refused_naming_the_class(String getter, String what) {
       var catalog = ciphers(new Broken(getter));
       var builtins = Algorithms.builtins();
@@ -392,6 +401,7 @@ class AlgorithmsTest {
               ToyCipher.wide(null),
               new ToyCipher("SHORT", 1, 1, 1),
               new Broken("id"),
+              new Broken("sneaky-id"),
               ToyCipher.wide("TOY"));
       var named = namedCiphers("TOY");
 
@@ -423,7 +433,8 @@ class AlgorithmsTest {
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("SHORT: key length must be from 32 to 64 bytes")
+          .hasMessage(
+              "data cipher SHORT (org.jwcarman.bulla.ToyCipher): key length must be from 32 to 64 bytes")
           .hasNoCause();
     }
 
@@ -503,12 +514,12 @@ class AlgorithmsTest {
 
     @ParameterizedTest
     @CsvSource({
-      "31, 12, 16, 'TOY: key length must be from 32 to 64 bytes'",
-      "65, 12, 16, 'TOY: key length must be from 32 to 64 bytes'",
-      "32, 11, 16, 'TOY: nonce length must be from 12 to 32 bytes'",
-      "32, 33, 16, 'TOY: nonce length must be from 12 to 32 bytes'",
-      "32, 12, 15, 'TOY: tag length must be from 16 to 32 bytes'",
-      "32, 12, 33, 'TOY: tag length must be from 16 to 32 bytes'"
+      "31, 12, 16, 'data cipher TOY (org.jwcarman.bulla.ToyCipher): key length must be from 32 to 64 bytes'",
+      "65, 12, 16, 'data cipher TOY (org.jwcarman.bulla.ToyCipher): key length must be from 32 to 64 bytes'",
+      "32, 11, 16, 'data cipher TOY (org.jwcarman.bulla.ToyCipher): nonce length must be from 12 to 32 bytes'",
+      "32, 33, 16, 'data cipher TOY (org.jwcarman.bulla.ToyCipher): nonce length must be from 12 to 32 bytes'",
+      "32, 12, 15, 'data cipher TOY (org.jwcarman.bulla.ToyCipher): tag length must be from 16 to 32 bytes'",
+      "32, 12, 33, 'data cipher TOY (org.jwcarman.bulla.ToyCipher): tag length must be from 16 to 32 bytes'"
     })
     void cipher_lengths_out_of_range_are_refused(int key, int nonce, int tag, String message) {
       var catalog = ciphers(new ToyCipher("TOY", key, nonce, tag));
@@ -529,7 +540,8 @@ class AlgorithmsTest {
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("TOY: maximum signature length must be from 1 to 65519 bytes")
+          .hasMessage(
+              "signature scheme TOY (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65519 bytes")
           .hasNoCause();
     }
 
@@ -546,19 +558,24 @@ class AlgorithmsTest {
   /** A cipher whose named getter throws; it is never asked to seal or open. */
   private record Broken(String failing) implements DataCipher {
 
-    private int length(String getter, int value) {
+    /** Fails as named: {@code getter} throws unchecked, {@code sneaky-getter} throws checked. */
+    private <R> R report(String getter, R value) {
       if (failing.equals(getter)) {
         throw new IllegalStateException("broken");
+      }
+      if (failing.equals("sneaky-" + getter)) {
+        return Sneaky.raise(new GeneralSecurityException("broken"));
       }
       return value;
     }
 
+    private int length(String getter, int value) {
+      return report(getter, value);
+    }
+
     @Override
     public String id() {
-      if (failing.equals("id")) {
-        throw new IllegalStateException("broken");
-      }
-      return "BROKEN";
+      return report("id", "BROKEN");
     }
 
     @Override

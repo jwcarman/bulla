@@ -26,6 +26,7 @@ import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
@@ -201,7 +202,10 @@ public final class Engine {
   private SignatureSection.Present signWith(
       TrustedSigner signer, byte[] dek, DataSection data, byte[] ctxBytes) {
     byte[] input = SigInput.build(policy.deployment(), signer.alg(), signer.sid(), data, ctxBytes);
-    byte[] sig = signer.signer().orElseThrow().sign(input);
+    var signing = signer.signer().orElseThrow();
+    byte[] sig =
+        AddOns.onSeal(
+            "signature scheme " + signer.alg() + " failed to sign", () -> signing.sign(input));
     if (sig == null || sig.length > signer.maxSignatureLength()) {
       throw new IllegalStateException(
           "signature scheme " + signer.alg() + " returned a signature of the wrong length");
@@ -216,7 +220,10 @@ public final class Engine {
   private Slot wrapSlot(KeyConfig key, byte[] dek, DataSection data) {
     KeyWrapper wrapper = algorithms.wrapper(key.alg()).orElseThrow();
     byte[] slotId = SlotCrypto.slotId(HEADER_VERSION, data, key.alg(), key.kid());
-    NewKwk fresh = wrapper.newKwk(SlotSelector.keyRef(key), SlotCrypto.bindHash(slotId));
+    NewKwk fresh =
+        AddOns.onSeal(
+            "key wrapper " + key.alg() + " failed to wrap",
+            () -> wrapper.newKwk(SlotSelector.keyRef(key), SlotCrypto.bindHash(slotId)));
     try (Kwk kwk = fresh.kwk()) {
       List<Field> fields = fields(fresh.fields());
       var draft = new Slot(key.alg(), key.kid(), fresh.keyVersion(), fields, new byte[EK_LENGTH]);

@@ -33,8 +33,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.spi.AuthenticationException;
+import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.Fields;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.NewKwk;
+import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SignatureScheme;
+import org.jwcarman.bulla.wrappers.LocalHkdfKeyWrapper;
 
 /** Add-ons that misbehave after startup: core must contain every failure. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -43,6 +50,7 @@ class HostileSpiTest {
   private static final KeyConfig LOCAL = ConfigFixtures.local("a");
   private static final String CIPHER = "HOSTILE";
   private static final String SCHEME = "HOSTILE-SIG";
+  private static final String WRAPPER = "HOSTILE-KW";
   private static final byte[] KEY = new byte[32];
 
   /** How a hostile call misbehaves. */
@@ -162,6 +170,50 @@ class HostileSpiTest {
     return new SignerConfig("w", "w-sid", SCHEME, KEY, Optional.of(KEY));
   }
 
+  /** A LOCAL wrapper under an add-on id, correct until told to misbehave. */
+  private static final class HostileWrapper implements KeyWrapper {
+
+    private final KeyWrapper local = new LocalHkdfKeyWrapper();
+    private volatile Misbehaviour onNew;
+    private volatile Misbehaviour onRecover;
+    private volatile Misbehaviour onValidateFields;
+
+    @Override
+    public String alg() {
+      return WRAPPER;
+    }
+
+    @Override
+    public NewKwk newKwk(KeyRef key, BindHash bind) {
+      throwIf(onNew);
+      return local.newKwk(key, bind);
+    }
+
+    @Override
+    public RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
+      throwIf(onRecover);
+      return local.recoverKwk(key, fields, bind);
+    }
+
+    @Override
+    public void validate(KeyRef key) {
+      local.validate(key);
+    }
+
+    @Override
+    public void validateFields(Fields fields) {
+      throwIf(onValidateFields);
+      local.validateFields(fields);
+    }
+  }
+
+  private static Bulla wrapped(HostileWrapper wrapper) {
+    return builder()
+        .keyWrapper(wrapper)
+        .key(ConfigFixtures.key("h", WRAPPER, "h-kid", KeyState.ACTIVE, Optional.empty()))
+        .build();
+  }
+
   private static BullaBuilder hostile(HostileCipher cipher, HostileScheme scheme) {
     return builder()
         .key(LOCAL)
@@ -217,6 +269,98 @@ class HostileSpiTest {
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("data cipher HOSTILE returned the wrong length")
           .hasNoCause();
+    }
+  }
+
+  @Nested
+  class Seal_path {
+
+    @Test
+    void an_undeclared_checked_exception_from_a_cipher_seal_is_contained() {
+      var cipher = new HostileCipher();
+      var bulla = hostile(cipher, new HostileScheme()).build();
+      cipher.onSeal = Misbehaviour.SNEAKY;
+      byte[] plaintext = {1};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("data cipher HOSTILE failed to seal")
+          .hasNoCause();
+    }
+
+    @Test
+    void an_unchecked_exception_from_a_cipher_seal_passes_through() {
+      var cipher = new HostileCipher();
+      var bulla = hostile(cipher, new HostileScheme()).build();
+      cipher.onSeal = Misbehaviour.THROWS;
+      byte[] plaintext = {1};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("hostile secret");
+    }
+
+    @Test
+    void an_undeclared_checked_exception_from_signing_is_contained() {
+      var scheme = new HostileScheme();
+      var bulla = hostile(new HostileCipher(), scheme).build();
+      scheme.onSign = Misbehaviour.SNEAKY;
+      byte[] plaintext = {1};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("signature scheme HOSTILE-SIG failed to sign")
+          .hasNoCause();
+    }
+
+    @Test
+    void an_undeclared_checked_exception_from_wrapping_is_contained() {
+      var wrapper = new HostileWrapper();
+      var bulla = wrapped(wrapper);
+      wrapper.onNew = Misbehaviour.SNEAKY;
+      byte[] plaintext = {1};
+
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("key wrapper HOSTILE-KW failed to wrap")
+          .hasNoCause();
+    }
+  }
+
+  @Nested
+  class Key_wrappers {
+
+    @Test
+    void a_correct_add_on_wrapper_round_trips() {
+      var bulla = wrapped(new HostileWrapper());
+
+      assertThat(bulla.open(bulla.seal(new byte[] {7}, CTX), CTX).bytes()).containsExactly(7);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY"})
+    void a_throwing_recover_fails_generically(Misbehaviour misbehaviour) {
+      var wrapper = new HostileWrapper();
+      var bulla = wrapped(wrapper);
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      wrapper.onRecover = misbehaviour;
+
+      assertOpenFails(bulla, envelope, CTX);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Misbehaviour.class,
+        names = {"THROWS", "SNEAKY"})
+    void a_throwing_field_check_fails_generically(Misbehaviour misbehaviour) {
+      var wrapper = new HostileWrapper();
+      var bulla = wrapped(wrapper);
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      wrapper.onValidateFields = misbehaviour;
+
+      assertOpenFails(bulla, envelope, CTX);
     }
   }
 

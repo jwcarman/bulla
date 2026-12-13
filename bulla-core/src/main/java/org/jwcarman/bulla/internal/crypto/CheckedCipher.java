@@ -81,7 +81,10 @@ public final class CheckedCipher {
     byte[] keyCopy = key.clone();
     byte[] sealed;
     try {
-      sealed = cipher.seal(keyCopy, nonce.clone(), plaintext.clone(), aad.clone());
+      sealed =
+          AddOns.onSeal(
+              "data cipher " + id + " failed to seal",
+              () -> cipher.seal(keyCopy, nonce.clone(), plaintext.clone(), aad.clone()));
     } finally {
       Arrays.fill(keyCopy, (byte) 0);
     }

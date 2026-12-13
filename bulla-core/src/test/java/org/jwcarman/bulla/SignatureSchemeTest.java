@@ -88,7 +88,9 @@ class SignatureSchemeTest {
       var builder =
           builder().key(LOCAL).signatureScheme(new ToyScheme(TOY, 65520)).signer(toySigner(TOY));
 
-      assertRefused(builder, "TOY-SIG: maximum signature length must be from 1 to 65519 bytes");
+      assertRefused(
+          builder,
+          "signature scheme TOY-SIG (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65519 bytes");
     }
 
     @Test

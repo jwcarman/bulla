@@ -78,7 +78,9 @@ final class SlotSelector {
         return candidate.unwrap(header);
       } catch (KeyServiceUnavailableException | KeyUnusableException e) {
         last = e;
-      } catch (RuntimeException _) {
+      } catch (Exception _) {
+        // Exception, not only RuntimeException: a backend reads attacker-supplied fields and may
+        // throw an undeclared checked exception, whose type must not escape.
         generic = true;
       }
     }
