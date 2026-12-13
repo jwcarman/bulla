@@ -180,7 +180,7 @@ class DemoProfileTest {
           .extracting(Slot::alg, Slot::kid, Slot::kind)
           .containsExactly(
               tuple("LOCAL-HKDF-SHA256", "demo-main", "classical"),
-              tuple("ML-KEM-768", "demo-kem", "post-quantum"));
+              tuple("ML-KEM-768-SHA256", "demo-kem", "post-quantum"));
       assertThat(envelope.writer()).isEqualTo(DEMO_WRITER);
       assertThat(envelope.size()).isEqualTo(stored(id).length);
       assertThat(envelope.authenticated()).isFalse();

@@ -84,7 +84,7 @@ class AlgorithmsTest {
     private final Algorithms algorithms = Algorithms.load(NONE, NAMED_NOTHING);
 
     @ParameterizedTest
-    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-KEM-768", "ML-KEM-1024"})
+    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-KEM-768-SHA256", "ML-KEM-1024-SHA256"})
     void key_wrappers_are_constructed_by_core(String alg) {
       assertThat(algorithms.wrapper(alg)).get().extracting(KeyWrapper::alg).isEqualTo(alg);
     }

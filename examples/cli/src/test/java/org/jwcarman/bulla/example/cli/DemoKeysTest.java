@@ -47,7 +47,8 @@ class DemoKeysTest {
 
     String file = Files.readString(dir.resolve(DemoKeys.FILE), UTF_8);
     assertThat(file).startsWith("# DEV ONLY").contains("docs/secrets.md");
-    assertThat(keys.keyAlgs()).containsExactly("LOCAL-HKDF-SHA256", "ML-KEM-768", "ML-KEM-1024");
+    assertThat(keys.keyAlgs())
+        .containsExactly("LOCAL-HKDF-SHA256", "ML-KEM-768-SHA256", "ML-KEM-1024-SHA256");
     assertThat(keys.schemes()).containsExactly("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
   }
 
@@ -127,7 +128,7 @@ class DemoKeysTest {
   void are_found_by_algorithm_and_scheme() throws IOException, GeneralSecurityException {
     var keys = DemoKeys.loadOrGenerate(dir);
 
-    assertThat(keys.keyFor("ML-KEM-1024")).map(KeyConfig::name).hasValue("kem1024");
+    assertThat(keys.keyFor("ML-KEM-1024-SHA256")).map(KeyConfig::name).hasValue("kem1024");
     assertThat(keys.keyFor("RSA")).isEmpty();
     assertThat(keys.signerFor("ML-DSA-65"))
         .map(SignerConfig::sid)

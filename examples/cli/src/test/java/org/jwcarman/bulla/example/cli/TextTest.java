@@ -101,7 +101,7 @@ class TextTest {
       assertThat(AlgorithmFacts.of(id).kind()).as(id).isEqualTo(AlgorithmFacts.Kind.SYMMETRIC);
       assertThat(AlgorithmFacts.of(id).note()).as(id).startsWith("symmetric: ");
     }
-    assertThat(AlgorithmFacts.of("ML-KEM-768").badge()).isEqualTo("post-quantum");
+    assertThat(AlgorithmFacts.of("ML-KEM-768-SHA256").badge()).isEqualTo("post-quantum");
     assertThat(AlgorithmFacts.of("ML-DSA-44").note()).isEqualTo("post-quantum: NIST category 2");
   }
 

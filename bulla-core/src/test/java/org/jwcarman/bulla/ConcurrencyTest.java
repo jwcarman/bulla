@@ -49,7 +49,7 @@ class ConcurrencyTest {
     var bulla =
         builder()
             .key(ConfigFixtures.local("a"))
-            .key(EngineFixtures.kem("kem", "ML-KEM-768", KEM_768))
+            .key(EngineFixtures.kem("kem", "ML-KEM-768-SHA256", KEM_768))
             .sealKeys("kem", "a")
             .signer(writer())
             .sealSigner("writer")

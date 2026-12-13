@@ -270,7 +270,10 @@ def test_reproducible_vector_reseals_to_the_same_bytes(vector: Vector) -> None:
 
 @pytest.mark.parametrize(
     ("alg", "loader"),
-    [("ML-KEM-768", mlkem.MLKEM768PrivateKey), ("ML-KEM-1024", mlkem.MLKEM1024PrivateKey)],
+    [
+        ("ML-KEM-768-SHA256", mlkem.MLKEM768PrivateKey),
+        ("ML-KEM-1024-SHA256", mlkem.MLKEM1024PrivateKey),
+    ],
 )
 def test_reference_encapsulation_agrees_with_cryptography(
     alg: str, loader: type[mlkem.MLKEM768PrivateKey] | type[mlkem.MLKEM1024PrivateKey]

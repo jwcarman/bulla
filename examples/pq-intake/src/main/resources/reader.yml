@@ -44,7 +44,7 @@ bulla:
   open-only: true                       # opens envelopes, never seals one: no seal.* settings
   keys:
     submissions:
-      alg: ML-KEM-768
+      alg: ML-KEM-768-SHA256
       kid: submissions-2026             # the intake's kid
       signatures: required              # the default for ML-KEM, written out: anyone can seal
                                         # with the public key, so only a signature tells the

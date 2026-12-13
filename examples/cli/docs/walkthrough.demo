@@ -38,14 +38,14 @@ show
 #    asymmetric KEM that is also post-quantum. The local key is 256-bit
 #    symmetric and already quantum-safe; the point is that a writer no longer
 #    holds the secret that opens everything.
-use ML-KEM-768
+use ML-KEM-768-SHA256
 
 # Bulla refuses: an ML-KEM key seals with a public key, so anyone holding it
 # could write an envelope. Readers need to know who wrote it.
 
 # 3. So sign every new envelope with ML-DSA, then make the move again.
 sign ML-DSA-65
-use ML-KEM-768
+use ML-KEM-768-SHA256
 
 # New data is sealed to the ML-KEM public key, and signed. The old record still opens, under the
 # same code: no migration window.

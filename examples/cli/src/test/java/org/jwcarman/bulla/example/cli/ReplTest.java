@@ -60,11 +60,11 @@ class ReplTest {
 
   @Test
   void runs_each_line_and_follows_the_setup_in_the_prompt() throws IOException {
-    String screen = type("sign ML-DSA-65\n", "use ML-KEM-768\n", "exit\n");
+    String screen = type("sign ML-DSA-65\n", "use ML-KEM-768-SHA256\n", "exit\n");
 
     assertThat(screen)
-        .contains("new envelopes get a slot for ML-KEM-768")
-        .contains("[ML-KEM-768 + ML-DSA-65] > ");
+        .contains("new envelopes get a slot for ML-KEM-768-SHA256")
+        .contains("[ML-KEM-768-SHA256 + ML-DSA-65] > ");
   }
 
   @Test
@@ -90,8 +90,8 @@ class ReplTest {
     assertThat(screen)
         .contains("encrypted with ChaCha20-Poly1305-SHA256")
         .contains("signed with ML-DSA-87")
-        .contains("ML-KEM-1024 is forbidden")
-        .contains("ML-KEM-1024 is back");
+        .contains("ML-KEM-1024-SHA256 is forbidden")
+        .contains("ML-KEM-1024-SHA256 is back");
   }
 
   @Test
@@ -99,13 +99,13 @@ class ReplTest {
     String screen =
         type(
             "write x" + TAB + "\n",
-            "enable ML-KEM-1024 x" + TAB + "\n",
-            "retire ML-KEM-1024 --force x" + TAB + "\n",
+            "enable ML-KEM-1024-SHA256 x" + TAB + "\n",
+            "retire ML-KEM-1024-SHA256 --force x" + TAB + "\n",
             "exit\n");
 
     assertThat(screen)
         .contains("sealed record-0001")
-        .contains("no key algorithm ML-KEM-1024 x")
+        .contains("no key algorithm ML-KEM-1024-SHA256 x")
         .contains("usage: retire <key algorithm> [--force]");
   }
 

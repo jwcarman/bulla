@@ -67,7 +67,7 @@ class DemoKeys implements BullaBuilderCustomizer {
         KeyConfig.local("main", MAIN_KID, base64.encodeToString(secret))
             .withSignatures(SignaturePolicy.REQUIRED);
 
-    KeyPair kemPair = KeyPairGenerator.getInstance(KeyAlgs.ML_KEM_768).generateKeyPair();
+    KeyPair kemPair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
     kem =
         KeyConfig.mlKem(
             "kem",

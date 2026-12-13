@@ -98,7 +98,7 @@ old key without stranding anything, and take an inventory. From the repository r
 Tab completes commands and their arguments. The commands:
 
 - **`use` and `sign`** rebuild the `Bulla` instance with a new seal key (local,
-  ML-KEM-768, ML-KEM-1024), data cipher or ML-DSA signer. Bulla refuses an ML-KEM seal key
+  ML-KEM-768-SHA256, ML-KEM-1024-SHA256), data cipher or ML-DSA signer. Bulla refuses an ML-KEM seal key
   until there is a signer, and the CLI shows the refusal.
 - **`write`, `read`, `list` and `show`** seal records under `Context.of("record", id)`,
   open them, and read their headers without a key: `show` draws one field by field, with a

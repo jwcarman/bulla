@@ -513,11 +513,11 @@ class BodySignatureTest {
     @Test
     void a_forger_with_only_the_public_key_never_reaches_the_end() {
       KeyConfig reader =
-          withSignatures(kem("kem", "ML-KEM-768", KEM_768), SignaturePolicy.REQUIRED);
+          withSignatures(kem("kem", "ML-KEM-768-SHA256", KEM_768), SignaturePolicy.REQUIRED);
       var impostor = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
       var forger =
           builder()
-              .key(kemWriterOnly("kem", "ML-KEM-768", KEM_768))
+              .key(kemWriterOnly("kem", "ML-KEM-768-SHA256", KEM_768))
               .signer(impostor)
               .sealSigner("writer")
               .build();

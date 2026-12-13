@@ -75,7 +75,7 @@ copied to another record doesn't open. Make a master key with
 shows how to load it from Spring Cloud Vault, Spring Cloud AWS, a mounted secret or the
 environment.
 
-An ML-KEM key from the environment works the same way: `alg: ML-KEM-768`, with
+An ML-KEM key from the environment works the same way: `alg: ML-KEM-768-SHA256`, with
 `public-key` and `private-key` placeholders instead of `secret`. ML-KEM keys require
 [writer signatures](concepts/signatures.md) by default, so add a signer as in
 [Signing](#signing).

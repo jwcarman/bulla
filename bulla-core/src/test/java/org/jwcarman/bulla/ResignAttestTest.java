@@ -75,7 +75,7 @@ class ResignAttestTest {
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig B = ConfigFixtures.local("b");
   private static final KeyConfig X = ConfigFixtures.local("x");
-  private static final KeyConfig KEM = kem("k", "ML-KEM-768", KEM_768);
+  private static final KeyConfig KEM = kem("k", "ML-KEM-768-SHA256", KEM_768);
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
   private static final SignerConfig OTHER =
       ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);

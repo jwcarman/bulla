@@ -62,7 +62,7 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 class OpenOnlyTest {
 
   private static final String OPEN_ONLY = "this Bulla instance is open-only";
-  private static final String KEM_ALG = "ML-KEM-768";
+  private static final String KEM_ALG = "ML-KEM-768-SHA256";
   private static final String WRITER = "writer";
   private static final String WRITER_SID = "writer-sid";
   private static final String DSA_ALG = "ML-DSA-65";

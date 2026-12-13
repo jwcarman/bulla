@@ -63,7 +63,7 @@ class MissingAlgorithmTest {
   private static final KeyConfig LOCAL = ConfigFixtures.local("a");
   private static final String ML_KEM_768 = "ML-KEM-768";
   private static final KeyConfig KEM =
-      withSignatures(kem("k", ML_KEM_768, KEM_768), SignaturePolicy.OPTIONAL);
+      withSignatures(kem("k", KeyAlgs.ML_KEM_768, KEM_768), SignaturePolicy.OPTIONAL);
   private static final String MISSING = " is not available from any installed security provider";
   private static final String CHACHA = "ChaCha20-Poly1305";
   private static final String CIPHER = "Cipher";
@@ -278,7 +278,7 @@ class MissingAlgorithmTest {
         assertRefused(
             builder().key(KEM),
             "key wrapper "
-                + ML_KEM_768
+                + KeyAlgs.ML_KEM_768
                 + " is unavailable: KEM "
                 + ML_KEM_768
                 + MISSING
@@ -400,7 +400,7 @@ class MissingAlgorithmTest {
         assertRefused(
             builder().key(LOCAL).key(KEM).sealKeys("a").forbidKid(KEM.kid()),
             "key wrapper "
-                + ML_KEM_768
+                + KeyAlgs.ML_KEM_768
                 + " is unavailable: KEM "
                 + ML_KEM_768
                 + MISSING

@@ -50,7 +50,7 @@ bulla:
     signer: intake                      # signs every envelope; the reader requires it
   keys:
     submissions:                        # public key only: a writer-only key, it seals and never opens
-      alg: ML-KEM-768
+      alg: ML-KEM-768-SHA256
       kid: submissions-2026
       signatures: required
   signers:

@@ -96,7 +96,7 @@ class PolicyTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"LOCAL-HKDF-SHA256,other-kid", "ML-KEM-768,a-kid", "AWS-KMS,a-kid"})
+    @CsvSource({"LOCAL-HKDF-SHA256,other-kid", "ML-KEM-768-SHA256,a-kid", "AWS-KMS,a-kid"})
     void a_slot_with_another_alg_or_kid_never_matches(String alg, String kid) {
       var policy = policy(List.of(local("a")), NOTHING);
 
@@ -271,7 +271,7 @@ class PolicyTest {
 
     @Test
     void mlkem_keys_default_to_required() {
-      var key = key("kem", "ML-KEM-1024", "kem-kid", KeyState.ACTIVE, Optional.empty());
+      var key = key("kem", "ML-KEM-1024-SHA256", "kem-kid", KeyState.ACTIVE, Optional.empty());
 
       assertThat(policy(List.of(key), NOTHING).signaturesFor(key))
           .isEqualTo(SignaturePolicy.REQUIRED);
@@ -312,7 +312,7 @@ class PolicyTest {
     @ParameterizedTest
     @EnumSource(SignaturePolicy.class)
     void an_explicit_setting_wins_over_the_default(SignaturePolicy explicit) {
-      var key = key("kem", "ML-KEM-768", "kem-kid", KeyState.ACTIVE, Optional.of(explicit));
+      var key = key("kem", "ML-KEM-768-SHA256", "kem-kid", KeyState.ACTIVE, Optional.of(explicit));
 
       assertThat(policy(List.of(key), NOTHING).signaturesFor(key)).isEqualTo(explicit);
     }
@@ -324,11 +324,11 @@ class PolicyTest {
     private final Policy policy =
         policy(
             List.of(local("a"), aws("prod", "arn:east", List.of("arn:west"))),
-            new Forbidden(Set.of("x-kid", "arn:east"), Set.of("ML-KEM-768"), Set.of()));
+            new Forbidden(Set.of("x-kid", "arn:east"), Set.of("ML-KEM-768-SHA256"), Set.of()));
 
     @ParameterizedTest
     @CsvSource({
-      "ML-KEM-768,any-kid",
+      "ML-KEM-768-SHA256,any-kid",
       "LOCAL-HKDF-SHA256,x-kid",
       "AWS-KMS,arn:west",
       "AWS-KMS,arn:east"

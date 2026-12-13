@@ -68,23 +68,23 @@ class WalkthroughTest {
   @Test
   void is_refused_ml_kem_until_it_signs_then_moves() {
     assertThat(screen)
-        .contains("[LOCAL-HKDF-SHA256] > use ML-KEM-768")
+        .contains("[LOCAL-HKDF-SHA256] > use ML-KEM-768-SHA256")
         .contains("refused by Bulla: seal.signer must be set")
-        .contains("[LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768")
-        .contains("new envelopes get a slot for ML-KEM-768");
+        .contains("[LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768-SHA256")
+        .contains("new envelopes get a slot for ML-KEM-768-SHA256");
   }
 
   @Test
   void keeps_reading_old_records_after_each_change() {
     assertThat(screen)
         .contains("record-0001  opened with LOCAL-HKDF-SHA256, unsigned")
-        .contains("record-0002  opened with ML-KEM-768, signed by writer-65-");
+        .contains("record-0002  opened with ML-KEM-768-SHA256, signed by writer-65-");
   }
 
   @Test
   void changes_the_cipher_and_reports_what_is_stale() {
     assertThat(screen)
-        .contains("[ML-KEM-768 + ChaCha20-Poly1305-SHA256 + ML-DSA-65] > write")
+        .contains("[ML-KEM-768-SHA256 + ChaCha20-Poly1305-SHA256 + ML-DSA-65] > write")
         .contains("stale: reencrypt (cipher, slot set)")
         .contains("stale: reencrypt (cipher)");
   }
@@ -110,7 +110,7 @@ class WalkthroughTest {
   void ends_with_a_cbom_of_post_quantum_protection() {
     assertThat(screen)
         .contains("wrote " + dir.getFileName().resolve(CbomCommand.FILE) + " (CycloneDX 1.6)")
-        .containsPattern("ML-KEM-768 +3 records +post-quantum")
+        .containsPattern("ML-KEM-768-SHA256 +3 records +post-quantum")
         .containsPattern("ChaCha20-Poly1305-SHA256 +3 records +symmetric")
         .containsPattern("ML-DSA-65 +3 records +post-quantum");
     assertThat(dir.resolve(CbomCommand.FILE)).isRegularFile();

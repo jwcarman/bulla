@@ -43,7 +43,7 @@ bulla:
       alg: LOCAL-HKDF-SHA256
       kid: vault-main-2026
     kem:
-      alg: ML-KEM-768
+      alg: ML-KEM-768-SHA256
       kid: vault-kem-2026
   signers:
     app:

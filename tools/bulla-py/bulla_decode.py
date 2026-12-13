@@ -485,8 +485,8 @@ SIGNATURE_SCHEMES: Final[Mapping[str, SignatureScheme]] = {
 }
 
 LOCAL: Final = "LOCAL-HKDF-SHA256"
-ML_KEM_768: Final = "ML-KEM-768"
-ML_KEM_1024: Final = "ML-KEM-1024"
+ML_KEM_768: Final = "ML-KEM-768-SHA256"
+ML_KEM_1024: Final = "ML-KEM-1024-SHA256"
 
 # Exact field set and lengths per key alg (§7.3).
 KEY_FIELDS: Final[Mapping[str, Mapping[str, int]]] = {

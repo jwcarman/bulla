@@ -36,7 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class CommandsTest {
 
-  private static final String KEM_768 = "ML-KEM-768";
+  private static final String KEM_768 = "ML-KEM-768-SHA256";
   private static final String LOCAL = "LOCAL-HKDF-SHA256";
   private static final String CHACHA = "ChaCha20-Poly1305-SHA256";
 
@@ -59,7 +59,7 @@ class CommandsTest {
           .contains("sealing with      " + LOCAL)
           .contains("encrypting with   AES-256-GCM-SHA256")
           .contains("signing           off")
-          .contains("ML-KEM-1024")
+          .contains("ML-KEM-1024-SHA256")
           .contains(CHACHA);
     }
 
@@ -77,7 +77,7 @@ class CommandsTest {
     void an_ml_kem_key_is_taken_once_envelopes_are_signed() {
       String out = driver.run("sign ML-DSA-65", "use " + KEM_768);
 
-      assertThat(out).contains("new envelopes get a slot for ML-KEM-768");
+      assertThat(out).contains("new envelopes get a slot for ML-KEM-768-SHA256");
       assertThat(driver.shell().promptLabel()).isEqualTo(KEM_768 + " + ML-DSA-65");
     }
 
@@ -91,7 +91,7 @@ class CommandsTest {
 
     @Test
     void a_retired_key_is_refused_without_the_signature_hint() {
-      String out = driver.run("retire ML-KEM-1024", "use ML-KEM-1024");
+      String out = driver.run("retire ML-KEM-1024-SHA256", "use ML-KEM-1024-SHA256");
 
       assertThat(out)
           .contains("refused by Bulla: seal.keys: key 'kem1024' is forbidden")
@@ -455,11 +455,13 @@ class CommandsTest {
 
     @Test
     void retiring_what_no_record_needs_forbids_it() {
-      String out = driver.run("retire ML-KEM-1024");
+      String out = driver.run("retire ML-KEM-1024-SHA256");
 
-      assertThat(out).contains("ML-KEM-1024 is forbidden").contains("No stored record needed it");
-      assertThat(driver.run("retire ML-KEM-1024")).contains("already forbidden");
-      assertThat(driver.run("algorithms")).contains("forbidden: algorithms ML-KEM-1024;");
+      assertThat(out)
+          .contains("ML-KEM-1024-SHA256 is forbidden")
+          .contains("No stored record needed it");
+      assertThat(driver.run("retire ML-KEM-1024-SHA256")).contains("already forbidden");
+      assertThat(driver.run("algorithms")).contains("forbidden: algorithms ML-KEM-1024-SHA256;");
     }
 
     @Test
@@ -543,7 +545,7 @@ class CommandsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"retire", "retire a b c", "retire ML-KEM-1024 --now", "enable"})
+    @ValueSource(strings = {"retire", "retire a b c", "retire ML-KEM-1024-SHA256 --now", "enable"})
     void bad_arguments_are_usage_errors(String line) {
       assertThat(driver.run(line)).contains("usage: ");
     }
@@ -700,9 +702,9 @@ class CommandsTest {
       Shell shell = driver.shell();
 
       assertThat(shell.useChoices())
-          .containsExactly(LOCAL, KEM_768, "ML-KEM-1024", "AES-256-GCM-SHA256", CHACHA);
+          .containsExactly(LOCAL, KEM_768, "ML-KEM-1024-SHA256", "AES-256-GCM-SHA256", CHACHA);
       assertThat(shell.signChoices()).containsExactly("ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "off");
-      assertThat(shell.keyAlgs()).containsExactly(LOCAL, KEM_768, "ML-KEM-1024");
+      assertThat(shell.keyAlgs()).containsExactly(LOCAL, KEM_768, "ML-KEM-1024-SHA256");
       assertThat(shell.recordIds()).containsExactly("record-0001");
     }
   }

@@ -390,7 +390,7 @@ example application's `vault` profile:
 
 ```
 INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
-  key 'kem': role seal, alg ML-KEM-768, signatures required, description 'kid vault-kem-2026, public-key sha256:874b9f26…fe01'
+  key 'kem': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid vault-kem-2026, public-key sha256:874b9f26…fe01'
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, description 'kid vault-main-2026'
   signer 'app': role seal, sid 'example-app-2026', alg ML-DSA-65, public-key sha256:80d36ea4…fee1
 ```

@@ -154,7 +154,7 @@ final class Workspace {
   }
 
   /**
-   * {@code ML-KEM-768 + ChaCha20-Poly1305-SHA256 + ML-DSA-65}: the seal algorithm, then any
+   * {@code ML-KEM-768-SHA256 + ChaCha20-Poly1305-SHA256 + ML-DSA-65}: the seal algorithm, then any
    * choices.
    */
   static String label(Setup setup) {

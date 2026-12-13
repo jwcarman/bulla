@@ -72,7 +72,7 @@ final class Repl {
     }
   }
 
-  /** {@code [ML-KEM-768 + ML-DSA-65] > }, the label in bold. */
+  /** {@code [ML-KEM-768-SHA256 + ML-DSA-65] > }, the label in bold. */
   static String prompt(Shell shell, Paint paint) {
     return "[" + paint.bold(shell.promptLabel()) + "] > ";
   }

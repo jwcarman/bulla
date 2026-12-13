@@ -36,7 +36,7 @@ public final class MlKem {
   /**
    * Looks up the key factory and the KEM of a parameter set, and nothing more: a startup check.
    *
-   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}
+   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}, the JCA parameter set
    * @throws BullaConfigurationException naming the service if no provider offers it
    */
   public static void checkAvailable(String alg) {
@@ -47,7 +47,7 @@ public final class MlKem {
   /**
    * Imports an X.509 SubjectPublicKeyInfo-encoded encapsulation key.
    *
-   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}
+   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}, the JCA parameter set
    * @param spki the encoded key
    * @return the key; the JDK does not range-check the coefficients on import, {@link #encapsulate}
    *     does
@@ -61,7 +61,7 @@ public final class MlKem {
   /**
    * Imports a PKCS#8-encoded decapsulation key.
    *
-   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}
+   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}, the JCA parameter set
    * @param pkcs8 the encoded key
    * @return the key
    * @throws InvalidKeySpecException if the bytes are not a valid key of that parameter set
@@ -74,7 +74,7 @@ public final class MlKem {
    * Encapsulates a fresh shared secret to the given key, drawing the encapsulation randomness from
    * {@code entropy}.
    *
-   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}
+   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}, the JCA parameter set
    * @param key the encapsulation key
    * @param entropy the randomness source
    * @return the shared secret and the ciphertext
@@ -89,7 +89,7 @@ public final class MlKem {
    * Decapsulates a ciphertext. ML-KEM uses implicit rejection, so a tampered ciphertext of the
    * right length yields an unrelated secret rather than an error.
    *
-   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}
+   * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}, the JCA parameter set
    * @param key the decapsulation key
    * @param ciphertext a ciphertext of exactly the parameter set's length
    * @return the 32-byte shared secret

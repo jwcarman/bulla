@@ -28,6 +28,7 @@ import java.util.Set;
 import javax.crypto.KEM;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Fingerprint;
@@ -45,8 +46,8 @@ import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
 
 /**
- * The post-quantum {@code ML-KEM-768} and {@code ML-KEM-1024} key wrappers, built on the JDK's own
- * ML-KEM. Use the nested {@link Kem768} and {@link Kem1024} classes.
+ * The post-quantum {@code ML-KEM-768-SHA256} and {@code ML-KEM-1024-SHA256} key wrappers, built on
+ * the JDK's own ML-KEM. Use the nested {@link Kem768} and {@link Kem1024} classes.
  *
  * <p>Settings: {@code public-key}, the base64 raw FIPS 203 encapsulation key (1184 bytes for 768,
  * 1568 for 1024), and optionally {@code private-key}, the base64 PKCS#8 encoding the JDK produces
@@ -93,6 +94,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   private static final byte[] INFO = Labels.label("key1/mlkem");
 
   private final String alg;
+  private final String parameterSet;
   private final byte[] spkiPrefix;
   private final int publicKeyLength;
   private final int ciphertextLength;
@@ -100,18 +102,20 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   private MlKemKeyWrapper(
       String alg,
+      String parameterSet,
       String spkiPrefixHex,
       int publicKeyLength,
       int ciphertextLength,
       Entropy entropy) {
     this.alg = alg;
+    this.parameterSet = parameterSet;
     this.spkiPrefix = HexFormat.of().parseHex(spkiPrefixHex);
     this.publicKeyLength = publicKeyLength;
     this.ciphertextLength = ciphertextLength;
     this.entropy = entropy;
   }
 
-  /** The {@code ML-KEM-768} key wrapper. */
+  /** The {@code ML-KEM-768-SHA256} key wrapper. */
   public static final class Kem768 extends MlKemKeyWrapper {
 
     /** Creates a wrapper that draws randomness from the platform's secure random source. */
@@ -120,11 +124,17 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     }
 
     Kem768(Entropy entropy) {
-      super("ML-KEM-768", "308204b2300b0609608648016503040402038204a100", 1184, 1088, entropy);
+      super(
+          KeyAlgs.ML_KEM_768,
+          "ML-KEM-768",
+          "308204b2300b0609608648016503040402038204a100",
+          1184,
+          1088,
+          entropy);
     }
   }
 
-  /** The {@code ML-KEM-1024} key wrapper. */
+  /** The {@code ML-KEM-1024-SHA256} key wrapper. */
   public static final class Kem1024 extends MlKemKeyWrapper {
 
     /** Creates a wrapper that draws randomness from the platform's secure random source. */
@@ -133,7 +143,13 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     }
 
     Kem1024(Entropy entropy) {
-      super("ML-KEM-1024", "30820632300b06096086480165030404030382062100", 1568, 1568, entropy);
+      super(
+          KeyAlgs.ML_KEM_1024,
+          "ML-KEM-1024",
+          "30820632300b06096086480165030404030382062100",
+          1568,
+          1568,
+          entropy);
     }
   }
 
@@ -159,7 +175,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
    */
   @Override
   public final void checkAvailable() {
-    MlKem.checkAvailable(alg);
+    MlKem.checkAvailable(parameterSet);
     Sha256.checkAvailable();
     Hkdf.checkAvailable();
   }
@@ -277,13 +293,13 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     var spki = new byte[spkiPrefix.length + ekRaw.length];
     System.arraycopy(spkiPrefix, 0, spki, 0, spkiPrefix.length);
     System.arraycopy(ekRaw, 0, spki, spkiPrefix.length, ekRaw.length);
-    return MlKem.publicKey(alg, spki);
+    return MlKem.publicKey(parameterSet, spki);
   }
 
   private PrivateKey privateKey(KeyRef key) {
     var pkcs8 = key.settings().requireBase64(PRIVATE_KEY);
     try {
-      return MlKem.privateKey(alg, pkcs8);
+      return MlKem.privateKey(parameterSet, pkcs8);
     } catch (InvalidKeySpecException _) {
       throw invalid(PRIVATE_KEY);
     } finally {
@@ -294,7 +310,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   private byte[] decapsulate(KeyRef key, byte[] kemct) {
     var privateKey = privateKey(key);
     try {
-      return MlKem.decapsulate(alg, privateKey, kemct);
+      return MlKem.decapsulate(parameterSet, privateKey, kemct);
     } catch (InvalidKeyException _) {
       throw invalid(PRIVATE_KEY);
     }
@@ -302,7 +318,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   private KEM.Encapsulated encapsulate(PublicKey publicKey) {
     try {
-      return MlKem.encapsulate(alg, publicKey, entropy);
+      return MlKem.encapsulate(parameterSet, publicKey, entropy);
     } catch (InvalidKeyException _) {
       throw invalid(PUBLIC_KEY);
     }

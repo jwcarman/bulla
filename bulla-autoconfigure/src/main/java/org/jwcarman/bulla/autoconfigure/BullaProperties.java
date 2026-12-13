@@ -150,8 +150,9 @@ public record BullaProperties(
    * {@code equivalents} are Bulla's; every other setting belongs to the key's backend and is passed
    * to it under its dashed name. Settings for an add-on backend go under {@code extra}.
    *
-   * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, ML-KEM-768, ML-KEM-1024, AWS-KMS,
-   *     OPENBAO-TRANSIT or an add-on's id. The module that provides it must be present.
+   * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, ML-KEM-768-SHA256,
+   *     ML-KEM-1024-SHA256, AWS-KMS, OPENBAO-TRANSIT or an add-on's id. The module that provides it
+   *     must be present.
    * @param kid The key id stored in every envelope this key seals. Required, explicit and
    *     permanent: never change it.
    * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale in a

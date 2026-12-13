@@ -85,7 +85,7 @@ vector; for opening, ignore them.
 | Field | Type | Meaning |
 |---|---|---|
 | `key.N.name` | text | Configuration name. |
-| `key.N.alg` | text | `LOCAL-HKDF-SHA256`, `ML-KEM-768` or `ML-KEM-1024`. |
+| `key.N.alg` | text | `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256` or `ML-KEM-1024-SHA256`. |
 | `key.N.kid` | text | The configured `kid`; a slot is for this key when its `alg` and `kid` equal these bytes. The built-in wrappers report no key version, so every slot they write has an empty `keyVersion` (`str8` of length 0). |
 | `key.N.state` | `active` or `decrypt-only` | Whether the key may seal (all vectors use `active`). |
 | `key.N.signatures` | `required` or `optional` | The key's signature policy (§9): an envelope opened through this key's slot must be signed when `required`. |

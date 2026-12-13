@@ -40,8 +40,8 @@ import org.jwcarman.bulla.spi.KeySettings;
 final class Vectors {
 
   static final String LOCAL = "LOCAL-HKDF-SHA256";
-  static final String KEM_768 = "ML-KEM-768";
-  static final String KEM_1024 = "ML-KEM-1024";
+  static final String KEM_768 = "ML-KEM-768-SHA256";
+  static final String KEM_1024 = "ML-KEM-1024-SHA256";
 
   /** The JDK's seed-only PKCS#8 prefix for an ML-KEM private key; the 64-byte seed follows. */
   private static final Map<String, String> KEM_PKCS8_PREFIX =

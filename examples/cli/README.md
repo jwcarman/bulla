@@ -38,10 +38,10 @@ algorithms, ciphers, schemes and record ids they take; the up arrow recalls earl
   new envelopes are signed with ML-DSA-65 by writer-65-c15188 (deployment bulla-cli-demo)
   a reader now learns who wrote each record, not only which key opens it
 
-[LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768
-  new envelopes get a slot for ML-KEM-768 (kid kem768-ee9e1a); old ones keep opening, and refresh moves them
+[LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768-SHA256
+  new envelopes get a slot for ML-KEM-768-SHA256 (kid kem768-ee9e1a); old ones keep opening, and refresh moves them
 
-[ML-KEM-768 + ML-DSA-65] > read
+[ML-KEM-768-SHA256 + ML-DSA-65] > read
   record-0001  opened with LOCAL-HKDF-SHA256, unsigned  -> Patient MRN-4471, dob 1984-02-11
   1 record opened
 ```
@@ -74,10 +74,10 @@ own scripts the same way: one command per line, `#` for comments. The story:
 
 1. **A local key.** The first record is sealed with a local master key and AES-256-GCM-SHA256.
    `show` draws its header, read without any key: Bulla's own `Envelope.header`.
-2. **`use ML-KEM-768`, refused.** An ML-KEM key seals with a public key, so anyone holding it
+2. **`use ML-KEM-768-SHA256`, refused.** An ML-KEM key seals with a public key, so anyone holding it
    could write an envelope. Bulla requires writer signatures for such a key and refuses the
    configuration until there is a signer.
-3. **`sign ML-DSA-65`, then `use ML-KEM-768`.** New records are sealed to an ML-KEM public
+3. **`sign ML-DSA-65`, then `use ML-KEM-768-SHA256`.** New records are sealed to an ML-KEM public
    key and signed. The point is not a stronger cipher (the 256-bit local key is already
    quantum-safe): a writer now needs only a public key, never the secret that opens
    everything, and the asymmetric algorithm that makes that possible is post-quantum. The old
@@ -103,7 +103,7 @@ own scripts the same way: one command per line, `#` for comments. The story:
 
 | Command | What it does |
 |---|---|
-| `use [alg or cipher]` | Rebuilds the `Bulla` instance with a new seal key (`LOCAL-HKDF-SHA256`, `ML-KEM-768`, `ML-KEM-1024`) or data cipher (`AES-256-GCM-SHA256`, `ChaCha20-Poly1305-SHA256`). On its own, shows the current choice and the options. Envelopes sealed before keep opening |
+| `use [alg or cipher]` | Rebuilds the `Bulla` instance with a new seal key (`LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`) or data cipher (`AES-256-GCM-SHA256`, `ChaCha20-Poly1305-SHA256`). On its own, shows the current choice and the options. Envelopes sealed before keep opening |
 | `sign [scheme or off]` | Signs new envelopes with `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, bound to the deployment `bulla-cli-demo`, or stops signing |
 | `write <text>` | Seals the text under `Context.of("record", <id>)` for a new record id, and stores the envelope |
 | `read` | Opens every record, and says which key opened it and who wrote it |

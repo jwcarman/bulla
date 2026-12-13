@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
  * compose.yaml runs it with the JDK's source launcher ({@code java GenerateKeys.java <dir>}).
  *
  * <ul>
- *   <li>The ML-KEM-768 key pair: the intake gets the public key only, so it can seal and never
+ *   <li>The ML-KEM-768-SHA256 key pair: the intake gets the public key only, so it can seal and never
  *       open; the reader gets both halves.
  *   <li>The intake's ML-DSA-65 signer: the intake gets both halves, so it signs what it seals; the
  *       reader gets the public key only, so it can check the signature and never sign.

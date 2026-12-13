@@ -43,7 +43,7 @@ bulla:
 
     # Keys of other kinds sit beside AWS keys; see their own pages.
     dr-kem:
-      alg: ML-KEM-1024
+      alg: ML-KEM-1024-SHA256
       kid: dr-kem-2026
       public-key: ...
 ```

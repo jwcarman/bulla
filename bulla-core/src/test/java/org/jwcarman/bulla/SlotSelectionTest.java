@@ -185,8 +185,8 @@ class SlotSelectionTest {
 
     @Test
     void a_writer_only_ml_kem_key_is_unusable_for_opening() {
-      var full = EngineFixtures.kem("kem", "ML-KEM-768", KEM_768);
-      var writerOnly = EngineFixtures.kemWriterOnly("kem", "ML-KEM-768", KEM_768);
+      var full = EngineFixtures.kem("kem", "ML-KEM-768-SHA256", KEM_768);
+      var writerOnly = EngineFixtures.kemWriterOnly("kem", "ML-KEM-768-SHA256", KEM_768);
       var signers = EngineFixtures.writer();
       byte[] envelope =
           builder().key(full).signer(signers).sealSigner("writer").build().seal(PLAINTEXT, CTX);

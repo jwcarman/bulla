@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CbomTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
-  private static final String KEM_768 = "ML-KEM-768";
+  private static final String KEM_768 = "ML-KEM-768-SHA256";
 
   @TempDir Path dir;
   private Driver driver;
@@ -108,7 +108,7 @@ class CbomTest {
           "use " + KEM_768,
           "use ChaCha20-Poly1305-SHA256",
           "write two",
-          "retire ML-KEM-1024");
+          "retire ML-KEM-1024-SHA256");
 
       assertThat(schemaErrors(cbom())).isEmpty();
     }
@@ -215,7 +215,7 @@ class CbomTest {
           "sign ML-DSA-65",
           "use " + KEM_768,
           "retire LOCAL-HKDF-SHA256",
-          "retire ML-KEM-1024");
+          "retire ML-KEM-1024-SHA256");
       JsonNode bom = JSON.readTree(cbom());
 
       assertThat(state(bom, "key:local")).isEqualTo("deactivated");

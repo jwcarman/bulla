@@ -177,7 +177,7 @@ final class StoreCommands {
     }
   }
 
-  /** {@code ML-KEM-768 slot, AES-256-GCM-SHA256, signed ML-DSA-65}. */
+  /** {@code ML-KEM-768-SHA256 slot, AES-256-GCM-SHA256, signed ML-DSA-65}. */
   static String describe(HeaderView header) {
     return slots(header)
         + " slot, "

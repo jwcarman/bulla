@@ -24,13 +24,13 @@ bulla:
       equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
       signatures: optional
     intake-kem:
-      alg: ML-KEM-768
+      alg: ML-KEM-768-SHA256
       kid: intake-kem-2026               # required, explicit, permanent
       public-key: ${INTAKE_KEM_PUBLIC_KEY}   # raw FIPS 203 encoding, base64; not secret
       private-key: ${INTAKE_KEM_PRIVATE_KEY} # secret; omit on writer-only services
       signatures: required
     dr-kem:                              # disaster-recovery copy; private key kept offline
-      alg: ML-KEM-1024
+      alg: ML-KEM-1024-SHA256
       kid: dr-kem-2026
       public-key: ${DR_KEM_PUBLIC_KEY}
       signatures: required
@@ -97,7 +97,7 @@ envelope with no usable slot is refused before any backend call. The entry name 
 to choose and rename.
 
 `alg`
-:   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `ML-KEM-768`, `ML-KEM-1024`, `AWS-KMS` or
+:   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `AWS-KMS` or
     `OPENBAO-TRANSIT`. The backend module for it must be present.
 
 `kid`

@@ -138,7 +138,7 @@ class ProfilesTest {
         assertThat(output)
             .contains(
                 "Bulla demo: keys generated in memory for this run only:"
-                    + " demo-main (LOCAL-HKDF-SHA256) + demo-kem (ML-KEM-768),"
+                    + " demo-main (LOCAL-HKDF-SHA256) + demo-kem (ML-KEM-768-SHA256),"
                     + " signed by demo-app (ML-DSA-65)",
                 "Explorer: http://localhost:" + port + "/",
                 "curl -s -X POST localhost:"

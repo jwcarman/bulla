@@ -22,7 +22,7 @@ bulla:
     signer: app                                 # ML-KEM keys require writer signatures
   keys:
     kem:
-      alg: ML-KEM-768
+      alg: ML-KEM-768-SHA256
       kid: vault-kem-2026
       public-key: ${BULLA_KEM_PUBLIC_KEY}       # not secret; no private-key: it never opens
   signers:

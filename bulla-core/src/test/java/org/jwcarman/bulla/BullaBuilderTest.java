@@ -72,12 +72,12 @@ class BullaBuilderTest {
     return signer("api", "api-sid", "ML-DSA-65", dsa65);
   }
 
-  /** A writer-only ML-KEM-768 key named {@code kem}. */
+  /** A writer-only ML-KEM-768-SHA256 key named {@code kem}. */
   private static KeyConfig kemKey(Optional<SignaturePolicy> signatures) {
     var publicKey = Base64.getEncoder().encodeToString(rawPublic(kem768));
     return new KeyConfig(
         "kem",
-        "ML-KEM-768",
+        "ML-KEM-768-SHA256",
         "kem-kid",
         KeyState.ACTIVE,
         signatures,
@@ -174,8 +174,8 @@ class BullaBuilderTest {
       var bulla = Bulla.builder().key(local("a")).build();
 
       assertThat(bulla.algorithms().wrapper("LOCAL-HKDF-SHA256")).isPresent();
-      assertThat(bulla.algorithms().wrapper("ML-KEM-768")).isPresent();
-      assertThat(bulla.algorithms().wrapper("ML-KEM-1024")).isPresent();
+      assertThat(bulla.algorithms().wrapper("ML-KEM-768-SHA256")).isPresent();
+      assertThat(bulla.algorithms().wrapper("ML-KEM-1024-SHA256")).isPresent();
     }
   }
 
@@ -1246,7 +1246,7 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"aes-256-gcm-sha256", "CHACHA20-POLY1305-SHA256", "ml-kem-768"})
+    @ValueSource(strings = {"aes-256-gcm-sha256", "CHACHA20-POLY1305-SHA256", "ml-kem-768-sha256"})
     void a_cipher_that_differs_only_in_case_is_refused(String id) {
       var builder = Bulla.builder().key(local("a")).forbidCipher(id);
 
@@ -1254,7 +1254,8 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ml-kem-768", "Ml-Dsa-44", "aws-kms", "chacha20-poly1305-sha256"})
+    @ValueSource(
+        strings = {"ml-kem-768-sha256", "Ml-Dsa-44", "aws-kms", "chacha20-poly1305-sha256"})
     void an_alg_that_differs_only_in_case_is_refused(String id) {
       var builder = Bulla.builder().key(local("a")).forbidAlg(id);
 
@@ -1274,7 +1275,7 @@ class BullaBuilderTest {
       var builder =
           Bulla.builder()
               .key(local("a"))
-              .forbidAlg("ML-KEM-768")
+              .forbidAlg("ML-KEM-768-SHA256")
               .forbidAlg("OPENBAO-TRANSIT")
               .forbidCipher(Ciphers.CHACHA20_POLY1305);
 
@@ -1288,7 +1289,7 @@ class BullaBuilderTest {
           " ",
           "LOCAL-HKDF-SHA256\u200B",
           "arn:aws:kms:us-east-1:111122223333:key/1234abcd",
-          "ML-KEM-768,ML-KEM-1024",
+          "ML-KEM-768-SHA256,ML-KEM-1024-SHA256",
           "it's",
           "A2345678901234567890123456789012345678901234567890123456789012345"
         })

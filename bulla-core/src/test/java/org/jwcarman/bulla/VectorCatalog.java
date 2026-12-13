@@ -61,8 +61,9 @@ final class VectorCatalog {
   private static final int NONCE_PREFIX_LENGTH = 7;
   private static final String LABEL = "bulla-test-vectors/";
 
-  private static final KeyPair KEM_768 = pair(Vectors.KEM_768);
-  private static final KeyPair KEM_1024 = pair(Vectors.KEM_1024);
+  // The JCA parameter-set names, which also seed the pairs.
+  private static final KeyPair KEM_768 = pair("ML-KEM-768");
+  private static final KeyPair KEM_1024 = pair("ML-KEM-1024");
   private static final Map<String, KeyPair> DSA =
       List.of("ML-DSA-44", "ML-DSA-65", "ML-DSA-87").stream()
           .collect(Collectors.toMap(Function.identity(), VectorCatalog::pair));
@@ -125,7 +126,7 @@ final class VectorCatalog {
     vectors.add(
         new Spec(
                 "two-slot-local-mlkem768",
-                "Two slots wrapping one DEK: LOCAL-HKDF-SHA256 then ML-KEM-768; signed.")
+                "Two slots wrapping one DEK: LOCAL-HKDF-SHA256 then ML-KEM-768-SHA256; signed.")
             .keys(LOCAL_KEY, KEM_768_KEY)
             .signer("ML-DSA-87")
             .seal());
@@ -147,7 +148,7 @@ final class VectorCatalog {
     vectors.add(
         new Spec(
                 "two-slot-writer-only-mlkem768-local",
-                "Two slots: ML-KEM-768 first, whose key is writer-only here (no private key), then"
+                "Two slots: ML-KEM-768-SHA256 first, whose key is writer-only here (no private key), then"
                     + " LOCAL-HKDF-SHA256. The ML-KEM slot cannot be recovered, so the open falls"
                     + " through to the LOCAL slot; signed.")
             .keys(KEM_768_KEY, LOCAL_KEY)

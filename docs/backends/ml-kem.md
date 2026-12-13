@@ -1,6 +1,6 @@
 # ML-KEM
 
-`alg: ML-KEM-768` or `ML-KEM-1024` · module: `bulla-core`
+`alg: ML-KEM-768-SHA256` or `ML-KEM-1024-SHA256` · module: `bulla-core`
 
 ML-KEM (FIPS 203) is the post-quantum key-encapsulation mechanism in JDK 25. An ML-KEM key is
 a key pair: the **public** key seals (wraps), the **private** key opens. That makes it the
@@ -17,7 +17,7 @@ natural choice for:
 bulla:
   keys:
     intake-kem:
-      alg: ML-KEM-768
+      alg: ML-KEM-768-SHA256
       kid: intake-kem-2026
       public-key: ${BULLA_KEM_PUBLIC_KEY}     # raw FIPS 203 encoding, base64; not secret
       private-key: ${BULLA_KEM_PRIVATE_KEY}   # secret; omit on writer-only services
@@ -62,7 +62,7 @@ String dsaSeed =
     b64.encodeToString(Arrays.copyOfRange(dsaPkcs8, dsaPkcs8.length - 32, dsaPkcs8.length));
 ```
 
-Use `ML-KEM-1024` and `ML-DSA-44` or `ML-DSA-87` the same way. Put the private values in
+Use `ML-KEM-1024-SHA256` and `ML-DSA-44` or `ML-DSA-87` the same way. Put the private values in
 your secrets manager, never in the repository ([Where secrets live](../secrets.md)).
 
 ## Why there is no ML-KEM-512
@@ -70,8 +70,8 @@ your secrets manager, never in the repository ([Where secrets live](../secrets.m
 The key layer caps an envelope's confidentiality: whoever breaks the KEM recovers the data
 key, however strong the data cipher. ML-KEM-512 is NIST security category 1 (about AES-128),
 so it would cap every envelope sealed to it at category 1, beside 256-bit data ciphers
-(AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256). `ML-KEM-768` is category 3, the default choice.
-`ML-KEM-1024` is category 5, which matches the 256-bit ciphers.
+(AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256). `ML-KEM-768-SHA256` is category 3, the default choice.
+`ML-KEM-1024-SHA256` is category 5, which matches the 256-bit ciphers.
 
 CNSA 2.0 needs more than ML-KEM-1024: it also needs ML-DSA-87 signatures and a data cipher
 suite whose hash is SHA-384 or stronger. The built-in data ciphers use SHA-256, and SHA-384

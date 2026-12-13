@@ -183,7 +183,7 @@ class PqIntakeTest {
       assertThat(header.slots())
           .singleElement()
           .satisfies(slot -> {
-            assertThat(slot.alg()).isEqualTo("ML-KEM-768");
+            assertThat(slot.alg()).isEqualTo("ML-KEM-768-SHA256");
             assertThat(slot.kid()).isEqualTo(KID);
           });
       assertThat(header.signer())

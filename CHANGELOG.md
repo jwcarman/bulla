@@ -31,8 +31,9 @@ releases until 1.0. The design and the code have not been independently audited.
   SHA-256 suite (32-byte fields). The built-in ids say so: `AES-256-GCM-SHA256` and
   `ChaCha20-Poly1305-SHA256`. SHA-384 suites, which CNSA 2.0 needs, are planned for 0.2.0
   and need no new format version.
-- **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024, including writer-only
-  keys.
+- **Keys:** local keys (`LOCAL-HKDF-SHA256`) and ML-KEM-768/1024 (`ML-KEM-768-SHA256`,
+  `ML-KEM-1024-SHA256`, named for the HKDF-SHA256 that derives the key-wrapping key),
+  including writer-only keys.
 - **Writer signatures:** ML-DSA-44/65/87 over the header and every frame of the body,
   sign-then-encrypt in a trailer after the final frame, kept valid across rewraps, with
   per-key signature policy (required by default for ML-KEM).

@@ -372,7 +372,7 @@ class BullaAutoConfigurationTest {
               List.of(
                   "bulla.deployment=prod",
                   "bulla.open-only=true",
-                  "bulla.keys.intake.alg=ML-KEM-768",
+                  "bulla.keys.intake.alg=ML-KEM-768-SHA256",
                   "bulla.keys.intake.kid=intake-2026",
                   "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
                   "bulla.keys.intake.private-key=" + TestKeys.pkcs8(TestKeys.ML_KEM_768),
@@ -390,7 +390,10 @@ class BullaAutoConfigurationTest {
           .deployment("prod")
           .key(
               KeyConfig.mlKemWriterOnly(
-                  "intake", "ML-KEM-768", "intake-2026", TestKeys.rawPublic(TestKeys.ML_KEM_768)))
+                  "intake",
+                  "ML-KEM-768-SHA256",
+                  "intake-2026",
+                  TestKeys.rawPublic(TestKeys.ML_KEM_768)))
           .signer(
               new SignerConfig(
                   "intake",
@@ -452,7 +455,7 @@ class BullaAutoConfigurationTest {
       runner
           .withPropertyValues(
               "bulla.open-only=true",
-              "bulla.keys.intake.alg=ML-KEM-768",
+              "bulla.keys.intake.alg=ML-KEM-768-SHA256",
               "bulla.keys.intake.kid=intake-2026",
               "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768))
           .run(context -> {
@@ -674,7 +677,7 @@ class BullaAutoConfigurationTest {
                   "bulla.keys.bao.kid=bao",
                   "bulla.keys.bao.token=token-secret",
                   "bulla.keys.bao.secret-id=secret-id-secret",
-                  "bulla.keys.kem.alg=ML-KEM-768",
+                  "bulla.keys.kem.alg=ML-KEM-768-SHA256",
                   "bulla.keys.kem.kid=kem",
                   "bulla.keys.kem.private-key=kem-private-secret",
                   "bulla.signers.api.sid=api-2026",

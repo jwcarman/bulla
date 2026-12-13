@@ -65,8 +65,8 @@ class StartupSummaryTest {
   private static final String LOCAL_ALG = KeyAlgs.LOCAL_HKDF_SHA256;
   private static final String ELLIPSIS = "\u2026";
 
-  private static final KeyPair KEM_768 = ConfigFixtures.pair(KeyAlgs.ML_KEM_768);
-  private static final KeyPair KEM_1024 = ConfigFixtures.pair(KeyAlgs.ML_KEM_1024);
+  private static final KeyPair KEM_768 = ConfigFixtures.pair("ML-KEM-768");
+  private static final KeyPair KEM_1024 = ConfigFixtures.pair("ML-KEM-1024");
   private static final KeyPair DSA_65 = ConfigFixtures.pair(SignatureSchemes.ML_DSA_65);
   private static final KeyPair DSA_87 = ConfigFixtures.pair(SignatureSchemes.ML_DSA_87);
   private static final KeyPair DSA_44 = ConfigFixtures.pair(SignatureSchemes.ML_DSA_44);
@@ -283,11 +283,11 @@ class StartupSummaryTest {
                       + " ChaCha20-Poly1305-SHA256, frame-size 65536",
                   "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid main-2026'",
-                  "  key 'dr': role seal, alg ML-KEM-1024, signatures required,"
+                  "  key 'dr': role seal, alg ML-KEM-1024-SHA256, signatures required,"
                       + " description 'kid dr-2026, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(KEM_1024))
                       + ", writer-only'",
-                  "  key 'intake': role open, alg ML-KEM-768, signatures required,"
+                  "  key 'intake': role open, alg ML-KEM-768-SHA256, signatures required,"
                       + " description 'kid intake-2026, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(KEM_768))
                       + "'",
@@ -358,7 +358,7 @@ class StartupSummaryTest {
           .isEqualTo(
               lines(
                   "Bulla configuration: deployment 'prod', mode open-only",
-                  "  key 'intake': role open, alg ML-KEM-768, signatures required,"
+                  "  key 'intake': role open, alg ML-KEM-768-SHA256, signatures required,"
                       + " description 'kid intake-2026, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(KEM_768))
                       + "'",

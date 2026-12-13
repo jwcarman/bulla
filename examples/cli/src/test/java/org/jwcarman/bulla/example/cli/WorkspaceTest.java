@@ -58,10 +58,10 @@ class WorkspaceTest {
     Setup changed =
         Setup.START
             .withSignScheme(Optional.of("ML-DSA-65"))
-            .withSealAlg("ML-KEM-768")
+            .withSealAlg("ML-KEM-768-SHA256")
             .withCipher("ChaCha20-Poly1305-SHA256")
             .retire("LOCAL-HKDF-SHA256", Retirement.DECRYPT_ONLY)
-            .retire("ML-KEM-1024", Retirement.FORBIDDEN);
+            .retire("ML-KEM-1024-SHA256", Retirement.FORBIDDEN);
     Workspace.open(dir).apply(changed);
 
     Workspace next = Workspace.open(dir);
@@ -71,7 +71,7 @@ class WorkspaceTest {
         .hasValueSatisfying(notice ->
             assertThat(notice)
                 .contains("resuming from setup.properties")
-                .contains("ML-KEM-768 + ChaCha20-Poly1305-SHA256 + ML-DSA-65"));
+                .contains("ML-KEM-768-SHA256 + ChaCha20-Poly1305-SHA256 + ML-DSA-65"));
     assertThat(Files.readString(dir.resolve(Workspace.SETUP_FILE), UTF_8))
         .doesNotContain("secret")
         .doesNotContain("private");
@@ -92,10 +92,10 @@ class WorkspaceTest {
         "seal=RSA-2048",
         "cipher=DES",
         "sign=Ed25519",
-        "retired.ML-KEM-1024=GONE",
+        "retired.ML-KEM-1024-SHA256=GONE",
         "retired.RSA-2048=FORBIDDEN",
-        "seal=ML-KEM-768",
-        "seal=ML-KEM-1024\\nsign=ML-DSA-65\\nretired.ML-KEM-1024=FORBIDDEN"
+        "seal=ML-KEM-768-SHA256",
+        "seal=ML-KEM-1024-SHA256\\nsign=ML-DSA-65\\nretired.ML-KEM-1024-SHA256=FORBIDDEN"
       })
   void a_setup_that_cannot_be_used_is_set_aside_for_the_start(String entries)
       throws IOException, GeneralSecurityException {

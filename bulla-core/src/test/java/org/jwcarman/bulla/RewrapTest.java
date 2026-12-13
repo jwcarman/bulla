@@ -65,7 +65,7 @@ class RewrapTest {
   private static final KeyConfig C = ConfigFixtures.local("c");
   private static final KeyConfig X = ConfigFixtures.local("x");
   private static final KeyConfig Y = ConfigFixtures.local("y");
-  private static final KeyConfig KEM = kem("k", "ML-KEM-768", KEM_768);
+  private static final KeyConfig KEM = kem("k", "ML-KEM-768-SHA256", KEM_768);
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
   private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
 
@@ -659,7 +659,7 @@ class RewrapTest {
   class A_forgery_under_a_key_that_requires_signatures {
 
     private static final byte[] EVIL = plaintext(100);
-    private final KeyConfig intake = kem("intake", "ML-KEM-768", KEM_768);
+    private final KeyConfig intake = kem("intake", "ML-KEM-768-SHA256", KEM_768);
     private final Bulla service =
         builder().key(A).key(intake).sealKeys("a").signer(writer()).build();
 
@@ -667,7 +667,7 @@ class RewrapTest {
     private Bulla forger() {
       var impostor = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
       return builder()
-          .key(kemWriterOnly("intake", "ML-KEM-768", KEM_768))
+          .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
           .signer(impostor)
           .sealSigner("writer")
           .build();
@@ -693,7 +693,7 @@ class RewrapTest {
 
     private Bulla writerToIntake() {
       return builder()
-          .key(kemWriterOnly("intake", "ML-KEM-768", KEM_768))
+          .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
           .signer(writer())
           .sealSigner("writer")
           .build();

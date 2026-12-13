@@ -4,7 +4,7 @@ bulla:
     signer: orders-api                  # signs every new envelope
   keys:
     intake:
-      alg: ML-KEM-768                   # requires signatures by default
+      alg: ML-KEM-768-SHA256                    # requires signatures by default
       kid: intake-2026
       public-key: ${BULLA_KEM_PUBLIC_KEY}       # raw FIPS 203 encapsulation key, base64
       private-key: ${BULLA_KEM_PRIVATE_KEY}     # PKCS#8, base64; omit on writer-only services

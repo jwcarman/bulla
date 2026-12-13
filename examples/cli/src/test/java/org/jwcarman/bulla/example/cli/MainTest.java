@@ -190,15 +190,15 @@ class MainTest {
     @Test
     void pick_up_the_setup_the_last_one_left() throws IOException, GeneralSecurityException {
       single("sign", "ML-DSA-65");
-      single("use", "ML-KEM-768");
+      single("use", "ML-KEM-768-SHA256");
 
       try (var terminal = TestTerminal.xterm(List.of("write hi\n", "exit\n"))) {
         Main.run(new String[0], dir, terminal::terminal, Map.of(), System.out, System.err);
 
         assertThat(terminal.text())
             .contains("resuming from setup.properties: new envelopes are sealed as")
-            .contains("[ML-KEM-768 + ML-DSA-65] > write hi")
-            .contains("sealed record-0001: ML-KEM-768 slot");
+            .contains("[ML-KEM-768-SHA256 + ML-DSA-65] > write hi")
+            .contains("sealed record-0001: ML-KEM-768-SHA256 slot");
       }
     }
 

@@ -291,7 +291,7 @@ class BullaEndpointTest {
               EXPOSE,
               "bulla.deployment=prod",
               "bulla.open-only=true",
-              "bulla.keys.intake.alg=ML-KEM-768",
+              "bulla.keys.intake.alg=ML-KEM-768-SHA256",
               "bulla.keys.intake.kid=intake-2026",
               "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
               "bulla.keys.intake.private-key=" + TestKeys.pkcs8(TestKeys.ML_KEM_768),
@@ -341,7 +341,7 @@ class BullaEndpointTest {
                   LOCAL_KEY,
                   ACCESS,
                   EXPOSE,
-                  "bulla.forbid.algs=ML-KEM-1024,ML-DSA-44",
+                  "bulla.forbid.algs=ML-KEM-1024-SHA256,ML-DSA-44",
                   "bulla.forbid.ciphers=AES-128-GCM"))
           .run(context ->
               assertThat(context.getBean(BullaEndpoint.class).configuration().restrictions())
@@ -349,7 +349,7 @@ class BullaEndpointTest {
                       new Restrictions(
                           List.of(),
                           0,
-                          List.of("ML-DSA-44", "ML-KEM-1024"),
+                          List.of("ML-DSA-44", "ML-KEM-1024-SHA256"),
                           List.of("AES-128-GCM"))));
     }
   }
@@ -407,7 +407,7 @@ class BullaEndpointTest {
                   "bulla.keys.main.alg=" + LOCAL,
                   "bulla.keys.main.kid=main-2026",
                   "bulla.keys.main.secret=" + SECRET,
-                  "bulla.keys.kem.alg=ML-KEM-768",
+                  "bulla.keys.kem.alg=ML-KEM-768-SHA256",
                   "bulla.keys.kem.kid=kem-2026",
                   "bulla.keys.kem.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
                   "bulla.keys.kem.private-key=" + kemPrivate,

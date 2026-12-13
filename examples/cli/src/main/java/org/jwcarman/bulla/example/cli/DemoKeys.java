@@ -186,7 +186,10 @@ final class DemoKeys {
         RANDOM.nextBytes(secret);
         out.put(name + SECRET, base64.encodeToString(secret));
       } else {
-        KeyPair pair = KeyPairGenerator.getInstance(key.getValue()).generateKeyPair();
+        // ML-KEM-768-SHA256 -> ML-KEM-768, the JCA parameter set.
+        String alg = key.getValue();
+        String parameterSet = alg.substring(0, alg.lastIndexOf('-'));
+        KeyPair pair = KeyPairGenerator.getInstance(parameterSet).generateKeyPair();
         out.put(name + PUBLIC_KEY, base64.encodeToString(raw(pair)));
         out.put(name + PRIVATE_KEY, base64.encodeToString(pair.getPrivate().getEncoded()));
       }

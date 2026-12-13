@@ -61,17 +61,19 @@ class MlKemKeyWrapperTest {
   /** The two parameter sets, each with two key pairs generated once. */
   enum Variant {
     ML_KEM_768(
+        "ML-KEM-768-SHA256",
         "ML-KEM-768",
         1184,
         1088,
-        "6a92c8f5952fc99b6ba870c6ef70947c6d15511fbe2a16e07587b740d5e8a04e",
+        "522a1787ebd739d8894fbae7775fdfcf1550736d33257d44a5b60fa947f7213c",
         2400,
         "30820978020100300b060960864801650304040204820964048209" + "60"),
     ML_KEM_1024(
+        "ML-KEM-1024-SHA256",
         "ML-KEM-1024",
         1568,
         1568,
-        "59b9336ecc3b4b83ba5f304b9751b099ca1d1b74489e23018faec14e139fb2e9",
+        "e56ad90420a9e11d784556b37a44f759cce91db88c5d285897068c9be4813b1c",
         3168,
         "30820c78020100300b060960864801650304040304820c6404820c60");
 
@@ -86,6 +88,7 @@ class MlKemKeyWrapperTest {
 
     Variant(
         String alg,
+        String parameterSet,
         int publicLength,
         int ciphertextLength,
         String knownKwk,
@@ -97,13 +100,13 @@ class MlKemKeyWrapperTest {
       this.publicLength = publicLength;
       this.ciphertextLength = ciphertextLength;
       this.knownKwk = knownKwk;
-      this.pair = generate(alg);
-      this.other = generate(alg);
+      this.pair = generate(parameterSet);
+      this.other = generate(parameterSet);
     }
 
-    private static KeyPair generate(String alg) {
+    private static KeyPair generate(String parameterSet) {
       try {
-        return KeyPairGenerator.getInstance(alg).generateKeyPair();
+        return KeyPairGenerator.getInstance(parameterSet).generateKeyPair();
       } catch (NoSuchAlgorithmException e) {
         throw new IllegalStateException(e);
       }
@@ -182,7 +185,7 @@ class MlKemKeyWrapperTest {
 
   @ParameterizedTest
   @EnumSource(Variant.class)
-  void alg_is_the_parameter_set_name(Variant variant) {
+  void alg_is_the_suite_id(Variant variant) {
     assertThat(variant.wrapper().alg()).isEqualTo(variant.alg);
   }
 

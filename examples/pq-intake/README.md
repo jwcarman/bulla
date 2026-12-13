@@ -136,7 +136,7 @@ key. The fingerprints differ every run:
 
 ```
 Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
-  key 'submissions': role seal, alg ML-KEM-768, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
+  key 'submissions': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
   signer 'intake': role seal, sid 'intake-2026', alg ML-DSA-65, public-key sha256:03cfbe19…95d9
 ```
 
@@ -151,7 +151,7 @@ The two fingerprints are the intake's:
 
 ```
 Bulla configuration: deployment 'pq-intake', mode open-only
-  key 'submissions': role open, alg ML-KEM-768, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8'
+  key 'submissions': role open, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8'
   signer 'intake': role verify, sid 'intake-2026', alg ML-DSA-65, public-key sha256:03cfbe19…95d9
 ```
 
@@ -183,7 +183,7 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/submissions/1
 
 curl -s localhost:8081/actuator/bulla
 # {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536},
-#  "keys":[{"name":"submissions","role":"seal","alg":"ML-KEM-768","signatures":"required",
+#  "keys":[{"name":"submissions","role":"seal","alg":"ML-KEM-768-SHA256","signatures":"required",
 #  "description":"kid submissions-2026, public-key sha256:…, writer-only"}],...}
 ```
 

@@ -83,7 +83,7 @@ class ActuatorEndpointTest {
                   + "\"cipher\":\"AES-256-GCM-SHA256\",\"frameSize\":65536},\"keys\":["
                   + "{\"name\":\"main\",\"role\":\"seal\",\"alg\":\"LOCAL-HKDF-SHA256\","
                   + "\"signatures\":\"required\",\"description\":\"kid demo-main\"},"
-                  + "{\"name\":\"kem\",\"role\":\"seal\",\"alg\":\"ML-KEM-768\","
+                  + "{\"name\":\"kem\",\"role\":\"seal\",\"alg\":\"ML-KEM-768-SHA256\","
                   + "\"signatures\":\"required\",\"description\":\"kid demo-kem");
     }
   }

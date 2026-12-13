@@ -1,6 +1,6 @@
 bulla:
   seal:
-    cipher: ChaCha20-Poly1305-SHA256           # what new envelopes use
+    cipher: ChaCha20-Poly1305-SHA256    # what new envelopes use
     keys: [ main ]
   keys:
     main:
@@ -16,5 +16,5 @@ bulla:
     ciphers: [ AES-256-GCM-SIV ]        # an add-on cipher from a module on the classpath
   forbid:
     keys: [ leaked-2024 ]               # by kid
-    algs: [ ML-KEM-1024 ]               # key and signature algorithms share one namespace
-    ciphers: [ AES-256-GCM-SHA256 ]            # beats allow; built-ins can be forbidden too
+    algs: [ ML-KEM-1024-SHA256 ]        # key and signature algorithms share one namespace
+    ciphers: [ AES-256-GCM-SHA256 ]     # beats allow; built-ins can be forbidden too
