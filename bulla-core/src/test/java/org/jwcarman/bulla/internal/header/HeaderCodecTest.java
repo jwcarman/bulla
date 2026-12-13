@@ -149,7 +149,10 @@ class HeaderCodecTest {
     void non_ascii_cipher_refused() {
       assertRefused(
           rawHeader(
-              rawData(1, "AES-256-GCMé", 65536), 1, List.of(rawSlot("A", "k")), ABSENT_SIGNATURE));
+              rawData(1, "AES-256-GCM\u00E9", 65536),
+              1,
+              List.of(rawSlot("A", "k")),
+              ABSENT_SIGNATURE));
     }
 
     @Test
@@ -239,7 +242,7 @@ class HeaderCodecTest {
 
     @Test
     void kid_limit_counts_utf8_bytes_not_characters() {
-      String twoByteChars = "é".repeat(1025);
+      String twoByteChars = "\u00E9".repeat(1025);
       assertRefused(rawHeader(List.of(rawSlot("A", twoByteChars))));
     }
 
@@ -255,7 +258,7 @@ class HeaderCodecTest {
 
     @Test
     void non_ascii_alg_refused() {
-      assertRefused(rawHeader(List.of(rawSlot("LÖCAL", "k"))));
+      assertRefused(rawHeader(List.of(rawSlot("L\u00D6CAL", "k"))));
     }
 
     @Test
@@ -358,7 +361,7 @@ class HeaderCodecTest {
 
     @Test
     void non_ascii_field_name_refused() {
-      assertRefused(withFields(fieldBytes(new Field("é", new byte[1]))));
+      assertRefused(withFields(fieldBytes(new Field("\u00E9", new byte[1]))));
     }
 
     @Test
@@ -403,7 +406,7 @@ class HeaderCodecTest {
 
     @Test
     void non_ascii_sig_alg_refused() {
-      assertRefused(withSignature(rawSignature("ML-DÖA", "sid", 20)));
+      assertRefused(withSignature(rawSignature("ML-D\u00D6A", "sid", 20)));
     }
 
     @Test
@@ -548,7 +551,7 @@ class HeaderCodecTest {
 
     @Test
     void non_ascii_alg_is_an_illegal_argument() {
-      Header header = withSlots(List.of(slot("é", "k")));
+      Header header = withSlots(List.of(slot("\u00E9", "k")));
       assertThatThrownBy(() -> HeaderCodec.encode(header))
           .isExactlyInstanceOf(IllegalArgumentException.class);
     }

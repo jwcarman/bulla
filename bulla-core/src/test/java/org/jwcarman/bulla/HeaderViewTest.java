@@ -310,12 +310,13 @@ class HeaderViewTest {
   @Nested
   class Escaping {
 
-    private static final String KID = "a\r\nb\u001B[31m\u0000‮c";
-    private static final String SID = "s\r\n\u001B\u0000‮";
+    private static final String KID = "a\r\nb\u001B[31m\u0000\u202Ec";
+    private static final String SID = "s\r\n\u001B\u0000\u202E";
 
     private static byte[] hostileEnvelope() {
       var data = new DataSection(1, "ENC\u001B[2J", 4096, filled(7, 1), filled(32, 2));
-      var slot = new Slot("ALG\r\n", KID, Optional.of("v\\1󠀁"), List.of(), filled(48, 3));
+      var slot =
+          new Slot("ALG\r\n", KID, Optional.of("v\\1\uDB40\uDC01"), List.of(), filled(48, 3));
       var signature = new SignatureSection.Present("SIG\u0000", SID, filled(32, 5), filled(100, 6));
       var header = new Header(1, data, List.of(slot), signature, filled(32, 7));
       return Containers.attached(HeaderCodec.encode(header), new byte[0]);
@@ -342,7 +343,7 @@ class HeaderViewTest {
       assertThat(view.cipher()).isEqualTo("ENC\u001B[2J");
       assertThat(view.slots().getFirst())
           .extracting(SlotView::alg, SlotView::kid, SlotView::keyVersion)
-          .containsExactly("ALG\r\n", KID, Optional.of("v\\1󠀁"));
+          .containsExactly("ALG\r\n", KID, Optional.of("v\\1\uDB40\uDC01"));
       assertThat(view.signer()).contains(new SignerView(SID, "SIG\u0000"));
     }
 
@@ -350,11 +351,11 @@ class HeaderViewTest {
       return Stream.of(
           Arguments.of("x\uD800", "x\\uD800"),
           Arguments.of("x\uDC00", "x\\uDC00"),
-          Arguments.of("x͸", "x\\u0378"),
-          Arguments.of("x", "x\\uE000"),
+          Arguments.of("x\u0378", "x\\u0378"),
+          Arguments.of("x\uE000", "x\\uE000"),
           Arguments.of("x y", "x\\u0020y"),
-          Arguments.of("x y", "x\\u2028y"),
-          Arguments.of("x󰀀", "x\\u{F0000}"));
+          Arguments.of("x\u2028y", "x\\u2028y"),
+          Arguments.of("x\uDB80\uDC00", "x\\u{F0000}"));
     }
 
     @ParameterizedTest(name = "{1}")
@@ -368,9 +369,10 @@ class HeaderViewTest {
 
     @Test
     void printable_text_is_shown_as_is() {
-      var signer = new SignerView("clé=ü-😀/1", "ML-DSA-65");
+      var signer = new SignerView("cl\u00E9=\u00FC-\uD83D\uDE00/1", "ML-DSA-65");
 
-      assertThat(signer).hasToString("SignerView[sid=clé=ü-😀/1, sigAlg=ML-DSA-65]");
+      assertThat(signer)
+          .hasToString("SignerView[sid=cl\u00E9=\u00FC-\uD83D\uDE00/1, sigAlg=ML-DSA-65]");
     }
   }
 

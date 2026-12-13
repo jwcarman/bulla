@@ -465,7 +465,7 @@ class AlgorithmsTest {
     }
 
     static Stream<String> invalidIds() {
-      return Stream.of("", "has space", "slash/no", "é", "x".repeat(65), null);
+      return Stream.of("", "has space", "slash/no", "\u00E9", "x".repeat(65), null);
     }
 
     @ParameterizedTest

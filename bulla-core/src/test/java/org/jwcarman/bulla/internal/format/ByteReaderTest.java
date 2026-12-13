@@ -91,16 +91,16 @@ class ByteReaderTest {
 
     @Test
     void str8_round_trips() {
-      byte[] bytes = new ByteWriter().str8("héllo").toByteArray();
+      byte[] bytes = new ByteWriter().str8("h\u00E9llo").toByteArray();
 
-      assertThat(new ByteReader(bytes).str8()).isEqualTo("héllo");
+      assertThat(new ByteReader(bytes).str8()).isEqualTo("h\u00E9llo");
     }
 
     @Test
     void str16_round_trips() {
-      byte[] bytes = new ByteWriter().str16("héllo").toByteArray();
+      byte[] bytes = new ByteWriter().str16("h\u00E9llo").toByteArray();
 
-      assertThat(new ByteReader(bytes).str16()).isEqualTo("héllo");
+      assertThat(new ByteReader(bytes).str16()).isEqualTo("h\u00E9llo");
     }
 
     @Test
@@ -112,7 +112,7 @@ class ByteReaderTest {
 
     @Test
     void ascii8_rejects_non_ascii() {
-      byte[] bytes = new ByteWriter().str8("é").toByteArray();
+      byte[] bytes = new ByteWriter().str8("\u00E9").toByteArray();
 
       ByteReader reader = new ByteReader(bytes);
 

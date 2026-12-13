@@ -391,7 +391,7 @@ class BullaBuilderTest {
 
     @Test
     void kid_length_counts_utf8_bytes_not_characters() {
-      var kid = "é".repeat(1025);
+      var kid = "\u00E9".repeat(1025);
       var builder =
           Bulla.builder()
               .key(key("a", ConfigFixtures.LOCAL_ALG, kid, KeyState.ACTIVE, Optional.empty()));
@@ -891,7 +891,7 @@ class BullaBuilderTest {
 
     @Test
     void sid_length_counts_utf8_bytes_not_characters() {
-      var signer = signer("api", "é".repeat(128), "ML-DSA-65", dsa65);
+      var signer = signer("api", "\u00E9".repeat(128), "ML-DSA-65", dsa65);
       var builder = Bulla.builder().deployment("prod").key(local("a")).signer(signer);
 
       assertRefused(builder, "signer 'api'", "sid is longer than 255 bytes");
@@ -1201,7 +1201,12 @@ class BullaBuilderTest {
           Arguments.of("zero-width space", "\u200B"),
           Arguments.of("right-to-left override", "\u202E"),
           Arguments.of("byte order mark", "\uFEFF"),
-          Arguments.of("supplementary format character", "\uDB40\uDC01"));
+          Arguments.of("supplementary format character", "\uDB40\uDC01"),
+          Arguments.of("lone high surrogate", "\uD800"),
+          Arguments.of("lone low surrogate", "\uDC00"),
+          Arguments.of("unassigned code point", "\u0378"),
+          Arguments.of("private-use code point", "\uE000"),
+          Arguments.of("supplementary private-use code point", "\uDB80\uDC00"));
     }
 
     /** The exact message proves the offending value is not echoed. */
@@ -1308,7 +1313,14 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest(name = "\"{0}\"")
-    @ValueSource(strings = {"a=b", "key=1/v=2", "clé-ü", "arn:aws:kms:us-east-1:1:key/x", "😀"})
+    @ValueSource(
+        strings = {
+          "a=b",
+          "key=1/v=2",
+          "cl\u00E9-\u00FC",
+          "arn:aws:kms:us-east-1:1:key/x",
+          "\uD83D\uDE00"
+        })
     void printable_kids_including_equals_are_accepted(String kid) {
       var builder = Bulla.builder().key(localWithKid(kid));
 
@@ -1316,7 +1328,7 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest(name = "\"{0}\"")
-    @ValueSource(strings = {"a=b", "sid=1", "clé-ü"})
+    @ValueSource(strings = {"a=b", "sid=1", "cl\u00E9-\u00FC"})
     void printable_sids_and_equivalents_including_equals_are_accepted(String id) {
       var builder =
           Bulla.builder()

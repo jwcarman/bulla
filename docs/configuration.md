@@ -92,7 +92,8 @@ to choose and rename.
     control, format (such as zero-width or bidirectional), separator, lone surrogate,
     unassigned or private-use characters, since it appears in audit records; `=` and other
     printable characters are fine. The same rule applies to `sid`, entry names and the
-    `forbid` lists.
+    `forbid` lists. "Unassigned" depends on the JDK's Unicode version, so an id using a
+    newly assigned character may be refused on an older JDK.
 
 `state`
 :   `active` (default; may seal) or `decrypt-only` (opens, never seals, always reported

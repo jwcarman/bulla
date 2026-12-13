@@ -33,7 +33,7 @@ class Utf8Test {
 
     @Test
     void encodes_multi_byte_characters() {
-      assertThat(Utf8.encode("é")).containsExactly(0xC3, 0xA9);
+      assertThat(Utf8.encode("\u00E9")).containsExactly(0xC3, 0xA9);
     }
 
     @Test
@@ -43,7 +43,7 @@ class Utf8Test {
 
     @Test
     void accepts_a_valid_surrogate_pair() {
-      assertThat(Utf8.encode("😀")).containsExactly(0xF0, 0x9F, 0x98, 0x80);
+      assertThat(Utf8.encode("\uD83D\uDE00")).containsExactly(0xF0, 0x9F, 0x98, 0x80);
     }
   }
 
@@ -52,7 +52,7 @@ class Utf8Test {
 
     @Test
     void decodes_multi_byte_characters() {
-      assertThat(Utf8.decode(new byte[] {(byte) 0xC3, (byte) 0xA9})).isEqualTo("é");
+      assertThat(Utf8.decode(new byte[] {(byte) 0xC3, (byte) 0xA9})).isEqualTo("\u00E9");
     }
 
     @Test

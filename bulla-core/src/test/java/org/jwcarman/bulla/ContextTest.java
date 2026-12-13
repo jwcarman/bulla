@@ -97,8 +97,8 @@ class ContextTest {
 
     @Test
     void sorts_by_unsigned_utf8_bytes_not_utf16() {
-      byte[] encoded = Context.of("😀", "x", "｡", "y").encoded();
-      assertThat(keysInOrder(encoded)).containsExactly("｡", "😀");
+      byte[] encoded = Context.of("\uD83D\uDE00", "x", "\uFF61", "y").encoded();
+      assertThat(keysInOrder(encoded)).containsExactly("\uFF61", "\uD83D\uDE00");
     }
 
     @Test

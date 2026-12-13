@@ -89,6 +89,6 @@ class TextFormTest {
 
   @Test
   void non_ascii_refused() {
-    assertRefused("bulla1.éé");
+    assertRefused("bulla1.\u00E9\u00E9");
   }
 }

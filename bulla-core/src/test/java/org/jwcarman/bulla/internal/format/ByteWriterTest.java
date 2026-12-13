@@ -91,7 +91,8 @@ class ByteWriterTest {
 
     @Test
     void str8_counts_utf8_bytes_not_characters() {
-      assertThatIllegalArgumentException().isThrownBy(() -> new ByteWriter().str8("é".repeat(128)));
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> new ByteWriter().str8("\u00E9".repeat(128)));
     }
 
     @Test
