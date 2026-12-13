@@ -61,7 +61,7 @@ KMS audit logs. The library owns all of them so applications don't.
 - General-purpose signing, TLS, password hashing, tokenization. (Envelopes carry an
   optional *writer signature*, §9.)
 - A read cache of unwrapped keys (it would bypass KMS authorization, revocation and audit).
-- JPA, GCP KMS, Azure Key Vault, OpenBao Transit, a bulk rewrap job: add-on modules after the
+- JPA, GCP KMS, Azure Key Vault, a bulk rewrap job: add-on modules after the
   core settles (§12). They use only the public API and SPI.
 - Hybrid KEMs (X-Wing): the id is reserved; not in v1 (§7.3).
 
@@ -407,11 +407,40 @@ Backends receive `bindHash` (§6.4), unique per envelope because it covers `comm
 | core | `LOCAL-HKDF-SHA256` | `salt`: exactly 32 B, random | `HKDF(ikm = masterKey, salt, info = label(key1/local))`. Master key: exactly 32 bytes, configured as base64; anything else refused at startup (no passwords). |
 | core | `ML-KEM-768`, `ML-KEM-1024` | `kemct`: exactly 1088 / 1568 B | `HKDF(ikm = sharedSecret, info = label(key1/mlkem) ‖ str8(alg) ‖ SHA-256(ekRaw) ‖ bytes16(kemct))`, where `ekRaw` is the raw FIPS 203 encapsulation-key encoding (not X.509 SPKI). The id names the whole suite (ML-KEM + this HKDF + the §6.4 wrap). |
 | `bulla-aws-kms` | `AWS-KMS` | `blob`: 1..6144 B (opaque; bound by `slotAAD` and by KMS) | `GenerateDataKey(KeyId = configured ARN, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` always passing the configured `KeyId`. Symmetric keys only. |
+| `bulla-openbao` | `OPENBAO-TRANSIT` | `ciphertext`: 1..6144 B, the Transit ciphertext string as UTF-8 (`vault:v<N>:…`) | `POST {address}/v1/{mount}/datakey/plaintext/{key}` with `bits = 256` → `plaintext` (base64, 32 bytes) and `ciphertext`; recover with `POST {address}/v1/{mount}/decrypt/{key}`. `keyVersion` = the `<N>` in the ciphertext prefix. Binding: `bindHash` is sent as Transit associated data only if the target version supports it on data keys (§16); otherwise ignored (core binds every slot regardless). Key types `aes256-gcm96` or `chacha20-poly1305`, not derived/convergent. |
 
 Reserved, not in v1: `X-Wing` (JDK 25 lacks arbitrary-length SHAKE256; the spec is an
-individual IETF draft). Later modules: `GCP-KMS`, `AZURE-KV`, `OPENBAO-TRANSIT` (OpenBao, the open-source fork of
-HashiCorp Vault; its Transit API is shared with Vault, so the module may also work against
-Vault, but OpenBao is the supported and tested target).
+individual IETF draft). Later modules: `GCP-KMS`, `AZURE-KV`.
+
+**OpenBao** is the open-source fork of HashiCorp Vault. Its Transit API is shared with
+Vault, so `bulla-openbao` may also work against Vault, but OpenBao is the supported and
+tested target. It is in v1 alongside AWS so that the `KeyWrapper` SPI is proven against
+two very different backends (cloud SDK vs. self-hosted HTTP with its own authentication)
+before the SPI is frozen.
+
+- **Configuration** per key: `address` (https; plain http only for loopback hosts),
+  `mount` (default `transit`), `key` (the Transit key name), optional `namespace`
+  (`X-Vault-Namespace` header), and `auth`: `token` (value or `token-file`, re-read when it
+  changes), `approle` (`role-id`, `secret-id` or `secret-id-file`), or `kubernetes`
+  (`role`, service-account token file, default
+  `/var/run/secrets/kubernetes.io/serviceaccount/token`). Login tokens are cached until
+  shortly before their lease expires, then renewed by logging in again.
+- **`kid`** is explicit and permanent like every other key (§8); `address`, `mount` and
+  `key` can change (for example a migration to a new cluster that imported the key)
+  without touching stored data.
+- **HTTP** uses the JDK `HttpClient`; the module's only dependency besides core is a JSON
+  library (Jackson, version managed by the Spring Boot BOM).
+- **Least privilege:** the Bulla policy needs `update` on `{mount}/datakey/plaintext/{key}`
+  and `{mount}/decrypt/{key}` only.
+
+**OpenBao error mapping** (permanent):
+
+| OpenBao response | Bulla exception |
+|---|---|
+| On decrypt: 400 (invalid ciphertext, authentication failure), 403 | `EnvelopeOpenException` (generic) |
+| On data key: 403; any operation: 404 (key or mount missing), 400 "key is disabled for this operation" style refusals | `KeyUnusableException` |
+| 429, 5xx (including 503 sealed or standby), timeouts, connection errors, login failures that are not 4xx | `KeyServiceUnavailableException` |
+| Login refused (400/403 from the auth method) | `KeyUnusableException` |
 
 **AWS error mapping** (permanent):
 
@@ -648,7 +677,7 @@ byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
 
 ## 11. Modules, Spring Boot, plain Java
 
-- Mirrors codec: `bulla-bom`, `bulla-core`, `bulla-aws-kms`, `bulla-autoconfigure` (one
+- Mirrors codec: `bulla-bom`, `bulla-core`, `bulla-aws-kms`, `bulla-openbao`, `bulla-autoconfigure` (one
   `@ConditionalOnClass` auto-configuration per backend module, activating when the module
   and its SDK are on the classpath), `bulla-spring-boot-starter`.
 - Without Spring: backends via `ServiceLoader<KeyWrapper>`; keys and policy via a builder.
@@ -694,13 +723,13 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 - **v1:** core (format, both ciphers, framing, attached + detached, commitment, policy,
   multiple slots with the header MAC, local keys, ML-KEM-768/1024, ML-DSA writer
   signatures, exceptions),
-  AWS KMS, autoconfigure, starter, BOM, docs, test vectors.
+  AWS KMS, OpenBao Transit, autoconfigure, starter, BOM, docs, test vectors.
 - **Add-on modules after the core settles:**
   - `bulla-jpa`: seal/open entity fields via lifecycle callbacks (an `AttributeConverter`
     can't see other entity fields). Context from **explicit logical names** in the
     annotation, never table/column names. Decide then whether stale data is rewrapped on
     save (reads would cause writes). Requires ids before first save.
-  - GCP KMS, Azure Key Vault, OpenBao Transit backends (verify each one's binding semantics;
+  - GCP KMS and Azure Key Vault backends (verify each one's binding semantics;
     those without binding support ignore `bindHash`).
   - Bulk rewrap/re-encrypt job (never attests; uses recovered values, not headers).
 - **Later, maybe:** a same-backend move (needs its own design),
@@ -711,7 +740,8 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 
 - Java 25. Spring Boot 4.x. Maven multi-module, `org.jwcarman.bulla`, mirroring codec's
   layout and Maven Central release process.
-- Core has no runtime dependencies; `bulla-aws-kms` depends only on AWS SDK for Java v2.
+- Core has no runtime dependencies; `bulla-aws-kms` depends only on AWS SDK for Java v2;
+  `bulla-openbao` depends only on a JSON library (Jackson).
 - James's rules: no warning suppression, no star imports, Spotless formatting.
 
 ## 14. Verification
@@ -748,10 +778,13 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 - **Fast by default:** the whole default suite runs in memory with no containers or network.
   AWS is tested with an in-memory fake `KmsClient` that implements `GenerateDataKey` and
   `Decrypt`, refuses a mismatched encryption context, and can be scripted to throw every
-  error in the §7.3 mapping table.
+  error in the §7.3 mapping table. OpenBao is tested with an in-memory fake of the Transit
+  data-key, decrypt and login endpoints behind the module's HTTP seam, scriptable to return
+  every status in its mapping table.
 - **Live KMS tests** are opt-in (off unless an environment variable is set): real AWS for
-  multi-Region equivalents, `KeyMaterialId` and the real error behaviour. Later backends
-  (OpenBao Transit, GCP, Azure) follow the same pattern.
+  multi-Region equivalents, `KeyMaterialId` and the real error behaviour; a local OpenBao
+  dev server (`bao server -dev`) for Transit, token and AppRole login. Later backends (GCP,
+  Azure) follow the same pattern.
 - **Independent decoder:** a small second implementation in another language (Python with
   `cryptography`), written from this spec alone, must open every test vector. Any
   disagreement is a spec bug.
@@ -769,6 +802,9 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 
 - AWS SDK v2 hybrid post-quantum TLS to KMS; enable where available (the KWK crosses it).
 - AWS encryption-context size limits; `KeyMaterialId` in `Decrypt` responses.
+- OpenBao Transit: whether data-key generation and decrypt accept `associated_data` for
+  `aes256-gcm96`/`chacha20-poly1305` keys in the current release (if yes, send `bindHash`;
+  if no, don't); exact error bodies and statuses; the ciphertext prefix (`vault:v<N>:`).
 - JDK 25 ML-KEM key encodings: obtaining the raw FIPS 203 encapsulation key from a JDK
   `PublicKey`, and the PKCS#8 private-key form the JDK accepts (seed vs expanded).
 - JDK provider support for deterministic ML-KEM/ML-DSA in tests.
