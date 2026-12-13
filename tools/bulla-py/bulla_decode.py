@@ -63,10 +63,8 @@ MAX_FRAME_SIZE: Final = 4_194_304
 MAX_FRAMES: Final = 2**32
 
 NONCE_PREFIX_LEN: Final = 7
-COMMIT_LEN: Final = 32
 EK_LEN: Final = 48
 SIG_SALT_LEN: Final = 32
-MAC_LEN: Final = 32
 DEK_LEN: Final = 32
 KWK_LEN: Final = 32
 
@@ -140,6 +138,22 @@ def label(name: str) -> bytes:
 def hkdf_sha256(ikm: bytes, info: bytes, length: int, salt: bytes | None = None) -> bytes:
     """HKDF-SHA256 (RFC 5869). ``salt=None`` is "no salt" (a string of zeros)."""
     return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(ikm)
+
+
+def suite_hash(enc: str) -> str:
+    """The data cipher suite's hash H (§6.4), named by the id: SHA-384 if it ends in ``-SHA384``,
+    otherwise SHA-256. It is also the length of ``commit`` and ``hdrMac``."""
+    return "sha384" if enc.endswith("-SHA384") else "sha256"
+
+
+def suite_hash_len(enc: str) -> int:
+    return hashlib.new(suite_hash(enc)).digest_size
+
+
+def hkdf_suite(enc: str, ikm: bytes, info: bytes, length: int) -> bytes:
+    """HKDF over the suite's hash H, no salt (§6.4)."""
+    algorithm = hashes.SHA384() if suite_hash(enc) == "sha384" else hashes.SHA256()
+    return HKDF(algorithm=algorithm, length=length, salt=None, info=info).derive(ikm)
 
 
 def sha256(data: bytes) -> bytes:
@@ -257,10 +271,9 @@ class Header:
 
 def parse_header(header: bytes) -> Header:
     """Parse the §6.2 grammar with every limit; the input must be consumed exactly."""
-    if len(header) > MAX_HEADER_BYTES or len(header) < MAC_LEN:
+    if len(header) > MAX_HEADER_BYTES:
         raise _RefusedError("header size")
-    reader = _Reader(header[:-MAC_LEN])
-    mac = header[-MAC_LEN:]
+    reader = _Reader(header)
 
     data_start = reader.pos
     data_version = reader.u8()
@@ -271,7 +284,10 @@ def parse_header(header: bytes) -> Header:
     if not MIN_FRAME_SIZE <= frame_size <= MAX_FRAME_SIZE:
         raise _RefusedError("frameSize")
     nonce_prefix = reader.take(NONCE_PREFIX_LEN)
-    commit = reader.take(COMMIT_LEN)
+    hash_len = suite_hash_len(
+        enc
+    )  # enc is read before commit; it sets commit's and hdrMac's length
+    commit = reader.take(hash_len)
     data = DataSection(
         data_version, enc, frame_size, nonce_prefix, commit, header[data_start : reader.pos]
     )
@@ -301,9 +317,11 @@ def parse_header(header: bytes) -> Header:
     else:
         raise _RefusedError("present")
 
+    before_mac = header[: reader.pos]
+    mac = reader.take(hash_len)
     if reader.remaining() != 0:
         raise _RefusedError("trailing header bytes")
-    return Header(data, tuple(slots), signature, header[:-MAC_LEN], mac)
+    return Header(data, tuple(slots), signature, before_mac, mac)
 
 
 def _parse_slot(reader: _Reader, header: bytes) -> Slot:
@@ -656,17 +674,18 @@ def wrap_key_and_nonce(kwk: bytes, data: DataSection, slot: Slot) -> tuple[bytes
 
 
 def commitment(dek: bytes, enc: str) -> bytes:
-    return hkdf_sha256(dek, label("data1/commit") + str8(enc.encode("ascii")), COMMIT_LEN)
+    info = label("data1/commit") + str8(enc.encode("ascii"))
+    return hkdf_suite(enc, dek, info, suite_hash_len(enc))
 
 
 def data_key(dek: bytes, enc: str, key_length: int) -> bytes:
-    return hkdf_sha256(dek, label("data1/enc") + str8(enc.encode("ascii")), key_length)
+    return hkdf_suite(enc, dek, label("data1/enc") + str8(enc.encode("ascii")), key_length)
 
 
-def header_mac(dek: bytes, bytes_before_mac: bytes, ctx_bytes: bytes) -> bytes:
-    hdr_key = hkdf_sha256(dek, label("key1/header"), 32)
+def header_mac(dek: bytes, enc: str, bytes_before_mac: bytes, ctx_bytes: bytes) -> bytes:
+    hdr_key = hkdf_suite(enc, dek, label("key1/header"), suite_hash_len(enc))
     message = label("key1/header") + u8(HEADER_VERSION) + bytes_before_mac + bytes16(ctx_bytes)
-    return hmac.new(hdr_key, message, hashlib.sha256).digest()
+    return hmac.new(hdr_key, message, suite_hash(enc)).digest()
 
 
 def data_aad(data: DataSection) -> bytes:
@@ -680,9 +699,9 @@ def frame_nonce(nonce_prefix: bytes, index: int, last: bool, nonce_length: int) 
     return nonce_prefix + u32(index) + u8(1 if last else 0) + bytes(nonce_length - 12)
 
 
-def sig_key_and_nonce(dek: bytes, sig_salt: bytes) -> tuple[bytes, bytes]:
-    """``sigKey ‖ sigNonce = HKDF(DEK, info = label(sig1/enc) ‖ sigSalt, L = 44)``."""
-    okm = hkdf_sha256(dek, label("sig1/enc") + sig_salt, 44)
+def sig_key_and_nonce(dek: bytes, enc: str, sig_salt: bytes) -> tuple[bytes, bytes]:
+    """``sigKey ‖ sigNonce = HKDF-H(DEK, info = label(sig1/enc) ‖ sigSalt, L = 44)``."""
+    okm = hkdf_suite(enc, dek, label("sig1/enc") + sig_salt, 44)
     return okm[:32], okm[32:]
 
 
@@ -690,9 +709,9 @@ def sig_box_aad(sig_alg: str, sid: str) -> bytes:
     return label("sig1/enc") + str8(sig_alg.encode("ascii")) + str8(sid.encode("utf-8"))
 
 
-def body_hash(frames: bytes) -> bytes:
-    """``bodyHash = SHA-256(label(sig1/body) ‖ every frame as stored)`` (§9)."""
-    return sha256(label("sig1/body") + frames)
+def body_hash(enc: str, frames: bytes) -> bytes:
+    """``bodyHash = H(label(sig1/body) ‖ every frame as stored)`` (§9)."""
+    return hashlib.new(suite_hash(enc), label("sig1/body") + frames).digest()
 
 
 def sig_input(
@@ -826,7 +845,9 @@ def _open(
     dek, key = _unwrap_first(data, candidates, stage)
 
     stage.name = "header-mac"
-    if not hmac.compare_digest(header_mac(dek, header.bytes_before_mac, ctx_bytes), header.mac):
+    if not hmac.compare_digest(
+        header_mac(dek, data.enc, header.bytes_before_mac, ctx_bytes), header.mac
+    ):
         raise _RefusedError("header MAC")
 
     stage.name = "commit"
@@ -945,7 +966,7 @@ def _check_signature(
 ) -> bytes:
     """Decrypt the trailer, unpad it and verify the signature over the header and every frame
     (§9). The caller attributes any failure to the ``signature`` stage."""
-    sig_key, sig_nonce = sig_key_and_nonce(dek, section.sig_salt)
+    sig_key, sig_nonce = sig_key_and_nonce(dek, header.data.enc, section.sig_salt)
     try:
         sig_plain = AESGCM(sig_key).decrypt(
             sig_nonce, trailer, sig_box_aad(section.sig_alg, section.sid)
@@ -956,7 +977,12 @@ def _check_signature(
     if config.deployment is None:
         raise _RefusedError("no deployment")
     message = sig_input(
-        config.deployment, section.sig_alg, section.sid, header.data, ctx_bytes, body_hash(frames)
+        config.deployment,
+        section.sig_alg,
+        section.sid,
+        header.data,
+        ctx_bytes,
+        body_hash(header.data.enc, frames),
     )
     try:
         signer.verifier.verify(signature, message)  # pure ML-DSA, empty context string

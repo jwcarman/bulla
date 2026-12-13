@@ -128,16 +128,16 @@ def seal(
         _wrap_slot(data, key, entropy, dek) for key, entropy in zip(keys, slot_entropy, strict=True)
     )
     before_mac = data_raw + bd.u8(len(keys)) + slots + signature_section
-    header = before_mac + bd.header_mac(dek, before_mac, ctx_bytes)
+    header = before_mac + bd.header_mac(dek, enc, before_mac, ctx_bytes)
     frames = _frames(data, cipher, enc, dek, plaintext)
     if signing is None or deployment is None:
         return Sealed(header, frames)
 
     message = bd.sig_input(
-        deployment, signing.sig_alg, signing.sid, data, ctx_bytes, bd.body_hash(frames)
+        deployment, signing.sig_alg, signing.sid, data, ctx_bytes, bd.body_hash(enc, frames)
     )
     sig_plain = bd.pad_signature(signing.sign(message), signing.max_signature_length)
-    sig_key, sig_nonce = bd.sig_key_and_nonce(dek, signing.sig_salt)
+    sig_key, sig_nonce = bd.sig_key_and_nonce(dek, enc, signing.sig_salt)
     trailer = AESGCM(sig_key).encrypt(
         sig_nonce, sig_plain, bd.sig_box_aad(signing.sig_alg, signing.sid)
     )
