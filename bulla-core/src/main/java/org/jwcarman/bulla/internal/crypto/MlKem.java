@@ -82,14 +82,14 @@ public final class MlKem {
    * @param key the decapsulation key
    * @param ciphertext a ciphertext of exactly the parameter set's length
    * @return the 32-byte shared secret
+   * @throws InvalidKeyException if the key fails the JDK's consistency checks (for example the hash
+   *     check of an expanded-form key)
    */
-  public static byte[] decapsulate(String alg, PrivateKey key, byte[] ciphertext) {
+  public static byte[] decapsulate(String alg, PrivateKey key, byte[] ciphertext)
+      throws InvalidKeyException {
+    var decapsulator = kem(alg).newDecapsulator(key);
     return Jce.call(
-        "ML-KEM decapsulation failed",
-        () -> {
-          var secret = kem(alg).newDecapsulator(key).decapsulate(ciphertext);
-          return secret.getEncoded();
-        });
+        "ML-KEM decapsulation failed", () -> decapsulator.decapsulate(ciphertext).getEncoded());
   }
 
   private static KeyFactory keyFactory(String alg) {

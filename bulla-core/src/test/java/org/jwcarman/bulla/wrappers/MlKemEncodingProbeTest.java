@@ -16,7 +16,9 @@
 package org.jwcarman.bulla.wrappers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
@@ -25,6 +27,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.HexFormat;
+import javax.crypto.KEM;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,7 +53,7 @@ class MlKemEncodingProbeTest {
     assertThat(pair.getPublic().getFormat()).isEqualTo("X.509");
     assertThat(spki).hasSize(spkiLength);
     assertThat(HexFormat.of().formatHex(spki, 0, PREFIX_LENGTH)).isEqualTo(prefixHex);
-    assertThat(spkiLength - PREFIX_LENGTH).isEqualTo(rawLength);
+    assertThat(spki.length - PREFIX_LENGTH).isEqualTo(rawLength);
 
     var rebuilt = HexFormat.of().parseHex(prefixHex);
     var raw = Arrays.copyOfRange(spki, PREFIX_LENGTH, spki.length);
@@ -72,5 +75,19 @@ class MlKemEncodingProbeTest {
     assertThat(pkcs8).hasSize(86);
     var imported = KeyFactory.getInstance(alg).generatePrivate(new PKCS8EncodedKeySpec(pkcs8));
     assertThat(imported.getEncoded()).isEqualTo(pkcs8);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"ML-KEM-768, 1184", "ML-KEM-1024, 1568"})
+  void import_does_not_range_check_coefficients_but_encapsulation_does(String alg, int rawLength)
+      throws NoSuchAlgorithmException, InvalidKeySpecException {
+    var pair = KeyPairGenerator.getInstance(alg).generateKeyPair();
+    var spki = pair.getPublic().getEncoded();
+    Arrays.fill(spki, PREFIX_LENGTH, PREFIX_LENGTH + rawLength, (byte) 0xFF);
+    var key = KeyFactory.getInstance(alg).generatePublic(new X509EncodedKeySpec(spki));
+    var kem = KEM.getInstance(alg);
+
+    assertThatThrownBy(() -> kem.newEncapsulator(key))
+        .isExactlyInstanceOf(InvalidKeyException.class);
   }
 }

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
@@ -62,21 +63,35 @@ class MlKemKeyWrapperTest {
         "ML-KEM-768",
         1184,
         1088,
-        "6a92c8f5952fc99b6ba870c6ef70947c6d15511fbe2a16e07587b740d5e8a04e"),
+        "6a92c8f5952fc99b6ba870c6ef70947c6d15511fbe2a16e07587b740d5e8a04e",
+        2400,
+        "30820978020100300b060960864801650304040204820964048209" + "60"),
     ML_KEM_1024(
         "ML-KEM-1024",
         1568,
         1568,
-        "59b9336ecc3b4b83ba5f304b9751b099ca1d1b74489e23018faec14e139fb2e9");
+        "59b9336ecc3b4b83ba5f304b9751b099ca1d1b74489e23018faec14e139fb2e9",
+        3168,
+        "30820c78020100300b060960864801650304040304820c6404820c60");
 
     final String alg;
     final int publicLength;
     final int ciphertextLength;
     final String knownKwk;
+    final int expandedLength;
+    final String expandedHeaderHex;
     final KeyPair pair;
     final KeyPair other;
 
-    Variant(String alg, int publicLength, int ciphertextLength, String knownKwk) {
+    Variant(
+        String alg,
+        int publicLength,
+        int ciphertextLength,
+        String knownKwk,
+        int expandedLength,
+        String expandedHeaderHex) {
+      this.expandedLength = expandedLength;
+      this.expandedHeaderHex = expandedHeaderHex;
       this.alg = alg;
       this.publicLength = publicLength;
       this.ciphertextLength = ciphertextLength;
@@ -114,6 +129,12 @@ class MlKemKeyWrapperTest {
     String rawPublic(KeyPair keys) {
       var spki = keys.getPublic().getEncoded();
       return b64(Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length));
+    }
+
+    /** A PKCS#8 expanded-form key whose interior is all zero, so its hash check must fail. */
+    String corruptExpandedPrivateKey() {
+      var header = HexFormat.of().parseHex(expandedHeaderHex);
+      return b64(Arrays.copyOf(header, header.length + expandedLength));
     }
 
     String privateKey() {
@@ -215,7 +236,7 @@ class MlKemKeyWrapperTest {
 
     @ParameterizedTest
     @EnumSource(Variant.class)
-    void tampered_kemct_gives_a_different_kwk_so_unwrap_fails(Variant variant) {
+    void tampered_kemct_gives_a_different_kwk_not_an_error(Variant variant) {
       var wrapper = variant.wrapper();
       var key = variant.fullKey();
       var created = wrapper.newKwk(key, BIND);
@@ -465,6 +486,36 @@ class MlKemKeyWrapperTest {
           variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", b64(new byte[50])));
 
       assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("private-key")
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void corrupt_expanded_private_key_is_a_configuration_error_not_an_illegal_state(
+        Variant variant) {
+      var wrapper = variant.wrapper();
+      var corrupt = variant.corruptExpandedPrivateKey();
+      var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", corrupt));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("private-key")
+          .hasMessageNotContaining(corrupt)
+          .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void recover_with_a_corrupt_expanded_private_key_is_a_configuration_error(Variant variant) {
+      var wrapper = variant.wrapper();
+      var created = wrapper.newKwk(variant.writerOnlyKey(), BIND);
+      var fields = created.fields();
+      var corrupt = variant.corruptExpandedPrivateKey();
+      var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", corrupt));
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessageContaining("private-key")
           .hasNoCause();

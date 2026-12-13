@@ -49,8 +49,10 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
  *
  * <p>Settings: {@code public-key}, the base64 raw FIPS 203 encapsulation key (1184 bytes for 768,
  * 1568 for 1024), and optionally {@code private-key}, the base64 PKCS#8 encoding the JDK produces
- * (a 86-byte seed-only form). A key with no {@code private-key} is writer-only: it can seal but
- * recovering a KWK throws {@link KeyUnusableException}. Any other setting is refused at startup.
+ * (the JDK accepts three forms: the default 86-byte seed-only form, the expanded form, and the
+ * seed-plus-expanded "both" form; the expanded forms are checked when the key is first used, not on
+ * import). A key with no {@code private-key} is writer-only: it can seal but recovering a KWK
+ * throws {@link KeyUnusableException}. Any other setting is refused at startup.
  *
  * <p>Each slot stores {@code kemct}, the KEM ciphertext (1088 / 1568 bytes). The KWK is {@code
  * HKDF-SHA256(ikm = sharedSecret, info = label(key1/mlkem) || str8(alg) || SHA-256(ekRaw) ||
@@ -72,8 +74,12 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper
   //      768:  308204b2300b0609608648016503040402038204a100
   //      1024: 30820632300b06096086480165030404030382062100
   //  - KeyFactory(alg).generatePublic(X509EncodedKeySpec(prefix || raw)) round-trips exactly.
-  //  - PrivateKey.getEncoded() is PKCS#8, 86 bytes (seed-only), and re-imports through
-  //    KeyFactory.generatePrivate(PKCS8EncodedKeySpec) to an identical encoding.
+  //  - PrivateKey.getEncoded() is PKCS#8 and re-imports through
+  //    KeyFactory.generatePrivate(PKCS8EncodedKeySpec) to an identical encoding. Three forms
+  //    are accepted: seed-only (the default, 86 bytes), expanded (2428 bytes for 768, 3196 for
+  //    1024; -Djdk.mlkem.pkcs8.encoding=expandedkey) and both (2498 bytes for 768).
+  //  - An expanded-form key imports without verification; KEM.newDecapsulator then throws
+  //    InvalidKeyException "Private key hash check failed" if its interior is corrupt.
   //  - Import does not range-check coefficients; KEM.newEncapsulator does (InvalidKeyException).
   //  - Decapsulating a wrong-length ciphertext throws DecapsulateException; a tampered
   //    ciphertext of the right length yields a different secret (implicit rejection).
@@ -160,7 +166,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper
     }
     var ekRaw = key.settings().requireBase64(PUBLIC_KEY);
     var kemct = fields.require(KEMCT);
-    var secret = MlKem.decapsulate(alg, privateKey(key), kemct);
+    var secret = decapsulate(key, kemct);
     try {
       return new RecoveredKwk(deriveKwk(alg, secret, ekRaw, kemct), key.kid(), Optional.empty());
     } finally {
@@ -184,7 +190,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper
     byte[] decapsulated = null;
     try {
       if (key.settings().optional(PRIVATE_KEY).isPresent()) {
-        decapsulated = MlKem.decapsulate(alg, privateKey(key), kemct);
+        decapsulated = decapsulate(key, kemct);
         if (!MessageDigest.isEqual(secret, decapsulated)) {
           throw new BullaConfigurationException(
               "key setting does not match the public key: " + PRIVATE_KEY);
@@ -237,6 +243,15 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper
       throw invalid(PRIVATE_KEY);
     } finally {
       Arrays.fill(pkcs8, (byte) 0);
+    }
+  }
+
+  private byte[] decapsulate(KeyRef key, byte[] kemct) {
+    var privateKey = privateKey(key);
+    try {
+      return MlKem.decapsulate(alg, privateKey, kemct);
+    } catch (InvalidKeyException _) {
+      throw invalid(PRIVATE_KEY);
     }
   }
 
