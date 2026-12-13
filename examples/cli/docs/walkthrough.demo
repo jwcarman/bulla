@@ -1,0 +1,79 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# ==========================================================================
+#  "Crypto you can change", on Bulla
+#  From the repository root:
+#    rm -rf examples/cli/data
+#    ./mvnw -q -pl examples/cli exec:java -Dexec.args="--script examples/cli/docs/walkthrough.demo"
+#  Press a key to run each command; it types itself and runs.
+#  Lines starting with # are comments and are skipped.
+# ==========================================================================
+
+# 1. We start on a local key. The prompt always says what new envelopes are
+#    sealed with.
+use
+
+# Write a record. Its envelope is bound to its record id.
+write Patient MRN-4471, dob 1984-02-11, dx hypertension
+
+# The envelope names its own algorithms, right in the header. No key needed
+# to read it, and nothing is decrypted.
+show
+
+# 2. Move new data to post-quantum: change the one setting.
+use ML-KEM-768
+
+# Bulla refuses: an ML-KEM key seals with a public key, so anyone holding it
+# could write an envelope. Readers need to know who wrote it.
+
+# 3. So sign every new envelope with ML-DSA, then make the move again.
+sign ML-DSA-65
+use ML-KEM-768
+
+# New data is post-quantum and signed. The old record still opens, under the
+# same code: no migration window.
+write Patient MRN-4472, dob 1990-07-30, dx asthma
+read
+
+# 4. Change the data cipher too. Still one setting.
+use ChaCha20-Poly1305
+write Patient MRN-4473, dob 1975-12-02, dx diabetes
+
+# What is out of date, and why? Bulla tells us for every record.
+list
+
+# 5. Bring every record up to date. Each gets the fix its staleness names:
+#    rewrap, re-encrypt or re-sign.
+refresh
+
+# record-0001 was written before signing was turned on, and ML-KEM keys require
+# signatures. Bulla never vouches for who wrote a record on its own: a person
+# does, with a reason that goes to the audit log. Then refresh can move it.
+attest record-0001 written before signing; checked against the source chart
+refresh
+list
+
+# 6. Nothing needs the local key any more, so retire it. Bulla checks every
+#    record first, and would refuse to strand one.
+retire LOCAL-HKDF-SHA256
+read
+
+# 7. The question every migration starts with: what is actually protecting
+#    the stored data? Answered as a CycloneDX CBOM.
+cbom
+
+exit

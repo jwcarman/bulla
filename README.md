@@ -174,6 +174,15 @@ nothing else, it is a post-quantum demo you can try in 60 seconds:
 Then follow [Try it in 60 seconds](examples/spring-boot/README.md#try-it-in-60-seconds), or
 open <http://localhost:8080/> to explore the envelopes.
 
+To see crypto agility from a prompt instead, the [CLI example](examples/cli/README.md)
+moves a store of records from a local key to ML-KEM-768 and ML-DSA-65, changes the data
+cipher, refreshes and retires the old key without stranding a record, and writes a
+CycloneDX CBOM; it plays back as a scripted walkthrough too:
+
+```bash
+./mvnw -q -pl examples/cli exec:java
+```
+
 ## Modules
 
 | Module | What it is |

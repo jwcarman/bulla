@@ -1,0 +1,153 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.example.cli;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaException;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.Staleness.Fix;
+import org.jwcarman.bulla.example.cli.RecordStore.Stored;
+
+/**
+ * {@code refresh}: brings every stale record up to date with the fix its staleness report names, as
+ * the Spring Boot example's refresh does. Each record is opened (authenticated), its {@code
+ * Staleness.fix()} applied ({@code rewrap}, {@code reencrypt} or {@code resign}), and the result
+ * opened again to see whether anything is left: a rewrap keeps the old signature, so a record can
+ * need a resign on the next pass. Run it until nothing is still stale; only then is an old key no
+ * longer needed.
+ */
+final class RefreshCommand {
+
+  private static final String RECORD = "record";
+
+  private final Workspace ws;
+  private final PrintWriter out;
+  private final Paint paint;
+
+  RefreshCommand(Workspace ws, PrintWriter out, Paint paint) {
+    this.ws = ws;
+    this.out = out;
+    this.paint = paint;
+  }
+
+  /** What refreshing one record did. */
+  private record Refreshed(Staleness staleness, boolean stillStale) {}
+
+  void run() throws IOException {
+    List<Stored> all = ws.records().all();
+    if (all.isEmpty()) {
+      out.println(StoreCommands.NOTHING_STORED);
+      return;
+    }
+    Map<Fix, Integer> applied = new EnumMap<>(Fix.class);
+    int stillStale = 0;
+    int unreadable = 0;
+    int needAttest = 0;
+    for (Stored stored : all) {
+      try {
+        Refreshed refreshed = refresh(stored);
+        applied.merge(refreshed.staleness().fix(), 1, Integer::sum);
+        stillStale += refreshed.stillStale() ? 1 : 0;
+        out.println("  " + stored.id() + "  " + outcome(refreshed));
+      } catch (BullaException e) {
+        unreadable++;
+        out.println(paint.red("  " + stored.id() + "  does not open; left as it is"));
+      } catch (IllegalStateException e) {
+        // Bulla refuses to move an unsigned envelope onto a key that requires signatures.
+        needAttest++;
+        out.println(
+            paint.yellow(
+                "  "
+                    + stored.id()
+                    + "  unsigned, and its new key requires signatures: attest it first"));
+      }
+    }
+    out.println(
+        "  checked "
+            + Text.count(all.size(), RECORD)
+            + ": "
+            + applied.getOrDefault(Fix.REWRAP, 0)
+            + " rewrapped, "
+            + applied.getOrDefault(Fix.REENCRYPT, 0)
+            + " re-encrypted, "
+            + applied.getOrDefault(Fix.RESIGN, 0)
+            + " re-signed, "
+            + applied.getOrDefault(Fix.NONE, 0)
+            + " already current");
+    if (stillStale > 0) {
+      out.println(
+          paint.yellow(
+              "  "
+                  + Text.count(stillStale, RECORD)
+                  + " still stale: run refresh again (a rewrap keeps the old signature)"));
+    }
+    if (needAttest > 0) {
+      out.println(
+          paint.yellow(
+              "  "
+                  + Text.count(needAttest, RECORD)
+                  + " left as it is: Bulla never vouches for who wrote a record on its own."
+                  + " Try: attest <record> <reason>"));
+    }
+    if (unreadable > 0) {
+      out.println(paint.red("  " + Text.count(unreadable, RECORD) + " did not open"));
+    }
+  }
+
+  /** Applies the fix one record's staleness names, and opens the result to see what is left. */
+  private Refreshed refresh(Stored stored) throws IOException {
+    Bulla bulla = ws.bulla();
+    byte[] envelope = stored.envelope();
+    Context ctx = Workspace.context(stored.id());
+    Staleness staleness = bulla.open(envelope, ctx).staleness();
+    byte[] updated =
+        switch (staleness.fix()) {
+          case NONE -> envelope;
+          case REWRAP -> bulla.rewrap(envelope, ctx);
+          case REENCRYPT -> bulla.reencrypt(envelope, ctx);
+          case RESIGN -> bulla.resign(envelope, ctx);
+        };
+    if (staleness.fix() == Fix.NONE) {
+      return new Refreshed(staleness, false);
+    }
+    ws.records().put(stored.id(), updated);
+    return new Refreshed(staleness, bulla.open(updated, ctx).staleness().stale());
+  }
+
+  private String outcome(Refreshed refreshed) {
+    Staleness staleness = refreshed.staleness();
+    if (!staleness.stale()) {
+      return paint.faint("current");
+    }
+    String done =
+        paint.green(verb(staleness.fix()) + " (" + StoreCommands.reasons(staleness) + ")");
+    return refreshed.stillStale() ? done + paint.yellow(", still stale") : done;
+  }
+
+  private static String verb(Fix fix) {
+    return switch (fix) {
+      case REWRAP -> "rewrapped";
+      case REENCRYPT -> "re-encrypted";
+      default -> "re-signed";
+    };
+  }
+}

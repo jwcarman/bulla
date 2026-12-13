@@ -1,0 +1,101 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.example.cli;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.SimpleFormatter;
+import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.example.cli.RecordStore.Stored;
+
+/**
+ * {@code attest <record> <reason>}: signs an unsigned record with the current signer, on your word.
+ *
+ * <p>An ML-KEM key requires signatures, because anyone holding its public key could seal an
+ * envelope to it. So a record written before signing was turned on cannot simply be moved onto one:
+ * {@code refresh} refuses, and Bulla never vouches for a record's origin by itself. Someone has to,
+ * deliberately and with a reason, which goes to Bulla's audit log. This command shows that audit
+ * record. Then {@code refresh} can move the record.
+ */
+final class AttestCommand {
+
+  private final Workspace ws;
+  private final PrintWriter out;
+  private final Paint paint;
+
+  AttestCommand(Workspace ws, PrintWriter out, Paint paint) {
+    this.ws = ws;
+    this.out = out;
+    this.paint = paint;
+  }
+
+  /** Collects the audit records written while it is attached. */
+  private static final class Collector extends Handler {
+
+    private final List<String> lines = new ArrayList<>();
+    private final SimpleFormatter formatter = new SimpleFormatter();
+
+    @Override
+    public void publish(LogRecord record) {
+      lines.add(formatter.formatMessage(record));
+    }
+
+    @Override
+    public void flush() {
+      // nothing is buffered
+    }
+
+    @Override
+    public void close() {
+      // nothing to release
+    }
+  }
+
+  void attest(String argument) throws IOException {
+    String[] words = argument.strip().split("\\s+", 2);
+    if (words.length < 2) {
+      throw new UsageException(
+          "usage: attest <record> <reason>, for example: attest record-0001 checked against"
+              + " the paper chart");
+    }
+    Stored stored =
+        ws.records()
+            .find(words[0])
+            .orElseThrow(() -> new UsageException("no record " + Text.safe(words[0])));
+    var collector = new Collector();
+    Workspace.AUDIT_LOG.addHandler(collector);
+    byte[] attested;
+    try {
+      attested = ws.bulla().attest(stored.envelope(), Workspace.context(stored.id()), words[1]);
+    } finally {
+      Workspace.AUDIT_LOG.removeHandler(collector);
+      collector.flush();
+      collector.close();
+    }
+    ws.records().put(stored.id(), attested);
+    var writer = (Writer.Signed) ws.bulla().open(attested, Workspace.context(stored.id())).writer();
+    out.println(
+        paint.green("  " + stored.id() + " is signed by " + writer.sid())
+            + " ("
+            + writer.sigAlg()
+            + "), on your word. Bulla's audit log:");
+    collector.lines.forEach(line -> out.println(paint.faint("  " + Text.safe(line))));
+  }
+}

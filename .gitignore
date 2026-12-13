@@ -14,6 +14,9 @@ target/
 site/
 .cifuzz-corpus/
 
+# The CLI example's generated DEV ONLY keys and stored envelopes
+examples/cli/data/
+
 # Python (tools/bulla-py)
 .venv/
 __pycache__/

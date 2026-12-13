@@ -50,5 +50,6 @@
 
     <modules>
         <module>spring-boot</module>
+        <module>cli</module>
     </modules>
 </project>
