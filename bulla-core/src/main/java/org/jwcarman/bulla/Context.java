@@ -150,28 +150,25 @@ public final class Context {
     return new Context(writer.toByteArray(), List.copyOf(keys));
   }
 
-  /** Holds raw bytes, so it is a plain class rather than a record with array components. */
-  private static final class Entry {
-    private final String key;
-    private final byte[] keyBytes;
-    private final byte[] valueBytes;
+  /** Holds raw bytes; equality is by content and {@code toString} never prints values. */
+  private record Entry(String key, byte[] keyBytes, byte[] valueBytes) {
 
-    private Entry(String key, byte[] keyBytes, byte[] valueBytes) {
-      this.key = key;
-      this.keyBytes = keyBytes;
-      this.valueBytes = valueBytes;
+    @Override
+    public boolean equals(Object o) {
+      return o instanceof Entry other
+          && key.equals(other.key)
+          && Arrays.equals(keyBytes, other.keyBytes)
+          && Arrays.equals(valueBytes, other.valueBytes);
     }
 
-    private String key() {
-      return key;
+    @Override
+    public int hashCode() {
+      return 31 * (31 * key.hashCode() + Arrays.hashCode(keyBytes)) + Arrays.hashCode(valueBytes);
     }
 
-    private byte[] keyBytes() {
-      return keyBytes;
-    }
-
-    private byte[] valueBytes() {
-      return valueBytes;
+    @Override
+    public String toString() {
+      return "Entry[key=" + key + "]";
     }
   }
 }

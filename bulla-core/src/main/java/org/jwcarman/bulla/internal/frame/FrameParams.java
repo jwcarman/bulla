@@ -15,7 +15,10 @@
  */
 package org.jwcarman.bulla.internal.frame;
 
+import java.util.Arrays;
+import java.util.Objects;
 import org.jwcarman.bulla.Cipher;
+import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 /** Everything needed to seal or open the frames of one envelope. */
@@ -54,6 +57,30 @@ public record FrameParams(
   @Override
   public byte[] dataAAD() {
     return dataAAD.clone();
+  }
+
+  @Override
+  public boolean equals(Object o) {
+    return o instanceof FrameParams other
+        && cipher == other.cipher
+        && frameSize == other.frameSize
+        && ConstantTime.equals(encKey, other.encKey)
+        && Arrays.equals(noncePrefix, other.noncePrefix)
+        && Arrays.equals(dataAAD, other.dataAAD);
+  }
+
+  @Override
+  public int hashCode() {
+    int result = Objects.hash(cipher, frameSize);
+    result = 31 * result + Arrays.hashCode(encKey);
+    result = 31 * result + Arrays.hashCode(noncePrefix);
+    return 31 * result + Arrays.hashCode(dataAAD);
+  }
+
+  /** Never prints key material, nonce prefix or AAD. */
+  @Override
+  public String toString() {
+    return "FrameParams[cipher=" + cipher + ", frameSize=" + frameSize + "]";
   }
 
   /** Returns the nonce for frame {@code index}: prefix ‖ u32 index ‖ u8 last. */

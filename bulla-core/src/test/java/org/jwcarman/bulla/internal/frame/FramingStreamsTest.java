@@ -220,7 +220,7 @@ class FramingStreamsTest {
     }
 
     @Test
-    void a_tampered_frame_releases_no_plaintext() throws IOException {
+    void a_tampered_frame_releases_no_plaintext() {
       byte[] body = FrameSealer.sealAll(P, bytes(4096 + 100));
       body[10] ^= 1;
       FramingInputStream in = new FramingInputStream(new ByteArrayInputStream(body), P);

@@ -46,21 +46,19 @@ class ByteReaderTest {
     @Test
     void short_read_throws_envelope_open_exception() {
       ByteReader reader = new ByteReader(new byte[] {0});
-      assertThatThrownBy(() -> reader.u16())
-          .isInstanceOf(EnvelopeOpenException.class)
-          .hasMessage(MESSAGE);
+      assertThatThrownBy(reader::u16).isInstanceOf(EnvelopeOpenException.class).hasMessage(MESSAGE);
     }
 
     @Test
     void u8_on_empty_input_throws() {
       ByteReader reader = new ByteReader(new byte[0]);
-      assertThatThrownBy(() -> reader.u8()).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::u8).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void u32_on_three_bytes_throws() {
       ByteReader reader = new ByteReader(new byte[3]);
-      assertThatThrownBy(() -> reader.u32()).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::u32).isInstanceOf(EnvelopeOpenException.class);
     }
   }
 
@@ -118,7 +116,7 @@ class ByteReaderTest {
 
       ByteReader reader = new ByteReader(bytes);
 
-      assertThatThrownBy(() -> reader.ascii8()).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::ascii8).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
@@ -127,13 +125,13 @@ class ByteReaderTest {
 
       ByteReader reader = new ByteReader(bytes);
 
-      assertThatThrownBy(() -> reader.str8()).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::str8).isInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
     void str8_with_length_beyond_input_throws() {
       ByteReader reader = new ByteReader(new byte[] {5, 'a'});
-      assertThatThrownBy(() -> reader.str8()).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::str8).isInstanceOf(EnvelopeOpenException.class);
     }
   }
 
