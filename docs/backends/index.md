@@ -67,7 +67,7 @@ public interface KeyWrapper {
   default boolean sealsWithPublicKey() { return false; } // a KEM: anyone with the public key seals
   default boolean allowsEquivalents() { return false; }  // keys may list equivalent key ids
   default boolean canOpen(KeyRef key) { return true; }   // false for a writer-only key
-  default String describe(KeyRef key) { return "kid " + key.kid(); } // configuration summary
+  default String describe(KeyRef key) { return ""; }     // configuration summary
 }
 ```
 
@@ -81,8 +81,9 @@ startup. A wrapper whose keys can't always open (an ML-KEM key with no private k
 `false` from `canOpen` for them, and an [open-only](../configuration.md#open-only-services)
 configuration refuses such a key. `describe` is the key's `description` in the
 [startup summary](../operations.md#startup-summary) and the
-[actuator endpoint](../spring-boot.md#actuator-endpoint): override it to add backend details
-that are not secret, or to leave out a `kid` that shouldn't be shown in full (AWS KMS does
+[actuator endpoint](../spring-boot.md#actuator-endpoint). The default is empty, so a backend
+that doesn't override it never shows its key ids; override it to show the `kid` and backend
+details that are not secret, leaving out a `kid` that shouldn't be shown in full (AWS KMS does
 both). It must never return key material, a credential, a hash of either, or an account id.
 Core calls it once per key, possibly from any thread after startup, so it must be cheap and
 do no I/O. Core keeps its first 256 code points; the log escapes control and format

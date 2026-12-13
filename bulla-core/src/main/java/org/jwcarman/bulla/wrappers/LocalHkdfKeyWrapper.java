@@ -68,6 +68,12 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     return ALG;
   }
 
+  /** The {@code kid}: a local key's id is a name chosen in the configuration, never a secret. */
+  @Override
+  public String describe(KeyRef key) {
+    return "kid " + key.kid();
+  }
+
   /** Looks up the JDK's HKDF-SHA256, the only algorithm this wrapper uses itself. */
   @Override
   public void checkAvailable() {

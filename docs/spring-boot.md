@@ -300,9 +300,9 @@ The read-only `bulla` [Actuator](https://docs.spring.io/spring-boot/reference/ac
 endpoint shows what the application's `Bulla` uses, as JSON: the same redacted summary as
 the [startup summary](operations.md#startup-summary), from the same model
 (`Bulla.configurationSummary()`), so it never shows a secret or a hash of one, and the
-built-in backends never show a full ARN or an account id. A third-party key wrapper whose
-`kid`s carry sensitive identifiers must override `KeyWrapper.describe` to leave them out. It
-has no write or delete operation.
+built-in backends never show a full ARN or an account id. A third-party key wrapper shows no
+description unless it overrides `KeyWrapper.describe`, and must leave out of it any `kid` that
+carries a sensitive identifier. It has no write or delete operation.
 
 It is **off by default**. It needs Actuator on the classpath (`spring-boot-starter-actuator`;
 the Bulla starter never brings it, and without it nothing changes) and two opt-ins: access,

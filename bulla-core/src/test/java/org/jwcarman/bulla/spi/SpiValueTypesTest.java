@@ -428,11 +428,11 @@ class SpiValueTypesTest {
     }
 
     @Test
-    void by_default_a_key_is_described_by_its_kid_alone() {
+    void by_default_a_key_is_described_by_nothing_not_even_its_kid() {
       var ref =
           new KeyRef("n", "TEST", "k-2026", KeySettings.of(Map.of("secret", "c2VjcmV0LXZhbHVl")));
 
-      assertThat(wrapper.describe(ref)).isEqualTo("kid k-2026");
+      assertThat(wrapper.describe(ref)).isEmpty();
     }
 
     @Test

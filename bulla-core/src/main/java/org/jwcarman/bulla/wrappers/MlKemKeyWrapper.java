@@ -213,7 +213,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   @Override
   public final String describe(KeyRef key) {
     var text =
-        KeyWrapper.super.describe(key)
+        "kid "
+            + key.kid()
             + ", public-key "
             + Fingerprint.of(key.settings().requireBase64(PUBLIC_KEY));
     return canOpen(key) ? text : text + ", writer-only";

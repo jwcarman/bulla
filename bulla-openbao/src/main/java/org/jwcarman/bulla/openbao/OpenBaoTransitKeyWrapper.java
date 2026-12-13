@@ -161,7 +161,7 @@ public final class OpenBaoTransitKeyWrapper implements KeyWrapper {
    */
   @Override
   public String describe(KeyRef key) {
-    var kid = KeyWrapper.super.describe(key);
+    var kid = "kid " + key.kid();
     var connection = connections.get(key);
     return connection == null ? kid : kid + ", " + connection.describe();
   }

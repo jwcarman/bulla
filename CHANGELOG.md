@@ -42,8 +42,9 @@ by the published test vectors.
 - **Startup summary:** every successful build logs one `INFO` record on the
   `org.jwcarman.bulla.config` logger with the mode, cipher, each key's role, alg and `kid`,
   public-key fingerprints, signers, forbid lists and non-secret backend details, through the
-  new `KeyWrapper.describe` hook. It never shows a secret, a hash of one, a full ARN or an
-  account id. Names, `sid`s, the deployment and each description are quoted, and a
+  new `KeyWrapper.describe` hook, whose default is empty, so a backend that doesn't override
+  it never shows its key ids (the built-in backends show the `kid`). It never shows a
+  secret, a hash of one, a full ARN or an account id. Names, `sid`s, the deployment and each description are quoted, and a
   description keeps at most 256 code points. Raise the logger's level to silence it.
   `KeyWrapper.canOpen(KeyRef)` lets a wrapper mark a writer-only key.
 - **Configuration summary model:** `Bulla.configurationSummary()` returns the same redacted
