@@ -19,9 +19,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.CopyOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Set;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 
@@ -94,18 +97,46 @@ final class FileCommands {
    * way (an input that cannot be read to the end, a cut or altered sealed file caught at its last
    * frame) leaves nothing behind, never a shorter file that looks complete. A sealed file cut short
    * would even open, as an envelope of the part that was read.
+   *
+   * <p>A file that is replaced keeps its permissions. A new file is readable by its owner only, as
+   * the temporary file is created: sealed files and, above all, opened plaintext are not for
+   * others.
    */
   static void replace(Path target, Content content) throws IOException {
+    replace(target, content, Files::move);
+  }
+
+  /** Moves a file, as {@link Files#move} does; a test supplies one that refuses atomic moves. */
+  @FunctionalInterface
+  interface Mover {
+    void move(Path from, Path to, CopyOption... options) throws IOException;
+  }
+
+  static void replace(Path target, Content content, Mover mover) throws IOException {
     Path absolute = target.toAbsolutePath();
     Path temp = Files.createTempFile(absolute.getParent(), "." + absolute.getFileName(), ".part");
     try {
       try (OutputStream file = Files.newOutputStream(temp)) {
         content.writeTo(file);
       }
-      Files.move(
-          temp, absolute, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      if (Files.exists(absolute)) {
+        keepPermissions(absolute, temp, absolute.getFileSystem().supportedFileAttributeViews());
+      }
+      try {
+        mover.move(
+            temp, absolute, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (AtomicMoveNotSupportedException _) {
+        mover.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
+      }
     } finally {
       Files.deleteIfExists(temp);
+    }
+  }
+
+  /** Gives the temporary file the permissions of the file it replaces, where there are any. */
+  static void keepPermissions(Path existing, Path temp, Set<String> views) throws IOException {
+    if (views.contains("posix")) {
+      Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(existing));
     }
   }
 

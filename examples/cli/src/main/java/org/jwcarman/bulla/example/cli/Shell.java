@@ -67,8 +67,8 @@ final class Shell {
         keys                    the keys and signers, their roles, and the records using each
         algorithms              every algorithm in use, and its kind: symmetric, post-quantum or classical
         cbom                    write a CycloneDX 1.6 CBOM of what protects the stored data
-        seal-file <in> <out>    seal a file of any size, streaming in constant memory
-        open-file <in> <out>    open a sealed file, streaming, every frame verified
+        seal-file <in> <out>    seal a file of any size, streaming in constant memory; a new output is owner-only
+        open-file <in> <out>    open a sealed file, streaming, every frame verified; a new output is owner-only
         help                    this list
         exit                    leave
       """;

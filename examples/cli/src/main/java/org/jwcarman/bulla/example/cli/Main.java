@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
 import org.jline.terminal.Terminal;
@@ -66,7 +67,7 @@ public final class Main {
    * the arguments are wrong.
    *
    * @param args nothing, {@code --script <file>}, or one command and its arguments
-   * @throws IOException if the data directory or a script can't be read
+   * @throws IOException if the data directory can't be read
    * @throws GeneralSecurityException if this JDK can't generate ML-KEM or ML-DSA keys
    */
   public static void main(String[] args) throws IOException, GeneralSecurityException {
@@ -134,7 +135,13 @@ public final class Main {
       stderr.println("no script at " + script.toAbsolutePath());
       return USAGE;
     }
-    var commands = ScriptedRepl.commands(script);
+    List<String> commands;
+    try {
+      commands = ScriptedRepl.commands(script);
+    } catch (IOException e) {
+      stderr.println("cannot read the script at " + script.toAbsolutePath() + ": " + e);
+      return USAGE;
+    }
     Workspace ws = Workspace.open(data);
     try (Terminal terminal = terminals.open()) {
       Paint paint = paint(terminal);

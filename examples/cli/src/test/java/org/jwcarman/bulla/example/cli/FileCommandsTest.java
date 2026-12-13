@@ -20,11 +20,18 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.CopyOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -162,6 +169,66 @@ class FileCommandsTest {
       driver.run(line("open-file", dir.resolve("missing"), opened));
 
       assertThat(opened).hasContent("keep me");
+    }
+  }
+
+  @Nested
+  class Replacing {
+
+    @Test
+    void keeps_the_permissions_of_the_file_it_replaces() throws IOException {
+      Set<PosixFilePermission> shared = PosixFilePermissions.fromString("rw-r-----");
+      Files.writeString(sealedFile, "old", UTF_8);
+      Files.setPosixFilePermissions(sealedFile, shared);
+
+      driver.run(line("seal-file", plain, sealedFile));
+
+      assertThat(Files.getPosixFilePermissions(sealedFile)).isEqualTo(shared);
+    }
+
+    @Test
+    void makes_a_new_file_readable_by_its_owner_only() throws IOException {
+      driver.run(line("seal-file", plain, sealedFile));
+      driver.run(line("open-file", sealedFile, opened));
+
+      Set<PosixFilePermission> ownerOnly = PosixFilePermissions.fromString("rw-------");
+      assertThat(Files.getPosixFilePermissions(sealedFile)).isEqualTo(ownerOnly);
+      assertThat(Files.getPosixFilePermissions(opened)).isEqualTo(ownerOnly);
+    }
+
+    @Test
+    void copies_no_permissions_where_the_file_system_has_none_of_that_kind() throws IOException {
+      Path existing = Files.writeString(dir.resolve("existing"), "old", UTF_8);
+      Path temp = Files.writeString(dir.resolve("temp"), "new", UTF_8);
+      Files.setPosixFilePermissions(existing, PosixFilePermissions.fromString("rwxr-xr-x"));
+      Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString("rw-------"));
+
+      FileCommands.keepPermissions(existing, temp, Set.of("basic", "dos"));
+
+      assertThat(Files.getPosixFilePermissions(temp))
+          .isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    void falls_back_to_a_plain_move_where_an_atomic_one_is_not_supported() throws IOException {
+      Path target = dir.resolve("target");
+      Files.writeString(target, "old", UTF_8);
+      List<List<CopyOption>> attempts = new ArrayList<>();
+      FileCommands.Mover noAtomicMoves =
+          (from, to, options) -> {
+            attempts.add(List.of(options));
+            if (List.of(options).contains(StandardCopyOption.ATOMIC_MOVE)) {
+              throw new AtomicMoveNotSupportedException(from.toString(), to.toString(), "no");
+            }
+            Files.move(from, to, options);
+          };
+
+      FileCommands.replace(target, file -> file.write('x'), noAtomicMoves);
+
+      assertThat(target).hasContent("x");
+      assertThat(attempts).hasSize(2);
+      assertThat(attempts.getLast()).containsExactly(StandardCopyOption.REPLACE_EXISTING);
+      assertThat(leftovers()).isEmpty();
     }
   }
 

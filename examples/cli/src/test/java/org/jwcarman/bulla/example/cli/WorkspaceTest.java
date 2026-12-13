@@ -17,18 +17,22 @@ package org.jwcarman.bulla.example.cli;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 
 /**
@@ -106,5 +110,69 @@ class WorkspaceTest {
             assertThat(notice)
                 .contains("setup.properties could not be used")
                 .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+  }
+
+  @Test
+  void a_malformed_escape_is_set_aside_for_the_start()
+      throws IOException, GeneralSecurityException {
+    Workspace.open(dir);
+    Files.writeString(dir.resolve(Workspace.SETUP_FILE), "seal=\\uZZ\n", UTF_8);
+
+    Workspace ws = Workspace.open(dir);
+
+    assertThat(ws.setup()).isEqualTo(Setup.START);
+    assertThat(ws.notice())
+        .hasValueSatisfying(notice ->
+            assertThat(notice)
+                .contains("setup.properties could not be used")
+                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+  }
+
+  @Test
+  void bytes_that_are_not_utf_8_are_set_aside_for_the_start()
+      throws IOException, GeneralSecurityException {
+    Workspace.open(dir);
+    byte[] invalid = {'s', 'e', 'a', 'l', '=', (byte) 0xC3, (byte) 0x28, '\n'};
+    Files.write(dir.resolve(Workspace.SETUP_FILE), invalid);
+
+    Workspace ws = Workspace.open(dir);
+
+    assertThat(ws.setup()).isEqualTo(Setup.START);
+    assertThat(ws.notice())
+        .hasValueSatisfying(notice ->
+            assertThat(notice)
+                .contains("setup.properties could not be used")
+                .contains("starting on LOCAL-HKDF-SHA256 with AES-256-GCM, unsigned"));
+  }
+
+  @Test
+  void a_setup_that_cannot_be_written_changes_neither_memory_nor_disk()
+      throws IOException, GeneralSecurityException {
+    Workspace ws = Workspace.open(dir);
+    Bulla before = ws.bulla();
+    Path blocked = Files.createDirectory(dir.resolve(Workspace.SETUP_FILE));
+    Files.writeString(blocked.resolve("file"), "x", UTF_8);
+    Setup changed = Setup.START.withCipher("ChaCha20-Poly1305");
+
+    assertThatThrownBy(() -> ws.apply(changed)).isInstanceOf(IOException.class);
+
+    assertThat(ws.setup()).isEqualTo(Setup.START);
+    assertThat(ws.bulla()).isSameAs(before);
+    assertThat(blocked).isDirectory();
+    try (Stream<Path> files = Files.list(dir)) {
+      assertThat(files.map(file -> file.getFileName().toString()))
+          .noneMatch(name -> name.endsWith(".part"));
+    }
+  }
+
+  @Test
+  void a_setup_that_bulla_refuses_is_not_written() throws IOException, GeneralSecurityException {
+    Workspace ws = Workspace.open(dir);
+    Setup refused = Setup.START.retire("LOCAL-HKDF-SHA256", Retirement.FORBIDDEN);
+
+    assertThatThrownBy(() -> ws.apply(refused)).isInstanceOf(BullaConfigurationException.class);
+
+    assertThat(ws.setup()).isEqualTo(Setup.START);
+    assertThat(dir.resolve(Workspace.SETUP_FILE)).doesNotExist();
   }
 }

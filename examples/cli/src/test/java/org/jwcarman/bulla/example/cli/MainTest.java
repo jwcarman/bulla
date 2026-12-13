@@ -135,6 +135,20 @@ class MainTest {
       assertThat(stderr.toString(UTF_8)).contains("no script at ").contains("missing.demo");
       assertThat(data).doesNotExist();
     }
+
+    @Test
+    void refuses_a_script_it_cannot_read_before_making_any_keys()
+        throws IOException, GeneralSecurityException {
+      Path data = dir.resolve("data");
+      Path script = dir.resolve("broken.demo");
+      Files.write(script, new byte[] {'w', 'r', 'i', 't', 'e', ' ', (byte) 0xC3, (byte) 0x28});
+
+      assertThat(run(data, "--script", script.toString())).isEqualTo(Main.USAGE);
+      assertThat(stderr.toString(UTF_8))
+          .contains("cannot read the script at ")
+          .contains("broken.demo");
+      assertThat(data).doesNotExist();
+    }
   }
 
   @Nested

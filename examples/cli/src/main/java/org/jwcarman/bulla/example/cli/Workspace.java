@@ -18,6 +18,7 @@ package org.jwcarman.bulla.example.cli;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
@@ -102,7 +103,7 @@ final class Workspace {
   /**
    * Switches to the setup in {@link #SETUP_FILE}, or the starting one; says which, if it matters.
    */
-  private Optional<String> resume() throws IOException {
+  private Optional<String> resume() {
     Path file = dir.resolve(SETUP_FILE);
     if (Files.notExists(file)) {
       switchTo(Setup.START);
@@ -111,15 +112,13 @@ final class Workspace {
     var properties = new Properties();
     try (Reader reader = Files.newBufferedReader(file, UTF_8)) {
       properties.load(reader);
-    }
-    try {
       switchTo(checked(Setup.fromProperties(properties)));
-    } catch (IllegalArgumentException | BullaConfigurationException e) {
+    } catch (IOException | IllegalArgumentException | BullaConfigurationException e) {
       switchTo(Setup.START);
       return Optional.of(
           SETUP_FILE
               + " could not be used ("
-              + Text.safe(e.getMessage())
+              + Text.safe(String.valueOf(e.getMessage()))
               + "); starting on "
               + Setup.START.sealAlg()
               + " with "
@@ -199,15 +198,23 @@ final class Workspace {
   }
 
   /**
-   * Switches to a new setup.
+   * Switches to a new setup, and keeps it for the next session. Bulla builds the new instance
+   * first, then the file is replaced in one step, and only then does the workspace switch: if
+   * either fails, memory and disk both stay as they were.
    *
    * @throws BullaConfigurationException if Bulla refuses it; the current setup stays
+   * @throws IOException if the setup cannot be written; the current setup stays
    */
   void apply(Setup next) throws IOException {
-    switchTo(next);
-    try (Writer writer = Files.newBufferedWriter(dir.resolve(SETUP_FILE), UTF_8)) {
-      setup.toProperties().store(writer, SETUP_HEADER);
-    }
+    Bulla built = build(next);
+    FileCommands.replace(
+        dir.resolve(SETUP_FILE),
+        file -> {
+          Writer writer = new OutputStreamWriter(file, UTF_8);
+          next.toProperties().store(writer, SETUP_HEADER);
+        });
+    bulla = built;
+    setup = next;
   }
 
   private void switchTo(Setup next) {

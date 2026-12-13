@@ -116,7 +116,7 @@ own scripts the same way: one command per line, `#` for comments. The story:
 | `keys` | The keys and signers, their roles, public-key fingerprints, and how many records use each |
 | `algorithms` | Every algorithm from `Bulla.configurationSummary()`, its role, its kind (symmetric, post-quantum or classical), and how many records use it (`algs` for short) |
 | `cbom` | Writes a CycloneDX 1.6 CBOM of the configuration and the stored headers to `data/cbom.json` |
-| `seal-file <in> <out>` | Seals a file of any size as a stream, in constant memory. The sealed file is bound to its own name: rename it and it no longer opens |
+| `seal-file <in> <out>` | Seals a file of any size as a stream, in constant memory. The sealed file is bound to its own name: rename it and it no longer opens. Replacing a file keeps its permissions; a new output is readable by its owner only |
 | `open-file <in> <out>` | Opens a sealed file as a stream, every frame verified; a cut or altered file leaves no output |
 
 Both file commands write to a temporary file beside the output and move it into place only
