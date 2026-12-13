@@ -36,9 +36,9 @@ exclude_docs: |
 
 theme:
   name: material
-  # Placeholder until the designed logo lands: replace docs/assets/logo/logo.svg.
-  logo: assets/logo/logo.svg
-  favicon: assets/logo/logo.svg
+  # The header is dark ink in both schemes, so it carries the icon's dark-background variant.
+  logo: assets/logo/bulla-icon-dark.svg
+  favicon: assets/logo/bulla-favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
