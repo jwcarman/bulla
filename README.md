@@ -62,10 +62,11 @@ documents, which is how papal decrees came to be called *bulls*.
 |---|---|
 | `bulla-core` | The envelope format, data ciphers (AES-256-GCM, ChaCha20-Poly1305), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures. No dependencies beyond the JDK. |
 | `bulla-aws-kms` | AWS KMS key wrapping. |
+| `bulla-openbao` | OpenBao Transit key wrapping (token, AppRole or Kubernetes auth). |
 | `bulla-autoconfigure`, `bulla-spring-boot-starter` | Spring Boot support: backends switch on by being on the classpath. |
 | `bulla-bom` | Version alignment. |
 
-JPA support and further key management services (GCP, Azure, OpenBao) are planned as add-on
+JPA support and further key management services (GCP, Azure) are planned as add-on
 modules.
 
 ## Requirements
