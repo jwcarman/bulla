@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/bulla-logo-dark.svg">
+    <img src="docs/assets/logo/bulla-logo-light.svg" alt="Bulla" width="330">
+  </picture>
+</p>
+
 # Bulla
 
 *Pronounced* **BULL-uh** (/ˈbʊl.ə/), *like "bull" with an "uh" on the end.*
