@@ -492,7 +492,7 @@ format version. Everything else, every hash included, is named by an id (§6.6, 
 - **Limits:** every length and count bound of §6.2 and §6.3 (header, slots, fields, `kid`,
   `encSigLength`, context entries), and the id grammar (§6.6).
 
-Outside the format, and so on no list: the SHA-256 key fingerprints in the configuration
+Outside the format, and so not listed here: the SHA-256 key fingerprints in the configuration
 summary (§8) and the SHA-256 digests in audit records. Neither is ever in an envelope.
 
 ## 7. Key layer: the `KeyWrapper` SPI
