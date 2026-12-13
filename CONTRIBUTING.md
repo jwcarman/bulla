@@ -93,8 +93,11 @@ fix the specification first.
 
 ### Live backend tests
 
-The default build uses in-memory fakes for AWS KMS and OpenBao: no containers, no network.
-Live tests against real services are opt-in, through environment variables.
+The unit tests use in-memory fakes for AWS KMS and OpenBao. The build also runs end-to-end
+tests against a real OpenBao in a container (Testcontainers): `OpenBaoLiveTest` in
+`bulla-openbao`, and the example application's `openbao` and `vault` profiles. **The build
+needs Docker**; without it those tests fail rather than skip, so CI can never pass without
+running them. The AWS KMS live tests are opt-in, through environment variables.
 
 AWS KMS ([details](docs/backends/aws-kms.md)), with credentials from the SDK's default chain:
 
@@ -109,19 +112,18 @@ BULLA_AWS_LIVE=true BULLA_AWS_KEY_ARN=arn:aws:kms:... \
 ./mvnw -B -pl bulla-aws-kms -am test -Dtest=AwsKmsLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-OpenBao Transit ([details](docs/backends/openbao.md), including setting up a dev server):
+OpenBao Transit ([details](docs/backends/openbao.md)): `OpenBaoLiveTest` starts its own
+OpenBao container. To run it against a server of your own instead, set `BAO_ADDR`:
 
 | Variable | |
 |---|---|
-| `BULLA_OPENBAO_LIVE` | `true` to enable the live tests |
-| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200` |
-| `BAO_TOKEN` | a token allowed to use the Transit key |
+| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200`; unset, the test starts a container |
+| `BAO_TOKEN` | a token allowed to use the Transit key (required with `BAO_ADDR`) |
 | `BULLA_OPENBAO_KEY` | optional: the Transit key on the `transit` mount; default `bulla` |
 | `BULLA_OPENBAO_ROLE_ID`, `BULLA_OPENBAO_SECRET_ID` | optional: an AppRole for the AppRole test |
 
 ```bash
-BULLA_OPENBAO_LIVE=true ./mvnw -B -pl bulla-openbao -am test \
-  -Dtest=OpenBaoLiveTest -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw -B -pl bulla-openbao -am test -Dtest=OpenBaoLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 ## Format and security rules

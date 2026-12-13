@@ -252,16 +252,15 @@ interface, so any other HTTP stack can be plugged in too.
 
 ## Testing
 
-The default test suite uses an in-memory fake of the Transit and login endpoints that fails
-with the statuses and messages a real OpenBao 2.7 server returns: no containers, no
-network.
-
-Live tests against a local dev server are opt-in:
+The unit tests use an in-memory fake of the Transit and login endpoints that fails with the
+statuses and messages a real OpenBao 2.7 server returns. `OpenBaoLiveTest` runs in every build
+against a real OpenBao: by default an OpenBao 2.7.3 dev server it starts in a container
+(Testcontainers, so the build needs Docker), set up as below. To run it against a server of
+your own instead:
 
 | Variable | |
 |---|---|
-| `BULLA_OPENBAO_LIVE` | `true` to enable the live tests |
-| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200` |
+| `BAO_ADDR` | the server, such as `http://127.0.0.1:8200`; unset, the test starts a container |
 | `BAO_TOKEN` | a token allowed to use the Transit key (the dev root token is fine) |
 | `BULLA_OPENBAO_KEY` | optional: the Transit key on the `transit` mount; default `bulla` |
 | `BULLA_OPENBAO_ROLE_ID`, `BULLA_OPENBAO_SECRET_ID` | optional: an AppRole for the AppRole test; without them it is skipped |
@@ -270,11 +269,11 @@ Start a dev server and set it up (in another terminal, or with the `openbao/open
 container image):
 
 ```bash
-bao server -dev -dev-root-token-id=dev-root
+bao server -dev -dev-root-token-id=dev-root   # DEV ONLY: a dev server's fixed root token
 # or: docker run --rm --cap-add=IPC_LOCK -p 127.0.0.1:8200:8200 \
 #       -e BAO_DEV_ROOT_TOKEN_ID=dev-root openbao/openbao server -dev -dev-listen-address=0.0.0.0:8200
 
-export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=dev-root
+export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=dev-root   # DEV ONLY
 bao secrets enable transit
 bao write -f transit/keys/bulla type=aes256-gcm96
 
@@ -291,8 +290,7 @@ export BULLA_OPENBAO_SECRET_ID=$(bao write -f -field=secret_id auth/approle/role
 Then run:
 
 ```bash
-BULLA_OPENBAO_LIVE=true ./mvnw -B -pl bulla-openbao -am test \
-  -Dtest=OpenBaoLiveTest -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw -B -pl bulla-openbao -am test -Dtest=OpenBaoLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 The tests check a seal/open round trip with token auth, the same with AppRole, that Transit

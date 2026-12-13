@@ -20,15 +20,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -38,44 +41,116 @@ import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.Transferable;
+import org.testcontainers.utility.DockerImageName;
 
 /**
- * Opt-in tests against a real OpenBao. Off unless {@code BULLA_OPENBAO_LIVE=true}. They use the
- * default JDK transport.
+ * Tests against a real OpenBao, through the default JDK transport. By default they start an OpenBao
+ * dev server in a container, so they need Docker; they never skip without it.
+ *
+ * <p>Set {@code BAO_ADDR} to run them against another server instead:
  *
  * <ul>
- *   <li>{@code BAO_ADDR}: the server, such as {@code http://127.0.0.1:8200} (required).
+ *   <li>{@code BAO_ADDR}: the server, such as {@code http://127.0.0.1:8200}.
  *   <li>{@code BAO_TOKEN}: a token with {@code update} on the Transit key's {@code
- *       datakey/plaintext} and {@code decrypt} paths (required).
+ *       datakey/plaintext} and {@code decrypt} paths (required with {@code BAO_ADDR}).
  *   <li>{@code BULLA_OPENBAO_KEY}: the Transit key on the {@code transit} mount (default {@code
  *       bulla}); an {@code aes256-gcm96} or {@code chacha20-poly1305} key.
  *   <li>{@code BULLA_OPENBAO_ROLE_ID} and {@code BULLA_OPENBAO_SECRET_ID}: an AppRole whose tokens
  *       have that policy (optional; the AppRole test is skipped without them).
  * </ul>
  *
- * <p>Setup and the run command are in {@code docs/backends/openbao.md}, "Testing".
+ * <p>Setup for a server of your own is in {@code docs/backends/openbao.md}, "Testing"; the
+ * container gets the same setup.
  */
-@EnabledIfEnvironmentVariable(named = "BULLA_OPENBAO_LIVE", matches = "true")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoLiveTest {
+
+  /** The image the example's compose.yaml runs, pinned to the same digest. */
+  private static final String IMAGE =
+      "openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9";
+
+  private static final String POLICY =
+      """
+      path "transit/datakey/plaintext/bulla" { capabilities = ["update"] }
+      path "transit/decrypt/bulla"           { capabilities = ["update"] }
+      """;
 
   private static final String ALG = "OPENBAO-TRANSIT";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
+  private static final String ROOT_TOKEN = "bulla-live-test-root";
+  private static final int PORT = 8200;
+
+  private static GenericContainer<?> container;
+  private static Server server;
+
+  /** The server under test and what the tests need from it. */
+  private record Server(String address, String token, String key, String roleId, String secretId) {}
+
+  @BeforeAll
+  static void startServer() throws IOException, InterruptedException {
+    var address = System.getenv("BAO_ADDR");
+    if (address != null && !address.isBlank()) {
+      server =
+          new Server(
+              address,
+              env("BAO_TOKEN"),
+              Optional.ofNullable(System.getenv("BULLA_OPENBAO_KEY")).orElse("bulla"),
+              System.getenv("BULLA_OPENBAO_ROLE_ID"),
+              System.getenv("BULLA_OPENBAO_SECRET_ID"));
+      return;
+    }
+    container =
+        new GenericContainer<>(DockerImageName.parse(IMAGE))
+            .withCommand("server", "-dev", "-dev-listen-address=0.0.0.0:" + PORT)
+            .withEnv("BAO_DEV_ROOT_TOKEN_ID", ROOT_TOKEN)
+            .withEnv("BAO_ADDR", "http://127.0.0.1:" + PORT)
+            .withEnv("BAO_TOKEN", ROOT_TOKEN)
+            .withExposedPorts(PORT)
+            .waitingFor(Wait.forHttp("/v1/sys/health").forPort(PORT));
+    container.start();
+    container.copyFileToContainer(Transferable.of(POLICY), "/tmp/bulla.hcl");
+    bao("secrets", "enable", "transit");
+    bao("write", "-f", "transit/keys/bulla", "type=aes256-gcm96");
+    bao("policy", "write", "bulla", "/tmp/bulla.hcl");
+    bao("auth", "enable", "approle");
+    bao("write", "auth/approle/role/bulla", "token_policies=bulla", "token_ttl=20m");
+    server =
+        new Server(
+            "http://" + container.getHost() + ":" + container.getMappedPort(PORT),
+            ROOT_TOKEN,
+            "bulla",
+            bao("read", "-field=role_id", "auth/approle/role/bulla/role-id"),
+            bao("write", "-f", "-field=secret_id", "auth/approle/role/bulla/secret-id"));
+  }
+
+  @AfterAll
+  static void stopServer() {
+    if (container != null) {
+      container.stop();
+    }
+  }
+
+  private static String bao(String... args) throws IOException, InterruptedException {
+    List<String> command = new ArrayList<>(List.of("bao"));
+    command.addAll(List.of(args));
+    var result = container.execInContainer(command.toArray(String[]::new));
+    assertThat(result.getExitCode()).as("bao %s: %s", args[0], result.getStderr()).isZero();
+    return result.getStdout().strip();
+  }
 
   private static String env(String name) {
     var value = System.getenv(name);
-    assertThat(value).as(name + " must be set for the live tests").isNotBlank();
+    assertThat(value).as(name + " must be set with BAO_ADDR").isNotBlank();
     return value;
-  }
-
-  private static String transitKey() {
-    return Optional.ofNullable(System.getenv("BULLA_OPENBAO_KEY")).orElse("bulla");
   }
 
   private static Map<String, String> tokenSettings(String key) {
     return Map.of(
-        "address", env("BAO_ADDR"), "key", key, "auth", "token", "token", env("BAO_TOKEN"));
+        "address", server.address(), "key", key, "auth", "token", "token", server.token());
   }
 
   private static KeyConfig config(String name, Map<String, String> settings) {
@@ -97,7 +172,7 @@ class OpenBaoLiveTest {
 
   @Test
   void round_trip_against_dev_server() {
-    var bulla = Bulla.builder().key(config("live", tokenSettings(transitKey()))).build();
+    var bulla = Bulla.builder().key(config("live", tokenSettings(server.key()))).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
     var opened = bulla.open(envelope, CTX);
 
@@ -107,16 +182,16 @@ class OpenBaoLiveTest {
 
   @Test
   void approle_login_against_dev_server() {
-    var roleId = System.getenv("BULLA_OPENBAO_ROLE_ID");
-    var secretId = System.getenv("BULLA_OPENBAO_SECRET_ID");
+    var roleId = server.roleId();
+    var secretId = server.secretId();
     assumeThat(roleId).as("BULLA_OPENBAO_ROLE_ID").isNotBlank();
     assumeThat(secretId).as("BULLA_OPENBAO_SECRET_ID").isNotBlank();
     var settings =
         Map.of(
             "address",
-            env("BAO_ADDR"),
+            server.address(),
             "key",
-            transitKey(),
+            server.key(),
             "auth",
             "approle",
             "role-id",
@@ -132,7 +207,7 @@ class OpenBaoLiveTest {
   @Test
   void transit_refuses_a_slot_moved_to_another_envelope() {
     var wrapper = new OpenBaoTransitKeyWrapper();
-    var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(tokenSettings(transitKey())));
+    var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(tokenSettings(server.key())));
     var fields = wrapper.newKwk(ref, bind(1)).fields();
     var otherBind = bind(2);
 
