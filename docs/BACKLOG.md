@@ -13,8 +13,6 @@ correct when written; search for the name if the code has moved.
 Release blockers, and anything that is costly to change once 0.1.0 is out.
 
 - [ ] Watch the first run of the release workflow; it has never run (`.github/workflows/maven-publish.yml`). Task 23b concerns
-- [ ] Task 27: `examples/agility`, the rotation and crypto-agility walk-through. Plan Task 27
-- [ ] Task 27: add a KMS-to-KMS migration step to the rotation example. Conversation
 
 ## Decisions for James
 
@@ -28,6 +26,10 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 - [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams, in 0.2.0. The approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
 - [ ] Roadmap: a PKCS#11 HSM backend. Conversation
+
+## After 0.1.0
+
+- [ ] Task 27: `examples/agility`, the rotation and crypto-agility walk-through, with a KMS-to-KMS migration step. Moved past 0.1.0 by James, 2026-12-13: the CLI example already demonstrates agility.
 
 ## 0.2.0
 
