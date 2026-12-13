@@ -159,9 +159,10 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
   }
 
   /**
-   * {@inheritDoc}
+   * Returns true: a multi-Region key's replicas have other key ARNs, which may be listed as
+   * equivalents.
    *
-   * <p>True: a multi-Region key's replicas have other key ARNs, which may be listed as equivalents.
+   * @return true
    */
   @Override
   public boolean allowsEquivalents() {

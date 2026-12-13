@@ -613,7 +613,8 @@ public final class BullaBuilder {
       var needsSigner =
           sealKeyConfigs.stream()
               .filter(key ->
-                  Policy.signatures(key, algorithms.wrapper(key.alg())) == SignaturePolicy.REQUIRED)
+                  Policy.signatures(key, algorithms.wrapper(key.alg()).orElse(null))
+                      == SignaturePolicy.REQUIRED)
               .findFirst();
       if (needsSigner.isPresent()) {
         throw new BullaConfigurationException(

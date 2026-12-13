@@ -201,13 +201,13 @@ public final class Policy {
 
   /**
    * Returns whether envelopes opened by a key must be signed; see {@link #signatures(KeyConfig,
-   * Optional)}.
+   * KeyWrapper)}.
    *
    * @param key a configured key
    * @return the signature policy
    */
   public SignaturePolicy signaturesFor(KeyConfig key) {
-    return signatures(key, wrappers.apply(key.alg()));
+    return signatures(key, wrappers.apply(key.alg()).orElse(null));
   }
 
   /**
@@ -216,11 +216,11 @@ public final class Policy {
    * and {@code OPTIONAL} otherwise. A key with no wrapper fails closed, to {@code REQUIRED}.
    *
    * @param key a configured key
-   * @param wrapper the key's wrapper, if one is loaded
+   * @param wrapper the key's wrapper, or null if none is loaded
    * @return the signature policy
    */
-  public static SignaturePolicy signatures(KeyConfig key, Optional<KeyWrapper> wrapper) {
-    boolean publicKey = wrapper.map(KeyWrapper::sealsWithPublicKey).orElse(true);
+  public static SignaturePolicy signatures(KeyConfig key, KeyWrapper wrapper) {
+    boolean publicKey = wrapper == null || wrapper.sealsWithPublicKey();
     return key.signatures().orElse(publicKey ? SignaturePolicy.REQUIRED : SignaturePolicy.OPTIONAL);
   }
 }

@@ -290,7 +290,7 @@ class PolicyTest {
     @Test
     void an_add_on_public_key_wrapper_defaults_to_required() {
       var key = key("frodo", "FRODO-KEM-1344", "frodo-kid", KeyState.ACTIVE, Optional.empty());
-      Optional<KeyWrapper> wrapper = Optional.of(StubKeyWrapper.publicKey("FRODO-KEM-1344"));
+      KeyWrapper wrapper = StubKeyWrapper.publicKey("FRODO-KEM-1344");
 
       assertThat(Policy.signatures(key, wrapper)).isEqualTo(SignaturePolicy.REQUIRED);
     }
@@ -298,7 +298,7 @@ class PolicyTest {
     @Test
     void an_add_on_secret_key_wrapper_defaults_to_optional() {
       var key = key("vault", "ACME-VAULT", "vault-kid", KeyState.ACTIVE, Optional.empty());
-      Optional<KeyWrapper> wrapper = Optional.of(new StubKeyWrapper("ACME-VAULT"));
+      KeyWrapper wrapper = new StubKeyWrapper("ACME-VAULT");
 
       assertThat(Policy.signatures(key, wrapper)).isEqualTo(SignaturePolicy.OPTIONAL);
     }
