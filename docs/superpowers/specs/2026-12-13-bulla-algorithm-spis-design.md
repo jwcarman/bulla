@@ -145,9 +145,8 @@ Normative contract:
   and their order, `sigInput`, the signature box, and every policy decision.
 - Core passes fresh copies of key, nonce and AAD on every call and zeroes its key copies.
 - Core checks every `seal` output length (`plaintext + tagLength`) and every `open` output
-  length, and refuses null; a mismatch on seal is a `BullaConfigurationException`-free
-  internal failure (an `IllegalStateException` naming the id) so nothing unopenable is
-  written, and on open it is the generic failure.
+  length, and refuses null. A mismatch on seal is an `IllegalStateException` naming the id,
+  so nothing unopenable is ever written; on open it is the generic failure.
 - On every open path, **any** exception from `open`, `verify` or the scheme (checked or
   runtime) maps to the generic `EnvelopeOpenException`; a throwing `verify` counts as
   `false`. Exception types must never become an oracle.
