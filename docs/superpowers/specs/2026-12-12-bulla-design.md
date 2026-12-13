@@ -5,7 +5,7 @@
 > self-describing envelope. The format's constants (magic, text prefix, labels, KMS context
 > key) use the name; they are protocol constants and never change for a released version,
 > even if the library were ever renamed.
-> Date: 2026-12-12. Status: draft r2 (Fable review applied), awaiting approval.
+> Date: 2026-12-12. Status: draft r3 (two Fable reviews applied), awaiting approval.
 
 ## 1. Intent
 
@@ -63,21 +63,26 @@ KMS audit logs. The library owns all of them so applications don't.
 **Anti-goals** (failure even if it works)
 - Third parties registering data ciphers. The list is closed; every id means one thing forever.
 - Opening data under a forbidden or unconfigured key, scheme, cipher or signer.
+- Making key-layer changes (new slots, new key-layer versions) force re-encryption of data.
 - Changing the byte format without a version bump; ever losing the ability to read an
   envelope a released version wrote.
 - Key material, plaintext or context values in `toString`, logs or exception messages.
 - Error messages or exception types that reveal *which* authentication check failed.
+  (Timing can still distinguish failures before and after a KMS round trip; accepted and
+  documented.)
 - Library automation that signs, attests or rewraps data it has not authenticated.
 
 ## 3. Concepts
 
 - **DEK (data key):** 32 random bytes generated for exactly one value. Encrypts that value
   (via derived keys, §6.3) and nothing else.
-- **KWK (key-wrapping key):** 32 bytes, fresh for every envelope (and every re-context),
-  supplied by a `KeyWrapper` backend. Core uses it to wrap the DEK, exactly once.
+- **KWK (key-wrapping key):** 32 bytes, fresh for every wrap (seal, rewrap, re-context,
+  reencrypt, attest), supplied by a `KeyWrapper` backend. Core derives the wrap key from it
+  and wraps the DEK once.
 - **Data layer:** the value, framed and encrypted under keys derived from the DEK.
 - **Key layer:** one or more *slots*; each slot holds a backend's protected KWK plus the DEK
-  wrapped under that KWK by core. v1 permits exactly one slot.
+  wrapped under a key derived from that KWK by core. v1 readers accept up to 8 slots; v1
+  writers emit exactly one.
 - **Context:** caller-supplied `Map<String,String>` naming what the value belongs to
   (`table`, `id`, `patient`). Supplied on seal and on open. Bound by core. Never stored,
   never sent to a KMS in clear by default.
@@ -110,119 +115,176 @@ context uniformly** when it wraps the DEK under a backend-supplied KWK (§5, §7
 ## 5. Security structure
 
 ```
-backend (KeyWrapper)                      core
---------------------                      ----
-protects/derives KWK  ──KWK──▶  ek = AES-256-GCM(KWK, nonce=0, DEK, AAD = slotAAD)
-                                 encKey  = HKDF(DEK, "enc"  ‖ enc)
-                                 commit  = HKDF(DEK, "commit" ‖ enc)
-                                 frames  = STREAM(encKey, noncePrefix, AAD = dataAAD)
-                                 sig     = Sign(signer, sigInput)   (optional, §9)
+backend (KeyWrapper)                          core
+--------------------                          ----
+protects/derives KWK  ──KWK──▶  wrapKey = HKDF(KWK, label(key1/wrap) ‖ SHA-256(slotAAD))
+                                ek      = AES-256-GCM(wrapKey, nonce = 0, DEK, slotAAD)
+                                encKey  = HKDF(DEK, label(data1/enc)    ‖ enc)
+                                commit  = HKDF(DEK, label(data1/commit) ‖ enc)
+                                frames  = STREAM(encKey, noncePrefix, dataAAD)
+                                sig     = Sign(signer, sigInput)          (optional, §9)
 ```
 
 Invariants (enforced by the API, tested):
 1. **One DEK per value.** No API seals with a supplied or reused DEK.
-2. **One use per KWK.** A KWK wraps exactly one DEK exactly once; hence the fixed zero
-   nonce for `ek`. A re-context always gets a fresh KWK. A same-backend fast path
-   (§7.4) moves the KWK but never re-encrypts under it.
-3. **Context is bound once, by core**, in `slotAAD`. Backends never see it (they may
-   receive a hash, §7.2).
+2. **Fresh KWK for every wrap.** Every operation that produces an `ek` (seal, rewrap,
+   re-context, reencrypt, attest) obtains a new KWK from the backend; a recovered KWK is
+   never used to wrap again. As defence in depth against a backend that repeats a KWK
+   (a bug, a cache, a test hook in production), the wrap key is derived from the KWK *and*
+   `slotAAD`, which contains `commit` (a function of the DEK) and the context: a repeated
+   KWK with a different DEK or context still gives a different wrap key, so the fixed zero
+   nonce never repeats under one key.
+3. **Context is bound once, by core**, in `slotAAD`. Backends never see it; they receive
+   only a per-envelope binding hash (§7.2).
 4. **The body is bound to exactly one DEK** by `commit` (key commitment) and the frame tags.
    `commit` is checked in constant time before any frame is decrypted.
-5. **`alg` and `kid` are bound implicitly**: editing them makes the backend recover a
-   different (or no) KWK, so `ek` fails. They are deliberately *not* in `slotAAD`, so a
-   same-KMS fast path can move the KWK without touching `ek`.
-6. **`keyVersion` is advisory metadata only** (unauthenticated; inventory may be lied to by
-   anyone who can edit headers; it never affects security decisions).
-7. **Only configured keys and signers are used.** A header naming anything else is refused
-   before any backend call. (With "anything not forbidden", an attacker with DB write could
-   point an envelope at their own KMS key.)
+5. **Every header byte is authenticated or provably irrelevant.** `slotAAD` covers the data
+   section (`dataVersion`, `enc`, `frameSize`, `noncePrefix`, `commit`), the slot's `alg`
+   and `kid`, and the context. Backend fields are bound implicitly (a changed field makes
+   the backend recover a different or no KWK, so `ek` fails). The signature section is
+   verified separately (§9). `keyVersion` is the one unauthenticated field and is
+   advisory only (inv. 7).
+6. **Only configured keys and signers are used.** A header naming anything else is refused
+   before any backend call. Backends are always called with the *configured* key
+   identifier, never the header's text (§8).
+7. **Decisions use recovered values, never header values.** Stale status, `Opened`'s
+   reported key and key version, and any automation use what the backend reports it
+   actually used. Header-only inventory (`Envelope.header`) is a convenience view and
+   can be falsified by anyone who can edit stored headers.
+8. **Key-layer changes never touch the data layer.** The data layer has its own version
+   (`dataVersion`); only it appears in `dataAAD` and the data derivations. Header layout
+   and key-layer changes bump `headerVersion` and never require re-encryption.
 
 ## 6. Byte format (normative)
 
-Everything in this section is the permanent format, frozen by published test vectors.
-Encoding primitives: `u8`, `u16`, `u32` big-endian; `str8` / `str16` = `u8` / `u16` length + UTF-8 bytes;
-`bytes16` = `u16` length + bytes; `bytes32` = `u32` length + bytes. Every variable-length
-field is length-prefixed everywhere (headers, AAD, HKDF info, signature input).
+Everything in this section is permanent, frozen by published test vectors.
 
-**Labels** are ASCII `"bulla/v1/<purpose>"`, written as `str8`. The name is baked in
-permanently.
+**Primitives.** `u8`, `u16`, `u32` big-endian. `str8` / `str16` = `u8` / `u16` byte length
++ UTF-8 bytes. `bytes16` / `bytes32` = `u16` / `u32` length + bytes. Every variable-length
+value is length-prefixed everywhere (headers, AAD, HKDF info, signature input).
+
+**Strings.** UTF-8, encoded strictly: unpaired surrogates are refused (never replaced);
+no Unicode normalization is applied (callers who want it normalize first). Identifiers
+(`enc`, `alg`, field names, labels) are ASCII.
+
+**Labels.** `label(x)` = `str8("bulla/" ‖ x)`, e.g. `label(data1/enc)` is the 15 bytes
+`"bulla/data1/enc"` with a length prefix. Labels carry the version of the layer they belong
+to (`data1`, `key1`, `sig1`), never the header layout version.
+
+**Versions.**
+- `headerVersion` (container and header layout, key-layer constructions): 1.
+- `dataVersion` (frames, `encKey`/`commit` derivations, `dataAAD`): 1. Stored in the header.
+- Readers support every version ever released. There is no extension area: any addition
+  is a version bump of the layer it belongs to.
 
 ### 6.1 Containers
 
 ```
-Attached envelope:  magic(4) | version u8 = 1 | form u8 = 0 | header bytes32 | body
-Detached header:    magic(4) | version u8 = 1 | form u8 = 1 | header bytes32
-Detached body:      magic(4) | version u8 = 1 | form u8 = 2 | body
-Text form:          "bulla1." + base64url-no-padding(any of the above)
+Attached envelope:  magic(4) | headerVersion u8 = 1 | form u8 = 0 | header bytes32 | body
+Detached header:    magic(4) | headerVersion u8 = 1 | form u8 = 1 | header bytes32
+Detached body:      magic(4) | dataVersion   u8 = 1 | form u8 = 2 | body
+Text form:          "bulla1." ‖ base64url(no padding)(any of the above)
 ```
 
-`magic` = `0x89 'B' 'U' 'L'` (`89 42 55 4C`). The non-ASCII first byte (as in PNG) keeps
-an envelope from being mistaken for text and detects 7-bit-stripping channels. Unknown version or form → refused.
-**Every format addition is a version bump**; there is no extension area. Readers support
-every version ever released.
+- `magic` = `0x89 'B' 'U' 'L'` (`89 42 55 4C`). The non-ASCII first byte (as in PNG)
+  keeps an envelope from being mistaken for text and detects 7-bit-stripping channels.
+- Unknown versions or forms → refused. Bytes after a detached header → refused.
+- An attached body runs to the end of the input; envelopes are standalone blobs and cannot
+  be concatenated or embedded without an outer length.
+- Text form: `1` is the text-form version, independent of `headerVersion`. Decoding is
+  strict: decode, re-encode, and refuse unless the result equals the input (rejects
+  padding, whitespace, and non-zero trailing bits).
 
-### 6.2 Header
+### 6.2 Header (`headerVersion` 1)
 
 ```
 data section
-  enc            str8            e.g. "AES-256-GCM"
-  frameSize      u32             within [4 KiB, 4 MiB]; default 64 KiB
+  dataVersion    u8              = 1
+  enc            str8            "AES-256-GCM" | "ChaCha20-Poly1305"
+  frameSize      u32             in [4096, 4194304]; default 65536
   noncePrefix    7 bytes         random per value
   commit         32 bytes
 key section
-  slotCount      u8              v1: must be 1
-  slot:
-    alg          str8            e.g. "AWS-KMS", "ML-KEM-768", "LOCAL-HKDF-SHA256"
-    kid          str16 (u16 len) canonical key id
-    keyVersion   str8            empty = absent; advisory (§5 inv. 6)
-    fieldCount   u8              backend fields, sorted by name, unique
-    field:       name str8, value bytes16
-    ek           48 bytes        AES-256-GCM(KWK, nonce = 0^96, DEK, slotAAD), ciphertext ‖ tag
+  slotCount      u8              readers: 1..8; v1 writers: exactly 1
+  slot (repeated):
+    alg          str8
+    kid          str16           ≤ 2048 bytes; the configured key id (§8)
+    keyVersion   str8            empty = absent; advisory only
+    fieldCount   u8
+    field:       name str8, value bytes16    exact set per alg (§7.3); sorted by name
+                                              bytewise; no duplicates; no unknown names
+    ek           48 bytes        ciphertext ‖ tag
 signature section
-  present        u8              0 or 1
-  if 1: sigAlg str8, sid str8, sig bytes16
+  present        u8              0 or 1; any other value → refused
+  if 1:  sigAlg str8, sid str8, sig bytes16
 ```
 
-Parser limits (refuse beyond): header ≤ 16 KiB; ≤ 16 fields per slot; field value ≤ 8 KiB;
-`kid` ≤ 2 KiB; signature ≤ 8 KiB.
+- Multiple slots: every slot wraps the same DEK under a different key. A reader opens
+  with the first slot, in header order, whose (`alg`, `kid`) is configured and usable,
+  and ignores the others. Slots whose keys aren't configured here (for example a
+  disaster-recovery key held elsewhere) are opaque to this reader. v1 writers emit one
+  slot, and v1 `rewrap` emits one slot; adding multi-slot writing later needs no format
+  change.
+- Parser limits (refuse beyond): header ≤ 128 KiB; slot fields ≤ 16 per slot, each value
+  ≤ 16 KiB; signature ≤ 64 KiB (room for SLH-DSA, the conservative post-quantum
+  signature, ~8–50 KB); `kid` ≤ 2 KiB.
 
-### 6.3 Derivations (HKDF-SHA256, no salt unless stated)
+### 6.3 Context encoding
 
 ```
-encKey  = HKDF(ikm = DEK, info = label("enc")    ‖ str8(enc), L = 32)
-commit  = HKDF(ikm = DEK, info = label("commit") ‖ str8(enc), L = 32)
-ctxBytes  = u16 count ‖ for each entry sorted by key bytes: str16(key) ‖ str16(value)
-            (keys unique; ≤ 32 entries; ≤ 4 KiB total; UTF-8; empty map allowed)
-slotAAD   = label("dek") ‖ u8 version ‖ str8(enc) ‖ commit ‖ bytes16(ctxBytes)
-dataAAD   = label("frame") ‖ u8 version ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit
+ctxBytes = u8 ctxVersion = 1 ‖ u16 count ‖ entries
+entry    = str16(key) ‖ str16(value)
 ```
 
-`enc` is in `commit` (defence in depth). Context is in `slotAAD` only: every value has its
-own DEK, so binding the slot binds the data; and re-contexting (e.g. a patient merge)
-stays a key-layer operation.
+- Entries sorted by the key's UTF-8 bytes compared **unsigned bytewise**
+  (`Arrays.compareUnsigned`), not `String.compareTo` or a `TreeMap<String>`, which
+  order some characters differently.
+- Keys non-empty and unique; values may be empty; null keys or values refused.
+- At most 32 entries and 4 KiB of `ctxBytes`.
+- An empty context is allowed only through an explicit `Context.none()`, documented as
+  making envelopes interchangeable between records.
+- Technique lifted from the demo's `Envelope.encryptionContext` (version byte, every value
+  length-prefixed); the sorting rule is new.
 
-### 6.4 Frames (STREAM)
+### 6.4 Derivations (HKDF-SHA256; no salt unless stated)
 
-- Plaintext is split into frames of exactly `frameSize` bytes, except the final frame
-  (0..`frameSize` bytes). **Empty plaintext is one empty final frame; a zero-frame body is
-  invalid.**
-- Frame *i* nonce = `noncePrefix(7) ‖ u32 i ‖ u8 last` (`last` = 1 for the final frame,
-  else 0). Only the prefix is stored. This is the STREAM construction (Hoang, Reyhanitabar,
-  Rogaway, Vizár), as in Tink's streaming AEAD.
-- Each frame = AEAD(encKey, nonce, plaintext_i, dataAAD) = ciphertext ‖ 16-byte tag.
-- The final frame is the one that ends the input; readers look ahead to find it. Trailing
-  bytes after a final frame, a missing final frame, or counter overflow (2³² frames ≈
-  256 TiB at 64 KiB) → refused.
-- Reordering, dropping, duplicating or truncating frames fails authentication.
+```
+encKey    = HKDF(DEK, info = label(data1/enc)    ‖ str8(enc), L = 32)
+commit    = HKDF(DEK, info = label(data1/commit) ‖ str8(enc), L = 32)
+dataAAD   = label(data1/frame) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit
+slotAAD   = label(key1/dek) ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix
+          ‖ commit ‖ str8(alg) ‖ str16(kid) ‖ bytes16(ctxBytes)
+wrapKey   = HKDF(KWK, info = label(key1/wrap) ‖ SHA-256(slotAAD), L = 32)
+ek        = AES-256-GCM(wrapKey, nonce = 0^96, plaintext = DEK, aad = slotAAD)
+bindHash  = SHA-256(label(key1/bind) ‖ slotAAD)          (sent to backends, §7.2)
+```
 
-### 6.5 Ciphers (closed list)
+- The key-layer wrap is always AES-256-GCM with this derivation; it is part of
+  `headerVersion` 1. A different wrap construction is a new key-layer version.
+- `commit` in `dataAAD` is redundant with the commitment check but harmless; kept so frames
+  are self-contained.
+- HKDF without salt is used only on uniform 32-byte inputs (DEK, KWK).
+
+### 6.5 Frames (STREAM, `dataVersion` 1)
+
+- Plaintext is split into frames of exactly `frameSize` bytes; the **final frame holds
+  1..`frameSize` bytes**, so a plaintext that is an exact multiple of `frameSize` ends with a
+  full final frame. **Empty plaintext is exactly one empty final frame.** A zero-frame body
+  is invalid.
+- Frame *i* nonce = `noncePrefix(7) ‖ u32 i ‖ u8 last` (`last` = 1 only for the final
+  frame). Only the prefix is stored. STREAM (Hoang, Reyhanitabar, Rogaway, Vizár), as in
+  Tink's streaming AEAD.
+- Frame = AEAD(encKey, nonce, plaintextᵢ, dataAAD) = ciphertext ‖ 16-byte tag. Non-final
+  frames are exactly `frameSize + 16` bytes.
+- The final frame is the one that ends the input (readers look ahead). Trailing bytes after
+  it, a missing final frame, an empty non-final frame, or more than 2³² frames → refused.
+
+### 6.6 Data ciphers (closed list)
 
 | `enc` | Notes |
 |---|---|
 | `AES-256-GCM` | Default. |
-| `ChaCha20-Poly1305` | Alternative if AES has trouble. |
-
-Adding one is a library release with its own id and test vectors. No SPI.
+| `ChaCha20-Poly1305` | Alternative for the data layer. (The key layer's wrap is AES-256-GCM regardless; a ChaCha-based key layer would be a new key-layer version.) |
 
 ## 7. Key layer: the `KeyWrapper` SPI
 
@@ -230,213 +292,237 @@ Adding one is a library release with its own id and test vectors. No SPI.
 
 ```java
 public interface KeyWrapper {
-  String alg();                                   // exactly one alg id per implementation
-
-  NewKwk newKwk(KeyRef key, byte[] contextHash);  // fresh 32-byte KWK + backend fields
-  RecoveredKwk recoverKwk(KeyRef key, Fields fields, byte[] contextHash);
+  String alg();                                          // exactly one alg id
+  NewKwk newKwk(KeyRef key, BindHash bind);              // fresh 32-byte KWK + backend fields
+  RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind);
 }
 
-// optional capability, discovered by instanceof:
-public interface SameBackendMove {               // e.g. AWS ReEncrypt; KWK never leaves the KMS
-  Fields move(KeyRef from, Fields fields, KeyRef to, byte[] contextHash);
-}
-
-record KeyRef(String alg, String kid, Map<String,String> settings) {}   // from configuration
-record NewKwk(Kwk kwk, Fields fields, String kid, Optional<String> keyVersion) {}
+record KeyRef(String alg, String kid, KeySettings settings) {}   // from configuration only
+record NewKwk(Kwk kwk, Fields fields, Optional<String> keyVersion) {}
 record RecoveredKwk(Kwk kwk, String kid, Optional<String> keyVersion) {}
 ```
 
-- `Fields` and `Kwk` are immutable, defensively copied, value-equal types with no key bytes
-  in `toString` (not raw `Map<String,byte[]>` / `byte[]`). `Kwk` is wipeable.
-- `kid` returned is what the backend actually used; core compares it with the header (or
-  the key's configured equivalents, §8) and refuses a mismatch.
-- Backends never receive the DEK, the context, or plaintext. Cross-backend moves are core's
-  job: recover the old KWK, unwrap the DEK, get a new KWK from the target, wrap again.
-- Backends need only "generate/derive a KWK" and "recover a KWK" permissions. AWS needs
-  `kms:GenerateDataKey` and `kms:Decrypt` (plus `kms:ReEncrypt*` only if the fast path is
-  enabled); **never `kms:Encrypt`**, which would let a writer choose wrapped keys.
-- Failures: authentication-type failures → the generic open failure; throttling, timeouts,
-  network → retryable infrastructure exception; disabled/deleted keys and missing backends
-  → their own exception types (§10).
+- `Fields`, `Kwk`, `BindHash` are immutable, defensively copied, value-equal, and never
+  print key bytes. `Kwk` is wipeable.
+- Backends never see the DEK, the context or plaintext. Every rewrap, including a move
+  between backends, is done by core: recover the old KWK, unwrap the DEK, check `commit`,
+  get a new KWK from the target, wrap again.
+- There is no same-backend fast path in v1 (no AWS `ReEncrypt`). It would bypass core's
+  header checks, and dropping it lets `alg` and `kid` be bound explicitly in `slotAAD`.
+- Permissions: AWS needs `kms:GenerateDataKey` and `kms:Decrypt` only. Granting
+  `kms:Encrypt` adds nothing Bulla uses; least privilege is the reason. (A holder of a KWK
+  already chooses the DEK it wraps, so `Encrypt` is not a distinct forgery power.)
 
-### 7.2 Context hash
+### 7.2 Binding hash
 
-`contextHash = SHA-256(label("ctx") ‖ ctxBytes)`. Backends that support binding (AWS
-encryption context) bind it, e.g. `EncryptionContext = {"bulla:ctx": hex(contextHash)}`,
-giving defence in depth and a PHI-free CloudTrail correlation id. Backends that can't
-ignore it. Clear-text context pairs in KMS audit logs are an explicit opt-in per key
-(`audit-context: [table]`), with a documented warning about sensitive values.
+Backends receive `bindHash` (§6.4), unique per envelope because it covers `commit` and the
+`noncePrefix`. Backends that can bind data (AWS encryption context) do:
+`EncryptionContext = {"bulla:bind": hex(bindHash)}`. Backends that can't ignore it.
+
+- Defence in depth: the KMS also refuses a slot moved to another envelope or context.
+- No linkable pseudonym in audit logs: the value differs for every envelope, even for
+  the same record. Residual risk: someone holding *both* the stored header and the audit
+  log can test guesses of the context; deployments that care can set a per-deployment
+  `bind-secret`, which turns `bindHash` into an HMAC.
+- Clear-text context in audit logs is an explicit per-key opt-in (`audit-context: [table]`),
+  with a documented warning about sensitive values.
 
 ### 7.3 v1 implementations
 
-| Module | `alg` | Backend fields | KWK |
+| Module | `alg` | Fields (exact) | KWK |
 |---|---|---|---|
-| core | `LOCAL-HKDF-SHA256` | `salt` (32 B random) | `HKDF(ikm = masterKey, salt, info = label("local") ‖ str16(kid))`. Single-use, so no wrap and no nonce. Quantum-safe; for dev and single-app deployments. |
-| core | `ML-KEM-768`, `ML-KEM-1024` | `kemct` (1088 / 1568 B) | `HKDF(ikm = sharedSecret, info = label("mlkem") ‖ str8(alg) ‖ str16(kid) ‖ SHA-256(publicKey) ‖ bytes16(kemct))`. The alg id names this whole suite (KEM + HKDF-SHA256 + core's AES-256-GCM DEK wrap); any change is a new id. Writers need only the public key. |
-| `bulla-aws-kms` | `AWS-KMS` | `blob` (`CiphertextBlob`) | `GenerateDataKey(KeyId, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` **always passing `KeyId`**. Symmetric KMS keys only. `SameBackendMove` via `ReEncrypt`. |
+| core | `LOCAL-HKDF-SHA256` | `salt`: 32 B random | `HKDF(ikm = masterKey, salt, info = label(key1/local) ‖ str16(kid))`. Master key: exactly 32 bytes, configured as base64; anything else refused at startup (no passwords). |
+| core | `ML-KEM-768`, `ML-KEM-1024` | `kemct`: exactly 1088 / 1568 B | `HKDF(ikm = sharedSecret, info = label(key1/mlkem) ‖ str8(alg) ‖ str16(kid) ‖ SHA-256(ekRaw) ‖ bytes16(kemct))`, where `ekRaw` is the raw FIPS 203 encapsulation-key encoding (not X.509 SPKI). The id names the whole suite (ML-KEM + this HKDF + the §6.4 wrap). |
+| `bulla-aws-kms` | `AWS-KMS` | `blob`: 1..6144 B | `GenerateDataKey(KeyId = configured ARN, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` always passing the configured `KeyId`. Symmetric keys only. |
 
-Reserved, not in v1: `X-Wing` (JDK 25 has no arbitrary-length SHAKE256, and the spec is an
-individual IETF draft, not an RFC; the id must not point at a moving target).
-Later modules: `GCP-KMS`, `AZURE-KV`, `VAULT-TRANSIT`. KEK epochs (amortizing KEM
-ciphertexts) are a later optimization.
+Reserved, not in v1: `X-Wing` (JDK 25 lacks arbitrary-length SHAKE256; the spec is an
+individual IETF draft). Later modules: `GCP-KMS`, `AZURE-KV`, `VAULT-TRANSIT`.
 
-Approximate key-layer size per envelope: local ~140 B; AWS ~300 B; ML-KEM-768 ~1.2 KB.
+**AWS error mapping** (permanent):
+
+| AWS error | Bulla exception |
+|---|---|
+| `InvalidCiphertextException`, `IncorrectKeyException`, `AccessDeniedException` (incl. encryption-context policy conditions) | `EnvelopeOpenException` (generic) |
+| Throttling, timeouts, network errors, 5xx, `KMSInternalException`, `DependencyTimeoutException` | `KeyServiceUnavailableException` |
+| `DisabledException`, `KMSInvalidStateException`, `NotFoundException` for the configured key | `KeyUnusableException` |
+
+A header can only steer `KeyUnusable` or `Unavailable` failures toward keys that are in
+the configuration. Documented: an attacker with write access can cause noisy failures
+for those keys, but never a decrypt under an unconfigured key.
+
+Approximate key-layer size per slot: local ~120 B; AWS ~300 B; ML-KEM-768 ~1.2 KB.
 
 ## 8. Policy
 
 ```yaml
 bulla:
-  deployment: prod                 # bound into signatures (§9)
+  deployment: prod                       # bound into signatures (§9)
   seal:
     cipher: AES-256-GCM
     key: prod-aws
-    signer: api-svc                # optional unless the key requires signatures
-  keys:                            # complete allowlist: nothing else is ever used
+    signer: api-svc                      # required if the key requires signatures
+  keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
       alg: AWS-KMS
-      kid: arn:aws:kms:us-east-2:111122223333:key/mrk-…
-      equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-… ]   # multi-Region replicas
+      kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234   # stored in headers
+      call-as: arn:aws:kms:us-east-2:111122223333:key/mrk-1234 # what Bulla calls (Region)
+      equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
       signatures: optional
-    intake-kem:   { alg: ML-KEM-768, public-key: …, private-key: …, signatures: required }
-    local-2026:   { alg: LOCAL-HKDF-SHA256, secret: ${BULLA_LOCAL_2026} }
+    intake-kem:
+      alg: ML-KEM-768
+      kid: intake-kem-2026               # required, explicit, permanent
+      public-key: …                      # raw FIPS 203 encoding, base64
+      private-key: …                     # omit on writer-only services
+      signatures: required
+    local-2025:
+      alg: LOCAL-HKDF-SHA256
+      kid: local-2025
+      secret: ${BULLA_LOCAL_2025}
+      state: decrypt-only                # opens, never seals; urgent-stale
   signers:
-    api-svc:      { alg: ML-DSA-65, public-key: …, private-key: … }
+    api-svc: { sid: api-svc-2026, alg: ML-DSA-65, public-key: …, private-key: … }
   forbid:
+    keys: [ ]
     algs: [ ]
-    keys: [ local-2025 ]
     ciphers: [ ]
     signers: [ ]
 ```
 
-- **Allowlist:** `open` resolves the header's (`alg`, `kid`) pair against `keys` (matching
-  `kid` or an `equivalent`); no match → refused before any backend call.
-- **Current / accepted / forbidden:** `seal` uses current; configured non-forbidden entries
-  open and are reported **stale**; forbidden ones are refused even if genuine.
-- **Stale** = `enc`, `alg`, `kid` (modulo equivalents), signer or `sigAlg` differs from
-  current. `keyVersion` alone never makes data stale. `Opened` says whether a rewrap or a
-  re-encrypt is needed.
-- Startup validation: current key's backend present; every configured key's backend present
-  (else configuration exception); aliases resolved to canonical ARNs; `seal.signer` present
-  if the current key requires signatures; warnings for KEM keys set to `signatures:
-  optional` (a permanent forgery door for anyone with the public key).
+- **Every key has an explicit, permanent `kid`, and every signer an explicit `sid`.** They
+  are bound into derivations and signatures, so configuration entry names (`intake-kem`)
+  can be renamed freely; `kid` and `sid` never change.
+- **Allowlist:** a slot is usable only if (`alg`, `kid`) matches a configured key (its
+  `kid` or an `equivalent`). No match → that slot is skipped; no usable slot → refused,
+  before any backend call.
+- **Backends are called with configuration, not header text.** AWS calls use the matched
+  entry's `call-as` ARN (choosing the Region); the header's `kid` only selects the entry.
+- **Key states:** `active` (default; may seal if current), `decrypt-only` (opens, never
+  seals, always reported stale so it can be migrated off), forbidden (refused). Forbidding a
+  key strands its data, so retire keys through `decrypt-only` first.
+- **Stale** (from recovered values, inv. 7): the cipher, `alg`, `kid` (modulo
+  equivalents), signer or `sigAlg` differs from current, or the key is `decrypt-only`.
+  `keyVersion` alone never makes data stale. `Opened` says whether a rewrap or a
+  re-encrypt fixes it.
+- **Startup validation:** every configured key's backend present; ML-KEM key pairs checked
+  with a test encapsulate/decapsulate; AWS aliases resolved; master keys exactly 32 bytes;
+  `seal.signer` present if the current key requires signatures; warnings for ML-KEM keys
+  set to `signatures: optional` (anyone with the public key can then plant data).
 
 ## 9. Writer signatures
 
 **Why.** With a KEM, anyone holding the public key can seal an envelope that opens as
-genuine. A writer signature proves which trusted writer sealed it. Optional elsewhere (e.g.
-against insiders who can generate data keys).
+genuine. A writer signature proves which trusted writer sealed it. Optional elsewhere.
 
-**Signed content** (ML-DSA-65 default; JDK has ML-DSA):
+**Signed content** (ML-DSA-65 by default, in the JDK):
 
 ```
-sigInput = label("sig") ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
-         ‖ u8 version ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)
+sigInput = label(sig1) ‖ str8(deployment) ‖ str8(sigAlg) ‖ str8(sid)
+         ‖ u8 dataVersion ‖ str8(enc) ‖ u32 frameSize ‖ noncePrefix ‖ commit ‖ bytes16(ctxBytes)
 ```
 
 - `commit` binds the DEK and the frames are authenticated under it, so the signature pins
-  the data without covering the key layer. **Rewraps (new key, KEM, KMS) keep the
-  signature valid.**
-- `deployment` stops cross-environment moves (a staging reader rewrapping a staging
-  envelope onto a prod key under a shared signer key).
-- Everything signed is known before the first frame: streams carry the signature up front
-  and readers verify before reading data or unwrapping.
-- The context is signed, so a re-context (patient merge) must be re-signed by a trusted
-  signer on the service doing it.
-- **Accepted limit:** a reader knows the DEK and could write a different body under a
-  writer's signed header. Signatures stop outsiders and public-key holders, not a
-  compromised reader. Frame-covering signatures are a possible future version.
+  the data without covering the key layer. **Rewraps keep signatures valid.**
+- `deployment` stops cross-environment moves.
+- Everything signed is known before the first frame: streams carry the signature up front,
+  and readers verify it before unwrapping or reading data.
+- The context is signed, so a re-context must be re-signed by a trusted signer on the
+  service doing it.
 
-**Policy per key:** `signatures: required | optional`. Defaults: ML-KEM keys `required`;
-local and KMS keys `optional`. Trusted signers are an allowlist (`signers`), forbiddable and
-tracked for staleness.
+**Accepted limits (documented):**
+- A reader knows the DEK and could write a different body under a writer's signed header.
+  Signatures stop outsiders and public-key holders, not a compromised reader.
+- The signature does not name the recipient key: a reader of one key can rewrap a signed
+  envelope onto another configured key in the same deployment. Deployments with several
+  tenants or trust domains should put a tenant/domain entry in the context.
+
+**Policy per key:** `signatures: required | optional`. Defaults: ML-KEM `required`; local
+and KMS `optional`.
 
 | Key setting | Unsigned | Valid trusted signature | Invalid / unknown / forbidden signer |
 |---|---|---|---|
 | `required` | refused | opens | refused |
 | `optional` | opens | opens | refused |
 
-An optional signature is provenance, not protection: a forger just omits it.
+`Opened.writer()` is a sealed type, `Signed(sid, sigAlg)` or `Unsigned`.
 
-**Result type:** `Opened.writer()` returns a sealed type, `Signed(sid, sigAlg)` or
-`Unsigned`, that callers must handle explicitly.
-
-**Re-signing (closes the laundering hole):**
-- `resign(env, ctx)` only re-signs an envelope whose *existing* signature verifies under a
-  trusted, non-forbidden signer, after authenticating the header (§10). Used to move to a
-  new signer or `sigAlg`.
-- Signing a previously **unsigned** envelope is a separate operation, `attest(env, ctx,
-  reason)`: it asserts provenance established out of band, requires a full successful open,
-  is logged (signer, sid, reason, header digest — never content or context), and is
-  **never invoked by library automation** (stale handling, add-on modules, bulk jobs).
-- Switching a key from `optional` to `required` therefore strands its unsigned envelopes
-  until someone deliberately attests them; startup reporting counts them.
+**Operations:**
+- `rewrap` keeps an existing signature. Rewrapping an **unsigned** envelope onto a key that
+  requires signatures is **refused** (it would be unopenable, and auto-signing would launder
+  it); the error points to `attest`.
+- `resign(env, ctx)` re-signs only an envelope whose existing signature verifies under a
+  trusted, non-forbidden signer, after authenticating the header. It is for **planned**
+  signer or `sigAlg` rotation. It cannot recover from a compromised signer (it would
+  re-sign the attacker's forgeries too).
+- Signer compromise: forbid the signer (its envelopes stop opening), then `attest` the
+  envelopes whose provenance is re-established out of band.
+- `attest(env, ctx, reason)` signs a previously unsigned (or forbidden-signer) envelope. It
+  asserts provenance established out of band, requires a full successful open, logs signer,
+  `sid`, reason and a header digest (never content or context), and is **never invoked by
+  library automation** (stale handling, add-on modules, bulk jobs).
 
 ## 10. API (shape)
 
 ```java
-byte[]  env    = envelopes.seal(bytes, ctx);
-Opened  opened = envelopes.open(env, ctx);           // fully verified before returning
-byte[]  moved  = envelopes.rewrap(env, ctx);          // onto the current key; data untouched
-byte[]  moved2 = envelopes.rewrap(env, oldCtx, newCtx);   // re-context; fresh KWK; re-sign if signed
-byte[]  fresh  = envelopes.reencrypt(env, ctx);       // stale cipher
-byte[]  signed = envelopes.resign(env, ctx);          // §9
-byte[]  att    = envelopes.attest(env, ctx, reason);  // §9, deliberate only
-Header  h      = Envelope.header(env);                // no keys; advisory view
+byte[]  env    = bulla.seal(bytes, ctx);
+Opened  opened = bulla.open(env, ctx);             // fully verified before returning
+byte[]  moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
+byte[]  moved2 = bulla.rewrap(env, oldCtx, newCtx); // re-context; re-sign if signed
+byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
+byte[]  signed = bulla.resign(env, ctx);            // §9
+byte[]  att    = bulla.attest(env, ctx, reason);    // §9, deliberate only
+Header  h      = Envelope.header(env);              // no keys; advisory view (inv. 7)
 
-try (OutputStream out = envelopes.sealing(target, ctx)) { … }
-try (InputStream in  = envelopes.opening(source, ctx)) { … }        // see caveat
-byte[] all = envelopes.openVerified(source, ctx, maxBytes);         // buffers, verifies, then returns
-// detached variants take/return header and body separately; rewrap on a detached
-// envelope reads and writes only the header
+try (OutputStream out = bulla.sealing(target, ctx)) { … }
+try (InputStream in  = bulla.opening(source, ctx)) { … }        // see caveat
+byte[] all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
+// detached variants take/return header and body separately
 ```
 
-- `rewrap` and `resign` authenticate the **header** before writing anything: recover the
-  KWK, unwrap the DEK under the given context, check `commit`, verify any signature. They
-  do not read the body (so a detached multi-GB body is never read to change keys);
-  `commit` already binds whatever body belongs to this DEK, and the body is checked on
-  every open. `reencrypt` and `attest` fully open the envelope, body included.
-  `rewrap` uses `SameBackendMove` only when the target is the same backend, no signature
-  must change and no re-context is requested; otherwise core recovers the DEK, checks
-  `commit`, and wraps under a new KWK.
+- **Header authentication:** `rewrap` and `resign` recover the KWK, unwrap the DEK under
+  the given context (which authenticates every header field per inv. 5), check `commit`
+  and verify any signature. They don't read the body, so a detached multi-GB body is never
+  read to change keys; the body is checked on every open. `rewrap(…, Verify.BODY)` also
+  reads and authenticates the body, for migrations that want proof before retiring a key.
+  `reencrypt` and `attest` always fully open.
 - **Streaming caveat:** `opening()` releases plaintext frame by frame; truncation is only
   detected at the end. Callers must not act on partial output. `openVerified` is the
   documented default for anything that fits in memory.
-- **Exceptions** (this split is permanent API):
-  - `EnvelopeOpenException` — generic: tampering, wrong context, wrong key, commitment,
+- **Exceptions** (permanent API):
+  - `EnvelopeOpenException`: generic. Tampering, wrong context, wrong key, commitment,
     unknown/forbidden key/cipher/signer, bad or missing required signature, malformed
-    input. One message; no indication of which check failed.
-  - `KeyServiceUnavailableException` — retryable: throttling, timeouts, network.
-  - `KeyUnusableException` — configured key disabled, deleted or access denied.
-  - `BullaConfigurationException` — missing backend, invalid configuration.
+    input. One message; nothing indicates which check failed.
+  - `KeyServiceUnavailableException`: retryable (throttling, timeouts, network).
+  - `KeyUnusableException`: a configured key is disabled, pending deletion or missing.
+  - `BullaConfigurationException`: missing backend or invalid configuration.
 - **Rollback is not detected:** an attacker with write access can replace a record's
-  envelope with an older genuine envelope for the same context. Documented; applications
-  needing freshness put a version in the context.
+  envelope with an older genuine envelope for the same context. Applications needing
+  freshness put a version in the context.
 
 ## 11. Modules, Spring Boot, plain Java
 
-- Mirrors codec: `bulla-bom`, `bulla-core`, `bulla-aws-kms`, `bulla-autoconfigure`
-  (one `@ConditionalOnClass` auto-configuration per backend module, activating when the
-  module and its SDK are on the classpath), `bulla-spring-boot-starter`.
+- Mirrors codec: `bulla-bom`, `bulla-core`, `bulla-aws-kms`, `bulla-autoconfigure` (one
+  `@ConditionalOnClass` auto-configuration per backend module, activating when the module
+  and its SDK are on the classpath), `bulla-spring-boot-starter`.
 - Without Spring: backends via `ServiceLoader<KeyWrapper>`; keys and policy via a builder.
 - `@ConfigurationProperties` binds §8–§9 and runs §8's startup validation.
 
 ## 12. Scope and phasing
 
 - **v1:** core (format, both ciphers, framing, attached + detached, commitment, policy,
-  local keys, ML-KEM-768/1024, ML-DSA writer signatures, exceptions), AWS KMS (with the
-  `ReEncrypt` fast path), autoconfigure, starter, BOM, docs, test vectors.
+  local keys, ML-KEM-768/1024, ML-DSA writer signatures, multi-slot *reading*, exceptions),
+  AWS KMS, autoconfigure, starter, BOM, docs, test vectors.
 - **Add-on modules after the core settles:**
   - `bulla-jpa`: seal/open entity fields via lifecycle callbacks (an `AttributeConverter`
     can't see other entity fields). Context from **explicit logical names** in the
-    annotation, never table/column names, so schema renames don't strand data. Decide then
-    whether stale data is rewrapped on save (reads would cause writes). Requires ids before
-    first save.
+    annotation, never table/column names. Decide then whether stale data is rewrapped on
+    save (reads would cause writes). Requires ids before first save.
   - GCP KMS, Azure Key Vault, Vault Transit backends (verify each one's binding semantics;
-    those without context support simply ignore `contextHash`).
-  - Bulk rewrap/re-encrypt job (never attests).
-- **Later, maybe:** multiple slots (dual-KMS migration, disaster recovery, break-glass; the
-  format already has `slotCount`), X-Wing, composite ML-DSA + Ed25519 signatures,
-  frame-covering signatures, KEK epochs, random access, blind indexes, AES-GCM-SIV.
+    those without binding support ignore `bindHash`).
+  - Bulk rewrap/re-encrypt job (never attests; uses recovered values, not headers).
+- **Later, maybe:** multi-slot *writing* (dual-KMS migration, disaster recovery,
+  break-glass; readers already support it), a same-backend move (needs its own design),
+  X-Wing, SLH-DSA and composite signatures, frame-covering signatures, KEK epochs,
+  random access, blind indexes, AES-GCM-SIV.
 
 ## 13. Constraints
 
@@ -448,22 +534,28 @@ byte[] all = envelopes.openVerified(source, ctx, maxBytes);         // buffers, 
 ## 14. Verification
 
 - **Test vectors** (fixed DEK, KWK/master keys, prefixes, contexts, signer keys → exact
-  bytes) for every `enc` × local `alg` × signed/unsigned, attached and detached; checked in,
-  run in CI, published as the format contract. ML-KEM and ML-DSA vectors use
-  deterministic test hooks; real operation never accepts injected randomness.
-- **Tamper tests**, all expecting the identical `EnvelopeOpenException`: every header byte;
-  frame reorder/drop/duplicate/truncate/bit-flip/trailing bytes/zero frames; wrong
-  context; header/body splices across detached pairs; two headers over one body with
-  different DEKs (commitment); unconfigured `kid`; forbidden alg/key/cipher/signer;
-  unsigned under `required`; signature from another `deployment`; edited `sigAlg`/`sid`.
-- **Agility tests:** rewrap across local → ML-KEM → AWS keeps data bytes and signatures
-  identical; re-context fails to open under the old context and needs re-signing;
-  `resign` refuses unsigned or untrusted envelopes; `attest` is the only path for unsigned.
-- **AWS:** LocalStack (Testcontainers) for `GenerateDataKey`/`Decrypt`/`ReEncrypt`
-  with encryption context; a separately gated real-AWS test (multi-Region equivalents,
-  `KeyMaterialId`).
-- **Before 1.0:** an outside cryptographic review of **this byte-level spec** (not only the
-  code).
+  bytes) for every `enc` × local `alg` × signed/unsigned × attached/detached, plus
+  multi-slot reading, empty plaintext, exact-multiple plaintext, and context sorting
+  edge cases (characters where UTF-16 and UTF-8 order differ). Checked in, run in CI,
+  published as the format contract. ML-KEM and ML-DSA vectors use deterministic test
+  hooks; production code never accepts injected randomness.
+- **Tamper tests**, all expecting the identical `EnvelopeOpenException`: every header byte
+  (including `frameSize`, `noncePrefix`, `kid`, fields, `present`); frame
+  reorder/drop/duplicate/truncate/bit-flip/trailing bytes/zero frames/empty non-final
+  frame; wrong context; detached header/body splices; two headers over one body with
+  different DEKs (commitment); unconfigured `kid`; forbidden key/alg/cipher/signer;
+  unsigned under `required`; signature from another `deployment`; edited `sigAlg`/`sid`;
+  non-canonical text form; unsorted, duplicate or unknown fields.
+- **KWK-repeat test:** a deliberately broken test backend that returns the same KWK every
+  time still never produces the same (wrapKey, nonce) pair for different DEKs.
+- **Agility tests:** rewrap local → ML-KEM → AWS keeps data bytes and signatures identical;
+  re-context needs re-signing; `resign` refuses unsigned or untrusted envelopes; rewrap of
+  unsigned onto a `required` key is refused; `attest` is the only path for unsigned;
+  `decrypt-only` keys open but never seal; stale status ignores edited `keyVersion`.
+- **AWS:** LocalStack (Testcontainers) for `GenerateDataKey`/`Decrypt` with encryption
+  context and the error mapping; a separately gated real-AWS test (multi-Region
+  equivalents, `KeyMaterialId`).
+- **Before 1.0:** an outside cryptographic review of **this byte-level spec**.
 
 ## 15. Left to the builder
 
@@ -474,7 +566,10 @@ byte[] all = envelopes.openVerified(source, ctx, maxBytes);         // buffers, 
 ## 16. To verify before building
 
 - AWS SDK v2 hybrid post-quantum TLS to KMS; enable where available (the KWK crosses it).
-- Whether AWS imposes a size limit on encryption context (not found in the docs read).
-- LocalStack's `KeyMaterialId` and `ReEncrypt` support.
+- AWS encryption-context size limits; `KeyMaterialId` in `Decrypt` responses.
+- LocalStack's `KeyMaterialId` and error-type fidelity.
+- JDK 25 ML-KEM key encodings: obtaining the raw FIPS 203 encapsulation key from a JDK
+  `PublicKey`, and the PKCS#8 private-key form the JDK accepts (seed vs expanded).
+- JDK provider support for deterministic ML-KEM/ML-DSA in tests.
+- `java.util.Base64` strictness (the re-encode check in §6.1 covers it either way).
 - Tink's envelope malleability note (cited in §4 as reported, not verified).
-- JDK provider behavior for deterministic ML-KEM/ML-DSA in tests.
