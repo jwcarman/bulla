@@ -25,7 +25,8 @@ on:
     paths:
       - 'tools/bulla-py/**'
       - 'bulla-core/src/test/resources/vectors/**'
-      - 'docs/**'
+      - 'docs/superpowers/specs/**'
+      - 'docs/format/**'
       - '.github/workflows/python-decoder.yml'
   pull_request:
     types:
@@ -36,7 +37,8 @@ on:
     paths:
       - 'tools/bulla-py/**'
       - 'bulla-core/src/test/resources/vectors/**'
-      - 'docs/**'
+      - 'docs/superpowers/specs/**'
+      - 'docs/format/**'
       - '.github/workflows/python-decoder.yml'
 
 permissions:
@@ -45,15 +47,26 @@ permissions:
 jobs:
   vectors:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      # every package pinned by hash (tools/bulla-py/requirements.in says how to regenerate it)
+      # every package pinned by hash (tools/bulla-py/requirements-dev.in says how to regenerate it)
       - name: Install dependencies
-        run: pip install --require-hashes --only-binary ':all:' -r tools/bulla-py/requirements.txt
+        run: pip install --require-hashes --only-binary ':all:' -r tools/bulla-py/requirements-dev.txt
+      - name: Lint
+        working-directory: tools/bulla-py
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Type-check
+        working-directory: tools/bulla-py
+        run: mypy .
       - name: Run the test vectors
         run: python -m pytest tools/bulla-py -v

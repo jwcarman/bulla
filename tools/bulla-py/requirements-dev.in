@@ -1,0 +1,6 @@
+# The decoder's dependencies plus the CI type checker and linter. Regenerate requirements-dev.txt
+# after changing this file or requirements.in:
+#   uv pip compile tools/bulla-py/requirements-dev.in --generate-hashes --universal --python-version 3.13 -o tools/bulla-py/requirements-dev.txt
+-r requirements.in
+mypy==2.4.1
+ruff==0.17.7

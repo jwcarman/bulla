@@ -53,14 +53,21 @@ frames.
 import bulla_decode
 
 plaintext = bulla_decode.open_envelope(
-    envelope,            # attached envelope, or the detached header (binary or text form)
-    context,             # ctxBytes (§6.3)
-    keys=[{"name": "local", "alg": "LOCAL-HKDF-SHA256", "kid": "local-kid",
-           "signatures": "optional", "secret": master_key}],
+    envelope,  # attached envelope, or the detached header (binary or text form)
+    context,  # ctxBytes (§6.3)
+    keys=[
+        {
+            "name": "local",
+            "alg": "LOCAL-HKDF-SHA256",
+            "kid": "local-kid",
+            "signatures": "optional",
+            "secret": master_key,
+        }
+    ],
     signers=[],
     deployment=None,
-    body=None,           # the detached body, when opening a detached pair
-    forbid=None,         # bulla_decode.Forbid(kids=..., algs=..., ciphers=..., sids=...)
+    body=None,  # the detached body, when opening a detached pair
+    forbid=None,  # bulla_decode.Forbid(kids=..., algs=..., ciphers=..., sids=...)
 )
 ```
 

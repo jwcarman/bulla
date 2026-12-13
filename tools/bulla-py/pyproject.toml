@@ -1,0 +1,12 @@
+# Tool settings for the independent decoder; it is not a package.
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I", "N", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"

@@ -213,6 +213,13 @@ limitations under the License.]]></inlineHeader>
                                 <exclude>docs/**</exclude>
                                 <exclude>site/**</exclude>
                                 <exclude>.superpowers/**</exclude>
+                                <exclude>**/requirements*.in</exclude>
+                                <exclude>**/pyproject.toml</exclude>
+                                <exclude>**/.venv/**</exclude>
+                                <exclude>**/__pycache__/**</exclude>
+                                <exclude>**/.pytest_cache/**</exclude>
+                                <exclude>**/.mypy_cache/**</exclude>
+                                <exclude>**/.ruff_cache/**</exclude>
                             </excludes>
                         </licenseSet>
                     </licenseSets>
