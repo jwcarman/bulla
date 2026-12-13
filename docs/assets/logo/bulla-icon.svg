@@ -1,19 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="t">
   <title id="t">Bulla</title>
-  <!-- A sealed clay bulla: number marks pressed above, a cylinder seal rolled round its middle. -->
+  <!-- A sealed clay bulla: counting marks pressed in, a cylinder seal rolled across it. -->
   <defs>
     <clipPath id="ball"><circle cx="32" cy="32" r="29"/></clipPath>
   </defs>
   <g clip-path="url(#ball)">
     <rect width="64" height="64" fill="#a65630"/>
     <circle cx="29" cy="29" r="30" fill="#c8703f"/>
-    <rect y="27" width="64" height="11" fill="#7a3b1e"/>
-    <path d="M0 35.5l4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6" fill="none" stroke="#f3e6d3" stroke-width="1.8" stroke-linejoin="round"/>
+    <!-- the cylinder seal, rolled across the ball at an angle -->
+    <g transform="rotate(-24 32 32)">
+      <rect x="-8" y="26.5" width="80" height="11" fill="#7a3b1e"/>
+      <g fill="#f3e6d3">
+        <path d="M-1.1 32L2 28.9L5.1 32L2 35.1z"/>
+        <circle cx="8" cy="32" r="1.7"/>
+        <path d="M10.9 32L14 28.9L17.1 32L14 35.1z"/>
+        <circle cx="20" cy="32" r="1.7"/>
+        <path d="M22.9 32L26 28.9L29.1 32L26 35.1z"/>
+        <circle cx="32" cy="32" r="1.7"/>
+        <path d="M34.9 32L38 28.9L41.1 32L38 35.1z"/>
+        <circle cx="44" cy="32" r="1.7"/>
+        <path d="M46.9 32L50 28.9L53.1 32L50 35.1z"/>
+        <circle cx="56" cy="32" r="1.7"/>
+        <path d="M58.9 32L62 28.9L65.1 32L62 35.1z"/>
+      </g>
+    </g>
   </g>
+  <!-- counting marks pressed into the clay: three punches and a wedge -->
   <g fill="#7a3b1e">
-    <circle cx="18.5" cy="20" r="2.9"/>
-    <circle cx="26" cy="14.8" r="2.9"/>
-    <path d="M33.5 10.6l7.4 1.4-5.8 5z"/>
-    <path d="M42.6 14.4l6.6 3.4-7 3z"/>
+    <circle cx="16.09" cy="24.3" r="2.6"/>
+    <circle cx="23.04" cy="21.21" r="2.6"/>
+    <circle cx="29.98" cy="18.12" r="2.6"/>
+    <path d="M0 -3.4L8.5 0L0 3.4z" transform="translate(34.18 16.25) rotate(-24)"/>
   </g>
 </svg>

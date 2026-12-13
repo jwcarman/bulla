@@ -1,26 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" width="330" height="96" role="img" aria-labelledby="t">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 64" width="318" height="96" role="img" aria-labelledby="t">
   <title id="t">Bulla</title>
-  <!-- Horizontal lockup, for dark backgrounds: the bulla mark and the hand-drawn "Bulla" wordmark. -->
+  <!-- Horizontal lockup, for dark backgrounds: the bulla mark and the drawn "Bulla" wordmark (no font needed). -->
   <defs>
     <clipPath id="ball"><circle cx="32" cy="32" r="29"/></clipPath>
   </defs>
   <g clip-path="url(#ball)">
     <rect width="64" height="64" fill="#b4623a"/>
     <circle cx="29" cy="29" r="30" fill="#d88050"/>
-    <rect y="27" width="64" height="11" fill="#6e3318"/>
-    <path d="M0 35.5l4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6 4-6 4 6" fill="none" stroke="#f3e6d3" stroke-width="1.8" stroke-linejoin="round"/>
+    <!-- the cylinder seal, rolled across the ball at an angle -->
+    <g transform="rotate(-24 32 32)">
+      <rect x="-8" y="26.5" width="80" height="11" fill="#6e3318"/>
+      <g fill="#f3e6d3">
+        <path d="M-1.1 32L2 28.9L5.1 32L2 35.1z"/>
+        <circle cx="8" cy="32" r="1.7"/>
+        <path d="M10.9 32L14 28.9L17.1 32L14 35.1z"/>
+        <circle cx="20" cy="32" r="1.7"/>
+        <path d="M22.9 32L26 28.9L29.1 32L26 35.1z"/>
+        <circle cx="32" cy="32" r="1.7"/>
+        <path d="M34.9 32L38 28.9L41.1 32L38 35.1z"/>
+        <circle cx="44" cy="32" r="1.7"/>
+        <path d="M46.9 32L50 28.9L53.1 32L50 35.1z"/>
+        <circle cx="56" cy="32" r="1.7"/>
+        <path d="M58.9 32L62 28.9L65.1 32L62 35.1z"/>
+      </g>
+    </g>
   </g>
+  <!-- counting marks pressed into the clay: three punches and a wedge -->
   <g fill="#6e3318">
-    <circle cx="18.5" cy="20" r="2.9"/>
-    <circle cx="26" cy="14.8" r="2.9"/>
-    <path d="M33.5 10.6l7.4 1.4-5.8 5z"/>
-    <path d="M42.6 14.4l6.6 3.4-7 3z"/>
+    <circle cx="16.09" cy="24.3" r="2.6"/>
+    <circle cx="23.04" cy="21.21" r="2.6"/>
+    <circle cx="29.98" cy="18.12" r="2.6"/>
+    <path d="M0 -3.4L8.5 0L0 3.4z" transform="translate(34.18 16.25) rotate(-24)"/>
   </g>
-  <g transform="translate(81 8)" fill="none" stroke="#f3e6d3" stroke-width="7">
-    <path d="M18 24H4V4h14a10 10 0 0 1 0 20h2a10 10 0 0 1 0 20H4V24" stroke-linejoin="miter"/>
-    <path d="M45 16v17.5a10.5 10.5 0 0 0 21 0M66 16v28"/>
-    <path d="M81 4v40M96 4v40"/>
-    <circle cx="121.5" cy="30" r="10.5"/>
-    <path d="M132 16v28"/>
+  <g transform="translate(82 11) scale(0.95)">
+    <g fill="none" stroke="#f3e6d3" stroke-width="6">
+      <path d="M17 22H3V3h14a9.5 9.5 0 0 1 0 19h1.5a9.5 9.5 0 0 1 0 19H3V22"/>
+      <path d="M41 14v18a10 10 0 0 0 20 0M61 14v30"/>
+      <path d="M75 0v44M88 0v44"/>
+      <circle cx="115" cy="29" r="13"/>
+      <path d="M128 14v30"/>
+    </g>
   </g>
 </svg>
