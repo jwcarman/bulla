@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -60,6 +61,25 @@ final class Envelopes {
     byte[] copy = bytes.clone();
     copy[index] ^= 1;
     return copy;
+  }
+
+  /**
+   * Returns a copy with one bit of the header's {@code noncePrefix} flipped: an envelope that still
+   * parses, so the change can only be caught by authentication (spec section 6.2 layout).
+   */
+  static byte[] tamperedNonce(byte[] envelope) {
+    return flip(envelope, noncePrefixOffset(envelope));
+  }
+
+  /**
+   * The offset of the first {@code noncePrefix} byte of an attached envelope: the container prefix,
+   * then {@code dataVersion} (u8), {@code enc} (str8) and {@code frameSize} (u32).
+   */
+  static int noncePrefixOffset(byte[] envelope) {
+    var parsed = Containers.parse(envelope);
+    int containerPrefix = parsed.bodyOffset() - parsed.headerBytes().length;
+    int enc = parsed.header().data().enc().getBytes(StandardCharsets.UTF_8).length;
+    return containerPrefix + Byte.BYTES + Byte.BYTES + enc + Integer.BYTES;
   }
 
   /** Replaces the header, keeping the body; the header keeps whatever MAC it carries. */

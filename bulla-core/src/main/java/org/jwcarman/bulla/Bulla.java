@@ -441,6 +441,96 @@ public final class Bulla {
     return engine.reencrypt(envelope, ctx, options);
   }
 
+  /**
+   * Re-signs an envelope with the current seal signer, for a <strong>planned</strong> rotation of
+   * the signer or the signature algorithm. The header is authenticated first exactly as on open, so
+   * the existing signature must verify under a trusted, non-forbidden signer; the body is not read.
+   * Every slot, the data section and the body are kept byte for byte and no key service is called:
+   * only the signature (with a fresh salt) and the header MAC change.
+   *
+   * <p>This cannot recover from a compromised signer, whose forgeries it would re-sign too: forbid
+   * that signer and {@link #attest} what you can vouch for instead.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @return the re-signed envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, including an
+   *     untrusted, forbidden or invalid signature, or a wrong context; it carries no detail
+   * @throws KeyServiceUnavailableException as for {@link #open}
+   * @throws KeyUnusableException as for {@link #open}
+   * @throws IllegalStateException if the envelope is unsigned (use attest or migrate), or no seal
+   *     signer is configured
+   */
+  public byte[] resign(byte[] envelope, Context ctx) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(ctx, "ctx");
+    return engine.resign(envelope, ctx);
+  }
+
+  /**
+   * Signs an unsigned envelope, or one from a forbidden signer, with the current seal signer. This
+   * asserts a provenance that <strong>you</strong> established out of band, so Bulla never calls it
+   * on its own; run it deliberately, with a reason.
+   *
+   * <p>It runs an attest-open first: every check of an open (allowlist, slot unwrap, header MAC
+   * under {@code ctx}, key commitment and every frame) except signature policy, the thing being
+   * replaced. Every slot, the data section and the body are kept byte for byte. On success one
+   * {@code INFO} record is logged on the {@code org.jwcarman.bulla.audit} logger: the new signer's
+   * {@code sid}, the reason and a SHA-256 digest of the attested header, never the context or the
+   * content.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @param reason why its provenance is trusted, for the audit log; one non-blank line
+   * @return the attested envelope
+   * @throws EnvelopeOpenException for any malformed or unauthentic envelope or body, or a wrong
+   *     context; it carries no detail
+   * @throws KeyServiceUnavailableException as for {@link #open}
+   * @throws KeyUnusableException as for {@link #open}
+   * @throws IllegalArgumentException if {@code reason} is blank or holds a control character
+   * @throws IllegalStateException if no seal signer is configured
+   */
+  public byte[] attest(byte[] envelope, Context ctx, String reason) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(ctx, "ctx");
+    Objects.requireNonNull(reason, "reason");
+    return engine.attest(envelope, ctx, reason);
+  }
+
+  /**
+   * Attests an envelope and rewraps it onto {@code targetKeyName} in one step: the way to move
+   * unsigned legacy data onto a key that requires signatures, such as an ML-KEM key. Like {@link
+   * #attest}, it is for an operator-run tool that records the reason, never for automation.
+   *
+   * <p>After the attest-open, the slots are rebuilt as {@link #rewrap(byte[], Context)} would, with
+   * {@code targetKeyName} added to the sealing keys for this call: a fresh slot for each sealing
+   * key and then the target, followed by the slots for keys not configured here, unchanged. The
+   * envelope is signed by the current seal signer, the data section and the body are kept byte for
+   * byte, and one audit record is logged, as for {@link #attest}. The data cipher is not changed:
+   * reencrypt the result if it is stale for its cipher.
+   *
+   * @param envelope the envelope
+   * @param ctx the context it was sealed with
+   * @param targetKeyName the configured key to move it onto
+   * @param reason why its provenance is trusted, for the audit log; one non-blank line
+   * @return the migrated envelope
+   * @throws EnvelopeOpenException for any malformed or unauthentic envelope or body, or a wrong
+   *     context; it carries no detail
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IllegalArgumentException if {@code reason} is blank or holds a control character, or
+   *     {@code targetKeyName} is not a configured, active, non-forbidden key
+   * @throws IllegalStateException if no seal signer is configured, or the result would have more
+   *     than 8 slots (attest, then rewrap with {@link Slots#DROP_FOREIGN})
+   */
+  public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(ctx, "ctx");
+    Objects.requireNonNull(targetKeyName, "targetKeyName");
+    Objects.requireNonNull(reason, "reason");
+    return engine.migrate(envelope, ctx, targetKeyName, reason);
+  }
+
   Policy policy() {
     return policy;
   }

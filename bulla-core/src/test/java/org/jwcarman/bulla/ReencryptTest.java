@@ -182,7 +182,7 @@ class ReencryptTest {
 
     @Test
     void foreign_slots_are_only_reported_after_the_header_authenticates() {
-      byte[] tampered = Envelopes.flip(envelope, 10);
+      byte[] tampered = Envelopes.tamperedNonce(envelope);
 
       assertGeneric(() -> bulla.reencrypt(envelope, OTHER_CTX));
       assertGeneric(() -> bulla.reencrypt(tampered, CTX));

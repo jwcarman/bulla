@@ -5,9 +5,8 @@ Each takes an envelope and the context it was sealed under, and returns a new en
 store in place of the old one.
 
 !!! note "Coming with v1"
-    `resign`, `attest`, `migrate` and `Envelope.header` are the API shape from the design
-    (spec §10); they are documented in full when they ship. Seal, open, rewrap, re-context
-    and reencrypt are available now and documented below.
+    `Envelope.header` is the API shape from the design (spec §10); it is documented in full
+    when it ships. Every other operation below is available now.
 
 ```java
 byte[]  env    = bulla.seal(bytes, ctx);
@@ -197,22 +196,56 @@ is an `IllegalStateException`, raised before the body is decrypted.
 
 ## Resign
 
-Re-signs an envelope with the current signer, for **planned** signer or signature-algorithm
-rotation. It only re-signs an envelope whose existing signature verifies under a trusted,
-non-forbidden signer, after authenticating the header.
+Re-signs an envelope with the current `seal.signer`, for **planned** signer or
+signature-algorithm rotation: the envelope reported stale for its signer (`Fix.RESIGN`).
+
+```java
+byte[] signed = bulla.resign(env, ctx);
+```
+
+Resign authenticates the header first exactly as an open would: it unwraps the data key,
+verifies the header MAC under the given context, checks the key commitment and verifies the
+existing signature, which must come from a trusted, non-forbidden signer. Anything else
+(an untrusted, forbidden or invalid signature, a wrong context, a tampered header) fails
+with the generic `EnvelopeOpenException`. It doesn't read the body.
+
+Only the signature and the header MAC change. Every slot, the data section and the body are
+kept byte for byte, and no key service is called. The new signature covers the same data
+and context, under a fresh salt, and names the current signer.
+
+Resigning an **unsigned** envelope is refused with `IllegalStateException` (use
+[`attest`](#attest) or [`migrate`](#migrate)), and so is resigning without a `seal.signer`.
+Both refusals come only after the header authenticates.
 
 It cannot recover from a compromised signer: that would re-sign the attacker's forgeries
 too. For that, see [attest](#attest).
 
 ## Attest
 
-Signs a previously unsigned envelope (or one from a forbidden signer). It asserts provenance
-that **you** established out of band, so it is never run by library automation and always
-takes a reason.
+Signs a previously unsigned envelope (or one from a forbidden signer) with the current
+`seal.signer`. It asserts provenance that **you** established out of band, so it is never
+run by library automation and always takes a reason.
 
-Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, commitment,
-every frame) except signature policy, which is the thing being replaced. It logs the signer,
-`sid`, reason and a header digest, never content or context.
+```java
+byte[] attested = bulla.attest(env, ctx, "restored from the 2026-11 audited backup");
+```
+
+Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, header MAC,
+commitment, every frame) except signature policy, which is the thing being replaced. The
+old signature section is authenticated by the header MAC but never trusted. Every slot, the
+data section and the body are kept byte for byte, and no key service is asked for a new key;
+only the signature (with a fresh salt) and the header MAC change.
+
+On success it logs one `INFO` record on the `org.jwcarman.bulla.audit` logger:
+
+```
+attest sid=api-svc-2026 reason=restored from the 2026-11 audited backup header=3f9a…
+```
+
+`header` is the hex SHA-256 of the attested envelope's header bytes before its MAC, as
+stored. The record never contains the context or the content. The reason must be one
+non-blank line (no control characters), so it can't forge another record. Without a
+`seal.signer`, attest is refused with `IllegalStateException` before anything is read.
 
 **Signer compromise:** forbid the signer (its envelopes stop opening), then attest the
 envelopes whose provenance you can re-establish.
@@ -221,6 +254,22 @@ envelopes whose provenance you can re-establish.
 
 `attest` plus `rewrap` in one step, for moving unsigned legacy data onto a key that requires
 signatures: the main post-quantum migration path (local or KMS keys onto ML-KEM).
+
+```java
+byte[] migrated = bulla.migrate(env, ctx, "intake-kem", "legacy intake, verified in OPS-7");
+```
+
+It runs the same attest-open as `attest`, then rebuilds the slots as a rewrap would, with
+the target key added to `seal.keys` for this call: a fresh slot for each sealing key and
+then the target, followed by foreign slots, unchanged. Slots for other configured keys are
+dropped. The data section and the body are kept byte for byte, the envelope is signed by
+the current `seal.signer`, and one audit record is logged, exactly as for `attest` (nothing
+is logged if a key service fails). The data cipher is not changed: reencrypt the result if
+it is stale for its cipher.
+
+The target must be a configured key that is active and not forbidden, else
+`IllegalArgumentException`, before anything is read. A result with more than 8 slots is
+refused with `IllegalStateException`; attest first, then rewrap with `Slots.DROP_FOREIGN`.
 
 It may be run in bulk, but only by an operator-invoked tool that records the reason. It is
 never invoked by library automation, such as stale handling on read or an add-on module's

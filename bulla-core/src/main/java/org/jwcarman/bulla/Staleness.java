@@ -52,7 +52,10 @@ public record Staleness(boolean stale, Fix fix, Set<Reason> reasons) {
      * signer, or the envelope cannot be re-encrypted.
      */
     REENCRYPT,
-    /** Re-sign with the current signer. */
+    /**
+     * Re-sign with the current signer ({@link Bulla#resign}); data and slots are untouched. Only
+     * reported when a seal signer is configured, so a resign can always act on it.
+     */
     RESIGN
   }
 

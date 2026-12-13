@@ -330,7 +330,7 @@ class RewrapTest {
     void too_many_slots_is_only_reported_after_the_header_authenticates() {
       List<KeyConfig> eight = eightKeys();
       byte[] full = sealedUnderEight(eight);
-      byte[] tampered = Envelopes.flip(full, 10);
+      byte[] tampered = Envelopes.tamperedNonce(full);
       var rewrapper = builder().key(eight.getFirst()).key(C).sealKeys("k0", "c").build();
 
       assertGeneric(() -> rewrapper.rewrap(full, OTHER_CTX));
@@ -391,7 +391,7 @@ class RewrapTest {
     @Test
     void unsigned_onto_required_is_only_reported_after_the_header_authenticates() {
       byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
-      byte[] tampered = Envelopes.flip(unsigned, 10);
+      byte[] tampered = Envelopes.tamperedNonce(unsigned);
       var bulla =
           builder()
               .key(A)
@@ -622,7 +622,7 @@ class RewrapTest {
 
     @Test
     void a_tampered_header_fails_generically() {
-      byte[] tampered = Envelopes.flip(envelope, 10);
+      byte[] tampered = Envelopes.tamperedNonce(envelope);
 
       assertGeneric(() -> bulla.rewrap(tampered, CTX));
     }

@@ -26,12 +26,15 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Detached;
 import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.RewrapOption;
@@ -88,10 +91,12 @@ import org.jwcarman.bulla.spi.NewKwk;
  * stream is returned only after the header MAC, commitment and signature policy pass, and holds no
  * secret but the frame key, which it owns and wipes on close.
  *
- * <p>Rewrap, re-context and reencrypt authenticate exactly as open does before they change
+ * <p>Rewrap, re-context, reencrypt and resign authenticate exactly as open does before they change
  * anything: no backend is asked for a new key-wrapping key, and nothing is signed, until the header
- * MAC, commitment and signature policy have passed. Their own refusals (an operator error, not an
- * open failure) are {@link IllegalStateException}s.
+ * MAC, commitment and signature policy have passed. Attest and migrate run an attest-open instead:
+ * every check of an open, every frame included, except signature policy, which they replace. Their
+ * own refusals (an operator error, not an open failure) are {@link IllegalStateException}s, raised
+ * only after authentication when they depend on the envelope.
  *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
@@ -113,6 +118,7 @@ public final class Engine {
   private final Algorithms algorithms;
   private final Entropy entropy;
   private final SlotSelector selector;
+  private final AuditLog audit;
 
   /**
    * Creates an engine that draws every DEK, nonce prefix and signature salt from the platform's
@@ -131,6 +137,7 @@ public final class Engine {
     this.algorithms = algorithms;
     this.entropy = entropy;
     this.selector = new SlotSelector(policy, algorithms);
+    this.audit = AuditLog.system();
   }
 
   /**
@@ -414,14 +421,56 @@ public final class Engine {
    * @throws IllegalStateException if the envelope is signed and no seal signer is configured
    */
   public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
+    return resealed(envelope, oldCtx, newCtx, signature -> resigning(signature, "re-contexted"));
+  }
+
+  /**
+   * Re-signs an attached envelope with the current seal signer (spec section 9), for planned signer
+   * or algorithm rotation. The header is authenticated exactly as on open, so the existing
+   * signature must verify under a trusted, non-forbidden signer; the body is not read. Every slot,
+   * the data section and the body are kept byte for byte, so no backend is called; the new
+   * signature, under a fresh salt, covers the same data section and context, and the header MAC is
+   * recomputed.
+   *
+   * @param envelope the attached envelope
+   * @param ctx the context it was sealed with
+   * @return the re-signed envelope
+   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, including one
+   *     whose signature does not verify under a trusted, non-forbidden signer
+   * @throws IllegalStateException if the envelope is unsigned, or no seal signer is configured
+   */
+  public byte[] resign(byte[] envelope, Context ctx) {
+    return resealed(
+        envelope,
+        ctx,
+        ctx,
+        signature -> {
+          if (signature instanceof SignatureSection.Absent) {
+            throw new IllegalStateException(
+                "an unsigned envelope cannot be re-signed; use attest or migrate");
+          }
+          return resigning(signature, "re-signed");
+        });
+  }
+
+  /**
+   * Authenticates an attached envelope under {@code authCtx}, then reseals its header under {@code
+   * newCtx} with every slot and the data section unchanged and the signature section that {@code
+   * signingFor} decides, which may refuse. Only the header changes; the body is kept as it is.
+   */
+  private byte[] resealed(
+      byte[] envelope,
+      Context authCtx,
+      Context newCtx,
+      Function<SignatureSection, Signing> signingFor) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
     byte[] ctxBytes = newCtx.encoded();
-    try (Unwrapped unwrapped = authenticate(parsed, oldCtx)) {
+    try (Unwrapped unwrapped = authenticate(parsed, authCtx)) {
       Header header = unwrapped.header();
       DataSection data = header.data();
-      Signing signing = resigning(header.signature(), "re-contexted");
+      Signing signing = signingFor.apply(header.signature());
       byte[] headerBytes =
           withDataKey(
               unwrapped,
@@ -430,6 +479,141 @@ public final class Engine {
                       keys, data, header.slots(), signing.sign(dek, data, ctxBytes), ctxBytes));
       return Containers.attached(headerBytes, frames);
     }
+  }
+
+  /**
+   * Attests an attached envelope (spec section 9): signs it with the current seal signer, asserting
+   * a provenance the operator established out of band. It runs an attest-open first: every check of
+   * an open (cipher, allowlist, slot unwrap, header MAC under {@code ctx}, commitment, every frame)
+   * except signature policy, the thing being replaced, so the existing signature section, absent or
+   * from any signer, is authenticated by the MAC but never verified or trusted. Every slot, the
+   * data section and the body are kept byte for byte; the new signature has a fresh salt and the
+   * header MAC is recomputed. One audit record is logged, only on success.
+   *
+   * @param envelope the attached envelope
+   * @param ctx the context it was sealed with
+   * @param reason why its provenance is trusted, recorded in the audit log
+   * @return the attested envelope
+   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, or a wrong context
+   * @throws IllegalArgumentException if the reason is blank or not a single line
+   * @throws IllegalStateException if no seal signer is configured
+   */
+  public byte[] attest(byte[] envelope, Context ctx, String reason) {
+    AuditLog.requireReason(reason);
+    TrustedSigner signer = attestingSigner("attested");
+    return attested(envelope, ctx, reason, signer, header -> (_, _) -> header.slots());
+  }
+
+  /**
+   * Migrates an attached envelope (spec section 9): an attest and a rewrap in one step, with {@code
+   * targetKeyName} added to the sealing keys for this call. After the attest-open, the slots are
+   * rebuilt as a rewrap would build them (a fresh slot for each sealing key and then the target,
+   * and the slots for keys not configured here, unchanged), the envelope is signed by the current
+   * seal signer and one audit record is logged. The data section and the body are kept byte for
+   * byte.
+   *
+   * @param envelope the attached envelope
+   * @param ctx the context it was sealed with
+   * @param targetKeyName the configured key to move it onto
+   * @param reason why its provenance is trusted, recorded in the audit log
+   * @return the migrated envelope
+   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, or a wrong context
+   * @throws IllegalArgumentException if the reason is blank or not a single line, or the target is
+   *     not a configured, active, non-forbidden key
+   * @throws IllegalStateException if no seal signer is configured, or the result would have more
+   *     than eight slots
+   */
+  public byte[] migrate(byte[] envelope, Context ctx, String targetKeyName, String reason) {
+    AuditLog.requireReason(reason);
+    TrustedSigner signer = attestingSigner("migrated");
+    KeyConfig target = migrationTarget(targetKeyName);
+    List<KeyConfig> onto =
+        policy.sealKeys().contains(target)
+            ? policy.sealKeys()
+            : Stream.concat(policy.sealKeys().stream(), Stream.of(target)).toList();
+    return attested(
+        envelope,
+        ctx,
+        reason,
+        signer,
+        header -> {
+          List<Slot> kept = foreignSlots(header);
+          requireRoom(onto.size() + kept.size(), "migrated", "; attest it, then rewrap it");
+          return (dek, data) -> wrapSlots(onto, kept, dek, data);
+        });
+  }
+
+  /** The seal signer that attests, or a refusal before anything else happens. */
+  private TrustedSigner attestingSigner(String operation) {
+    return policy
+        .sealSigner()
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "an envelope cannot be " + operation + " without a seal signer"));
+  }
+
+  /** The key a migration moves onto: configured, active and not forbidden. */
+  private KeyConfig migrationTarget(String name) {
+    KeyConfig key =
+        policy
+            .key(name)
+            .orElseThrow(
+                () -> new IllegalArgumentException("no key named '" + name + "' is configured"));
+    if (key.state() == KeyState.DECRYPT_ONLY) {
+      throw new IllegalArgumentException(
+          "key '" + name + "' is decrypt-only and cannot be migrated onto");
+    }
+    if (policy.slotForbidden(key.alg(), key.kid())) {
+      throw new IllegalArgumentException(
+          "key '" + name + "' is forbidden and cannot be migrated onto");
+    }
+    return key;
+  }
+
+  /**
+   * Attest-opens an attached envelope, then builds its new header: the slots {@code planFor}
+   * decides (it may refuse, after authentication and before any new key is made), a new signature
+   * by {@code signer} and a new MAC, all under the same data key and context. Logs the attest once
+   * the new envelope is built.
+   */
+  private byte[] attested(
+      byte[] envelope,
+      Context ctx,
+      String reason,
+      TrustedSigner signer,
+      Function<Header, SlotPlan> planFor) {
+    Parsed parsed = Containers.parse(envelope);
+    require(parsed, Form.ATTACHED);
+    byte[] headerBytes = parsed.headerBytes();
+    byte[] frames = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    byte[] attested =
+        unlock(
+            parsed,
+            ctx,
+            (cipher, selection, ctxBytes) -> {
+              Header header = parsed.header();
+              DataSection data = header.data();
+              verifyFrames(cipher, selection, data, frames);
+              SlotPlan plan = planFor.apply(header);
+              return withDataKey(
+                  cipher,
+                  selection,
+                  (dek, keys) ->
+                      sealHeader(
+                          keys,
+                          data,
+                          plan.slots(dek, data),
+                          signWith(signer, dek, data, ctxBytes),
+                          ctxBytes));
+            });
+    audit.attested(signer.sid(), reason, headerBytes);
+    return Containers.attached(attested, frames);
+  }
+
+  /** Builds the slots of a header being resealed, under its data key. */
+  @FunctionalInterface
+  private interface SlotPlan {
+    List<Slot> slots(byte[] dek, DataSection data);
   }
 
   /**
@@ -488,27 +672,47 @@ public final class Engine {
       Header header = unwrapped.header();
       List<Slot> kept = choices.dropForeign() ? List.of() : foreignSlots(header);
       requireSignedOnto(header.signature(), "rewrapped");
-      int slotCount = policy.sealKeys().size() + kept.size();
-      if (slotCount > MAX_SLOTS) {
-        throw new IllegalStateException(
-            "the rewrapped envelope would have "
-                + slotCount
-                + " slots, more than "
-                + MAX_SLOTS
-                + "; drop the slots for keys not configured here with Slots.DROP_FOREIGN");
-      }
+      requireRoom(
+          policy.sealKeys().size() + kept.size(),
+          "rewrapped",
+          "; drop the slots for keys not configured here");
       DataSection data = header.data();
       return withDataKey(
           unwrapped,
-          (dek, keys) -> {
-            List<Slot> slots = new ArrayList<>();
-            for (KeyConfig key : policy.sealKeys()) {
-              slots.add(wrapSlot(key, dek, data));
-            }
-            slots.addAll(kept);
-            return sealHeader(keys, data, slots, header.signature(), ctxBytes);
-          });
+          (dek, keys) ->
+              sealHeader(
+                  keys,
+                  data,
+                  wrapSlots(policy.sealKeys(), kept, dek, data),
+                  header.signature(),
+                  ctxBytes));
     }
+  }
+
+  /** Refuses a rebuilt key section of more than eight slots, with a hint at the way out. */
+  private static void requireRoom(int slotCount, String operation, String hint) {
+    if (slotCount > MAX_SLOTS) {
+      throw new IllegalStateException(
+          "the "
+              + operation
+              + " envelope would have "
+              + slotCount
+              + " slots, more than "
+              + MAX_SLOTS
+              + hint
+              + " with Slots.DROP_FOREIGN");
+    }
+  }
+
+  /** A fresh slot for each of {@code keys}, in order, each with a new KWK, then {@code kept}. */
+  private List<Slot> wrapSlots(
+      List<KeyConfig> keys, List<Slot> kept, byte[] dek, DataSection data) {
+    List<Slot> slots = new ArrayList<>();
+    for (KeyConfig key : keys) {
+      slots.add(wrapSlot(key, dek, data));
+    }
+    slots.addAll(kept);
+    return slots;
   }
 
   /**
@@ -516,9 +720,13 @@ public final class Engine {
    * afterwards.
    */
   private static <T> T withDataKey(Unwrapped unwrapped, BiFunction<byte[], DataKeys, T> action) {
-    CheckedCipher cipher = unwrapped.cipher();
-    byte[] dek = unwrapped.selection().dek();
-    try (DataKeys keys = unwrapped.selection().keys(cipher.id(), cipher.keyLength())) {
+    return withDataKey(unwrapped.cipher(), unwrapped.selection(), action);
+  }
+
+  private static <T> T withDataKey(
+      CheckedCipher cipher, Selection selection, BiFunction<byte[], DataKeys, T> action) {
+    byte[] dek = selection.dek();
+    try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
       return action.apply(dek, keys);
     } finally {
       Arrays.fill(dek, (byte) 0);
@@ -568,7 +776,12 @@ public final class Engine {
 
   /** Opens every frame of an attached body in memory, wiping the plaintext. */
   private static void verifyFrames(Unwrapped unwrapped, byte[] frames) {
-    try (FrameParams params = frameParams(unwrapped)) {
+    verifyFrames(unwrapped.cipher(), unwrapped.selection(), unwrapped.header().data(), frames);
+  }
+
+  private static void verifyFrames(
+      CheckedCipher cipher, Selection selection, DataSection data, byte[] frames) {
+    try (FrameParams params = frameParams(cipher, selection, data)) {
       Arrays.fill(FrameOpener.openAll(params, frames, Long.MAX_VALUE), (byte) 0);
     }
   }
@@ -630,6 +843,22 @@ public final class Engine {
    */
   Unwrapped authenticate(Parsed parsed, Context ctx) {
     Header header = parsed.header();
+    return unlock(
+        parsed,
+        ctx,
+        (cipher, selection, ctxBytes) -> {
+          Writer writer = verifySignature(selection, header, ctxBytes);
+          return new Unwrapped(header, cipher, selection.copy(), writer);
+        });
+  }
+
+  /**
+   * Every check of {@link #authenticate} but signature policy: cipher enablement, slot selection
+   * and unwrap, header MAC, commitment. Hands the selection, which still holds the data key, to
+   * {@code then}, and wipes it once {@code then} returns or throws.
+   */
+  private <T> T unlock(Parsed parsed, Context ctx, Unlocked<T> then) {
+    Header header = parsed.header();
     DataSection data = header.data();
     CheckedCipher cipher = policy.cipher(data.enc()).orElseThrow(EnvelopeOpenException::new);
     byte[] ctxBytes = ctx.encoded();
@@ -638,9 +867,14 @@ public final class Engine {
         verifyMac(keys, header, parsed.headerBytes(), ctxBytes);
         verifyCommit(keys, data);
       }
-      Writer writer = verifySignature(selection, header, ctxBytes);
-      return new Unwrapped(header, cipher, selection.copy(), writer);
+      return then.apply(cipher, selection, ctxBytes);
     }
+  }
+
+  /** What to do with a header whose MAC and commitment have verified, under its data key. */
+  @FunctionalInterface
+  private interface Unlocked<T> {
+    T apply(CheckedCipher cipher, Selection selection, byte[] ctxBytes);
   }
 
   /**
@@ -677,9 +911,13 @@ public final class Engine {
   }
 
   private static FrameParams frameParams(Unwrapped unwrapped) {
-    CheckedCipher cipher = unwrapped.cipher();
-    try (DataKeys keys = unwrapped.selection().keys(cipher.id(), cipher.keyLength())) {
-      return frameParams(cipher, keys, unwrapped.header().data());
+    return frameParams(unwrapped.cipher(), unwrapped.selection(), unwrapped.header().data());
+  }
+
+  private static FrameParams frameParams(
+      CheckedCipher cipher, Selection selection, DataSection data) {
+    try (DataKeys keys = selection.keys(cipher.id(), cipher.keyLength())) {
+      return frameParams(cipher, keys, data);
     }
   }
 
