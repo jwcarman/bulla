@@ -18,11 +18,11 @@ package org.jwcarman.bulla.internal.crypto;
 import java.security.GeneralSecurityException;
 
 /** Converts the checked exceptions of JCE calls into one unchecked failure. */
-final class Jce {
+public final class Jce {
 
   /** A JCE operation that may throw a checked security exception. */
   @FunctionalInterface
-  interface Call<T> {
+  public interface Call<T> {
     T run() throws GeneralSecurityException;
   }
 
@@ -32,7 +32,7 @@ final class Jce {
    * Runs {@code call}, wrapping any {@link GeneralSecurityException} in an {@link
    * IllegalStateException} carrying {@code failure} as its message.
    */
-  static <T> T call(String failure, Call<T> call) {
+  public static <T> T call(String failure, Call<T> call) {
     try {
       return call.run();
     } catch (GeneralSecurityException e) {
