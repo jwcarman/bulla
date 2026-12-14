@@ -43,7 +43,7 @@ import java.util.concurrent.TimeoutException;
 final class JdkHttpTransport implements HttpTransport {
 
   static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
-  static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+  static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
   /**
    * Far above any Transit or login response (about 1 KiB); bounds what a server can make us hold.

@@ -28,7 +28,7 @@ import java.util.Objects;
  * the other Transit and login endpoints, and never follows redirects.
  *
  * <p>{@link #jdk()} is the default: the JDK {@link HttpClient} with a 10-second connect timeout, a
- * 30-second deadline per request (up to the last byte of the body), redirects off and the JDK's
+ * 10-second deadline per request (up to the last byte of the body), redirects off and the JDK's
  * default TLS (which on JDK 25 offers the hybrid post-quantum key exchange {@code X25519MLKEM768}).
  * {@link #of(HttpClient)} wraps a client you configure yourself, for example with an {@code
  * SSLContext} that trusts a private CA. Implementations must be thread-safe.
@@ -51,7 +51,7 @@ public interface HttpTransport {
 
   /**
    * The default transport: a JDK {@link HttpClient} that never follows redirects, with a 10-second
-   * connect timeout and a 30-second deadline per request covering the whole response body. The
+   * connect timeout and a 10-second deadline per request covering the whole response body. The
    * client is built on first use.
    *
    * @return a new transport
@@ -61,7 +61,7 @@ public interface HttpTransport {
   }
 
   /**
-   * A transport over a caller-configured {@link HttpClient}. Each request still gets a 30-second
+   * A transport over a caller-configured {@link HttpClient}. Each request still gets a 10-second
    * deadline covering the whole response. The caller owns the client and closes it.
    *
    * @param client the client; it must not follow redirects

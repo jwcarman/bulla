@@ -239,12 +239,17 @@ nothing.
 ## HTTP client and TLS
 
 The default wrapper uses one JDK `HttpClient` with a **10-second connect timeout**, a
-**30-second deadline per request**, and **redirects off**. The deadline covers the whole
+**10-second deadline per request**, and **redirects off**. The deadline covers the whole
 exchange, up to the last byte of the response body, so a server that sends headers and then
 stalls can't hold a caller (or, during a login, every caller of that key) past it; the
 exchange is cancelled and the call fails with `KeyServiceUnavailableException`. Responses
 over 1 MiB are refused. The client is built on first use and then lives for the life of the
 JVM.
+
+A request answered with 429 or 5xx, or not answered at all (a connection error or a timeout),
+is sent **once more after 250 milliseconds**; any other 4xx is not. Logins follow the same
+rule, and so does a transport you supply. So a hung service fails a call within about 30
+seconds (two tries of 10 seconds, plus the pause); Bulla then tries the next slot.
 
 TLS is the JDK's default. JDK 25 offers the hybrid post-quantum key exchange
 `X25519MLKEM768` first by default, so the connection that carries each key-wrapping key is
@@ -266,7 +271,7 @@ Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 ```
 
 `HttpTransport.of` refuses a client that follows redirects. Each request still gets the
-30-second deadline. You own the client and close it. `HttpTransport` is a one-method
+10-second deadline. You own the client and close it. `HttpTransport` is a one-method
 interface, so any other HTTP stack can be plugged in too.
 
 ## Testing

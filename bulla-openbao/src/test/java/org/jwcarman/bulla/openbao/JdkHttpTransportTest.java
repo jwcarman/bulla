@@ -292,8 +292,8 @@ class JdkHttpTransportTest {
     }
 
     @Test
-    void the_default_request_timeout_is_30_seconds() {
-      assertThat(JdkHttpTransport.REQUEST_TIMEOUT.toMillis()).isEqualTo(30_000L);
+    void the_default_request_timeout_is_10_seconds() {
+      assertThat(JdkHttpTransport.REQUEST_TIMEOUT.toMillis()).isEqualTo(10_000L);
     }
 
     @Test

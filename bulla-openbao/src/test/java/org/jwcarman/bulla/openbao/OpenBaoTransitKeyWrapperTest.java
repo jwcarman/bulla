@@ -78,15 +78,20 @@ class OpenBaoTransitKeyWrapperTest {
   private final FakeTransit bao =
       new FakeTransit(clock).key("bulla").key("other").appRole(ROLE_ID, SECRET_ID);
   private final OpenBaoTransitKeyWrapper wrapper =
-      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(bao, clock);
+      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(fast(bao), clock);
 
   /** A wrapper whose OpenBao never answers, so startup checks the settings alone. */
   private final OpenBaoTransitKeyWrapper offline =
       new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
-          (method, uri, headers, body) -> {
+          fast((method, uri, headers, body) -> {
             throw new ConnectException("offline");
-          },
+          }),
           clock);
+
+  /** The transport, retried as the wrapper retries it but without the pause. */
+  private static HttpTransport fast(HttpTransport transport) {
+    return new RetryingTransport(transport, Duration.ZERO);
+  }
 
   private static BindHash bind(int fill) {
     var bytes = new byte[32];
@@ -210,7 +215,7 @@ class OpenBaoTransitKeyWrapperTest {
     private static final String KEYS = "/v1/transit/keys/bulla";
 
     private final OpenBaoTransitKeyWrapper chacha =
-        new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(bao, clock);
+        new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(fast(bao), clock);
 
     private KeyRef keyOfType(String type) {
       bao.key("transit", type, type);
@@ -363,7 +368,8 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThat(bao.requests())
           .extracting(r -> r.method() + " " + r.uri().getPath())
-          .containsExactly("GET " + KEYS, "GET " + KEYS, "POST " + DATA_KEY, "POST " + DECRYPT);
+          .containsExactly(
+              "GET " + KEYS, "GET " + KEYS, "GET " + KEYS, "POST " + DATA_KEY, "POST " + DECRYPT);
     }
 
     @Test
@@ -399,7 +405,7 @@ class OpenBaoTransitKeyWrapperTest {
     void seal_open_round_trip_binds_the_sha384_hash() {
       var bulla =
           Bulla.builder()
-              .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(bao, clock))
+              .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(fast(bao), clock))
               .key(
                   new KeyConfig(
                       NAME,
@@ -907,6 +913,21 @@ class OpenBaoTransitKeyWrapperTest {
       assertThat(bao.requests())
           .singleElement()
           .satisfies(r -> assertThat(r.uri().getPath()).isEqualTo("/v1/auth/approle/login"));
+    }
+
+    @Test
+    void a_login_to_a_sealed_openbao_is_retried_once() {
+      var settings = new HashMap<>(tokenSettings("bulla"));
+      settings.remove("token");
+      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
+      var ref = key(settings);
+      bao.script("/v1/auth/approle/login", 503, "{\"errors\":[\"Vault is sealed\"]}");
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
+          .isInstanceOf(KeyServiceUnavailableException.class);
+      assertThat(bao.requests())
+          .extracting(r -> r.uri().getPath())
+          .containsExactly("/v1/auth/approle/login", "/v1/auth/approle/login");
     }
   }
 
@@ -1437,11 +1458,11 @@ class OpenBaoTransitKeyWrapperTest {
 
     private final OpenBaoTransitKeyWrapper recording =
         new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
-            (method, uri, headers, body) -> {
+            fast((method, uri, headers, body) -> {
               var response = bao.send(method, uri, headers, body);
               returned.add(response);
               return response;
-            },
+            }),
             clock);
 
     private static boolean wiped(HttpTransport.Response response) {

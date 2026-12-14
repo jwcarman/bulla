@@ -106,8 +106,11 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * </ul>
  *
  * <p><b>HTTP</b> goes through {@link HttpTransport}, by default the JDK {@code HttpClient} with a
- * 10-second connect timeout, a 30-second deadline per request covering the whole response body (the
- * client is built on first use), redirects off and the JDK's default TLS.
+ * 10-second deadline per request covering the whole response body (the client is built on first
+ * use), redirects off and the JDK's default TLS. A request answered with 429 or 5xx, or not
+ * answered at all (a network error or a timeout), is sent once more after 250 milliseconds; any
+ * other 4xx is not. Login requests follow the same rule. So a hung OpenBao fails a call within
+ * about 20 seconds, and an open falls through to the next slot.
  *
  * <p>Instances are thread-safe.
  */
@@ -134,7 +137,8 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper
     this.keyType = keyType;
     this.client =
         new TransitClient(
-            Objects.requireNonNull(transport, "transport"), Objects.requireNonNull(clock, "clock"));
+            RetryingTransport.of(Objects.requireNonNull(transport, "transport")),
+            Objects.requireNonNull(clock, "clock"));
   }
 
   /** The {@code OPENBAO-AES-256-GCM-SHA256} key wrapper, over an {@code aes256-gcm96} key. */
