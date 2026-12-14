@@ -27,7 +27,12 @@ export PATH="$JAVA_HOME/bin:$PATH"
 rm -rf "$OUT/jdk"
 cp -r "$JAVA_HOME" "$OUT/jdk"
 
-./mvnw -B -ntp -pl bulla-core test-compile -Dspotless.check.skip=true -Dlicense.skip=true
+# The wrapper's one-shot download of Maven from Central sometimes fails in this container; retry it.
+for attempt in 1 2 3; do
+  ./mvnw -B -ntp -pl bulla-core test-compile -Dspotless.check.skip=true -Dlicense.skip=true && break
+  [ "$attempt" = 3 ] && exit 1
+  sleep 10
+done
 
 # Main and test classes (the targets read the committed vectors from the test resources). Jazzer's
 # own API comes from the agent at run time, so it is not on this classpath.
