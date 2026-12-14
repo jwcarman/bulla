@@ -77,7 +77,9 @@ bulla:
     the key moves to a new HSM that holds a clone of it, without touching stored data.
 
 `library`
-:   The PKCS#11 library file from your HSM vendor.
+:   The PKCS#11 library file from your HSM vendor. A path containing `$`, `"`, `#` or a
+    control character is refused, because `SunPKCS11`'s configuration syntax would read those
+    as more than a path.
 
 `slot`
 :   The PKCS#11 slot id of the token, as a decimal number. `SunPKCS11` can't select a token by
@@ -180,13 +182,21 @@ seals and opens are safe.
 
 | What happens | Bulla exception |
 |---|---|
-| The HSM fails or refuses a call (device error, lost session, logout, token reset), or the key can't be opened again afterwards | `KeyServiceUnavailableException` (retryable) |
+| The HSM fails or refuses a call (device error, lost session, logout, token reset), or the key can't be found again afterwards | `KeyServiceUnavailableException` (retryable) |
 | A wrong key, or an edited slot or envelope | `EnvelopeOpenException` (generic): the derived key is simply different |
 | A malformed slot (not exactly one 32-byte `salt`) | `EnvelopeOpenException` |
 | Bad settings, a wrong PIN, a missing key label or a key that can't HMAC, at startup | `BullaConfigurationException` |
 
-After a failed call the key is opened again (login and lookup) on its next use, so a token
-that was reset or logged out recovers without a restart.
+After a failed call, the key's own provider instance logs in and looks the key up again on
+its next use. No new provider is ever made. So a token that was reset or logged out
+recovers without a restart, and nothing accumulates however often it happens.
+
+- **A failed attempt is remembered.** Calls then fail at once, without touching the HSM,
+  and there is at most one more attempt every 30 seconds.
+- **A PIN the HSM refuses is never retried** (`CKR_PIN_INCORRECT`, `CKR_PIN_LOCKED`). Many
+  HSMs lock the PIN, or erase the partition, after a few failed logins. Instead the key keeps
+  failing with `KeyServiceUnavailableException` ("the token refused the pin; fix it and
+  restart") until the application restarts with the right PIN.
 
 !!! note "Login state belongs to the process"
     PKCS#11 login is per process per token, not per session or provider. While one
