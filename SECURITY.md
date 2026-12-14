@@ -59,7 +59,7 @@ weaken a guarantee the documentation makes. For example:
 
 - reading data without the right key, or with the wrong context;
 - an envelope, frame, header, or signature that is accepted after being changed;
-- a forbidden or unconfigured key, cipher, or signer being used;
+- a forbidden or unconfigured key or signer, or a cipher that is not allowed, being used;
 - a way to learn *which* check failed when opening an envelope (an oracle);
 - key material, plaintext, or context values reaching logs, `toString`, or exceptions;
 - parser inputs that exhaust memory or CPU;

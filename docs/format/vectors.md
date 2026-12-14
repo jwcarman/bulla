@@ -247,7 +247,7 @@ assert it, because the stage is not observable through the API.
 |---|---|
 | `container` | Container or text-form decoding (§6.1): magic, versions, forms, strict text form. |
 | `parse` | The header grammar and its limits (§6.2), and `commit` and `hdrMac` lengths against the data cipher's hash, after the cipher allowlist. |
-| `policy` | Configuration, at two points in the open order. First, the allowlist before any backend call (invariant 6): unconfigured or forbidden keys and ciphers, and a signer that is not configured, is forbidden, or whose configured scheme is not the header's `sigAlg` or does not give its `encSigLength`. Second, signature policy right after `commit`: an unsigned envelope under a key that requires signatures. |
+| `policy` | Configuration, at two points in the open order. First, the allowlist before any backend call (invariant 6): unconfigured or forbidden keys, ciphers that are not allowed, and a signer that is not configured, is forbidden, or whose configured scheme is not the header's `sigAlg` or does not give its `encSigLength`. Second, signature policy right after `commit`: an unsigned envelope under a key that requires signatures. |
 | `fields` | The key algorithm's exact field set and lengths (§7.3), before any backend call. |
 | `slot-unwrap` | The slot AEAD that unwraps the DEK. |
 | `header-mac` | The header MAC. |

@@ -425,16 +425,29 @@ public record BullaProperties(
    *
    * @param keys Forbidden keys, by kid (not entry name).
    * @param algs Forbidden key-wrapping and signature algorithms; they share one namespace.
+   * @param ciphers Removed in 0.2.0: list the ciphers to keep in allow.ciphers instead. Setting it
+   *     fails startup, from any property source.
    */
-  public record Forbid(@DefaultValue List<String> keys, @DefaultValue List<String> algs) {
+  public record Forbid(
+      @DefaultValue List<String> keys,
+      @DefaultValue List<String> algs,
+      @DefaultValue List<String> ciphers) {
 
     /** Copies the ids. */
     public Forbid {
       keys = List.copyOf(keys);
       algs = List.copyOf(algs);
+      ciphers = List.copyOf(ciphers);
     }
 
+    // Spring's unknown-property check skips environment variables and system properties, so a
+    // 0.1.0 kill switch set there would vanish silently: refuse it explicitly.
     void applyTo(BullaBuilder builder) {
+      if (!ciphers.isEmpty()) {
+        throw new BullaConfigurationException(
+            "forbid.ciphers was removed in 0.2.0; list the ciphers to keep in allow.ciphers"
+                + " instead");
+      }
       keys.forEach(builder::forbidKid);
       algs.forEach(builder::forbidAlg);
     }

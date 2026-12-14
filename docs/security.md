@@ -48,7 +48,7 @@ automation use what was authenticated on open, never header values.
 in the nonce; every plaintext has exactly one valid encoding.
 
 **One generic error.** Every authentication or parse failure on open (tampering, wrong
-context, wrong key, commitment, an unknown or forbidden key, cipher or signer, a bad or
+context, wrong key, commitment, an unknown or forbidden key or signer, a cipher that is not allowed, a bad or
 missing required signature, malformed input) is the same `EnvelopeOpenException` with the
 same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableException`
 and a `BullaConfigurationException` are distinguishable, and, from `openVerified`, an

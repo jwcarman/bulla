@@ -60,6 +60,8 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class BullaAutoConfigurationTest {
@@ -662,16 +664,46 @@ class BullaAutoConfigurationTest {
           });
     }
 
+    private static final String REMOVED =
+        "forbid.ciphers was removed in 0.2.0; list the ciphers to keep in allow.ciphers instead";
+
     @Test
     void the_removed_forbid_ciphers_setting_fails_startup() {
-      runner
-          .withPropertyValues(localKey("bulla.forbid.ciphers=" + Ciphers.CHACHA20_POLY1305))
-          .run(context -> {
-            assertThat(context).hasFailed();
-            var analysis = Analyzers.analyze(context.getStartupFailure());
-            assertThat(analysis.analyzer()).isInstanceOf(BullaConfigurationFailureAnalyzer.class);
-            assertThat(analysis.text()).contains("bulla.forbid.ciphers");
-          });
+      assertRemovedSettingRefused(
+          runner.withPropertyValues(localKey("bulla.forbid.ciphers=" + Ciphers.CHACHA20_POLY1305)));
+    }
+
+    @Test
+    void the_removed_forbid_ciphers_setting_fails_startup_from_a_system_property() {
+      assertRemovedSettingRefused(
+          runner
+              .withPropertyValues(localKey())
+              .withSystemProperties("bulla.forbid.ciphers=" + Ciphers.CHACHA20_POLY1305));
+    }
+
+    @Test
+    void the_removed_forbid_ciphers_setting_fails_startup_from_an_environment_variable() {
+      assertRemovedSettingRefused(
+          runner
+              .withPropertyValues(localKey())
+              .withInitializer(context ->
+                  context
+                      .getEnvironment()
+                      .getPropertySources()
+                      .addFirst(
+                          new SystemEnvironmentPropertySource(
+                              StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                              Map.of("BULLA_FORBID_CIPHERS", Ciphers.CHACHA20_POLY1305)))));
+    }
+
+    private static void assertRemovedSettingRefused(ApplicationContextRunner configured) {
+      configured.run(context -> {
+        assertThat(context).hasFailed();
+        assertThat(context.getStartupFailure())
+            .rootCause()
+            .isInstanceOf(BullaConfigurationException.class)
+            .hasMessage(REMOVED);
+      });
     }
   }
 

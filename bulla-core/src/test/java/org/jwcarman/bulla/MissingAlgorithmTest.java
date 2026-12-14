@@ -75,7 +75,7 @@ class MissingAlgorithmTest {
   private static final String VANISHING_KEY = "VANISHING-KEY";
   private static final String PRIMITIVE_MISSING = "VANISH-PRIMITIVE is missing";
   private static final String MISSING_ON_USE = "VANISH-PRIMITIVE is missing on use";
-  private static final String FORBID_IT = "; leave it out of allow.ciphers to run without it";
+  private static final String LEAVE_IT_OUT = "; leave it out of allow.ciphers to run without it";
   private static final String REMOVE_KEYS = "; remove the keys that use it";
   private static final String REMOVE_SIGNERS = "; remove the signers that use it";
 
@@ -276,7 +276,7 @@ class MissingAlgorithmTest {
                 + " "
                 + CHACHA
                 + MISSING
-                + FORBID_IT);
+                + LEAVE_IT_OUT);
       }
     }
 
@@ -330,7 +330,7 @@ class MissingAlgorithmTest {
 
       assertRefused(
           builder().key(LOCAL).dataCipher(cipher).allowCipher(VANISHING),
-          "data cipher VANISHING is unavailable: " + PRIMITIVE_MISSING + FORBID_IT);
+          "data cipher VANISHING is unavailable: " + PRIMITIVE_MISSING + LEAVE_IT_OUT);
     }
 
     @Test
@@ -375,7 +375,7 @@ class MissingAlgorithmTest {
 
       assertRefused(
           builder().key(LOCAL).dataCipher(cipher).allowCipher(VANISHING),
-          "data cipher VANISHING failed its availability check" + FORBID_IT);
+          "data cipher VANISHING failed its availability check" + LEAVE_IT_OUT);
     }
 
     @Test
@@ -390,7 +390,7 @@ class MissingAlgorithmTest {
 
       assertRefused(
           builder().key(LOCAL).dataCipher(cipher).allowCipher(VANISHING),
-          "data cipher VANISHING is unavailable" + FORBID_IT);
+          "data cipher VANISHING is unavailable" + LEAVE_IT_OUT);
     }
 
     @Test
@@ -405,13 +405,12 @@ class MissingAlgorithmTest {
 
       assertRefused(
           builder().key(LOCAL).dataCipher(cipher).allowCipher(VANISHING),
-          "data cipher VANISHING is unavailable" + FORBID_IT);
+          "data cipher VANISHING is unavailable" + LEAVE_IT_OUT);
     }
 
     // Ruling (Task 26f follow-up, M8): forbidding a key or signer does not skip its check. Like
     // validate, which still decodes a forbidden entry's settings and keys at startup, the check
-    // covers every configured entry; only a forbidden cipher, which has no entry to validate, is
-    // skipped.
+    // covers every configured entry. A cipher is checked only when it is allowed.
     @Test
     void a_forbidden_key_is_still_checked_like_validate_checks_it() {
       try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
