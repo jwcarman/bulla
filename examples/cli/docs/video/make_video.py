@@ -63,7 +63,7 @@ MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_multilingual_v2")  # eleven_v
 SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
 STABILITY = 0.5   # ElevenLabs: lower = more emotional range, and more artefacts (its default)
 STYLE = 0.0       # ElevenLabs: exaggerates the voice's own speaking style (its default, off)
-SAY_AS = {"CBOM": "see-bom"}  # how the voice says a word the captions spell another way
+SAY_AS = {"CBOM": "see-bom", "ML-KEM": "em el kem"}  # how the voice says a word the captions spell another way
 
 # Scenes of beats: (narration, commands). A beat's commands are typed as its narration starts,
 # so the voice and the screen stay together; a beat with no commands just holds the screen.
