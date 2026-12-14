@@ -122,23 +122,10 @@ OPEN = [v for v in VECTORS if v.text("expect") == "open"]
 FAIL = [v for v in VECTORS if v.text("expect") == "fail"]
 REPRODUCE = [v for v in VECTORS if v.text("reproduce") == "true"]
 
-# The 0.2.0 SHA-384 suites' vectors: this decoder does not open them yet (0.2.0 Task 2).
-PENDING_SHA384 = frozenset(
-    {
-        "aes256gcmsha384-mlkem1024sha384-signed-attached",
-        "aes256gcm-mlkem1024sha384-unsigned-attached",
-        "aes256gcmsha384-localsha384-unsigned-attached",
-    }
-)
-
 
 def params(vectors: list[Vector]) -> list[object]:
-    """One parameter per vector, named for it; the pending SHA-384 vectors are skipped."""
-    pending = pytest.mark.skip(reason="SHA-384 suites: decoder support is 0.2.0 Task 2")
-    return [
-        pytest.param(v, id=v.name, marks=pending if v.name in PENDING_SHA384 else ())
-        for v in vectors
-    ]
+    """One parameter per vector, named for it."""
+    return [pytest.param(v, id=v.name) for v in vectors]
 
 
 def config_of(vector: Vector) -> bd.Config:
@@ -291,6 +278,7 @@ def test_reproducible_vector_reseals_to_the_same_bytes(vector: Vector) -> None:
     [
         ("ML-KEM-768-SHA256", mlkem.MLKEM768PrivateKey),
         ("ML-KEM-1024-SHA256", mlkem.MLKEM1024PrivateKey),
+        ("ML-KEM-1024-SHA384", mlkem.MLKEM1024PrivateKey),
     ],
 )
 def test_reference_encapsulation_agrees_with_cryptography(

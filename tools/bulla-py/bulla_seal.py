@@ -39,6 +39,7 @@ _SEAL: dict[str, Callable[[bytes, bytes, bytes, bytes], bytes]] = {
     "ChaCha20-Poly1305-SHA256": lambda key, nonce, pt, aad: ChaCha20Poly1305(key).encrypt(
         nonce, pt, aad
     ),
+    "AES-256-GCM-SHA384": lambda key, nonce, pt, aad: AESGCM(key).encrypt(nonce, pt, aad),
 }
 
 
@@ -147,11 +148,11 @@ def seal(
 
 
 def _wrap_slot(data: bd.DataSection, key: bd.KeyConfig, entropy: SlotEntropy, dek: bytes) -> bytes:
-    if key.alg == bd.LOCAL:
+    if key.alg in bd.LOCAL_ALGS:
         if key.secret is None or entropy.salt is None:
             raise ValueError("LOCAL needs a master key and a salt")
         fields = (("salt", entropy.salt),)
-        kwk = bd.local_kwk(key.secret, entropy.salt)
+        kwk = bd.local_kwk(key.alg, key.secret, entropy.salt)
     else:
         if key.public_key is None or entropy.kem_m is None:
             raise ValueError("ML-KEM needs a public key and m")

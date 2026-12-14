@@ -135,11 +135,6 @@ def label(name: str) -> bytes:
     return str8(("bulla/" + name).encode("ascii"))
 
 
-def hkdf_sha256(ikm: bytes, info: bytes, length: int, salt: bytes | None = None) -> bytes:
-    """HKDF-SHA256 (RFC 5869). ``salt=None`` is "no salt" (a string of zeros)."""
-    return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(ikm)
-
-
 def suite_hash(enc: str) -> str:
     """The data cipher suite's hash H (§6.4), as the cipher declares it. It is also the length
     of ``commit`` and ``hdrMac``."""
@@ -168,10 +163,6 @@ def hkdf_with(hash_name: str, ikm: bytes, info: bytes, length: int) -> bytes:
 def hkdf_suite(enc: str, ikm: bytes, info: bytes, length: int) -> bytes:
     """HKDF over the data suite's hash H, no salt (§6.4)."""
     return hkdf_with(suite_hash(enc), ikm, info, length)
-
-
-def sha256(data: bytes) -> bytes:
-    return hashlib.sha256(data).digest()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -478,6 +469,7 @@ def _chacha_open(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes) -> byt
 DATA_CIPHERS: Final[Mapping[str, DataCipher]] = {
     "AES-256-GCM-SHA256": DataCipher("sha256", 32, 12, 16, _aes_gcm_open),
     "ChaCha20-Poly1305-SHA256": DataCipher("sha256", 32, 12, 16, _chacha_open),
+    "AES-256-GCM-SHA384": DataCipher("sha384", 32, 12, 16, _aes_gcm_open),
 }
 
 MlDsaPublicKey = mldsa.MLDSA44PublicKey | mldsa.MLDSA65PublicKey | mldsa.MLDSA87PublicKey
@@ -497,34 +489,54 @@ SIGNATURE_SCHEMES: Final[Mapping[str, SignatureScheme]] = {
 }
 
 LOCAL: Final = "LOCAL-HKDF-SHA256"
+LOCAL_384: Final = "LOCAL-HKDF-SHA384"
 ML_KEM_768: Final = "ML-KEM-768-SHA256"
 ML_KEM_1024: Final = "ML-KEM-1024-SHA256"
+ML_KEM_1024_384: Final = "ML-KEM-1024-SHA384"
+LOCAL_ALGS: Final = frozenset({LOCAL, LOCAL_384})
 
-# The hash each slot suite declares (§6.4): it drives the slot's wrap derivation.
-KEY_HASH: Final[Mapping[str, str]] = {LOCAL: "sha256", ML_KEM_768: "sha256", ML_KEM_1024: "sha256"}
+# The hash each slot suite declares (§6.4): it drives the KWK derivation and the slot's wrap.
+KEY_HASH: Final[Mapping[str, str]] = {
+    LOCAL: "sha256",
+    LOCAL_384: "sha384",
+    ML_KEM_768: "sha256",
+    ML_KEM_1024: "sha256",
+    ML_KEM_1024_384: "sha384",
+}
 
 # Exact field set and lengths per key alg (§7.3).
 KEY_FIELDS: Final[Mapping[str, Mapping[str, int]]] = {
     LOCAL: {"salt": 32},
+    LOCAL_384: {"salt": 32},
     ML_KEM_768: {"kemct": 1088},
     ML_KEM_1024: {"kemct": 1568},
+    ML_KEM_1024_384: {"kemct": 1568},
 }
 
-ML_KEM_PUBLIC_KEY_LENGTH: Final[Mapping[str, int]] = {ML_KEM_768: 1184, ML_KEM_1024: 1568}
+ML_KEM_PUBLIC_KEY_LENGTH: Final[Mapping[str, int]] = {
+    ML_KEM_768: 1184,
+    ML_KEM_1024: 1568,
+    ML_KEM_1024_384: 1568,
+}
 
 MlKemPrivateKey = mlkem.MLKEM768PrivateKey | mlkem.MLKEM1024PrivateKey
 
 
-def local_kwk(master_key: bytes, salt: bytes) -> bytes:
-    """LOCAL: ``KWK = HKDF(ikm = masterKey, salt, info = label(key1/local))``."""
-    return hkdf_sha256(master_key, label("key1/local"), KWK_LEN, salt=salt)
+def local_kwk(alg: str, master_key: bytes, salt: bytes) -> bytes:
+    """LOCAL: ``KWK = HKDF-H(ikm = masterKey, salt, info = label(key1/local))``, H the suite's
+    hash."""
+    algorithm = _HKDF_HASHES[KEY_HASH[alg]]()
+    info = label("key1/local")
+    return HKDF(algorithm=algorithm, length=KWK_LEN, salt=salt, info=info).derive(master_key)
 
 
 def mlkem_kwk(alg: str, shared_secret: bytes, public_key: bytes, kemct: bytes) -> bytes:
-    """ML-KEM: ``KWK = HKDF(ikm = sharedSecret, info = label(key1/mlkem) ‖ str8(alg)
-    ‖ SHA-256(ekRaw) ‖ bytes16(kemct))``."""
-    info = label("key1/mlkem") + str8(alg.encode("ascii")) + sha256(public_key) + bytes16(kemct)
-    return hkdf_sha256(shared_secret, info, KWK_LEN)
+    """ML-KEM: ``KWK = HKDF-H(ikm = sharedSecret, info = label(key1/mlkem) ‖ str8(alg)
+    ‖ H(ekRaw) ‖ bytes16(kemct))``, H the suite's hash."""
+    hash_name = KEY_HASH[alg]
+    key_digest = hashlib.new(hash_name, public_key).digest()
+    info = label("key1/mlkem") + str8(alg.encode("ascii")) + key_digest + bytes16(kemct)
+    return hkdf_with(hash_name, shared_secret, info, KWK_LEN)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -551,11 +563,11 @@ class KeyConfig:
         kid = _text(entry, "kid")
         if alg not in KEY_FIELDS:
             raise ConfigError(f"key {name}: unknown alg")
-        default = "optional" if alg == LOCAL else "required"
+        default = "optional" if alg in LOCAL_ALGS else "required"
         policy = entry.get("signatures", default)
         if policy not in ("required", "optional"):
             raise ConfigError(f"key {name}: signatures must be required or optional")
-        if alg == LOCAL:
+        if alg in LOCAL_ALGS:
             secret = _key_bytes(entry, "secret", name)
             if len(secret) != 32:
                 raise ConfigError(f"key {name}: master key must be exactly 32 bytes")
@@ -969,10 +981,10 @@ def _unwrap(data: DataSection, slot: Slot, key: KeyConfig, stage: _Stage) -> byt
 
 
 def _recover_kwk(slot: Slot, key: KeyConfig) -> bytes:
-    if key.alg == LOCAL:
+    if key.alg in LOCAL_ALGS:
         if key.secret is None:
             raise _RefusedError("no master key")
-        return local_kwk(key.secret, slot.field_value("salt"))
+        return local_kwk(key.alg, key.secret, slot.field_value("salt"))
     if key.private_key is None or key.public_key is None:
         raise _RefusedError("writer-only key cannot open")
     kemct = slot.field_value("kemct")

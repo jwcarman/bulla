@@ -44,6 +44,7 @@ class Params:
 PARAMS: Final = {
     "ML-KEM-768-SHA256": Params(k=3, eta1=2, eta2=2, du=10, dv=4),
     "ML-KEM-1024-SHA256": Params(k=4, eta1=2, eta2=2, du=11, dv=5),
+    "ML-KEM-1024-SHA384": Params(k=4, eta1=2, eta2=2, du=11, dv=5),
 }
 
 
