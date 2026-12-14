@@ -19,12 +19,16 @@ package org.jwcarman.bulla.internal.crypto;
 public final class TestCiphers {
 
   public static final CheckedCipher AES = new CheckedCipher(new AesGcm256Cipher());
+  public static final CheckedCipher AES_SHA384 = new CheckedCipher(AesGcm256Cipher.sha384());
   public static final CheckedCipher CHACHA = new CheckedCipher(new ChaCha20Poly1305Cipher());
 
   private TestCiphers() {}
 
   /** Returns the built-in cipher with an id. */
   public static CheckedCipher of(String id) {
-    return id.equals(AES.id()) ? AES : CHACHA;
+    if (id.equals(AES.id())) {
+      return AES;
+    }
+    return id.equals(AES_SHA384.id()) ? AES_SHA384 : CHACHA;
   }
 }

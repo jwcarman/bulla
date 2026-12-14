@@ -170,8 +170,12 @@ public final class Algorithms {
   static Catalog builtins() {
     return new Catalog(
         List.of(
-            new LocalHkdfKeyWrapper(), new MlKemKeyWrapper.Kem768(), new MlKemKeyWrapper.Kem1024()),
-        List.of(new AesGcm256Cipher(), new ChaCha20Poly1305Cipher()),
+            new LocalHkdfKeyWrapper(),
+            LocalHkdfKeyWrapper.sha384(),
+            new MlKemKeyWrapper.Kem768(),
+            new MlKemKeyWrapper.Kem1024(),
+            new MlKemKeyWrapper.Kem1024Sha384()),
+        List.of(new AesGcm256Cipher(), AesGcm256Cipher.sha384(), new ChaCha20Poly1305Cipher()),
         List.of(MlDsaScheme.mlDsa44(), MlDsaScheme.mlDsa65(), MlDsaScheme.mlDsa87()));
   }
 

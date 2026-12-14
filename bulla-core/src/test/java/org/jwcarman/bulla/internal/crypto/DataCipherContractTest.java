@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /** The DataCipher contract, checked against the built-in ciphers, and the key-layer AEAD. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -41,7 +42,7 @@ class DataCipherContractTest {
   private static final byte[] AAD = {9, 9};
 
   private static Stream<DataCipher> ciphers() {
-    return Stream.of(new AesGcm256Cipher(), new ChaCha20Poly1305Cipher());
+    return Stream.of(new AesGcm256Cipher(), AesGcm256Cipher.sha384(), new ChaCha20Poly1305Cipher());
   }
 
   private static byte[] flip(byte[] bytes, int index) {
@@ -60,7 +61,13 @@ class DataCipherContractTest {
     @Test
     void have_the_reserved_ids() {
       assertThat(ciphers().map(DataCipher::id))
-          .containsExactly("AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256");
+          .containsExactly("AES-256-GCM-SHA256", "AES-256-GCM-SHA384", "ChaCha20-Poly1305-SHA256");
+    }
+
+    @Test
+    void declare_the_hash_their_ids_name() {
+      assertThat(ciphers().map(DataCipher::hash))
+          .containsExactly(SuiteHash.SHA_256, SuiteHash.SHA_384, SuiteHash.SHA_256);
     }
 
     @ParameterizedTest

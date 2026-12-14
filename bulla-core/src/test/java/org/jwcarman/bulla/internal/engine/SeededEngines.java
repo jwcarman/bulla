@@ -70,8 +70,12 @@ public final class SeededEngines {
             List.of(
                 SeededWrappers.local(seeds.wrappers()),
                 SeededWrappers.kem768(seeds.wrappers()),
-                SeededWrappers.kem1024(seeds.wrappers())),
-            List.of(TestCiphers.AES.cipher(), TestCiphers.CHACHA.cipher()),
+                SeededWrappers.kem1024(seeds.wrappers()),
+                SeededWrappers.kem1024Sha384(seeds.wrappers())),
+            List.of(
+                TestCiphers.AES.cipher(),
+                TestCiphers.AES_SHA384.cipher(),
+                TestCiphers.CHACHA.cipher()),
             schemes);
     var algorithms =
         Algorithms.of(
@@ -89,7 +93,7 @@ public final class SeededEngines {
             new Seal(
                 TestCiphers.of(sealing.enc()), sealing.frameSize(), sealing.sealKeys(), signer),
             new Forbidden(Set.of(), Set.of(), Set.of()),
-            List.of(TestCiphers.AES, TestCiphers.CHACHA),
+            List.of(TestCiphers.AES, TestCiphers.AES_SHA384, TestCiphers.CHACHA),
             algorithms::wrapper);
     return new Engine(policy, algorithms, seeds.engine());
   }

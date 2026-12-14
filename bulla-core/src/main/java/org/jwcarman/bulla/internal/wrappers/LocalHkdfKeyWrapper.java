@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
@@ -35,47 +36,71 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The {@code LOCAL-HKDF-SHA256} key wrapper: a locally held 32-byte master secret from which every
- * envelope derives its own key-wrapping key.
+ * The {@code LOCAL-HKDF-SHA256} and {@code LOCAL-HKDF-SHA384} key wrappers: a locally held 32-byte
+ * master secret from which every envelope derives its own key-wrapping key.
  *
  * <p>Configure a key with one setting, {@code secret}: the base64 encoding of exactly 32 bytes.
  * Passwords are not accepted. Any other setting is refused at startup, so a misspelt name fails
  * early. Each slot stores a random 32-byte {@code salt}, and the KWK is {@code HKDF-SHA256(ikm =
- * secret, salt, info = label(key1/local))}. The bind hash is not used.
+ * secret, salt, info = label(key1/local))}, or HKDF-SHA384 for {@code LOCAL-HKDF-SHA384}, whose
+ * slot hash is SHA-384 too. The bind hash is not used.
  *
  * <p>Instances are stateless and thread-safe.
  */
 public final class LocalHkdfKeyWrapper implements KeyWrapper {
 
-  /** The hash of this suite's own KWK derivation, HKDF-SHA256, as the id's -SHA256 names it. */
-  private static final JcaHash KWK_KDF_HASH = JcaHash.SHA_256;
-
-  private static final String ALG = "LOCAL-HKDF-SHA256";
   private static final String SECRET = "secret";
   private static final String SALT = "salt";
   private static final int SECRET_LENGTH = 32;
   private static final int SALT_LENGTH = 32;
   private static final byte[] INFO = Labels.label("key1/local");
 
+  private final String alg;
+  private final SuiteHash hash;
+
+  /** The hash of this suite's own KWK derivation, as the id's suffix names it. */
+  private final JcaHash kwkKdfHash;
+
   private final Entropy entropy;
 
-  /** Creates a wrapper that draws salts from the platform's secure random source. */
+  /**
+   * Creates the {@code LOCAL-HKDF-SHA256} wrapper, which draws salts from the platform's secure
+   * random source.
+   */
   public LocalHkdfKeyWrapper() {
     this(Entropy.secure());
   }
 
   LocalHkdfKeyWrapper(Entropy entropy) {
+    this(KeyAlgs.LOCAL_HKDF_SHA256, SuiteHash.SHA_256, JcaHash.SHA_256, entropy);
+  }
+
+  private LocalHkdfKeyWrapper(String alg, SuiteHash hash, JcaHash kwkKdfHash, Entropy entropy) {
+    this.alg = alg;
+    this.hash = hash;
+    this.kwkKdfHash = kwkKdfHash;
     this.entropy = entropy;
+  }
+
+  /**
+   * Returns the {@code LOCAL-HKDF-SHA384} wrapper, which draws salts from the platform's secure
+   * random source.
+   *
+   * @return the wrapper
+   */
+  public static LocalHkdfKeyWrapper sha384() {
+    return new LocalHkdfKeyWrapper(
+        KeyAlgs.LOCAL_HKDF_SHA384, SuiteHash.SHA_384, JcaHash.SHA_384, Entropy.secure());
   }
 
   @Override
   public String alg() {
-    return ALG;
+    return alg;
   }
 
   @Override
   public SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   /** The {@code kid}: a local key's id is a name chosen in the configuration, never a secret. */
@@ -84,10 +109,10 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     return "kid " + key.kid();
   }
 
-  /** Looks up the JDK's HKDF-SHA256, the only algorithm this wrapper uses itself. */
+  /** Looks up the JDK's HKDF of the KWK derivation, the only algorithm this wrapper uses itself. */
   @Override
   public void checkAvailable() {
-    Hkdf.checkAvailable(KWK_KDF_HASH);
+    Hkdf.checkAvailable(kwkKdfHash);
   }
 
   @Override
@@ -131,10 +156,10 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     }
   }
 
-  private static Kwk derive(KeyRef key, byte[] salt) {
+  private Kwk derive(KeyRef key, byte[] salt) {
     var secret = decodeSecret(key);
     try {
-      var derived = Hkdf.derive(KWK_KDF_HASH, secret, salt, INFO, Kwk.LENGTH);
+      var derived = Hkdf.derive(kwkKdfHash, secret, salt, INFO, Kwk.LENGTH);
       try {
         return Kwk.of(derived);
       } finally {

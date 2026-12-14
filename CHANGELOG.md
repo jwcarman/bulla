@@ -9,6 +9,21 @@ version they introduce.
 
 ## [Unreleased]
 
+### Added
+
+- **CNSA 2.0 SHA-384 suites in `bulla-core`**, built on the JDK alone, with no format change:
+  - `AES-256-GCM-SHA384` (`Ciphers.AES_256_GCM_SHA384`): AES-256-GCM with every data-layer
+    derivation, the header MAC, the commitment and the signature body hash on SHA-384, so
+    `commit` and `hdrMac` are 48 bytes;
+  - `ML-KEM-1024-SHA384` (`KeyAlgs.ML_KEM_1024_SHA384`): ML-KEM-1024 with its key-wrapping key
+    derived by HKDF-SHA384 over `SHA-384(ekRaw)`, and SHA-384 as the slot hash;
+  - `LOCAL-HKDF-SHA384` (`KeyAlgs.LOCAL_HKDF_SHA384`): the local master-key suite on
+    HKDF-SHA384, with SHA-384 as the slot hash.
+- `KeyConfig.local(name, alg, kid, secret)`, which takes the suite; `local(name, kid, secret)`
+  still means `LOCAL-HKDF-SHA256`.
+- Test vectors `open-cnsa-aes384` (all SHA-384, signed by ML-DSA-87) and
+  `open-mlkem1024-sha384-slot` (a SHA-384 slot under a SHA-256 data suite).
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

@@ -18,9 +18,12 @@ package org.jwcarman.bulla.internal.wrappers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.GeneralSecurityException;
 import java.util.Base64;
 import java.util.Map;
 import java.util.ServiceLoader;
+import javax.crypto.KDF;
+import javax.crypto.spec.HKDFParameterSpec;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -30,11 +33,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.internal.format.Hex;
+import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class LocalHkdfKeyWrapperTest {
@@ -229,6 +234,44 @@ class LocalHkdfKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.newKwk(key, BIND))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessageContaining("secret");
+    }
+  }
+
+  @Nested
+  class Sha384 {
+
+    private final LocalHkdfKeyWrapper sha384 = LocalHkdfKeyWrapper.sha384();
+
+    @Test
+    void alg_and_hash_are_local_hkdf_sha384() {
+      assertThat(sha384.alg()).isEqualTo("LOCAL-HKDF-SHA384");
+      assertThat(sha384.hash()).isEqualTo(SuiteHash.SHA_384);
+      assertThat(wrapper.hash()).isEqualTo(SuiteHash.SHA_256);
+    }
+
+    @Test
+    void the_kwk_is_hkdf_sha384_of_the_secret_and_salt() throws GeneralSecurityException {
+      var salt = sequence(0x80, 32);
+      var fields = Fields.of(Map.of("salt", salt));
+      var recovered = sha384.recoverKwk(validKey(), fields, BIND);
+
+      var spec =
+          HKDFParameterSpec.ofExtract()
+              .addIKM(sequence(0, 32))
+              .addSalt(salt)
+              .thenExpand(Labels.label("key1/local"), 32);
+      byte[] expected = KDF.getInstance("HKDF-SHA384").deriveData(spec);
+      assertThat(recovered.kwk().bytes()).isEqualTo(expected);
+    }
+
+    @Test
+    void new_and_recovered_kwk_match() {
+      var key = validKey();
+      var created = sha384.newKwk(key, BIND);
+      var recovered = sha384.recoverKwk(key, created.fields(), BIND);
+
+      assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
+      assertThat(created.fields().require("salt")).hasSize(32);
     }
   }
 

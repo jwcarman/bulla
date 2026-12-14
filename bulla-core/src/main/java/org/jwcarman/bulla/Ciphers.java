@@ -25,6 +25,12 @@ public final class Ciphers {
   public static final String AES_256_GCM = "AES-256-GCM-SHA256";
 
   /**
+   * AES-256-GCM with SHA-384 as the suite's hash: 32-byte key, 12-byte nonce, 16-byte tag, 48-byte
+   * {@code commit} and {@code hdrMac}. The CNSA 2.0 data suite.
+   */
+  public static final String AES_256_GCM_SHA384 = "AES-256-GCM-SHA384";
+
+  /**
    * ChaCha20-Poly1305 (RFC 8439) with SHA-256 as the suite's hash: 32-byte key, 12-byte nonce,
    * 16-byte tag.
    */

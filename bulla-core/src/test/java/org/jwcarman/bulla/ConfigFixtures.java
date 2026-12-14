@@ -47,8 +47,10 @@ public final class ConfigFixtures {
     return Optional.ofNullable(
         switch (alg) {
           case LOCAL_ALG -> new LocalHkdfKeyWrapper();
+          case KeyAlgs.LOCAL_HKDF_SHA384 -> LocalHkdfKeyWrapper.sha384();
           case "ML-KEM-768-SHA256" -> new MlKemKeyWrapper.Kem768();
           case "ML-KEM-1024-SHA256" -> new MlKemKeyWrapper.Kem1024();
+          case KeyAlgs.ML_KEM_1024_SHA384 -> new MlKemKeyWrapper.Kem1024Sha384();
           case AWS_ALG -> StubKeyWrapper.withEquivalents(AWS_ALG);
           case Sha384KeyWrapper.ALG -> new Sha384KeyWrapper();
           default -> null;

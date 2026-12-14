@@ -55,6 +55,7 @@ final class VectorCatalog {
   static final String SPARE_KEY = "spare";
   static final String KEM_768_KEY = "kem768";
   static final String KEM_1024_KEY = "kem1024";
+  static final String KEM_1024_SHA384_KEY = "kem1024-sha384";
 
   private static final int SEED_PREFIX = 22;
   private static final int RANDOM_LENGTH = 32;
@@ -155,6 +156,22 @@ final class VectorCatalog {
             .writerOnly(KEM_768_KEY)
             .signer("ML-DSA-65")
             .seal());
+    vectors.add(
+        new Spec(
+                "open-cnsa-aes384",
+                "The CNSA 2.0 profile, all SHA-384: AES-256-GCM-SHA384, one ML-KEM-1024-SHA384"
+                    + " slot, signed by ML-DSA-87.")
+            .enc(Ciphers.AES_256_GCM_SHA384)
+            .keys(KEM_1024_SHA384_KEY)
+            .signer("ML-DSA-87")
+            .seal());
+    vectors.add(
+        new Spec(
+                "open-mlkem1024-sha384-slot",
+                "A SHA-384 slot under a SHA-256 data suite: AES-256-GCM-SHA256, one"
+                    + " ML-KEM-1024-SHA384 slot; unsigned.")
+            .keys(KEM_1024_SHA384_KEY)
+            .seal());
     return vectors;
   }
 
@@ -199,6 +216,7 @@ final class VectorCatalog {
     return switch (key) {
       case KEM_768_KEY -> Vectors.KEM_768;
       case KEM_1024_KEY -> Vectors.KEM_1024;
+      case KEM_1024_SHA384_KEY -> Vectors.KEM_1024_SHA384;
       default -> Vectors.LOCAL;
     };
   }

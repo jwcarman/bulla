@@ -107,6 +107,17 @@ class KeyConfigTest {
     }
 
     @Test
+    void local_with_an_alg_builds_a_local_key_of_that_suite() {
+      var key = KeyConfig.local("main", KeyAlgs.LOCAL_HKDF_SHA384, "main-2026", "c2VjcmV0");
+
+      assertThat(key.alg()).isEqualTo(KeyAlgs.LOCAL_HKDF_SHA384);
+      assertThat(key.kid()).isEqualTo("main-2026");
+      assertThat(key.state()).isEqualTo(KeyState.ACTIVE);
+      assertThat(key.signatures()).isEmpty();
+      assertThat(key.settings().require("secret")).isEqualTo("c2VjcmV0");
+    }
+
+    @Test
     void ml_kem_holds_both_keys() {
       var key = KeyConfig.mlKem("kem", KeyAlgs.ML_KEM_768, "kem-1", "cHVi", "cHJpdg==");
 
@@ -127,6 +138,10 @@ class KeyConfigTest {
     static Stream<Arguments> missingKeys() {
       return Stream.of(
           Arguments.of("secret", (ThrowingCallable) () -> KeyConfig.local("k", "kid", null)),
+          Arguments.of(
+              "secret",
+              (ThrowingCallable)
+                  () -> KeyConfig.local("k", KeyAlgs.LOCAL_HKDF_SHA384, "kid", null)),
           Arguments.of(
               "public-key",
               (ThrowingCallable)

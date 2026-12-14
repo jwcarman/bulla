@@ -74,8 +74,21 @@ public record KeyConfig(
    * @throws BullaConfigurationException if {@code secret} is null, naming the key
    */
   public static KeyConfig local(String name, String kid, String secret) {
-    return active(
-        name, KeyAlgs.LOCAL_HKDF_SHA256, kid, Map.of(SECRET, required(name, SECRET, secret)));
+    return local(name, KeyAlgs.LOCAL_HKDF_SHA256, kid, secret);
+  }
+
+  /**
+   * A local key of the given suite: {@code ACTIVE}, default signature policy.
+   *
+   * @param name the configuration entry name
+   * @param alg {@link KeyAlgs#LOCAL_HKDF_SHA256} or {@link KeyAlgs#LOCAL_HKDF_SHA384}
+   * @param kid the permanent key id written into slots
+   * @param secret the 32-byte master key, base64
+   * @return the key
+   * @throws BullaConfigurationException if {@code secret} is null, naming the key
+   */
+  public static KeyConfig local(String name, String alg, String kid, String secret) {
+    return active(name, alg, kid, Map.of(SECRET, required(name, SECRET, secret)));
   }
 
   /**
@@ -83,7 +96,8 @@ public record KeyConfig(
    * default, so a sealing configuration also needs a signer.
    *
    * @param name the configuration entry name
-   * @param alg {@link KeyAlgs#ML_KEM_768} or {@link KeyAlgs#ML_KEM_1024}
+   * @param alg {@link KeyAlgs#ML_KEM_768}, {@link KeyAlgs#ML_KEM_1024} or {@link
+   *     KeyAlgs#ML_KEM_1024_SHA384}
    * @param kid the permanent key id written into slots
    * @param publicKey the raw FIPS 203 encapsulation key, base64
    * @param privateKey the decapsulation key, base64 of the PKCS#8 encoding the JDK produces
@@ -108,7 +122,8 @@ public record KeyConfig(
    * signatures {@code REQUIRED} by default.
    *
    * @param name the configuration entry name
-   * @param alg {@link KeyAlgs#ML_KEM_768} or {@link KeyAlgs#ML_KEM_1024}
+   * @param alg {@link KeyAlgs#ML_KEM_768}, {@link KeyAlgs#ML_KEM_1024} or {@link
+   *     KeyAlgs#ML_KEM_1024_SHA384}
    * @param kid the permanent key id written into slots
    * @param publicKey the raw FIPS 203 encapsulation key, base64
    * @return the key

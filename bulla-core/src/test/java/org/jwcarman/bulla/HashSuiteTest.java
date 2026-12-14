@@ -50,20 +50,20 @@ import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 
 /**
- * The data layer's hash belongs to the cipher suite: a test-only SHA-384 suite, registered through
- * the {@code DataCipher} SPI, gets SHA-384 derivations, a SHA-384 header MAC and body hash, and
- * 48-byte {@code commit} and {@code hdrMac} fields, each recomputed here from the JDK directly.
+ * The data layer's hash belongs to the cipher suite: the built-in {@code AES-256-GCM-SHA384} suite
+ * gets SHA-384 derivations, a SHA-384 header MAC and body hash, and 48-byte {@code commit} and
+ * {@code hdrMac} fields, each recomputed here from the JDK directly.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class HashSuiteTest {
 
-  private static final String SHA_384 = Sha384Cipher.ID;
+  private static final String SHA_384 = Ciphers.AES_256_GCM_SHA384;
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig B = ConfigFixtures.local("b");
   private static final byte[] PLAINTEXT = plaintext(100_000);
 
   private static BullaBuilder sha384() {
-    return builder().dataCipher(new Sha384Cipher()).sealCipher(SHA_384);
+    return builder().sealCipher(SHA_384);
   }
 
   private static Bulla sealer() {
@@ -71,7 +71,7 @@ class HashSuiteTest {
   }
 
   private static Bulla both() {
-    return builder().key(A).dataCipher(new Sha384Cipher()).allowCipher(SHA_384).build();
+    return builder().key(A).allowCipher(SHA_384).build();
   }
 
   private static byte[] hkdf384(byte[] dek, byte[] info, int length)
@@ -350,7 +350,7 @@ class HashSuiteTest {
     @Test
     void reencrypt_from_sha384_to_sha256() {
       byte[] envelope = sealer().seal(PLAINTEXT, CTX);
-      var bulla = builder().key(A).dataCipher(new Sha384Cipher()).allowCipher(SHA_384).build();
+      var bulla = builder().key(A).allowCipher(SHA_384).build();
 
       byte[] moved = bulla.reencrypt(envelope, CTX);
 

@@ -18,12 +18,13 @@ package org.jwcarman.bulla.internal.crypto;
 import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 /** The built-in {@code ChaCha20-Poly1305-SHA256} data cipher (RFC 8439). */
 public final class ChaCha20Poly1305Cipher extends JdkAeadCipher {
 
   public ChaCha20Poly1305Cipher() {
-    super(Ciphers.CHACHA20_POLY1305, "ChaCha20-Poly1305", "ChaCha20");
+    super(Ciphers.CHACHA20_POLY1305, SuiteHash.SHA_256, "ChaCha20-Poly1305", "ChaCha20");
   }
 
   @Override

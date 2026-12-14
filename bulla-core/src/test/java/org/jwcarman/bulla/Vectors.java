@@ -42,12 +42,14 @@ final class Vectors {
   static final String LOCAL = "LOCAL-HKDF-SHA256";
   static final String KEM_768 = "ML-KEM-768-SHA256";
   static final String KEM_1024 = "ML-KEM-1024-SHA256";
+  static final String KEM_1024_SHA384 = "ML-KEM-1024-SHA384";
 
   /** The JDK's seed-only PKCS#8 prefix for an ML-KEM private key; the 64-byte seed follows. */
   private static final Map<String, String> KEM_PKCS8_PREFIX =
       Map.of(
           KEM_768, "3054020100300b060960864801650304040204428040",
-          KEM_1024, "3054020100300b060960864801650304040304428040");
+          KEM_1024, "3054020100300b060960864801650304040304428040",
+          KEM_1024_SHA384, "3054020100300b060960864801650304040304428040");
 
   private static final HexFormat HEX = HexFormat.of();
   private static final int CTX_VERSION = 1;

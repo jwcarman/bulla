@@ -35,7 +35,6 @@ import org.jwcarman.bulla.internal.crypto.Fingerprint;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.MlKem;
-import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.spi.BindHash;
@@ -48,8 +47,9 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The post-quantum {@code ML-KEM-768-SHA256} and {@code ML-KEM-1024-SHA256} key wrappers, built on
- * the JDK's own ML-KEM. Use the nested {@link Kem768} and {@link Kem1024} classes.
+ * The post-quantum {@code ML-KEM-768-SHA256}, {@code ML-KEM-1024-SHA256} and {@code
+ * ML-KEM-1024-SHA384} key wrappers, built on the JDK's own ML-KEM. Use the nested {@link Kem768},
+ * {@link Kem1024} and {@link Kem1024Sha384} classes.
  *
  * <p>Settings: {@code public-key}, the base64 raw FIPS 203 encapsulation key (1184 bytes for 768,
  * 1568 for 1024), and optionally {@code private-key}, the base64 PKCS#8 encoding the JDK produces
@@ -60,9 +60,10 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Each slot stores {@code kemct}, the KEM ciphertext (1088 / 1568 bytes). The KWK is {@code
  * HKDF-SHA256(ikm = sharedSecret, info = label(key1/mlkem) || str8(alg) || SHA-256(ekRaw) ||
- * bytes16(kemct))}. ML-KEM uses implicit rejection: a tampered {@code kemct} of the right length
- * decapsulates to an unrelated secret, so the failure surfaces later as a failed unwrap of the data
- * key, not here. The bind hash is not used.
+ * bytes16(kemct))}; for {@code ML-KEM-1024-SHA384} both are SHA-384, as is its slot hash. ML-KEM
+ * uses implicit rejection: a tampered {@code kemct} of the right length decapsulates to an
+ * unrelated secret, so the failure surfaces later as a failed unwrap of the data key, not here. The
+ * bind hash is not used.
  *
  * <p>Byte arrays this class handles (secrets, derived keys) are wiped after use. The JDK's {@code
  * SecretKey} and private key objects cannot be fully wiped and are left to the garbage collector.
@@ -70,9 +71,6 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * <p>Instances are stateless and thread-safe.
  */
 public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
-
-  /** The hash of this suite's own KWK derivation, HKDF-SHA256, as the id's -SHA256 names it. */
-  private static final JcaHash KWK_KDF_HASH = JcaHash.SHA_256;
 
   // JDK 25 probe findings (spec section 16), pinned by MlKemEncodingProbeTest:
   //  - PublicKey.getEncoded() is X.509 SubjectPublicKeyInfo: 1206 bytes for 768, 1590 for 1024.
@@ -99,6 +97,13 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   private static final byte[] INFO = Labels.label("key1/mlkem");
 
   private final String alg;
+  private final SuiteHash hash;
+
+  /**
+   * The hash of this suite's own KWK derivation and its key digest, as the id's suffix names it.
+   */
+  private final JcaHash kwkKdfHash;
+
   private final String parameterSet;
   private final byte[] spkiPrefix;
   private final int publicKeyLength;
@@ -107,12 +112,16 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   private MlKemKeyWrapper(
       String alg,
+      SuiteHash hash,
+      JcaHash kwkKdfHash,
       String parameterSet,
       String spkiPrefixHex,
       int publicKeyLength,
       int ciphertextLength,
       Entropy entropy) {
     this.alg = alg;
+    this.hash = hash;
+    this.kwkKdfHash = kwkKdfHash;
     this.parameterSet = parameterSet;
     this.spkiPrefix = HexFormat.of().parseHex(spkiPrefixHex);
     this.publicKeyLength = publicKeyLength;
@@ -131,6 +140,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     Kem768(Entropy entropy) {
       super(
           KeyAlgs.ML_KEM_768,
+          SuiteHash.SHA_256,
+          JcaHash.SHA_256,
           "ML-KEM-768",
           "308204b2300b0609608648016503040402038204a100",
           1184,
@@ -150,6 +161,29 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     Kem1024(Entropy entropy) {
       super(
           KeyAlgs.ML_KEM_1024,
+          SuiteHash.SHA_256,
+          JcaHash.SHA_256,
+          "ML-KEM-1024",
+          "30820632300b06096086480165030404030382062100",
+          1568,
+          1568,
+          entropy);
+    }
+  }
+
+  /** The {@code ML-KEM-1024-SHA384} key wrapper, the CNSA 2.0 key suite. */
+  public static final class Kem1024Sha384 extends MlKemKeyWrapper {
+
+    /** Creates a wrapper that draws randomness from the platform's secure random source. */
+    public Kem1024Sha384() {
+      this(Entropy.secure());
+    }
+
+    Kem1024Sha384(Entropy entropy) {
+      super(
+          KeyAlgs.ML_KEM_1024_SHA384,
+          SuiteHash.SHA_384,
+          JcaHash.SHA_384,
           "ML-KEM-1024",
           "30820632300b06096086480165030404030382062100",
           1568,
@@ -165,7 +199,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   @Override
   public final SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   /**
@@ -181,13 +215,13 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   /**
    * Looks up everything this wrapper uses itself: the JDK's ML-KEM key factory and {@link KEM} for
-   * this parameter set, and the SHA-256 and HKDF-SHA256 of the KWK derivation.
+   * this parameter set, and the digest and HKDF of the KWK derivation.
    */
   @Override
   public final void checkAvailable() {
     MlKem.checkAvailable(parameterSet);
-    Sha256.checkAvailable();
-    Hkdf.checkAvailable(KWK_KDF_HASH);
+    kwkKdfHash.newDigest();
+    Hkdf.checkAvailable(kwkKdfHash);
   }
 
   @Override
@@ -197,7 +231,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     var secret = encapsulated.key().getEncoded();
     var kemct = encapsulated.encapsulation();
     try {
-      var kwk = deriveKwk(alg, secret, ekRaw, kemct);
+      var kwk = deriveKwk(secret, ekRaw, kemct);
       return new NewKwk(kwk, Fields.of(Map.of(KEMCT, kemct)), Optional.empty());
     } finally {
       Arrays.fill(secret, (byte) 0);
@@ -216,7 +250,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     var kemct = fields.require(KEMCT);
     var secret = decapsulate(key, kemct);
     try {
-      return new RecoveredKwk(deriveKwk(alg, secret, ekRaw, kemct), Optional.empty());
+      return new RecoveredKwk(deriveKwk(secret, ekRaw, kemct), Optional.empty());
     } finally {
       Arrays.fill(secret, (byte) 0);
       Arrays.fill(kemct, (byte) 0);
@@ -284,10 +318,15 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   }
 
   /** Derives the KWK from the KEM output; package-private so a known-answer test can pin it. */
-  static Kwk deriveKwk(String alg, byte[] sharedSecret, byte[] ekRaw, byte[] kemct) {
+  final Kwk deriveKwk(byte[] sharedSecret, byte[] ekRaw, byte[] kemct) {
     var info =
-        new ByteWriter().raw(INFO).str8(alg).raw(Sha256.digest(ekRaw)).bytes16(kemct).toByteArray();
-    var derived = Hkdf.derive(KWK_KDF_HASH, sharedSecret, null, info, Kwk.LENGTH);
+        new ByteWriter()
+            .raw(INFO)
+            .str8(alg)
+            .raw(kwkKdfHash.digest(ekRaw))
+            .bytes16(kemct)
+            .toByteArray();
+    var derived = Hkdf.derive(kwkKdfHash, sharedSecret, null, info, Kwk.LENGTH);
     try {
       return Kwk.of(derived);
     } finally {

@@ -86,11 +86,9 @@ class SlotHashSuiteTest {
   }
 
   @Test
-  void the_test_only_suites_end_in_the_hash_they_declare() {
+  void the_test_only_suite_ends_in_the_hash_it_declares() {
     assertThat(new Sha384KeyWrapper().hash()).isEqualTo(SuiteHash.SHA_384);
     assertThat(Sha384KeyWrapper.ALG).endsWith("-SHA384");
-    assertThat(new Sha384Cipher().hash()).isEqualTo(SuiteHash.SHA_384);
-    assertThat(Sha384Cipher.ID).endsWith("-SHA384");
   }
 
   @Nested
@@ -150,8 +148,7 @@ class SlotHashSuiteTest {
       var bulla =
           with384(new Sha384KeyWrapper())
               .key(SLOT_384)
-              .dataCipher(new Sha384Cipher())
-              .sealCipher(Sha384Cipher.ID)
+              .sealCipher(Ciphers.AES_256_GCM_SHA384)
               .build();
       byte[] envelope = bulla.seal(PLAINTEXT, CTX);
 
@@ -165,8 +162,7 @@ class SlotHashSuiteTest {
 
     @Test
     void with_a_sha384_data_suite_opens() {
-      var bulla =
-          builder().key(LOCAL).dataCipher(new Sha384Cipher()).sealCipher(Sha384Cipher.ID).build();
+      var bulla = builder().key(LOCAL).sealCipher(Ciphers.AES_256_GCM_SHA384).build();
       byte[] envelope = bulla.seal(PLAINTEXT, CTX);
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(48);

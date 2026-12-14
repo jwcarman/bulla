@@ -25,8 +25,8 @@ import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * A JDK AEAD with a 32-byte key, a 12-byte nonce, a 16-byte tag at the end and SHA-256 as the
- * suite's hash, using a fresh JCE {@link Cipher} per call.
+ * A JDK AEAD with a 32-byte key, a 12-byte nonce, a 16-byte tag at the end and the suite's declared
+ * hash, using a fresh JCE {@link Cipher} per call.
  */
 abstract sealed class JdkAeadCipher implements DataCipher
     permits AesGcm256Cipher, ChaCha20Poly1305Cipher {
@@ -36,11 +36,13 @@ abstract sealed class JdkAeadCipher implements DataCipher
   static final int TAG_LENGTH = 16;
 
   private final String id;
+  private final SuiteHash hash;
   private final String transformation;
   private final String keyAlgorithm;
 
-  JdkAeadCipher(String id, String transformation, String keyAlgorithm) {
+  JdkAeadCipher(String id, SuiteHash hash, String transformation, String keyAlgorithm) {
     this.id = id;
+    this.hash = hash;
     this.transformation = transformation;
     this.keyAlgorithm = keyAlgorithm;
   }
@@ -55,7 +57,7 @@ abstract sealed class JdkAeadCipher implements DataCipher
 
   @Override
   public final SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   @Override

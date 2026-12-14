@@ -101,13 +101,20 @@ class AlgorithmsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-KEM-768-SHA256", "ML-KEM-1024-SHA256"})
+    @ValueSource(
+        strings = {
+          "LOCAL-HKDF-SHA256",
+          "LOCAL-HKDF-SHA384",
+          "ML-KEM-768-SHA256",
+          "ML-KEM-1024-SHA256",
+          "ML-KEM-1024-SHA384"
+        })
     void key_wrappers_are_constructed_by_core(String alg) {
       assertThat(algorithms.wrapper(alg)).get().extracting(KeyWrapper::alg).isEqualTo(alg);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
+    @ValueSource(strings = {"AES-256-GCM-SHA256", "AES-256-GCM-SHA384", "ChaCha20-Poly1305-SHA256"})
     void data_ciphers_are_constructed_by_core(String id) {
       assertThat(algorithms.cipher(id)).get().extracting(CheckedCipher::id).isEqualTo(id);
       assertThat(algorithms.builtinCipher(id)).isTrue();
@@ -122,7 +129,8 @@ class AlgorithmsTest {
     @Test
     void the_built_in_cipher_ids_are_listed() {
       assertThat(algorithms.builtinCiphers())
-          .containsExactlyInAnyOrder("AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256");
+          .containsExactlyInAnyOrder(
+              "AES-256-GCM-SHA256", "AES-256-GCM-SHA384", "ChaCha20-Poly1305-SHA256");
       assertThat(algorithms.builtinCipher("XChaCha20-Poly1305")).isFalse();
     }
 

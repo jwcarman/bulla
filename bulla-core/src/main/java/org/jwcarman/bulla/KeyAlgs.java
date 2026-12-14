@@ -21,6 +21,9 @@ public final class KeyAlgs {
   /** A local 32-byte master key; a fresh KWK per slot by HKDF-SHA256. In {@code bulla-core}. */
   public static final String LOCAL_HKDF_SHA256 = "LOCAL-HKDF-SHA256";
 
+  /** A local 32-byte master key; a fresh KWK per slot by HKDF-SHA384. In {@code bulla-core}. */
+  public static final String LOCAL_HKDF_SHA384 = "LOCAL-HKDF-SHA384";
+
   /**
    * ML-KEM-768 (FIPS 203) with an HKDF-SHA256 key derivation: 1088-byte ciphertext per slot. In
    * {@code bulla-core}.
@@ -32,6 +35,12 @@ public final class KeyAlgs {
    * {@code bulla-core}.
    */
   public static final String ML_KEM_1024 = "ML-KEM-1024-SHA256";
+
+  /**
+   * ML-KEM-1024 (FIPS 203) with an HKDF-SHA384 key derivation and SHA-384 as the slot hash:
+   * 1568-byte ciphertext per slot. The CNSA 2.0 key suite. In {@code bulla-core}.
+   */
+  public static final String ML_KEM_1024_SHA384 = "ML-KEM-1024-SHA384";
 
   /** AWS KMS symmetric keys. Needs the {@code bulla-aws-kms} module. */
   public static final String AWS_KMS_SHA256 = "AWS-KMS-SHA256";

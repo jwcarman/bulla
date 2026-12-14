@@ -95,14 +95,14 @@ final class Envelopes {
     return writer.toByteArray();
   }
 
-  /** The hash each test slot suite declares: SHA-384 for {@link Sha384KeyWrapper}, else SHA-256. */
+  /** The hash the slot suite declares, as {@link ConfigFixtures#wrapper} constructs it. */
   static JcaHash slotHash(String alg) {
-    return alg.equals(Sha384KeyWrapper.ALG) ? JcaHash.SHA_384 : JcaHash.SHA_256;
+    return JcaHash.of(ConfigFixtures.wrapper(alg).orElseThrow().hash());
   }
 
-  /** The hash each test suite declares: SHA-384 for {@link Sha384Cipher}, else SHA-256. */
+  /** The hash each data suite declares: SHA-384 for {@code AES-256-GCM-SHA384}, else SHA-256. */
   static JcaHash hashOf(String enc) {
-    return enc.equals(Sha384Cipher.ID) ? JcaHash.SHA_384 : JcaHash.SHA_256;
+    return enc.equals(Ciphers.AES_256_GCM_SHA384) ? JcaHash.SHA_384 : JcaHash.SHA_256;
   }
 
   /**

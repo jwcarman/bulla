@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -32,6 +33,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.stream.Stream;
+import javax.crypto.KDF;
+import javax.crypto.spec.HKDFParameterSpec;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -44,12 +47,15 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
+import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.SuiteHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class MlKemKeyWrapperTest {
@@ -58,7 +64,7 @@ class MlKemKeyWrapperTest {
   private static final String OPEN_FAILURE = "envelope could not be opened";
   private static final int SPKI_PREFIX = 22;
 
-  /** The two parameter sets, each with two key pairs generated once. */
+  /** The three suites, each with two key pairs generated once. */
   enum Variant {
     ML_KEM_768(
         "ML-KEM-768-SHA256",
@@ -74,6 +80,14 @@ class MlKemKeyWrapperTest {
         1568,
         1568,
         "e56ad90420a9e11d784556b37a44f759cce91db88c5d285897068c9be4813b1c",
+        3168,
+        "30820c78020100300b060960864801650304040304820c6404820c60"),
+    ML_KEM_1024_SHA384(
+        "ML-KEM-1024-SHA384",
+        "ML-KEM-1024",
+        1568,
+        1568,
+        "bc6675ed21aa45ef848bcadfb1fce0d11e76b7032550a2c38227b822caf3fb95",
         3168,
         "30820c78020100300b060960864801650304040304820c6404820c60");
 
@@ -113,13 +127,19 @@ class MlKemKeyWrapperTest {
     }
 
     MlKemKeyWrapper wrapper() {
-      return this == ML_KEM_768 ? new MlKemKeyWrapper.Kem768() : new MlKemKeyWrapper.Kem1024();
+      return switch (this) {
+        case ML_KEM_768 -> new MlKemKeyWrapper.Kem768();
+        case ML_KEM_1024 -> new MlKemKeyWrapper.Kem1024();
+        case ML_KEM_1024_SHA384 -> new MlKemKeyWrapper.Kem1024Sha384();
+      };
     }
 
     MlKemKeyWrapper seeded(Entropy entropy) {
-      return this == ML_KEM_768
-          ? new MlKemKeyWrapper.Kem768(entropy)
-          : new MlKemKeyWrapper.Kem1024(entropy);
+      return switch (this) {
+        case ML_KEM_768 -> new MlKemKeyWrapper.Kem768(entropy);
+        case ML_KEM_1024 -> new MlKemKeyWrapper.Kem1024(entropy);
+        case ML_KEM_1024_SHA384 -> new MlKemKeyWrapper.Kem1024Sha384(entropy);
+      };
     }
 
     Variant otherVariant() {
@@ -171,7 +191,7 @@ class MlKemKeyWrapperTest {
   }
 
   @Test
-  void neither_variant_is_a_service_provider_because_core_constructs_them() {
+  void no_variant_is_a_service_provider_because_core_constructs_them() {
     var algs =
         ServiceLoader.load(KeyWrapper.class).stream()
             .map(ServiceLoader.Provider::get)
@@ -336,9 +356,37 @@ class MlKemKeyWrapperTest {
       var ekRaw = pattern(3, 1, variant.publicLength);
       var kemct = pattern(7, 5, variant.ciphertextLength);
 
-      var kwk = MlKemKeyWrapper.deriveKwk(variant.alg, secret, ekRaw, kemct);
+      var kwk = variant.wrapper().deriveKwk(secret, ekRaw, kemct);
 
       assertThat(Hex.encode(kwk.bytes())).isEqualTo(variant.knownKwk);
+    }
+
+    @Test
+    void the_sha384_suite_derives_with_hkdf_sha384_over_sha384_of_the_public_key()
+        throws GeneralSecurityException {
+      var variant = Variant.ML_KEM_1024_SHA384;
+      var secret = pattern(1, 0, 32);
+      var ekRaw = pattern(3, 1, variant.publicLength);
+      var kemct = pattern(7, 5, variant.ciphertextLength);
+
+      var kwk = variant.wrapper().deriveKwk(secret, ekRaw, kemct);
+
+      var info =
+          new ByteWriter()
+              .raw(Labels.label("key1/mlkem"))
+              .str8(variant.alg)
+              .raw(MessageDigest.getInstance("SHA-384").digest(ekRaw))
+              .bytes16(kemct)
+              .toByteArray();
+      var spec = HKDFParameterSpec.ofExtract().addIKM(secret).thenExpand(info, 32);
+      assertThat(kwk.bytes()).isEqualTo(KDF.getInstance("HKDF-SHA384").deriveData(spec));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void declares_the_hash_its_id_names(Variant variant) {
+      var expected = variant == Variant.ML_KEM_1024_SHA384 ? SuiteHash.SHA_384 : SuiteHash.SHA_256;
+      assertThat(variant.wrapper().hash()).isEqualTo(expected);
     }
 
     @ParameterizedTest
