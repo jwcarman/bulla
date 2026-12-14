@@ -99,6 +99,12 @@ The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renam
   `KEM_XWING` key versions (public key in `XWING_RAW_BYTES`). AWS KMS has no X-Wing: its holder
   refuses a non-ML-KEM ciphertext, so an X-Wing key naming an AWS key ARN fails startup. Live
   test on `BULLA_GCP_XWING_KEY_VERSION`.
+- **SLH-DSA signing keys held in Cloud KMS**, with no format change. An `SLH-DSA-SHA2-128s`
+  signer (`bulla-bouncycastle`) with `private-key-ref: <crypto key version name>` signs with
+  `AsymmetricSign` on a pure `PQ_SIGN_SLH_DSA_SHA2_128S` key version, sending the message as
+  `data`; verifiers need only the public key. Cloud KMS takes at most 65,536 bytes of `data`, so
+  an envelope whose encoded context is over about 64 KB can't be signed this way. Other SLH-DSA
+  sets and the pre-hash key are refused at startup. Live tests on `BULLA_GCP_SLHDSA_KEY_VERSION`.
 - **ML-DSA signing keys held in OpenBao Transit** (`bulla-openbao`), with no format change. An
   `ML-DSA-*` signer with `private-key-ref: openbao:<address>/<mount>/keys/<key>/versions/<n>`
   signs with Transit `sign` on an `mldsa-*` key (OpenBao 2.7), pinned to that key version; the

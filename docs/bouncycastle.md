@@ -36,6 +36,15 @@ refused, and startup decapsulates once to check the held key against the public 
 means a [Cloud KMS `KEM_XWING` key version](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms),
 with `bulla-gcp-kms`; AWS KMS has no X-Wing, and an AWS key ARN is refused at startup.
 
+## SLH-DSA keys held in a key service
+
+An SLH-DSA signer may name its private key with `private-key-ref` in place of `private-key`, as
+an [ML-DSA signer](configuration.md) does: the signatures are ordinary SLH-DSA, so verifiers
+configure only the `public-key`, and startup signs once to check the held key against it.
+Today that means a
+[Cloud KMS `PQ_SIGN_SLH_DSA_SHA2_128S` key version](backends/gcp-kms.md#slh-dsa) for
+`SLH-DSA-SHA2-128s`, with `bulla-gcp-kms`; Cloud KMS has no other SLH-DSA parameter set.
+
 ## Provisional algorithms
 
 X-Wing is still an Internet-Draft and HQC is not yet FIPS 207, so both are provisional, and

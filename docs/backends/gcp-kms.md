@@ -3,9 +3,9 @@
 `alg: GCP-KMS-AES-256-GCM-SHA256` or `GCP-KMS-AES-256-GCM-SHA384` · module: `bulla-gcp-kms`
 
 Wraps key-wrapping keys with a Cloud KMS symmetric key, and holds
-[post-quantum ML-KEM, X-Wing and ML-DSA private keys](#post-quantum-keys-in-cloud-kms) for core's
-own `ML-KEM-*` keys and `ML-DSA-*` signers and for [`bulla-bouncycastle`](../bouncycastle.md)'s
-X-Wing keys. The module depends on `bulla-core` and Google's
+[post-quantum ML-KEM, X-Wing, ML-DSA and SLH-DSA private keys](#post-quantum-keys-in-cloud-kms)
+for core's own `ML-KEM-*` keys and `ML-DSA-*` signers and for
+[`bulla-bouncycastle`](../bouncycastle.md)'s X-Wing keys and `SLH-DSA-SHA2-128s` signers. The module depends on `bulla-core` and Google's
 `google-cloud-kms` client, used over its HTTP/JSON transport (see
 [Client and TLS](#client-and-tls)).
 
@@ -40,6 +40,10 @@ gcloud kms keys create intake-xwing --keyring=bulla --location=us-east1 \
 # A held ML-DSA-65 signing key: the external-mu algorithm (or -44-, -87-external-mu)
 gcloud kms keys create orders-api --keyring=bulla --location=us-east1 \
   --purpose=asymmetric-signing --default-algorithm=pq-sign-ml-dsa-65-external-mu
+
+# A held SLH-DSA-SHA2-128s signing key (with bulla-bouncycastle): the pure algorithm
+gcloud kms keys create orders-slh --keyring=bulla --location=us-east1 \
+  --purpose=asymmetric-signing --default-algorithm=pq-sign-slh-dsa-sha2-128s
 ```
 
 ## Configuring keys
@@ -201,14 +205,18 @@ it a new `kid` or `sid`, as for any key change.
 | `ML_KEM_1024` | `KEY_ENCAPSULATION` | `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384` |
 | `KEM_XWING` | `KEY_ENCAPSULATION` | `X-WING-DRAFT-11-SHA256`, with `bulla-bouncycastle` |
 | `PQ_SIGN_ML_DSA_44_EXTERNAL_MU`, `PQ_SIGN_ML_DSA_65_EXTERNAL_MU`, `PQ_SIGN_ML_DSA_87_EXTERNAL_MU` | `ASYMMETRIC_SIGN` | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` |
+| `PQ_SIGN_SLH_DSA_SHA2_128S` | `ASYMMETRIC_SIGN` | `SLH-DSA-SHA2-128s`, with `bulla-bouncycastle` |
 
 An X-Wing key is configured the same way, with `alg: X-WING-DRAFT-11-SHA256` and
 `bulla-bouncycastle` on the class path: Cloud KMS's `KEM_XWING` is the same draft-11 X-Wing, so
 its slots are ordinary X-Wing slots, and writers seal with the public key alone.
 
+An SLH-DSA signer is configured the same way, with `alg: SLH-DSA-SHA2-128s` and
+`bulla-bouncycastle` on the class path; see [SLH-DSA](#slh-dsa) below.
+
 ### Exporting the public key
 
-The `nist-pqc` format is the raw FIPS 203 or 204 key, which is exactly Bulla's `public-key`, so
+The `nist-pqc` format is the raw FIPS 203, 204 or 205 key, which is exactly Bulla's `public-key`, so
 no conversion is needed beyond base64:
 
 ```bash
@@ -236,6 +244,20 @@ and refuses any other, a pure key included:
 `the Cloud KMS key version's algorithm is PQ_SIGN_ML_DSA_65; ML-DSA-65 needs
 PQ_SIGN_ML_DSA_65_EXTERNAL_MU, ...`. Create a new key with the external-mu algorithm.
 
+### SLH-DSA
+
+Cloud KMS has one SLH-DSA parameter set, `SLH-DSA-SHA2-128s`, in a pure form
+(`PQ_SIGN_SLH_DSA_SHA2_128S`) and a pre-hash form. Bulla's `SLH-DSA-SHA2-128s` is pure SLH-DSA
+with the empty context, so it needs the pure key. Pure SLH-DSA signs the message itself, so the
+holder calls `AsymmetricSign(name = version, data = message)`; the signature is the ordinary
+7856-byte SLH-DSA signature, and verifiers need only the 32-byte public key.
+
+Cloud KMS takes at most 65,536 bytes of `data`. Bulla's signature input is about 1 KB plus the
+encoded [context](../concepts/context.md), so an envelope whose encoded context is over about
+64 KB can't be signed this way: Cloud KMS refuses it, and the seal fails with
+`KeyUnusableException` (its cause names the limit). Any other SLH-DSA alg, and the pre-hash key
+`PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256`, are refused at startup.
+
 ### How it works
 
 Opening an ML-KEM or X-Wing slot calls `Decapsulate(name = version, ciphertext = kemct)`; the 32-byte
@@ -255,7 +277,7 @@ seal.
 | Role | Who needs it |
 |---|---|
 | `roles/cloudkms.decapsulator` | readers of a held ML-KEM or X-Wing key (`Decapsulate`) |
-| `roles/cloudkms.signerVerifier`, or `roles/cloudkms.signer` with `roles/cloudkms.publicKeyViewer` | services that sign with a held ML-DSA key (`AsymmetricSign`, and `GetPublicKey` at startup) |
+| `roles/cloudkms.signerVerifier`, or `roles/cloudkms.signer` with `roles/cloudkms.publicKeyViewer` | services that sign with a held ML-DSA or SLH-DSA key (`AsymmetricSign`, and `GetPublicKey` at startup) |
 | `roles/cloudkms.publicKeyViewer` | whoever exports a public key, once |
 
 ## Testing
@@ -273,6 +295,7 @@ The live tests are opt-in and use Application Default Credentials:
 | `BULLA_GCP_MLKEM_KEY_VERSION` | optional: an `ML_KEM_768` key version (`roles/cloudkms.decapsulator`); without it the `ml_kem` test is skipped |
 | `BULLA_GCP_MLDSA_MU_KEY_VERSION` | optional: a `PQ_SIGN_ML_DSA_65_EXTERNAL_MU` key version (`roles/cloudkms.signerVerifier`); without it the `ml_dsa` tests are skipped |
 | `BULLA_GCP_XWING_KEY_VERSION` | optional: a `KEM_XWING` key version (`roles/cloudkms.decapsulator`); without it the `x_wing` test is skipped |
+| `BULLA_GCP_SLHDSA_KEY_VERSION` | optional: a `PQ_SIGN_SLH_DSA_SHA2_128S` key version (`roles/cloudkms.signerVerifier`); without it the `slh_dsa` tests are skipped |
 
 ```bash
 BULLA_GCP_LIVE=true \
@@ -280,10 +303,12 @@ BULLA_GCP_SYMMETRIC_KEY=projects/acme-dev/locations/us-east1/keyRings/bulla/cryp
 BULLA_GCP_MLKEM_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/intake-kem/cryptoKeyVersions/1 \
 BULLA_GCP_MLDSA_MU_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/orders-api/cryptoKeyVersions/1 \
 BULLA_GCP_XWING_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/intake-xwing/cryptoKeyVersions/1 \
+BULLA_GCP_SLHDSA_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/orders-slh/cryptoKeyVersions/1 \
 ./mvnw -B -pl bulla-gcp-kms -am test -Dtest=GcpKmsLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 They check a symmetric seal/open round trip; that a held ML-KEM key, and a held X-Wing key,
 opens what its exported public key sealed without Google Cloud; that a held ML-DSA signature verifies with the JDK's
-ML-DSA; and that a signed envelope with a signature input over 4096 bytes opens with only the
-public key.
+ML-DSA; that a signed envelope with a signature input over 4096 bytes opens with only the
+public key; and that a held SLH-DSA key signs a 65,536-byte message that Bouncy Castle verifies,
+and an envelope that opens with only the public key.

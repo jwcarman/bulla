@@ -84,8 +84,10 @@ bulla:
 
 Like a key's `kid`, a signer's `sid` is explicit and permanent; the entry name can change.
 In place of `private-key`, `private-key-ref` names a signing key held outside the process,
-such as an [AWS KMS ML-DSA key](../backends/aws-kms.md#post-quantum-keys-in-kms); its
-signatures are ordinary ML-DSA, so readers still need only the public key.
+such as an [AWS KMS ML-DSA key](../backends/aws-kms.md#post-quantum-keys-in-kms), an
+[OpenBao Transit one](../backends/openbao.md#held-ml-dsa-signing-keys) or a
+[Cloud KMS SLH-DSA key](../backends/gcp-kms.md#slh-dsa); its signatures are the ordinary ones of
+its scheme, so readers still need only the public key.
 A reader only needs the public key. Keys are base64: for ML-DSA, the raw public key and the
 32-byte private seed. A reader verifies with the scheme its configuration names for the
 `sid`, never the one the envelope names, so a public-key holder can't claim a weaker

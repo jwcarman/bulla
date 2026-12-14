@@ -39,6 +39,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.bouncycastle.crypto.params.SLHDSAParameters;
+import org.bouncycastle.crypto.params.SLHDSAPublicKeyParameters;
+import org.bouncycastle.crypto.signers.SLHDSASigner;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -78,17 +81,22 @@ import org.jwcarman.bulla.spi.KeySettings;
  *   <li>{@code BULLA_GCP_XWING_KEY_VERSION}: a {@code KEY_ENCAPSULATION} key version, algorithm
  *       {@code KEM_XWING} (optional; the {@code x_wing} test is skipped without it). Needs {@code
  *       roles/cloudkms.decapsulator}.
+ *   <li>{@code BULLA_GCP_SLHDSA_KEY_VERSION}: an {@code ASYMMETRIC_SIGN} key version, algorithm
+ *       {@code PQ_SIGN_SLH_DSA_SHA2_128S} (optional; the {@code slh_dsa} tests are skipped without
+ *       it). Needs {@code roles/cloudkms.signerVerifier}.
  * </ul>
  *
  * <p>Run: {@code BULLA_GCP_LIVE=true BULLA_GCP_SYMMETRIC_KEY=... BULLA_GCP_MLKEM_KEY_VERSION=...
- * BULLA_GCP_MLDSA_MU_KEY_VERSION=... BULLA_GCP_XWING_KEY_VERSION=... ./mvnw -B -pl bulla-gcp-kms
- * -am test -Dtest=GcpKmsLiveTest -Dsurefire.failIfNoSpecifiedTests=false}.
+ * BULLA_GCP_MLDSA_MU_KEY_VERSION=... BULLA_GCP_XWING_KEY_VERSION=...
+ * BULLA_GCP_SLHDSA_KEY_VERSION=... ./mvnw -B -pl bulla-gcp-kms -am test -Dtest=GcpKmsLiveTest
+ * -Dsurefire.failIfNoSpecifiedTests=false}.
  */
 @EnabledIfEnvironmentVariable(named = "BULLA_GCP_LIVE", matches = "true")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GcpKmsLiveTest {
 
   private static final String ALG = "GCP-KMS-AES-256-GCM-SHA256";
+  private static final String SLH_DSA = "SLH-DSA-SHA2-128s";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
 
@@ -300,5 +308,51 @@ class GcpKmsLiveTest {
             .build();
 
     assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  /**
+   * Pure SLH-DSA signs the message itself, sent as {@code data}; Cloud KMS takes up to 65,536 bytes
+   * of it, so this signs the largest message it accepts.
+   */
+  @Test
+  void slh_dsa_held_in_kms_signs_what_bouncy_castle_verifies() throws IOException {
+    var version = optionalEnv("BULLA_GCP_SLHDSA_KEY_VERSION");
+    var raw = rawPublicKey(version, 32);
+    var message = new byte[65_536];
+    new SecureRandom().nextBytes(message);
+
+    var signature = new GcpKmsKeyHolder().signer("live", version, SLH_DSA, raw).sign(message);
+
+    var verifier = new SLHDSASigner();
+    verifier.init(false, new SLHDSAPublicKeyParameters(SLHDSAParameters.sha2_128s, raw));
+    assertThat(verifier.verifySignature(message, signature)).isTrue();
+  }
+
+  @Test
+  void slh_dsa_held_in_kms_signs_envelopes_a_public_key_verifies() throws IOException {
+    var version = optionalEnv("BULLA_GCP_SLHDSA_KEY_VERSION");
+    var raw = rawPublicKey(version, 32);
+    var secret = new byte[32];
+    new SecureRandom().nextBytes(secret);
+    var key = KeyConfig.local("local", "local-live", Base64.getEncoder().encodeToString(secret));
+    var writer =
+        Bulla.builder()
+            .deployment("live")
+            .key(key)
+            .signer(
+                new SignerConfig(
+                    "kms", "kms-sid", SLH_DSA, raw, Optional.empty(), Optional.of(version)))
+            .sealSigner("kms")
+            .build();
+    var envelope = writer.seal(PLAINTEXT, CTX);
+    var reader =
+        Bulla.builder()
+            .deployment("live")
+            .openOnly()
+            .key(key.withSignatures(SignaturePolicy.REQUIRED))
+            .signer(new SignerConfig("kms", "kms-sid", SLH_DSA, raw, Optional.empty()))
+            .build();
+
+    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
   }
 }

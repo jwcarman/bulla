@@ -63,7 +63,9 @@ import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.crypto.CryptoException;
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.params.ParametersWithRandom;
+import org.bouncycastle.crypto.params.SLHDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.signers.MLDSASigner;
+import org.bouncycastle.crypto.signers.SLHDSASigner;
 
 /**
  * An in-memory Cloud KMS behind a real {@link KeyManagementServiceClient}, for tests. Each
@@ -86,6 +88,7 @@ final class FakeKms extends KeyManagementServiceStub {
   private final Map<String, List<byte[]>> symmetric = new HashMap<>();
   private final Map<String, KeyPair> kemKeys = new HashMap<>();
   private final Map<String, MLDSAPrivateKeyParameters> dsaKeys = new HashMap<>();
+  private final Map<String, SLHDSAPrivateKeyParameters> slhKeys = new HashMap<>();
   private final Map<String, CryptoKeyVersionAlgorithm> dsaAlgorithms = new HashMap<>();
   private final Map<String, Code> failures = new HashMap<>();
   private final Set<String> disabled = new HashSet<>();
@@ -123,6 +126,14 @@ final class FakeKms extends KeyManagementServiceStub {
   synchronized FakeKms mlDsa(
       String version, MLDSAPrivateKeyParameters key, CryptoKeyVersionAlgorithm algorithm) {
     dsaKeys.put(version, key);
+    dsaAlgorithms.put(version, algorithm);
+    return this;
+  }
+
+  /** Adds an SLH-DSA key version holding a Bouncy Castle private key; it signs pure, on data. */
+  synchronized FakeKms slhDsa(
+      String version, SLHDSAPrivateKeyParameters key, CryptoKeyVersionAlgorithm algorithm) {
+    slhKeys.put(version, key);
     dsaAlgorithms.put(version, algorithm);
     return this;
   }
@@ -316,22 +327,12 @@ final class FakeKms extends KeyManagementServiceStub {
   }
 
   private AsymmetricSignResponse sign(AsymmetricSignRequest request) {
+    var slh = slhKeys.get(request.getName());
     var key = dsaKeys.get(request.getName());
-    if (key == null) {
+    if (slh == null && key == null) {
       throw error(Code.NOT_FOUND);
     }
-    var mu = request.getDigest().getExternalMu().toByteArray();
-    if (!request.getData().isEmpty() || mu.length != 64) {
-      throw error(Code.INVALID_ARGUMENT);
-    }
-    var signer = new MLDSASigner();
-    signer.init(true, new ParametersWithRandom(key, RANDOM));
-    byte[] signature;
-    try {
-      signature = signer.generateMuSignature(mu);
-    } catch (CryptoException e) {
-      throw new IllegalStateException(e);
-    }
+    byte[] signature = slh == null ? muSignature(request, key) : pureSignature(request, slh);
     return AsymmetricSignResponse.newBuilder()
         .setName(reported(request.getName()))
         .setSignature(ByteString.copyFrom(signature))
@@ -339,9 +340,37 @@ final class FakeKms extends KeyManagementServiceStub {
         .build();
   }
 
+  /** As Cloud KMS signs with an external-mu ML-DSA key: the digest's mu, never data. */
+  private static byte[] muSignature(AsymmetricSignRequest request, MLDSAPrivateKeyParameters key) {
+    var mu = request.getDigest().getExternalMu().toByteArray();
+    if (!request.getData().isEmpty() || mu.length != 64) {
+      throw error(Code.INVALID_ARGUMENT);
+    }
+    var signer = new MLDSASigner();
+    signer.init(true, new ParametersWithRandom(key, RANDOM));
+    try {
+      return signer.generateMuSignature(mu);
+    } catch (CryptoException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** As Cloud KMS signs with a pure SLH-DSA key: the data, at most 64 KiB, never a digest. */
+  private static byte[] pureSignature(
+      AsymmetricSignRequest request, SLHDSAPrivateKeyParameters key) {
+    var data = request.getData().toByteArray();
+    if (request.hasDigest() || data.length > 65_536) {
+      throw error(Code.INVALID_ARGUMENT);
+    }
+    var signer = new SLHDSASigner();
+    signer.init(true, key);
+    return signer.generateSignature(data);
+  }
+
   private PublicKey publicKey(GetPublicKeyRequest request) {
+    var slh = slhKeys.get(request.getName());
     var key = dsaKeys.get(request.getName());
-    if (key == null) {
+    if (slh == null && key == null) {
       throw error(Code.NOT_FOUND);
     }
     if (request.getPublicKeyFormat() != PublicKeyFormat.NIST_PQC) {
@@ -353,7 +382,11 @@ final class FakeKms extends KeyManagementServiceStub {
         .setPublicKeyFormat(PublicKeyFormat.NIST_PQC)
         .setPublicKey(
             ChecksummedData.newBuilder()
-                .setData(ByteString.copyFrom(key.getPublicKeyParameters().getEncoded())))
+                .setData(
+                    ByteString.copyFrom(
+                        slh == null
+                            ? key.getPublicKeyParameters().getEncoded()
+                            : slh.getPublicKey())))
         .build();
   }
 

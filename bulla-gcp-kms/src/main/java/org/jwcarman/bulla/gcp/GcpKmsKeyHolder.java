@@ -41,10 +41,11 @@ import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
- * Holds ML-KEM, X-Wing and ML-DSA private keys in Cloud KMS, for core's own {@code ML-KEM-*} keys
- * and {@code ML-DSA-*} signers and for X-Wing keys: the algorithm ids, slots and signatures are
- * exactly their wrappers' and schemes', and only the private-key operation runs in Cloud KMS. A
- * {@code private-key-ref} it {@link #holds} is a crypto key version's full resource name, {@code
+ * Holds ML-KEM, X-Wing, ML-DSA and SLH-DSA private keys in Cloud KMS, for core's own {@code
+ * ML-KEM-*} keys and {@code ML-DSA-*} signers and for X-Wing keys and {@code SLH-DSA-SHA2-128s}
+ * signers: the algorithm ids, slots and signatures are exactly their wrappers' and schemes', and
+ * only the private-key operation runs in Cloud KMS. A {@code private-key-ref} it {@link #holds} is
+ * a crypto key version's full resource name, {@code
  * projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>/cryptoKeyVersions/<n>}:
  * Cloud KMS names a version for every asymmetric operation.
  *
@@ -74,6 +75,17 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * {@code PQ_SIGN_ML_DSA_65} key included, naming the algorithm needed. The response's {@code name}
  * must be the ref and the signature non-empty, else {@link KeyUnusableException}.
  *
+ * <p><b>SLH-DSA.</b> An {@code ASYMMETRIC_SIGN} key with algorithm {@code
+ * PQ_SIGN_SLH_DSA_SHA2_128S} (pure SLH-DSA) holds the key of {@code bulla-bouncycastle}'s {@code
+ * SLH-DSA-SHA2-128s} signer. Pure SLH-DSA signs the message itself, so signing calls {@code
+ * AsymmetricSign(name = ref, data = M)}, with the same response checks. The signature is pure
+ * SLH-DSA with the empty context, which Bouncy Castle verifies with the public key ({@code
+ * GetPublicKey}'s {@code NIST_PQC} format, the raw 32-byte FIPS 205 key). Cloud KMS takes at most
+ * 65,536 bytes of {@code data} (verified 2026-12-14: more is {@code INVALID_ARGUMENT}, so {@link
+ * KeyUnusableException}); Bulla's signature input is about 1 KB plus the encoded context, so only a
+ * context of more than about 64 KB is too long. Other SLH-DSA parameter sets, and the pre-hash
+ * {@code PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256}, are refused.
+ *
  * <p>Where a response carries a CRC32C of its secret or signature, a mismatch (damage in transit)
  * is {@link KeyServiceUnavailableException}.
  *
@@ -90,11 +102,17 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
   private static final int SHARED_SECRET_LENGTH = 32;
   private static final String SHAKE256 = "SHAKE256-512";
   private static final byte[] PURE_EMPTY_CONTEXT = {0, 0};
-  private static final Map<String, CryptoKeyVersionAlgorithm> EXTERNAL_MU =
+  private static final String SLH_DSA = "SLH-DSA-SHA2-128s";
+  private static final Map<String, CryptoKeyVersionAlgorithm> ALGORITHMS =
       Map.of(
-          "ML-DSA-44", CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_44_EXTERNAL_MU,
-          "ML-DSA-65", CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65_EXTERNAL_MU,
-          "ML-DSA-87", CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_87_EXTERNAL_MU);
+          "ML-DSA-44",
+          CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_44_EXTERNAL_MU,
+          "ML-DSA-65",
+          CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65_EXTERNAL_MU,
+          "ML-DSA-87",
+          CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_87_EXTERNAL_MU,
+          SLH_DSA,
+          CryptoKeyVersionAlgorithm.PQ_SIGN_SLH_DSA_SHA2_128S);
 
   private final KmsClient client;
 
@@ -162,20 +180,21 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
    *
    * <p>Reads the key version's algorithm with {@code GetPublicKey}.
    *
-   * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65}
-   *     or {@code ML-DSA-87}, or the key version's algorithm is not that parameter set's external-μ
-   *     algorithm
+   * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65},
+   *     {@code ML-DSA-87} or {@code SLH-DSA-SHA2-128s}, or the key version's algorithm is not that
+   *     parameter set's external-μ algorithm or, for SLH-DSA, {@code PQ_SIGN_SLH_DSA_SHA2_128S}
    * @throws KeyServiceUnavailableException if Cloud KMS could not be reached
    * @throws KeyUnusableException if Cloud KMS refused {@code GetPublicKey}
    */
   @Override
   public SignatureScheme.Signer signer(
       String signerName, String ref, String alg, byte[] publicKey) {
-    var needed = EXTERNAL_MU.get(alg);
+    var needed = ALGORITHMS.get(alg);
     if (needed == null) {
       throw new BullaConfigurationException(
-          "Cloud KMS signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
+          "Cloud KMS signs only with ML-DSA-44, ML-DSA-65, ML-DSA-87 and " + SLH_DSA);
     }
+    var pure = SLH_DSA.equals(alg);
     var actual = publicKey(signerName, ref).getAlgorithm();
     if (actual != needed) {
       throw new BullaConfigurationException(
@@ -185,9 +204,9 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
               + alg
               + " needs "
               + needed
-              + ", because Bulla signs an externally computed mu");
+              + (pure ? "" : ", because Bulla signs an externally computed mu"));
     }
-    return new KmsSigner(signerName, ref, digest(SHAKE256).digest(publicKey));
+    return new KmsSigner(signerName, ref, pure ? null : digest(SHAKE256).digest(publicKey));
   }
 
   private PublicKey publicKey(String signerName, String ref) {
@@ -212,7 +231,10 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
     }
   }
 
-  /** Signs through Cloud KMS with the precomputed {@code tr}; keeps no message or signature. */
+  /**
+   * Signs through Cloud KMS: ML-DSA with the precomputed {@code tr}, SLH-DSA ({@code tr} null) on
+   * the message itself. Keeps no message or signature.
+   */
   private final class KmsSigner implements SignatureScheme.Signer {
 
     private final String signerName;
@@ -227,19 +249,20 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
 
     @Override
     public byte[] sign(byte[] message) {
-      var shake = digest(SHAKE256);
-      shake.update(tr);
-      shake.update(PURE_EMPTY_CONTEXT);
-      shake.update(message);
-      var request =
-          AsymmetricSignRequest.newBuilder()
-              .setName(ref)
-              .setDigest(
-                  Digest.newBuilder().setExternalMu(ByteString.copyFrom(shake.digest())).build())
-              .build();
+      var request = AsymmetricSignRequest.newBuilder().setName(ref);
+      if (tr == null) {
+        request.setData(ByteString.copyFrom(message));
+      } else {
+        var shake = digest(SHAKE256);
+        shake.update(tr);
+        shake.update(PURE_EMPTY_CONTEXT);
+        shake.update(message);
+        request.setDigest(
+            Digest.newBuilder().setExternalMu(ByteString.copyFrom(shake.digest())).build());
+      }
       AsymmetricSignResponse response;
       try {
-        response = client.get(signerName).asymmetricSign(request);
+        response = client.get(signerName).asymmetricSign(request.build());
       } catch (ApiException e) {
         throw GcpErrors.onSeal(signerName, e);
       }

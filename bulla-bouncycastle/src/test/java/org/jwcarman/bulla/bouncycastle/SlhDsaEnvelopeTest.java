@@ -32,8 +32,11 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
+import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
  * Envelopes signed with {@code SLH-DSA-SHA2-256f}, whose 49,856-byte signatures are the largest of
@@ -87,6 +90,64 @@ class SlhDsaEnvelopeTest {
 
     assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(SIGNED);
+  }
+
+  /**
+   * A signer whose SLH-DSA key a {@link PrivateKeyHolder} holds, as Cloud KMS holds an {@code
+   * SLH-DSA-SHA2-128s} key: core resolves and checks it as it does a held ML-DSA key, and its
+   * envelopes verify with the public key alone.
+   */
+  @Test
+  void a_held_key_signs_envelopes_its_public_key_verifies() {
+    var alg = SlhDsaScheme.Sha2Small128.ALG;
+    var holder =
+        new PrivateKeyHolder() {
+          @Override
+          public boolean holds(String ref) {
+            return ref.startsWith("slh:");
+          }
+
+          @Override
+          public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
+            throw new UnsupportedOperationException("SLH-DSA keys do not decapsulate");
+          }
+
+          @Override
+          public SignatureScheme.Signer signer(
+              String signerName, String ref, String signAlg, byte[] publicKey) {
+            return Schemes.byAlg(signAlg).signer(Schemes.privateKey(signAlg));
+          }
+        };
+    var key = KeyConfig.local("local", "local-kid", secret());
+    var writer =
+        Bulla.builder()
+            .deployment("test")
+            .key(key)
+            .privateKeyHolder(holder)
+            .signer(
+                new SignerConfig(
+                    "writer",
+                    "writer-sid",
+                    alg,
+                    Schemes.publicKey(alg),
+                    Optional.empty(),
+                    Optional.of("slh:writer")))
+            .sealSigner("writer")
+            .build();
+    var reader =
+        Bulla.builder()
+            .deployment("test")
+            .openOnly()
+            .key(key.withSignatures(SignaturePolicy.REQUIRED))
+            .signer(
+                new SignerConfig(
+                    "writer", "writer-sid", alg, Schemes.publicKey(alg), Optional.empty()))
+            .build();
+
+    var opened = reader.open(writer.seal(PLAINTEXT, CTX), CTX);
+
+    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", alg));
   }
 
   @Test

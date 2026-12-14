@@ -40,10 +40,16 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 import org.bouncycastle.crypto.CryptoException;
 import org.bouncycastle.crypto.generators.MLDSAKeyPairGenerator;
+import org.bouncycastle.crypto.generators.SLHDSAKeyPairGenerator;
 import org.bouncycastle.crypto.params.MLDSAKeyGenerationParameters;
 import org.bouncycastle.crypto.params.MLDSAParameters;
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.params.SLHDSAKeyGenerationParameters;
+import org.bouncycastle.crypto.params.SLHDSAParameters;
+import org.bouncycastle.crypto.params.SLHDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.params.SLHDSAPublicKeyParameters;
 import org.bouncycastle.crypto.signers.MLDSASigner;
+import org.bouncycastle.crypto.signers.SLHDSASigner;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -75,11 +81,16 @@ class GcpKmsKeyHolderTest {
   private static final KeyPair KEM = kemPair();
   private static final MLDSAPrivateKeyParameters DSA = dsaKey();
   private static final byte[] DSA_PUBLIC = DSA.getPublicKeyParameters().getEncoded();
+  private static final String SLH_REF = RING + "/cryptoKeys/slh/cryptoKeyVersions/1";
+  private static final String SLH_DSA = "SLH-DSA-SHA2-128s";
+  private static final SLHDSAPrivateKeyParameters SLH = slhKey();
+  private static final byte[] SLH_PUBLIC = SLH.getPublicKey();
 
   private final FakeKms kms =
       new FakeKms()
           .mlKem(KEM_REF, KEM)
-          .mlDsa(DSA_REF, DSA, CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65_EXTERNAL_MU);
+          .mlDsa(DSA_REF, DSA, CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65_EXTERNAL_MU)
+          .slhDsa(SLH_REF, SLH, CryptoKeyVersionAlgorithm.PQ_SIGN_SLH_DSA_SHA2_128S);
   private final GcpKmsKeyHolder holder = new GcpKmsKeyHolder(kms.client());
 
   private static KeyPair kemPair() {
@@ -94,6 +105,13 @@ class GcpKmsKeyHolderTest {
     var generator = new MLDSAKeyPairGenerator();
     generator.init(new MLDSAKeyGenerationParameters(new SecureRandom(), MLDSAParameters.ml_dsa_65));
     return (MLDSAPrivateKeyParameters) generator.generateKeyPair().getPrivate();
+  }
+
+  private static SLHDSAPrivateKeyParameters slhKey() {
+    var generator = new SLHDSAKeyPairGenerator();
+    generator.init(
+        new SLHDSAKeyGenerationParameters(new SecureRandom(), SLHDSAParameters.sha2_128s));
+    return (SLHDSAPrivateKeyParameters) generator.generateKeyPair().getPrivate();
   }
 
   private static String kemPublic() {
@@ -386,9 +404,10 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void refuses_an_alg_kms_cannot_sign_with() {
-      assertThatThrownBy(() -> holder.signer("w", DSA_REF, "SLH-DSA-SHA2-128s", DSA_PUBLIC))
+      assertThatThrownBy(() -> holder.signer("w", DSA_REF, "SLH-DSA-SHA2-128f", DSA_PUBLIC))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("Cloud KMS signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
+          .hasMessage(
+              "Cloud KMS signs only with ML-DSA-44, ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-128s");
     }
 
     @Test
@@ -524,6 +543,84 @@ class GcpKmsKeyHolderTest {
       var signer = holder.signer("writer", DSA_REF, "ML-DSA-65", DSA_PUBLIC);
 
       assertThat(signer).hasToString("Signer[Cloud KMS]");
+    }
+  }
+
+  @Nested
+  class SignSlhDsa {
+
+    @Test
+    void signs_the_message_itself_as_data_and_bouncy_castle_verifies() {
+      var message = "message".getBytes(UTF_8);
+
+      var signature = holder.signer("writer", SLH_REF, SLH_DSA, SLH_PUBLIC).sign(message);
+
+      var request = kms.requests(AsymmetricSignRequest.class).getLast();
+      assertThat(request.getName()).isEqualTo(SLH_REF);
+      assertThat(request.hasDigest()).isFalse();
+      assertThat(request.getData().toByteArray()).isEqualTo(message);
+      var verifier = new SLHDSASigner();
+      verifier.init(false, new SLHDSAPublicKeyParameters(SLHDSAParameters.sha2_128s, SLH_PUBLIC));
+      assertThat(verifier.verifySignature(message, signature)).isTrue();
+    }
+
+    @Test
+    void a_local_key_envelope_signed_through_kms_opens_with_only_the_public_key() {
+      var key =
+          KeyConfig.local("local", "local-1", Base64.getEncoder().encodeToString(new byte[32]));
+      var writer =
+          Bulla.builder()
+              .deployment("prod")
+              .key(key)
+              .signer(
+                  new SignerConfig(
+                      "writer",
+                      "writer-sid",
+                      SLH_DSA,
+                      SLH_PUBLIC,
+                      Optional.empty(),
+                      Optional.of(SLH_REF)))
+              .sealSigner("writer")
+              .privateKeyHolder(holder)
+              .build();
+      var envelope = writer.seal(PLAINTEXT, CTX);
+      var reader =
+          Bulla.builder()
+              .deployment("prod")
+              .openOnly()
+              .key(key.withSignatures(SignaturePolicy.REQUIRED))
+              .signer(
+                  new SignerConfig("writer", "writer-sid", SLH_DSA, SLH_PUBLIC, Optional.empty()))
+              .build();
+
+      assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void refuses_a_key_version_of_another_algorithm() {
+      kms.slhDsa(SLH_REF, SLH, CryptoKeyVersionAlgorithm.PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256);
+
+      assertThatThrownBy(() -> holder.signer("w", SLH_REF, SLH_DSA, SLH_PUBLIC))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "the Cloud KMS key version's algorithm is PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256;"
+                  + " SLH-DSA-SHA2-128s needs PQ_SIGN_SLH_DSA_SHA2_128S");
+    }
+
+    @Test
+    void refuses_an_ml_dsa_alg_on_an_slh_dsa_key_version() {
+      assertThatThrownBy(() -> holder.signer("w", SLH_REF, "ML-DSA-65", SLH_PUBLIC))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageStartingWith(
+              "the Cloud KMS key version's algorithm is PQ_SIGN_SLH_DSA_SHA2_128S; ML-DSA-65");
+    }
+
+    @Test
+    void a_message_over_the_64_kib_cloud_kms_takes_is_key_unusable() {
+      var signer = holder.signer("writer", SLH_REF, SLH_DSA, SLH_PUBLIC);
+      var message = new byte[65_537];
+
+      assertThatThrownBy(() -> signer.sign(message)).isInstanceOf(KeyUnusableException.class);
     }
   }
 }
