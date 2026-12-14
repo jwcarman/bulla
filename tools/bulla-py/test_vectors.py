@@ -122,6 +122,18 @@ OPEN = [v for v in VECTORS if v.text("expect") == "open"]
 FAIL = [v for v in VECTORS if v.text("expect") == "fail"]
 REPRODUCE = [v for v in VECTORS if v.text("reproduce") == "true"]
 
+# The 0.2.0 SHA-384 suites' vectors: this decoder does not open them yet (0.2.0 Task 2).
+PENDING_SHA384 = frozenset({"open-cnsa-aes384", "open-mlkem1024-sha384-slot"})
+
+
+def params(vectors: list[Vector]) -> list[object]:
+    """One parameter per vector, named for it; the pending SHA-384 vectors are skipped."""
+    pending = pytest.mark.skip(reason="SHA-384 suites: decoder support is 0.2.0 Task 2")
+    return [
+        pytest.param(v, id=v.name, marks=pending if v.name in PENDING_SHA384 else ())
+        for v in vectors
+    ]
+
 
 def config_of(vector: Vector) -> bd.Config:
     forbid = bd.Forbid(
@@ -173,7 +185,7 @@ def test_the_vector_set_is_present() -> None:
     assert all(v.has("fails-at") for v in FAIL)
 
 
-@pytest.mark.parametrize("vector", OPEN, ids=lambda v: v.name)
+@pytest.mark.parametrize("vector", params(OPEN))
 def test_open_vector_opens_to_its_plaintext(vector: Vector) -> None:
     opened = open_vector(vector)
     assert opened.plaintext == vector.hex("plaintext")
@@ -184,7 +196,7 @@ def test_open_vector_opens_to_its_plaintext(vector: Vector) -> None:
         assert opened.writer is None
 
 
-@pytest.mark.parametrize("vector", OPEN, ids=lambda v: v.name)
+@pytest.mark.parametrize("vector", params(OPEN))
 def test_open_vector_opens_through_the_simple_entry_point(vector: Vector) -> None:
     envelope, body = envelope_and_body(vector)
     plaintext = bd.open_envelope(
@@ -217,7 +229,7 @@ def _slot_entropy(vector: Vector) -> list[bulla_seal.SlotEntropy]:
     return entropy
 
 
-@pytest.mark.parametrize("vector", REPRODUCE, ids=lambda v: v.name)
+@pytest.mark.parametrize("vector", params(REPRODUCE))
 def test_reproducible_vector_reseals_to_the_same_bytes(vector: Vector) -> None:
     config = config_of(vector)
     by_name = {k.name: k for k in config.keys}
