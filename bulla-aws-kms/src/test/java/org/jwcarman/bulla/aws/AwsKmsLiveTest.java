@@ -205,9 +205,11 @@ class AwsKmsLiveTest {
             .sealSigner("kms")
             .build();
     var envelope = writer.seal(PLAINTEXT, big);
+    // Open-only: a verify-only signer can't seal, so a sealing reader would need a seal signer.
     var reader =
         Bulla.builder()
             .deployment("live")
+            .openOnly()
             .key(key.withSignatures(SignaturePolicy.REQUIRED))
             .signer(new SignerConfig("kms", "kms-sid", "ML-DSA-65", raw, Optional.empty()))
             .build();

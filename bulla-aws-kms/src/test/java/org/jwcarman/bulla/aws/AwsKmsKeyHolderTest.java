@@ -349,6 +349,33 @@ class AwsKmsKeyHolderTest {
     }
 
     @Test
+    void a_local_key_envelope_signed_through_kms_opens_with_only_the_public_key() {
+      // The builder shape of
+      // AwsKmsLiveTest.ml_dsa_held_in_kms_signs_envelopes_a_public_key_verifies.
+      var key =
+          KeyConfig.local("local", "local-live", Base64.getEncoder().encodeToString(new byte[32]));
+      var big = Context.of("blob", "x".repeat(4000));
+      var writer =
+          Bulla.builder()
+              .deployment("live")
+              .key(key)
+              .signer(heldSigner())
+              .sealSigner("writer")
+              .privateKeyHolder(holder)
+              .build();
+      var envelope = writer.seal(PLAINTEXT, big);
+      var reader =
+          Bulla.builder()
+              .deployment("live")
+              .openOnly()
+              .key(key.withSignatures(SignaturePolicy.REQUIRED))
+              .signer(verifyOnly())
+              .build();
+
+      assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
     void refuses_an_alg_kms_cannot_sign_with() {
       assertThatThrownBy(() -> holder.signer("w", DSA_ARN, "SLH-DSA-SHA2-128s", DSA_PUBLIC))
           .isExactlyInstanceOf(BullaConfigurationException.class)
