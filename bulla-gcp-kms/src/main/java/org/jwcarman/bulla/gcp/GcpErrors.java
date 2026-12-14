@@ -19,6 +19,7 @@ import com.google.api.gax.rpc.ApiException;
 import com.google.api.gax.rpc.StatusCode.Code;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.zip.CRC32C;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
@@ -45,6 +46,9 @@ import org.jwcarman.bulla.KeyUnusableException;
  * </ul>
  *
  * <p>The two distinguishable exceptions carry the client's exception as their cause, for operators.
+ *
+ * <p>A response whose CRC32C does not match the data it covers was damaged in transit, not tampered
+ * with: callers report it as {@link KeyServiceUnavailableException}.
  */
 final class GcpErrors {
 
@@ -95,5 +99,23 @@ final class GcpErrors {
       return new KeyUnusableException(keyName, e);
     }
     return new EnvelopeOpenException();
+  }
+
+  /**
+   * Whether a response's data fails its CRC32C, as Cloud KMS documents for checking integrity in
+   * transit.
+   *
+   * @param present whether the response carries the checksum
+   * @param crc32c the checksum
+   * @param data the data it covers
+   * @return true if the checksum is present and does not match
+   */
+  static boolean corrupted(boolean present, long crc32c, byte[] data) {
+    if (!present) {
+      return false;
+    }
+    var crc = new CRC32C();
+    crc.update(data);
+    return crc.getValue() != crc32c;
   }
 }

@@ -29,6 +29,7 @@ import com.google.cloud.kms.v1.GetPublicKeyRequest;
 import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.PublicKey.PublicKeyFormat;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Int64Value;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
@@ -259,19 +260,23 @@ class GcpKmsKeyHolderTest {
     }
 
     @Test
-    void a_response_from_another_key_version_fails_generically() {
-      kms.reportName(KEM_REF, RING + "/cryptoKeys/kem/cryptoKeyVersions/2");
+    void a_shared_secret_that_fails_its_crc32c_is_service_unavailable() {
+      kms.reply(
+          DecapsulateResponse.newBuilder()
+              .setSharedSecret(ByteString.copyFrom(new byte[32]))
+              .setSharedSecretCrc32C(FakeKms.crc32c(new byte[32]) + 1)
+              .build());
       var ciphertext = new byte[1088];
 
       assertThatThrownBy(() -> holder.decapsulate("kem", KEM_REF, ciphertext))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class)
+          .hasMessageContaining("'kem'");
     }
 
     @Test
     void a_shared_secret_of_the_wrong_length_fails_generically() {
       kms.reply(
           DecapsulateResponse.newBuilder()
-              .setName(KEM_REF)
               .setSharedSecret(ByteString.copyFrom(new byte[31]))
               .build());
       var ciphertext = new byte[1088];
@@ -478,6 +483,21 @@ class GcpKmsKeyHolderTest {
       var message = new byte[1];
 
       assertThatThrownBy(() -> signer.sign(message)).isInstanceOf(KeyUnusableException.class);
+    }
+
+    @Test
+    void a_signature_that_fails_its_crc32c_is_service_unavailable() {
+      var signer = holder.signer("writer", DSA_REF, "ML-DSA-65", DSA_PUBLIC);
+      kms.reply(
+          AsymmetricSignResponse.newBuilder()
+              .setName(DSA_REF)
+              .setSignature(ByteString.copyFrom(new byte[3309]))
+              .setSignatureCrc32C(Int64Value.of(FakeKms.crc32c(new byte[3309]) + 1))
+              .build());
+      var message = new byte[1];
+
+      assertThatThrownBy(() -> signer.sign(message))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
     }
 
     @Test

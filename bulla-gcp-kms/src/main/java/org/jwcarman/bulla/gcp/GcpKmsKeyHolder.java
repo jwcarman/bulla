@@ -50,10 +50,11 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  *
  * <p><b>ML-KEM.</b> The key's purpose is {@code KEY_ENCAPSULATION} and its algorithm {@code
  * ML_KEM_768} or {@code ML_KEM_1024}. Opening calls {@code Decapsulate(name = ref, ciphertext =
- * kemct)}; the 32-byte shared secret goes into core's usual KWK derivation. The response's {@code
- * name} must be the ref and the secret 32 bytes, else the generic open failure. Writers seal with
- * the public key alone ({@code GetPublicKey} with format {@code NIST_PQC} gives the raw FIPS 203
- * key, the {@code public-key} setting as is) and need no Google Cloud access.
+ * kemct)}; the 32-byte shared secret goes into core's usual KWK derivation. The secret must be 32
+ * bytes, else the generic open failure. (Cloud KMS does not name the key version in a {@code
+ * Decapsulate} response.) Writers seal with the public key alone ({@code GetPublicKey} with format
+ * {@code NIST_PQC} gives the raw FIPS 203 key, the {@code public-key} setting as is) and need no
+ * Google Cloud access.
  *
  * <p><b>ML-DSA.</b> The key's purpose is {@code ASYMMETRIC_SIGN} and its algorithm {@code
  * PQ_SIGN_ML_DSA_44_EXTERNAL_MU}, {@code PQ_SIGN_ML_DSA_65_EXTERNAL_MU} or {@code
@@ -66,6 +67,9 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * created, so {@link #signer} reads it with {@code GetPublicKey} and refuses any other, a pure
  * {@code PQ_SIGN_ML_DSA_65} key included, naming the algorithm needed. The response's {@code name}
  * must be the ref and the signature non-empty, else {@link KeyUnusableException}.
+ *
+ * <p>Where a response carries a CRC32C of its secret or signature, a mismatch (damage in transit)
+ * is {@link KeyServiceUnavailableException}.
  *
  * <p>Errors map per {@link GcpErrors}: {@code Decapsulate} as an open, {@code AsymmetricSign} and
  * {@code GetPublicKey} as a seal. The client is handled as by {@link GcpKmsKeyWrapper}.
@@ -135,7 +139,12 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
       throw GcpErrors.onOpen(keyName, e);
     }
     var secret = response.getSharedSecret().toByteArray();
-    if (secret.length != SHARED_SECRET_LENGTH || !ref.equals(response.getName())) {
+    if (GcpErrors.corrupted(
+        response.hasSharedSecretCrc32C(), response.getSharedSecretCrc32C(), secret)) {
+      Arrays.fill(secret, (byte) 0);
+      throw new KeyServiceUnavailableException(keyName, null);
+    }
+    if (secret.length != SHARED_SECRET_LENGTH) {
       Arrays.fill(secret, (byte) 0);
       throw new EnvelopeOpenException();
     }
@@ -228,10 +237,15 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
       } catch (ApiException e) {
         throw GcpErrors.onSeal(signerName, e);
       }
-      if (response.getSignature().isEmpty() || !ref.equals(response.getName())) {
+      var signature = response.getSignature().toByteArray();
+      if (GcpErrors.corrupted(
+          response.hasSignatureCrc32C(), response.getSignatureCrc32C().getValue(), signature)) {
+        throw new KeyServiceUnavailableException(signerName, null);
+      }
+      if (signature.length == 0 || !ref.equals(response.getName())) {
         throw new KeyUnusableException(signerName, null);
       }
-      return response.getSignature().toByteArray();
+      return signature;
     }
 
     @Override

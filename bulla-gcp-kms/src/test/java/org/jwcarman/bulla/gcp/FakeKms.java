@@ -39,6 +39,7 @@ import com.google.cloud.kms.v1.PublicKey;
 import com.google.cloud.kms.v1.PublicKey.PublicKeyFormat;
 import com.google.cloud.kms.v1.stub.KeyManagementServiceStub;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Int64Value;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
@@ -49,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.zip.CRC32C;
 import javax.crypto.Cipher;
 import javax.crypto.KEM;
 import javax.crypto.spec.GCMParameterSpec;
@@ -66,8 +68,9 @@ import org.bouncycastle.crypto.signers.MLDSASigner;
  * data or with a damaged ciphertext behaves like Cloud KMS. ML-KEM key versions decapsulate with
  * the JDK; ML-DSA key versions sign a {@code digest.external_mu} with Bouncy Castle (the JDK has no
  * external-mu signing) and report their algorithm through {@code GetPublicKey}. Any call naming a
- * resource can be scripted to fail with a status code, a response to report another name, and any
- * response kind to be replaced outright. Requests are recorded. Thread-safe.
+ * resource can be scripted to fail with a status code, a response to report another name
+ * (Decapsulate names none, as in Cloud KMS), and any response kind to be replaced outright.
+ * Requests are recorded. Thread-safe.
  */
 final class FakeKms extends KeyManagementServiceStub {
 
@@ -227,6 +230,7 @@ final class FakeKms extends KeyManagementServiceStub {
     return EncryptResponse.newBuilder()
         .setName(reported(request.getName()) + "/cryptoKeyVersions/" + version)
         .setCiphertext(ByteString.copyFrom(ciphertext))
+        .setCiphertextCrc32C(Int64Value.of(crc32c(ciphertext)))
         .build();
   }
 
@@ -246,7 +250,10 @@ final class FakeKms extends KeyManagementServiceStub {
               nonce,
               sealed,
               request.getAdditionalAuthenticatedData().toByteArray());
-      return DecryptResponse.newBuilder().setPlaintext(ByteString.copyFrom(plaintext)).build();
+      return DecryptResponse.newBuilder()
+          .setPlaintext(ByteString.copyFrom(plaintext))
+          .setPlaintextCrc32C(Int64Value.of(crc32c(plaintext)))
+          .build();
     } catch (RuntimeException _) {
       throw error(Code.INVALID_ARGUMENT);
     }
@@ -267,9 +274,10 @@ final class FakeKms extends KeyManagementServiceStub {
     } catch (GeneralSecurityException _) {
       throw error(Code.INVALID_ARGUMENT);
     }
+    // Like Cloud KMS, the response does not name the key version.
     return DecapsulateResponse.newBuilder()
-        .setName(reported(request.getName()))
         .setSharedSecret(ByteString.copyFrom(secret))
+        .setSharedSecretCrc32C(crc32c(secret))
         .build();
   }
 
@@ -293,6 +301,7 @@ final class FakeKms extends KeyManagementServiceStub {
     return AsymmetricSignResponse.newBuilder()
         .setName(reported(request.getName()))
         .setSignature(ByteString.copyFrom(signature))
+        .setSignatureCrc32C(Int64Value.of(crc32c(signature)))
         .build();
   }
 
@@ -312,6 +321,13 @@ final class FakeKms extends KeyManagementServiceStub {
             ChecksummedData.newBuilder()
                 .setData(ByteString.copyFrom(key.getPublicKeyParameters().getEncoded())))
         .build();
+  }
+
+  /** The CRC32C Cloud KMS puts beside a response's data. */
+  static long crc32c(byte[] data) {
+    var crc = new CRC32C();
+    crc.update(data);
+    return crc.getValue();
   }
 
   private static byte[] gcm(int mode, byte[] secret, byte[] nonce, byte[] input, byte[] aad) {

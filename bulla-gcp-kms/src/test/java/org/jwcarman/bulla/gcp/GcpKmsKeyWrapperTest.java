@@ -28,6 +28,7 @@ import com.google.cloud.kms.v1.EncryptResponse;
 import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.KeyManagementServiceSettings;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Int64Value;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -301,6 +302,21 @@ class GcpKmsKeyWrapperTest {
           .isExactlyInstanceOf(KeyUnusableException.class);
     }
 
+    @Test
+    void a_ciphertext_that_fails_its_crc32c_is_service_unavailable() {
+      kms.reply(
+          EncryptResponse.newBuilder()
+              .setName(KID + "/cryptoKeyVersions/1")
+              .setCiphertext(ByteString.copyFrom(new byte[64]))
+              .setCiphertextCrc32C(Int64Value.of(FakeKms.crc32c(new byte[64]) + 1))
+              .build());
+      var ref = key(KID);
+      var bind = bind(1);
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 6145})
     void a_ciphertext_that_could_never_be_opened_is_key_unusable(int length) {
@@ -388,6 +404,21 @@ class GcpKmsKeyWrapperTest {
     }
 
     @Test
+    void a_plaintext_that_fails_its_crc32c_is_service_unavailable() {
+      kms.reply(
+          DecryptResponse.newBuilder()
+              .setPlaintext(ByteString.copyFrom(new byte[32]))
+              .setPlaintextCrc32C(Int64Value.of(FakeKms.crc32c(new byte[32]) + 1))
+              .build());
+      var ref = key(KID);
+      var fields = ciphertext(new byte[40]);
+      var bind = bind(3);
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+    }
+
+    @Test
     void a_plaintext_of_31_bytes_fails_generically() {
       kms.reply(
           DecryptResponse.newBuilder().setPlaintext(ByteString.copyFrom(new byte[31])).build());
@@ -420,6 +451,21 @@ class GcpKmsKeyWrapperTest {
       wrapper.validateFields(ciphertext(new byte[length]));
 
       assertThat(length).isBetween(1, 6144);
+    }
+
+    @Test
+    void a_ciphertext_that_fails_its_crc32c_is_service_unavailable() {
+      kms.reply(
+          EncryptResponse.newBuilder()
+              .setName(KID + "/cryptoKeyVersions/1")
+              .setCiphertext(ByteString.copyFrom(new byte[64]))
+              .setCiphertextCrc32C(Int64Value.of(FakeKms.crc32c(new byte[64]) + 1))
+              .build());
+      var ref = key(KID);
+      var bind = bind(1);
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
     }
 
     @ParameterizedTest

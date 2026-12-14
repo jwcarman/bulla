@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -57,7 +58,9 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * the key version. Opening calls {@code Decrypt(name = kid, ciphertext,
  * additional_authenticated_data = bindHash)}, which Cloud KMS refuses unless the associated data is
  * the same; the plaintext must be exactly 32 bytes, else the generic open failure. {@code Decrypt}
- * does not name the version used, so an opened slot reports none. Errors map per {@link GcpErrors}.
+ * does not name the version used, so an opened slot reports none. Errors map per {@link GcpErrors};
+ * a ciphertext or plaintext that fails the response's CRC32C (damage in transit) is {@link
+ * KeyServiceUnavailableException}.
  *
  * <p><b>Client.</b> The no-arg constructor creates one client on first use, with the HTTP/JSON
  * transport and Application Default Credentials, and keeps it for the life of the JVM. A client
@@ -134,6 +137,10 @@ public final class GcpKmsKeyWrapper implements KeyWrapper {
         throw GcpErrors.onSeal(key.name(), e);
       }
       var ciphertext = response.getCiphertext().toByteArray();
+      if (GcpErrors.corrupted(
+          response.hasCiphertextCrc32C(), response.getCiphertextCrc32C().getValue(), ciphertext)) {
+        throw new KeyServiceUnavailableException(key.name(), null);
+      }
       var version = versionOf(key.kid(), response.getName());
       if (!validCiphertext(ciphertext) || version.isEmpty()) {
         throw new KeyUnusableException(key.name(), null);
@@ -161,6 +168,10 @@ public final class GcpKmsKeyWrapper implements KeyWrapper {
     }
     var plaintext = response.getPlaintext().toByteArray();
     try {
+      if (GcpErrors.corrupted(
+          response.hasPlaintextCrc32C(), response.getPlaintextCrc32C().getValue(), plaintext)) {
+        throw new KeyServiceUnavailableException(key.name(), null);
+      }
       if (plaintext.length != Kwk.LENGTH) {
         throw new EnvelopeOpenException();
       }

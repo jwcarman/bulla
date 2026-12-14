@@ -98,6 +98,7 @@ gcloud kms keys add-iam-policy-binding kwk --keyring=bulla --location=us-east1 \
 | `PERMISSION_DENIED`, `NOT_FOUND`, `FAILED_PRECONDITION` (a disabled or destroyed version) | `KeyUnusableException` |
 | On seal, anything else | `KeyUnusableException` |
 | On open, anything else (`INVALID_ARGUMENT` for another binding hash or a damaged ciphertext) | `EnvelopeOpenException` (generic) |
+| A response whose ciphertext, plaintext, shared secret or signature fails its CRC32C (damage in transit) | `KeyServiceUnavailableException` |
 
 A key service that is unavailable on open falls through to the envelope's next usable slot. The
 two distinguishable exceptions name the configured key and carry the client's exception as their
