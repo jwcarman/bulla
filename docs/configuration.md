@@ -77,7 +77,7 @@ What **new** data uses. None of these may be set on an
 [open-only service](#open-only-services).
 
 `cipher`
-:   The data cipher id: `AES-256-GCM-SHA256` (default) or `ChaCha20-Poly1305-SHA256`, or an add-on
+:   The data cipher id: `AES-256-GCM-SHA256` (default), `AES-256-GCM-SHA384` or `ChaCha20-Poly1305-SHA256`, or an add-on
     cipher's id. Naming an add-on cipher here also allows it.
 
 `keys`
@@ -97,7 +97,8 @@ envelope with no usable slot is refused before any backend call. The entry name 
 to choose and rename.
 
 `alg`
-:   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `AWS-KMS-SHA256` or
+:   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`,
+    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256` or
     `OPENBAO-TRANSIT-SHA256`. The backend module for it must be present.
 
 `kid`

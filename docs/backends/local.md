@@ -1,6 +1,6 @@
 # Local Keys
 
-`alg: LOCAL-HKDF-SHA256` · module: `bulla-core`
+`alg: LOCAL-HKDF-SHA256` or `LOCAL-HKDF-SHA384` · module: `bulla-core`
 
 A local key is a 32-byte master key held by your application, typically from a secret store
 or the environment ([Where secrets live](../secrets.md)), never written into configuration. No key management service is involved. It is the simplest way to start,

@@ -1,6 +1,6 @@
 # ML-KEM
 
-`alg: ML-KEM-768-SHA256` or `ML-KEM-1024-SHA256` · module: `bulla-core`
+`alg: ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384` · module: `bulla-core`
 
 ML-KEM (FIPS 203) is the post-quantum key-encapsulation mechanism in JDK 25. An ML-KEM key is
 a key pair: the **public** key seals (wraps), the **private** key opens. That makes it the
@@ -62,7 +62,7 @@ String dsaSeed =
     b64.encodeToString(Arrays.copyOfRange(dsaPkcs8, dsaPkcs8.length - 32, dsaPkcs8.length));
 ```
 
-Use `ML-KEM-1024-SHA256` and `ML-DSA-44` or `ML-DSA-87` the same way. Put the private values in
+Use `ML-KEM-1024-SHA256` (or `ML-KEM-1024-SHA384`) and `ML-DSA-44` or `ML-DSA-87` the same way. Put the private values in
 your secrets manager, never in the repository ([Where secrets live](../secrets.md)).
 
 ## Why there is no ML-KEM-512
@@ -74,10 +74,8 @@ so it would cap every envelope sealed to it at category 1, beside 256-bit data c
 `ML-KEM-1024-SHA256` is category 5, which matches the 256-bit ciphers.
 
 CNSA 2.0 needs more than ML-KEM-1024: it also needs ML-DSA-87 signatures, and SHA-384 or
-stronger in both layers, a slot suite and a data cipher suite. Every built-in suite uses
-SHA-256, its id says so, and SHA-384 suites are planned for 0.2.0; until then Bulla is not a
-CNSA 2.0 configuration. Each is a new id, not a new format version: moving existing data onto
-a SHA-384 slot is a rewrap, and onto a SHA-384 data suite a re-encrypt.
+stronger in both layers. `ML-KEM-1024-SHA384` is the matching slot suite; see the
+[CNSA 2.0 profile](../cnsa.md).
 
 ## Signatures are required by default
 

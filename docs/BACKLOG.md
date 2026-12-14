@@ -35,7 +35,7 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 
 From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (approved).
 
-- [ ] CNSA 2.0 suites in core: `AES-256-GCM-SHA384`, `ML-KEM-1024-SHA384`, `LOCAL-HKDF-SHA384`, and the documented profile with `ML-DSA-87`. Design §4
+- [x] CNSA 2.0 suites in core: `AES-256-GCM-SHA384`, `ML-KEM-1024-SHA384`, `LOCAL-HKDF-SHA384`, and the documented profile with `ML-DSA-87`. Design §4
 - [ ] `bulla-bouncycastle` module on BC's lightweight API, with no `Security.addProvider` call. Design §1
 - [ ] Ciphers AES-256-GCM-SIV-SHA256, XChaCha20-Poly1305-SHA256 and AEGIS-256-SHA256 in `bulla-bouncycastle`. Design §1
 - [ ] SLH-DSA signatures, all 12 parameter sets, in `bulla-bouncycastle`. Design §1
@@ -45,7 +45,7 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 - [ ] Python decoder interop for the new algorithms; document the gaps (likely AEGIS and SLH-DSA). Design, "Also required"
 - [ ] A backends docs page per family, saying when to choose each. Design, "Also required"
 - [ ] CLI example CBOM: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists (`Cbom.java`, `InventoryCommands.java`). Hash-suite review M6
-- [ ] SHA-384 test vectors and Python decoder entries with the first SHA-384 slot and data suites. Hash-suite review M7
+- [x] SHA-384 test vectors and Python decoder entries with the first SHA-384 slot and data suites. Hash-suite review M7
 
 ## Later / someday
 

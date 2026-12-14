@@ -136,6 +136,7 @@ nav:
       - Key Rotation: concepts/key-rotation.md
       - Writer Signatures: concepts/signatures.md
   - Configuration: configuration.md
+  - CNSA 2.0 Profile: cnsa.md
   - Where Secrets Live: secrets.md
   - Key Backends:
       - backends/index.md

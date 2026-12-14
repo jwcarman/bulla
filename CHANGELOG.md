@@ -24,6 +24,10 @@ version they introduce.
 - Test vectors `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
   ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
   data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).
+- The Python decoder and reference sealer (`tools/bulla-py`) open and reproduce the SHA-384
+  suites and their vectors.
+- The [CNSA 2.0 profile](docs/cnsa.md): `AES-256-GCM-SHA384` + `ML-KEM-1024-SHA384` +
+  `ML-DSA-87`, with configuration and migration.
 
 ## [0.1.0] - 2026-12-13
 
