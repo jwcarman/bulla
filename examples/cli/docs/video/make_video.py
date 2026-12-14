@@ -183,7 +183,8 @@ def tape(script, holds):
         f'Output "{OUT / "raw.mp4"}"',
         f"Set Width {WIDTH}", f"Set Height {HEIGHT}", f"Set FontSize {FONT_SIZE}",
         'Set Theme "Catppuccin Mocha"', "Set Padding 24", f"Set TypingSpeed {int(TYPING * 1000)}ms",
-        "Hide", f"Type {quote(str(script))}", "Enter", "Wait+Screen /\\] >/", "Ctrl+L", "Show",
+        # Clear the hidden launch line first, so the recording opens on the CLI's banner.
+        "Hide", f"Type {quote('clear && ' + str(script))}", "Enter", "Wait+Screen /\\] >/", "Show",
     ]
     starts, clock = [], 0.0
     for (_, commands), hold in zip(SCENES, holds):
