@@ -123,7 +123,7 @@ public final class OpenBaoClient {
     var problems = new ArrayList<String>();
     this.address = address(builder.address == null ? DEFAULT_ADDRESS : builder.address);
     if (address == null) {
-      problems.add(builder.label(Builder.ADDRESS) + " " + ADDRESS_RULE);
+      problems.add(builder.label(Builder.ADDRESS_SETTING) + " " + ADDRESS_RULE);
     }
     this.where =
         "OpenBao at "
@@ -131,12 +131,7 @@ public final class OpenBaoClient {
             + " ("
             + builder.origin()
             + ")";
-    var ns = builder.namespace == null ? "" : builder.namespace;
-    if (!ns.isEmpty() && !NAMESPACE_PATH.matcher(ns).matches()) {
-      problems.add(builder.label(Builder.NAMESPACE) + " " + PLAIN_PATH);
-      ns = "";
-    }
-    this.namespace = ns;
+    this.namespace = namespace(builder, problems);
     var auth = builder.auth == null ? Auth.none() : builder.auth;
     if (auth.problem() != null) {
       problems.add(
@@ -146,16 +141,7 @@ public final class OpenBaoClient {
     this.authMethod = auth.method();
     this.tokens =
         auth.source(address == null ? URI.create(DEFAULT_ADDRESS) : address, headers(null));
-    SSLContext tls = null;
-    if (builder.transport == null && builder.caCertificate != null) {
-      tls = trusting(builder.caCertificate);
-      if (tls == null) {
-        problems.add(
-            builder.label(Builder.CA_CERTIFICATE)
-                + " must be a readable PEM file of certificates: "
-                + builder.caCertificate);
-      }
-    }
+    var tls = builder.transport == null ? tls(builder, problems) : null;
     problems.addAll(builder.problems);
     this.problem = problems.isEmpty() ? null : String.join("; ", problems);
     var base =
@@ -164,6 +150,31 @@ public final class OpenBaoClient {
             : new JdkHttpTransport(JdkHttpTransport.REQUEST_TIMEOUT, tls);
     this.transport = new RetryingTransport(base, builder.retryDelay);
     this.clock = builder.clock;
+  }
+
+  /** The builder's namespace, or none (with a problem) if the client cannot send it. */
+  private static String namespace(Builder builder, List<String> problems) {
+    var namespace = builder.namespace == null ? "" : builder.namespace;
+    if (namespace.isEmpty() || NAMESPACE_PATH.matcher(namespace).matches()) {
+      return namespace;
+    }
+    problems.add(builder.label(Builder.NAMESPACE_SETTING) + " " + PLAIN_PATH);
+    return "";
+  }
+
+  /** TLS trusting the builder's CA certificates; null for the JDK's default, or if unreadable. */
+  private static SSLContext tls(Builder builder, List<String> problems) {
+    if (builder.caCertificate == null) {
+      return null;
+    }
+    var tls = trusting(builder.caCertificate);
+    if (tls == null) {
+      problems.add(
+          builder.label(Builder.CA_CERTIFICATE_SETTING)
+              + " must be a readable PEM file of certificates: "
+              + builder.caCertificate);
+    }
+    return tls;
   }
 
   /**
@@ -388,9 +399,9 @@ public final class OpenBaoClient {
    */
   public static final class Builder {
 
-    static final String ADDRESS = "address";
-    static final String NAMESPACE = "namespace";
-    static final String CA_CERTIFICATE = "caCertificate";
+    static final String ADDRESS_SETTING = "address";
+    static final String NAMESPACE_SETTING = "namespace";
+    static final String CA_CERTIFICATE_SETTING = "caCertificate";
 
     private String address;
     private String addressVariable;
@@ -440,15 +451,15 @@ public final class OpenBaoClient {
       if (settingPrefix == null) {
         return "the builder's " + setting;
       }
-      return settingPrefix + (CA_CERTIFICATE.equals(setting) ? "ca-cert" : setting);
+      return settingPrefix + (CA_CERTIFICATE_SETTING.equals(setting) ? "ca-cert" : setting);
     }
 
     /** {@code setting} and where its value came from, for a message about that value. */
     private String label(String setting) {
       var variable =
           switch (setting) {
-            case ADDRESS -> addressVariable;
-            case NAMESPACE -> namespaceVariable;
+            case ADDRESS_SETTING -> addressVariable;
+            case NAMESPACE_SETTING -> namespaceVariable;
             default -> caVariable;
           };
       return variable == null ? setting(setting) : setting + " from " + variable;
@@ -457,9 +468,9 @@ public final class OpenBaoClient {
     /** Where the address came from, for error messages. */
     private String origin() {
       if (address == null) {
-        return "the default; set " + setting(ADDRESS) + " or BAO_ADDR";
+        return "the default; set " + setting(ADDRESS_SETTING) + " or BAO_ADDR";
       }
-      return "from " + (addressVariable == null ? setting(ADDRESS) : addressVariable);
+      return "from " + (addressVariable == null ? setting(ADDRESS_SETTING) : addressVariable);
     }
 
     /**
@@ -560,7 +571,7 @@ public final class OpenBaoClient {
         try {
           caCertificate = Path.of(ca);
         } catch (InvalidPathException _) {
-          problems.add(CA_CERTIFICATE + " from " + caVariable + " is not a file path");
+          problems.add(CA_CERTIFICATE_SETTING + " from " + caVariable + " is not a file path");
         }
       }
       return this;

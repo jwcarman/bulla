@@ -472,8 +472,8 @@ class AuthTest {
 
     @Test
     void the_standard_service_account_token_path_is_the_default_file() {
-      assertThat(Auth.KUBERNETES_JWT_FILE)
-          .isEqualTo(Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token"));
+      assertThat(Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token"))
+          .isEqualTo(Auth.KUBERNETES_JWT_FILE);
     }
 
     @Test

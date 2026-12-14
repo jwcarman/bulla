@@ -78,7 +78,7 @@ public final class Auth {
    * @return the auth
    */
   public static Auth token(String token) {
-    var problem = printable("token", token);
+    var problem = printable(TOKEN, token);
     return problem != null ? invalid(TOKEN, problem) : of(TOKEN, "", "", Credential.inline(token));
   }
 
@@ -169,7 +169,10 @@ public final class Auth {
 
   /** The first problem, or null for none. */
   private static String first(String mount, String id, String secret) {
-    return mount != null ? mount : id != null ? id : secret;
+    if (mount != null) {
+      return mount;
+    }
+    return id != null ? id : secret;
   }
 
   private static String path(String mount) {

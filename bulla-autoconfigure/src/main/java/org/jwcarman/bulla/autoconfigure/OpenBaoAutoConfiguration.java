@@ -68,9 +68,12 @@ public class OpenBaoAutoConfiguration {
   /** The login settings each auth.method takes. */
   private static final Map<String, Set<String>> METHODS =
       Map.of(
-          "token", Set.of(TOKEN, TOKEN_FILE),
-          "approle", Set.of(MOUNT, ROLE_ID, SECRET_ID, SECRET_ID_FILE),
-          "kubernetes", Set.of(MOUNT, ROLE, JWT_FILE));
+          TOKEN,
+          Set.of(TOKEN, TOKEN_FILE),
+          "approle",
+          Set.of(MOUNT, ROLE_ID, SECRET_ID, SECRET_ID_FILE),
+          "kubernetes",
+          Set.of(MOUNT, ROLE, JWT_FILE));
 
   private final Map<String, String> environment;
 
@@ -144,7 +147,7 @@ public class OpenBaoAutoConfiguration {
     if (method == null && settings.isEmpty()) {
       return Optional.empty();
     }
-    var named = method == null ? "token" : method;
+    var named = method == null ? TOKEN : method;
     var allowed = METHODS.get(named);
     if (allowed == null) {
       throw new BullaConfigurationException(

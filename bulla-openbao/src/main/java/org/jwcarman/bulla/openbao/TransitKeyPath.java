@@ -38,9 +38,9 @@ record TransitKeyPath(String mount, String name) {
    * slash, so giving characters back can never help a match, and a possessive group repeats without
    * recursing, so a very long path cannot overflow the stack.
    */
-  private static final Pattern MOUNT = Pattern.compile(SEGMENT + "(?:/" + SEGMENT + ")*+");
+  private static final Pattern MOUNT_PATTERN = Pattern.compile(SEGMENT + "(?:/" + SEGMENT + ")*+");
 
-  private static final Pattern NAME = Pattern.compile(SEGMENT);
+  private static final Pattern NAME_PATTERN = Pattern.compile(SEGMENT);
   private static final String KEYS = "/keys/";
 
   /**
@@ -56,7 +56,7 @@ record TransitKeyPath(String mount, String name) {
     }
     var mount = path.substring(0, keys);
     var name = path.substring(keys + KEYS.length());
-    return MOUNT.matcher(mount).matches() && NAME.matcher(name).matches()
+    return MOUNT_PATTERN.matcher(mount).matches() && NAME_PATTERN.matcher(name).matches()
         ? Optional.of(new TransitKeyPath(mount, name))
         : Optional.empty();
   }
