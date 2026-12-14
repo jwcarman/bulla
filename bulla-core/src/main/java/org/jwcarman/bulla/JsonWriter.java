@@ -122,8 +122,10 @@ final class JsonWriter {
   private void string(String value) {
     out.append('"');
     int length = value.length();
-    for (int i = 0; i < length; i++) {
+    int i = 0;
+    while (i < length) {
       char c = value.charAt(i);
+      i++;
       switch (c) {
         case '"' -> out.append("\\\"");
         case '\\' -> out.append("\\\\");
@@ -134,9 +136,10 @@ final class JsonWriter {
         case '\f' -> out.append("\\f");
         default -> {
           if (Character.isHighSurrogate(c)
-              && i + 1 < length
-              && Character.isLowSurrogate(value.charAt(i + 1))) {
-            out.append(c).append(value.charAt(++i));
+              && i < length
+              && Character.isLowSurrogate(value.charAt(i))) {
+            out.append(c).append(value.charAt(i));
+            i++;
           } else if (c < 0x20
               || c == 0x7f
               || c == '\u2028'

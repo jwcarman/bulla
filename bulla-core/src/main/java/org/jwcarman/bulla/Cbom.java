@@ -196,6 +196,9 @@ final class Cbom {
   /** A name and value for what the schema has no field for. */
   private record Property(String name, String value) {}
 
+  /** The CycloneDX type, optional id and NIST state of a related-crypto-material entry. */
+  private record Material(String type, String id, String state) {}
+
   /** A trusted signer that is not forbidden, with its summary entry. */
   private record ListedSigner(TrustedSigner trusted, Signer signer) {}
 
@@ -335,9 +338,8 @@ final class Cbom {
         json,
         KEY_REF + key.name(),
         key.name(),
-        keyType(built, config),
-        includeKeyRefs ? config.kid() : null,
-        state(key.role()),
+        new Material(
+            keyType(built, config), includeKeyRefs ? config.kid() : null, state(key.role())),
         key.alg(),
         properties);
   }
@@ -371,9 +373,10 @@ final class Cbom {
         json,
         SIGNER_REF + signer.name(),
         signer.name(),
-        signer.role().equals("seal") ? PRIVATE_KEY : "public-key",
-        signer.sid(),
-        state(signer.role()),
+        new Material(
+            signer.role().equals("seal") ? PRIVATE_KEY : "public-key",
+            signer.sid(),
+            state(signer.role())),
         signer.alg(),
         properties);
   }
@@ -382,9 +385,7 @@ final class Cbom {
       JsonWriter json,
       String bomRef,
       String name,
-      String type,
-      String id,
-      String state,
+      Material material,
       String alg,
       List<Property> properties) {
     json.object();
@@ -394,9 +395,9 @@ final class Cbom {
     json.name("cryptoProperties").object();
     json.name("assetType").value(RELATED);
     json.name("relatedCryptoMaterialProperties").object();
-    json.name(TYPE).value(type);
-    optional(json, "id", id);
-    json.name("state").value(state);
+    json.name(TYPE).value(material.type());
+    optional(json, "id", material.id());
+    json.name("state").value(material.state());
     json.name("algorithmRef").value(ALGORITHM_REF + alg);
     json.endObject();
     json.endObject();

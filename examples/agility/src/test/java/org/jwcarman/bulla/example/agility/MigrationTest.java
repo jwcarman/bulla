@@ -24,6 +24,7 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import org.cyclonedx.exception.ParseException;
+import org.cyclonedx.model.Property;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -178,7 +179,7 @@ class MigrationTest {
   }
 
   @Test
-  void serves_the_cbom_over_http() throws ParseException {
+  void serves_the_cbom_over_http_showing_both_custodies_while_moving() throws ParseException {
     try (var moving = stage("moving", OPENBAO.arguments())) {
       var body =
           moving
@@ -193,7 +194,16 @@ class MigrationTest {
               .returnResult(byte[].class)
               .getResponseBody();
 
-      assertThat(new JsonParser().parse(body).getSpecVersion()).isEqualTo("1.6");
+      var bom = new JsonParser().parse(body);
+
+      assertThat(bom.getSpecVersion()).isEqualTo("1.6");
+      assertThat(
+              bom.getComponents().stream()
+                  .filter(component -> component.getProperties() != null)
+                  .flatMap(component -> component.getProperties().stream())
+                  .filter(property -> "bulla:custody".equals(property.getName()))
+                  .map(Property::getValue))
+          .contains("openbao", "pkcs11");
     }
   }
 
