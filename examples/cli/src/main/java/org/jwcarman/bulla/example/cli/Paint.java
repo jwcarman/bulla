@@ -56,6 +56,11 @@ final class Paint {
     return paint("36", text);
   }
 
+  /** The name in the banner: Bulla's clay colour, from the 256-colour palette. */
+  String clay(String text) {
+    return paint("1;38;5;173", text);
+  }
+
   /** The current choice. */
   String bold(String text) {
     return paint("1", text);

@@ -53,8 +53,9 @@ final class Repl {
     }
   }
 
-  /** The banner, the workspace's notice if it has one, and a blank line. */
+  /** The banner, the greeting, the workspace's notice if it has one, and a blank line. */
   static void greet(PrintWriter out, Shell shell, String banner) {
+    shell.banner().forEach(out::println);
     out.println(banner);
     shell.notice().ifPresent(notice -> out.println("  " + notice));
     out.println();

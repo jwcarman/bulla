@@ -94,6 +94,7 @@ final class Shell {
   private final RecordStore records;
   private final List<String> keyAlgs;
   private final Optional<String> notice;
+  private final Workspace ws;
   private boolean failed;
 
   Shell(Workspace ws, PrintWriter out, Paint paint) {
@@ -110,6 +111,12 @@ final class Shell {
     this.records = ws.records();
     this.keyAlgs = ws.keys().keyAlgs();
     this.notice = ws.notice();
+    this.ws = ws;
+  }
+
+  /** The banner for the start of a session: the name, the version and the current setup. */
+  List<String> banner() {
+    return Banner.lines(paint, ws.setup(), records.ids().size());
   }
 
   /** What the prompt shows: the seal algorithm, and the cipher and signer when chosen. */
