@@ -24,7 +24,7 @@
     <parent>
         <groupId>org.jwcarman.bulla</groupId>
         <artifactId>bulla-parent</artifactId>
-        <version>0.2.0-SNAPSHOT</version>
+        <version>0.3.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>bulla-pkcs11</artifactId>
