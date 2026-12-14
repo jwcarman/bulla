@@ -104,7 +104,10 @@ ML-KEM. A wrapper whose backend knows one key under several ids (as AWS KMS mult
 do) returns `true` from `allowsEquivalents()`; `equivalents` on any other key are refused at
 startup. A wrapper whose keys can't always open (an ML-KEM key with no private key) returns
 `false` from `canOpen` for them, and an [open-only](../configuration.md#open-only-services)
-configuration refuses such a key. `describe` is the key's `description` in the
+configuration refuses such a key. A wrapper may accept `private-key-ref`, as ML-KEM and X-Wing
+do: core resolves the key's `PrivateKeyHolder` once at startup and hands it over on
+`KeyRef.privateKeyHolder()`, and `PrivateKeyHolder.decapsulateHeld` and `checkHeld` do the
+decapsulation and the startup check. `describe` is the key's `description` in the
 [startup summary](../operations.md#startup-summary) and the
 [actuator endpoint](../spring-boot.md#actuator-endpoint). The default is empty, so a backend
 that doesn't override it never shows its key ids; override it to show the `kid` and backend

@@ -131,7 +131,7 @@ class ByteIdentityTest {
     var policy =
         new Policy(
             "test",
-            List.of(KEY),
+            SeededEngines.refs(List.of(KEY)),
             List.of(trusted),
             new Seal(cipher, 4096, List.of(KEY), signed ? Optional.of(trusted) : Optional.empty()),
             new Forbidden(Set.of(), Set.of()),

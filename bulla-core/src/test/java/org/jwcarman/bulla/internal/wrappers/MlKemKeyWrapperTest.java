@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.stream.Stream;
 import javax.crypto.KDF;
@@ -49,7 +50,6 @@ import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.LocalKeyHolder;
 import org.jwcarman.bulla.internal.crypto.Entropy;
-import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -146,17 +146,15 @@ class MlKemKeyWrapperTest {
       };
     }
 
-    MlKemKeyWrapper held(LocalKeyHolder holder) {
-      var holders = PrivateKeyHolders.load(List.of(holder));
-      return switch (this) {
-        case ML_KEM_768 -> new MlKemKeyWrapper.Kem768(holders);
-        case ML_KEM_1024 -> new MlKemKeyWrapper.Kem1024(holders);
-        case ML_KEM_1024_SHA384 -> new MlKemKeyWrapper.Kem1024Sha384(holders);
-      };
-    }
-
+    /** A held key with no holder, as a wrapper called outside a {@code Bulla} sees it. */
     KeyRef heldKey() {
       return ref(Map.of("public-key", rawPublic(), "private-key-ref", HELD_REF));
+    }
+
+    /** A held key with the holder core resolved for it. */
+    KeyRef heldKey(LocalKeyHolder holder) {
+      var settings = KeySettings.of(Map.of("public-key", rawPublic(), "private-key-ref", HELD_REF));
+      return new KeyRef("main", alg, "k1", settings, Optional.of(holder));
     }
 
     Variant otherVariant() {
@@ -676,7 +674,7 @@ class MlKemKeyWrapperTest {
       var holder = new LocalKeyHolder().hold(HELD_REF, variant.pair);
       var created = variant.wrapper().newKwk(variant.writerOnlyKey(), BIND);
 
-      var recovered = variant.held(holder).recoverKwk(variant.heldKey(), created.fields(), BIND);
+      var recovered = variant.wrapper().recoverKwk(variant.heldKey(holder), created.fields(), BIND);
 
       assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
     }
@@ -685,7 +683,7 @@ class MlKemKeyWrapperTest {
     @EnumSource(Variant.class)
     void a_local_private_key_recovers_what_a_held_key_sealed(Variant variant) {
       var holder = new LocalKeyHolder().hold(HELD_REF, variant.pair);
-      var created = variant.held(holder).newKwk(variant.heldKey(), BIND);
+      var created = variant.wrapper().newKwk(variant.heldKey(holder), BIND);
 
       var recovered = variant.wrapper().recoverKwk(variant.fullKey(), created.fields(), BIND);
 
@@ -695,8 +693,8 @@ class MlKemKeyWrapperTest {
     @ParameterizedTest
     @EnumSource(Variant.class)
     void a_held_key_can_open_and_validates(Variant variant) {
-      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair));
-      var key = variant.heldKey();
+      var wrapper = variant.wrapper();
+      var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.pair));
 
       assertThat(wrapper.canOpen(key)).isTrue();
       assertThat(wrapper.describe(key)).doesNotContain("writer-only");
@@ -706,8 +704,8 @@ class MlKemKeyWrapperTest {
     @ParameterizedTest
     @EnumSource(Variant.class)
     void a_held_key_of_another_pair_is_refused_naming_the_setting(Variant variant) {
-      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.other));
-      var key = variant.heldKey();
+      var wrapper = variant.wrapper();
+      var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.other));
 
       assertThatThrownBy(() -> wrapper.validate(key))
           .isExactlyInstanceOf(BullaConfigurationException.class)
@@ -717,7 +715,7 @@ class MlKemKeyWrapperTest {
     @Test
     void both_private_key_settings_are_refused() {
       var variant = Variant.ML_KEM_768;
-      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair));
+      var wrapper = variant.wrapper();
       var key =
           variant.ref(
               Map.of(
@@ -748,8 +746,8 @@ class MlKemKeyWrapperTest {
     void a_holder_failing_at_startup_is_a_configuration_error_naming_the_failure() {
       var variant = Variant.ML_KEM_768;
       var failure = new KeyServiceUnavailableException("main", new IllegalStateException("down"));
-      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
-      var key = variant.heldKey();
+      var wrapper = variant.wrapper();
+      var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
 
       assertThatThrownBy(() -> wrapper.validate(key))
           .isExactlyInstanceOf(BullaConfigurationException.class)
@@ -762,8 +760,8 @@ class MlKemKeyWrapperTest {
     void a_holder_refusing_at_startup_is_named_with_its_cause() {
       var variant = Variant.ML_KEM_768;
       var failure = new EnvelopeOpenException();
-      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
-      var key = variant.heldKey();
+      var wrapper = variant.wrapper();
+      var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
 
       assertThatThrownBy(() -> wrapper.validate(key))
           .isExactlyInstanceOf(BullaConfigurationException.class)
@@ -776,8 +774,8 @@ class MlKemKeyWrapperTest {
       var variant = Variant.ML_KEM_768;
       var failure = new KeyServiceUnavailableException("main", new IllegalStateException("down"));
       var holder = new LocalKeyHolder().hold(HELD_REF, variant.pair);
-      var wrapper = variant.held(holder);
-      var key = variant.heldKey();
+      var wrapper = variant.wrapper();
+      var key = variant.heldKey(holder);
       var fields = wrapper.newKwk(key, BIND).fields();
       holder.fail(failure);
 

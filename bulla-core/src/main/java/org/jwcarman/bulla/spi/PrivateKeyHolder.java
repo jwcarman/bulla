@@ -15,25 +15,30 @@
  */
 package org.jwcarman.bulla.spi;
 
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.ServiceLoader;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 
 /**
  * A place outside the process that holds private keys, such as a key management service. It lets
- * the built-in ML-KEM key wrappers and signature schemes use a private key that never leaves it.
- * The algorithm ids stay the same: an ML-KEM key held here still makes ordinary {@code
- * ML-KEM-768-SHA256} slots, and an ML-DSA key still makes ordinary {@code ML-DSA-65} signatures, so
- * readers and verifiers holding the public key, or a local copy of the private key, need nothing
- * from the holder.
+ * the built-in ML-KEM key wrappers and signature schemes, and add-on KEM key wrappers such as
+ * X-Wing, use a private key that never leaves it. The algorithm ids stay the same: an ML-KEM key
+ * held here still makes ordinary {@code ML-KEM-768-SHA256} slots, and an ML-DSA key still makes
+ * ordinary {@code ML-DSA-65} signatures, so readers and verifiers holding the public key, or a
+ * local copy of the private key, need nothing from the holder.
  *
  * <p>Configuration names a held key by a reference, the setting {@code private-key-ref}, in place
  * of the private key itself. The holder that {@link #holds} the reference serves it.
  * Implementations are discovered with {@link ServiceLoader}, only when a reference no registered
  * holder holds is configured, or registered explicitly; an explicit registration settles a
- * reference that two discovered holders both claim.
+ * reference that two discovered holders both claim. Core resolves a key's holder once, at startup,
+ * and hands it to the key's wrapper on {@link KeyRef#privateKeyHolder()}; a wrapper that accepts
+ * {@code private-key-ref} uses {@link #decapsulateHeld} and {@link #checkHeld}.
  *
  * <p>Implementations are thread-safe, never print secrets and never keep a call's arguments or
  * results beyond the call.
@@ -49,18 +54,72 @@ public interface PrivateKeyHolder {
   boolean holds(String ref);
 
   /**
-   * Decapsulates an ML-KEM ciphertext with the held decapsulation key.
+   * Decapsulates a KEM ciphertext for the held key's algorithm with the held decapsulation key.
    *
    * @param keyName the configured key name, for exceptions
    * @param ref the reference, one this holder {@link #holds}
-   * @param ciphertext the KEM ciphertext, already checked to have the parameter set's length
+   * @param ciphertext the KEM ciphertext, already checked to have the algorithm's length
    * @return the 32-byte shared secret, a new array the caller wipes
    * @throws KeyServiceUnavailableException if the holder is unreachable, throttled or otherwise
    *     temporarily failing; built with {@code keyName}
    * @throws KeyUnusableException if the key is permanently unusable; built with {@code keyName}
    * @throws EnvelopeOpenException for any other refusal, such as access denied
+   * @throws BullaConfigurationException if this holder cannot decapsulate this ciphertext, such as
+   *     one of an algorithm it does not hold keys for
    */
   byte[] decapsulate(String keyName, String ref, byte[] ciphertext);
+
+  /**
+   * Decapsulates with a key's held private key: the holder core resolved for its {@code
+   * private-key-ref}. For key wrappers that accept {@code private-key-ref}.
+   *
+   * @param key the configured key, with a {@code private-key-ref} setting
+   * @param ciphertext the KEM ciphertext, already checked to have the algorithm's length
+   * @return the shared secret, a new array the caller wipes
+   * @throws BullaConfigurationException if the key has no holder, as when its wrapper is called
+   *     outside a {@code Bulla}, or the holder cannot decapsulate this ciphertext
+   * @throws KeyServiceUnavailableException as {@link #decapsulate(String, String, byte[])}
+   * @throws KeyUnusableException as {@link #decapsulate(String, String, byte[])}
+   * @throws EnvelopeOpenException as {@link #decapsulate(String, String, byte[])}
+   */
+  static byte[] decapsulateHeld(KeyRef key, byte[] ciphertext) {
+    var holder =
+        key.privateKeyHolder()
+            .orElseThrow(() ->
+                new BullaConfigurationException(
+                    "private-key-ref is not held by any private key holder"));
+    return holder.decapsulate(key.name(), key.settings().require("private-key-ref"), ciphertext);
+  }
+
+  /**
+   * The startup check of a held key, for a key wrapper's {@link KeyWrapper#validate}: decapsulates
+   * {@code ciphertext}, sealed to the configured {@code public-key}, and refuses unless the held
+   * key gives back {@code sharedSecret}.
+   *
+   * @param key the configured key, with a {@code private-key-ref} setting
+   * @param ciphertext a ciphertext encapsulated to the configured public key
+   * @param sharedSecret the shared secret that encapsulation made
+   * @throws BullaConfigurationException if the held key gives another secret, the holder cannot
+   *     decapsulate, or the holder failed; a failure is named, and kept as the cause
+   */
+  static void checkHeld(KeyRef key, byte[] ciphertext, byte[] sharedSecret) {
+    byte[] secret;
+    try {
+      secret = decapsulateHeld(key, ciphertext);
+    } catch (BullaConfigurationException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw PrivateKeyHolders.uncheckable("", e);
+    }
+    try {
+      if (!MessageDigest.isEqual(sharedSecret, secret)) {
+        throw new BullaConfigurationException(
+            "key setting does not match the public key: private-key-ref");
+      }
+    } finally {
+      Arrays.fill(secret, (byte) 0);
+    }
+  }
 
   /**
    * Returns a signer for a held signing key. It signs pure, with the empty context, exactly as

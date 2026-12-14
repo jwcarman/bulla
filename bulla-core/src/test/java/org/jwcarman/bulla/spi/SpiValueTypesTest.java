@@ -404,6 +404,55 @@ class SpiValueTypesTest {
   }
 
   @Nested
+  class KeyRefBehaviour {
+
+    private final KeySettings settings = KeySettings.of(Map.of());
+
+    @Test
+    void the_four_argument_constructor_has_no_private_key_holder() {
+      var ref = new KeyRef("n", "TEST", "k", settings);
+
+      assertThat(ref.privateKeyHolder()).isEmpty();
+    }
+
+    @Test
+    void the_holder_core_resolved_is_carried() {
+      var holder = new NoHolder();
+
+      var ref = new KeyRef("n", "TEST", "k", settings, Optional.of(holder));
+
+      assertThat(ref.privateKeyHolder()).containsSame(holder);
+    }
+
+    @Test
+    void a_null_holder_is_refused() {
+      assertThatThrownBy(() -> new KeyRef("n", "TEST", "k", settings, null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("privateKeyHolder");
+    }
+  }
+
+  /** A holder that holds nothing, for tests that only carry one. */
+  private static final class NoHolder implements PrivateKeyHolder {
+
+    @Override
+    public boolean holds(String ref) {
+      return false;
+    }
+
+    @Override
+    public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public SignatureScheme.Signer signer(
+        String signerName, String ref, String alg, byte[] publicKey) {
+      throw new UnsupportedOperationException();
+    }
+  }
+
+  @Nested
   class KeyWrapperDefaults {
 
     private final KeyWrapper wrapper =

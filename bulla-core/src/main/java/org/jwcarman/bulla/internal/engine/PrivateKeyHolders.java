@@ -47,15 +47,6 @@ public final class PrivateKeyHolders {
     return new PrivateKeyHolders(explicit, () -> ServiceLoader.load(PrivateKeyHolder.class));
   }
 
-  /**
-   * No holders at all, for a wrapper built outside a {@code Bulla}.
-   *
-   * @return holders that hold nothing
-   */
-  public static PrivateKeyHolders none() {
-    return new PrivateKeyHolders(List.of(), List::of);
-  }
-
   /** Test seam: the discovery is supplied. */
   static PrivateKeyHolders of(
       List<PrivateKeyHolder> explicit, Supplier<Iterable<PrivateKeyHolder>> discovery) {

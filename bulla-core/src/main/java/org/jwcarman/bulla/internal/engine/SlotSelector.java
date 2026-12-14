@@ -108,16 +108,13 @@ final class SlotSelector {
             algorithms
                 .wrapper(key.alg())
                 .map(wrapper ->
-                    new Candidate(slot, key, wrapper, algorithms.wrapperHash(key.alg()))))
+                    new Candidate(
+                        slot, key, policy.keyRef(key), wrapper, algorithms.wrapperHash(key.alg()))))
         .stream();
   }
 
-  /** Builds the reference a backend is called with: configuration only, never header text. */
-  static KeyRef keyRef(KeyConfig key) {
-    return new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
-  }
-
-  private record Candidate(Slot slot, KeyConfig key, KeyWrapper wrapper, JcaHash hash) {
+  /** A slot and the key it names; {@code ref} is configuration only, never header text. */
+  private record Candidate(Slot slot, KeyConfig key, KeyRef ref, KeyWrapper wrapper, JcaHash hash) {
 
     Selection unwrap(Header header) {
       byte[] slotId =
@@ -140,7 +137,6 @@ final class SlotSelector {
     private RecoveredKwk recover(byte[] slotId) {
       BindHash bind = SlotCrypto.bindHash(hash, slotId);
       Fields fields = fields(slot);
-      KeyRef ref = keyRef(key);
       try {
         wrapper.validateFields(fields);
         return wrapper.recoverKwk(ref, fields, bind);

@@ -15,8 +15,10 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.Set;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignerConfig;
@@ -24,6 +26,7 @@ import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
 import org.jwcarman.bulla.internal.wrappers.SeededWrappers;
+import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
@@ -89,7 +92,7 @@ public final class SeededEngines {
     var policy =
         new Policy(
             sealing.deployment(),
-            sealing.sealKeys(),
+            refs(sealing.sealKeys()),
             signer.stream().toList(),
             new Seal(
                 TestCiphers.of(sealing.enc()), sealing.frameSize(), sealing.sealKeys(), signer),
@@ -106,5 +109,13 @@ public final class SeededEngines {
         scheme.maxSignatureLength(),
         scheme.verifier(config.publicKey()),
         Optional.of(scheme.signer(config.privateKey().orElseThrow())));
+  }
+
+  /** The keys, in order, each with a reference that has no private key holder. */
+  static SequencedMap<KeyConfig, KeyRef> refs(List<KeyConfig> keys) {
+    var refs = new LinkedHashMap<KeyConfig, KeyRef>();
+    keys.forEach(
+        key -> refs.put(key, new KeyRef(key.name(), key.alg(), key.kid(), key.settings())));
+    return refs;
   }
 }

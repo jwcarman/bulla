@@ -60,7 +60,7 @@ class PolicyTest {
   private static Policy policy(List<KeyConfig> keys, Forbidden forbidden) {
     return new Policy(
         "prod",
-        keys,
+        SeededEngines.refs(keys),
         List.of(),
         new Seal(TestCiphers.AES, 65_536, keys.subList(0, 1), Optional.empty()),
         forbidden,
@@ -184,7 +184,7 @@ class PolicyTest {
       var keys = List.of(local("a"));
       return new Policy(
           "prod",
-          keys,
+          SeededEngines.refs(keys),
           List.of(api),
           new Seal(TestCiphers.AES, 65_536, keys, Optional.of(api)),
           forbidden,
@@ -231,7 +231,7 @@ class PolicyTest {
       var policy =
           new Policy(
               "prod",
-              List.of(a),
+              SeededEngines.refs(List.of(a)),
               List.of(signer),
               new Seal(TestCiphers.CHACHA, 8192, List.of(a), Optional.of(signer)),
               NOTHING,
@@ -342,7 +342,12 @@ class PolicyTest {
 
     private final Policy policy =
         Policy.openOnly(
-            "prod", List.of(local("a")), List.of(), NOTHING, BUILT_INS, ConfigFixtures::wrapper);
+            "prod",
+            SeededEngines.refs(List.of(local("a"))),
+            List.of(),
+            NOTHING,
+            BUILT_INS,
+            ConfigFixtures::wrapper);
 
     @Test
     void reports_that_it_is_open_only() {

@@ -128,13 +128,6 @@ class PrivateKeyHoldersTest {
   }
 
   @Test
-  void none_holds_nothing() {
-    var holders = PrivateKeyHolders.none();
-
-    assertThatThrownBy(() -> holders.holder(REF)).isInstanceOf(BullaConfigurationException.class);
-  }
-
-  @Test
   void load_discovers_with_the_service_loader_and_core_registers_no_holder() {
     var holders = PrivateKeyHolders.load(List.of());
 

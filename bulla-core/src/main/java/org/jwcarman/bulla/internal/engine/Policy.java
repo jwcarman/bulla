@@ -19,11 +19,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 
 /**
@@ -37,6 +39,7 @@ public final class Policy {
 
   private final String deployment;
   private final List<KeyConfig> keys;
+  private final Map<KeyConfig, KeyRef> refs;
   private final List<TrustedSigner> signers;
   private final Seal seal; // null when open-only
   private final Forbidden forbidden;
@@ -47,7 +50,7 @@ public final class Policy {
    * Creates a policy from already validated parts.
    *
    * @param deployment the deployment name, empty when none is configured
-   * @param keys the key allowlist
+   * @param keys the key allowlist, in order, each with the reference its wrapper is called with
    * @param signers the trusted signers
    * @param seal what new envelopes use
    * @param forbidden the forbid lists
@@ -57,7 +60,7 @@ public final class Policy {
    */
   public Policy(
       String deployment,
-      List<KeyConfig> keys,
+      SequencedMap<KeyConfig, KeyRef> keys,
       List<TrustedSigner> signers,
       Seal seal,
       Forbidden forbidden,
@@ -76,14 +79,15 @@ public final class Policy {
   /** Every constructor ends here; {@code seal} is null for an open-only policy. */
   private Policy(
       String deployment,
-      List<KeyConfig> keys,
+      SequencedMap<KeyConfig, KeyRef> keys,
       List<TrustedSigner> signers,
       Forbidden forbidden,
       List<CheckedCipher> ciphers,
       Function<String, Optional<KeyWrapper>> wrappers,
       Seal seal) {
     this.deployment = deployment;
-    this.keys = List.copyOf(keys);
+    this.keys = List.copyOf(keys.sequencedKeySet());
+    this.refs = Map.copyOf(keys);
     this.signers = List.copyOf(signers);
     this.seal = seal;
     this.forbidden = forbidden;
@@ -99,7 +103,7 @@ public final class Policy {
    * IllegalStateException}.
    *
    * @param deployment the deployment name, empty when none is configured
-   * @param keys the key allowlist
+   * @param keys the key allowlist, in order, each with the reference its wrapper is called with
    * @param signers the trusted signers
    * @param forbidden the forbid lists
    * @param ciphers the allowed data ciphers; no other is ever used
@@ -108,7 +112,7 @@ public final class Policy {
    */
   public static Policy openOnly(
       String deployment,
-      List<KeyConfig> keys,
+      SequencedMap<KeyConfig, KeyRef> keys,
       List<TrustedSigner> signers,
       Forbidden forbidden,
       List<CheckedCipher> ciphers,
@@ -199,6 +203,17 @@ public final class Policy {
 
   private boolean allowsEquivalents(KeyConfig key) {
     return wrappers.apply(key.alg()).map(KeyWrapper::allowsEquivalents).orElse(false);
+  }
+
+  /**
+   * Returns the reference a configured key's wrapper is called with, built once at startup with the
+   * key's private key holder resolved.
+   *
+   * @param key one of this policy's keys
+   * @return its reference
+   */
+  public KeyRef keyRef(KeyConfig key) {
+    return refs.get(key);
   }
 
   /**

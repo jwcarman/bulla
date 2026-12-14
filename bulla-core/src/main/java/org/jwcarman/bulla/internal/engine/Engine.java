@@ -1195,7 +1195,7 @@ public final class Engine {
     NewKwk fresh =
         AddOns.onSeal(
             "key wrapper " + key.alg() + " failed to wrap",
-            () -> wrapper.newKwk(SlotSelector.keyRef(key), bind));
+            () -> wrapper.newKwk(policy.keyRef(key), bind));
     try (Kwk kwk = fresh.kwk()) {
       requireOwnFields(wrapper, key.alg(), fresh.fields());
       List<Field> fields = fields(fresh.fields());

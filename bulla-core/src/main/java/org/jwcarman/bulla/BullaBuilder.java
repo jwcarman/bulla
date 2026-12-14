@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -299,17 +300,18 @@ public final class BullaBuilder {
     checkForbiddenForm(forbidAlgs, "forbid.algs: an alg ");
     var held = PrivateKeyHolders.load(holders);
     var algorithms =
-        Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names(), held);
+        Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
     checkFormatAlgorithms();
     checkForbiddenIds(algorithms);
-    var warnings = checkKeys(algorithms);
+    var refs = new LinkedHashMap<KeyConfig, KeyRef>();
+    var warnings = checkKeys(algorithms, held, refs);
     var trusted = checkSigners(algorithms, held);
     checkDeployment();
     var forbidden = new Forbidden(forbidKids, forbidAlgs);
     var policy =
         openOnly
-            ? openOnlyPolicy(algorithms, trusted, forbidden)
-            : sealingPolicy(algorithms, trusted, forbidden);
+            ? openOnlyPolicy(algorithms, refs, trusted, forbidden)
+            : sealingPolicy(algorithms, refs, trusted, forbidden);
     warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
     var summary =
         StartupSummary.lazy(
@@ -326,14 +328,17 @@ public final class BullaBuilder {
   }
 
   private Policy sealingPolicy(
-      Algorithms algorithms, List<TrustedSigner> trusted, Forbidden forbidden) {
+      Algorithms algorithms,
+      SequencedMap<KeyConfig, KeyRef> refs,
+      List<TrustedSigner> trusted,
+      Forbidden forbidden) {
     var enabled = enabledCiphers(algorithms);
     checkSealCipher(algorithms, enabled);
     var sealKeyConfigs = resolveSealKeys(forbidden);
     var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted, algorithms);
     return new Policy(
         deployment,
-        keys,
+        refs,
         trusted,
         new Seal(enabled.get(sealCipher), FRAME_SIZE, sealKeyConfigs, signer),
         forbidden,
@@ -343,9 +348,12 @@ public final class BullaBuilder {
 
   // No seal settings, no sealing key and no seal signer: only what opening needs.
   private Policy openOnlyPolicy(
-      Algorithms algorithms, List<TrustedSigner> trusted, Forbidden forbidden) {
+      Algorithms algorithms,
+      SequencedMap<KeyConfig, KeyRef> refs,
+      List<TrustedSigner> trusted,
+      Forbidden forbidden) {
     for (KeyConfig key : keys) {
-      if (!canOpen(key, wrapperFor(key, algorithms))) {
+      if (!canOpen(refs.get(key), wrapperFor(key, algorithms))) {
         throw new BullaConfigurationException(
             "key '"
                 + key.name()
@@ -356,7 +364,7 @@ public final class BullaBuilder {
     var policy =
         Policy.openOnly(
             deployment,
-            keys,
+            refs,
             trusted,
             forbidden,
             List.copyOf(enabled.values()),
@@ -365,9 +373,9 @@ public final class BullaBuilder {
     return policy;
   }
 
-  private static boolean canOpen(KeyConfig key, KeyWrapper wrapper) {
+  private static boolean canOpen(KeyRef key, KeyWrapper wrapper) {
     try {
-      return wrapper.canOpen(ref(key));
+      return wrapper.canOpen(key);
     } catch (RuntimeException _) {
       throw new BullaConfigurationException("key '" + key.name() + "': validation failed");
     }
@@ -466,7 +474,9 @@ public final class BullaBuilder {
     }
   }
 
-  private List<String> checkKeys(Algorithms algorithms) {
+  /** Checks every key; puts into {@code refs} each key's reference, its holder resolved. */
+  private List<String> checkKeys(
+      Algorithms algorithms, PrivateKeyHolders held, Map<KeyConfig, KeyRef> refs) {
     var warnings = new ArrayList<String>();
     var names = new HashSet<String>();
     var kidsByAlg = new HashMap<String, Set<String>>();
@@ -495,7 +505,7 @@ public final class BullaBuilder {
       for (String equivalent : key.equivalents()) {
         checkKid(key, equivalent, "an equivalent kid", kids);
       }
-      validateWithWrapper(key, wrapper);
+      refs.put(key, validateWithWrapper(key, wrapper, held));
       if (wrapper.sealsWithPublicKey()
           && key.signatures().orElse(SignaturePolicy.REQUIRED) == SignaturePolicy.OPTIONAL) {
         warnings.add(
@@ -535,13 +545,23 @@ public final class BullaBuilder {
                         .orElse("alg " + key.alg() + IS_UNKNOWN)));
   }
 
-  private static KeyRef ref(KeyConfig key) {
-    return new KeyRef(key.name(), key.alg(), key.kid(), key.settings());
-  }
-
-  private static void validateWithWrapper(KeyConfig key, KeyWrapper wrapper) {
+  /**
+   * Resolves the key's private key holder, once, and has its wrapper validate it.
+   *
+   * @return the reference the key's wrapper is called with from now on
+   */
+  private static KeyRef validateWithWrapper(
+      KeyConfig key, KeyWrapper wrapper, PrivateKeyHolders held) {
     try {
-      wrapper.validate(ref(key));
+      var ref =
+          new KeyRef(
+              key.name(),
+              key.alg(),
+              key.kid(),
+              key.settings(),
+              key.settings().optional(PRIVATE_KEY_REF).map(held::holder));
+      wrapper.validate(ref);
+      return ref;
     } catch (BullaConfigurationException e) {
       var message = Objects.requireNonNullElse(e.getMessage(), "validation failed");
       var named = "'" + key.name() + "'";

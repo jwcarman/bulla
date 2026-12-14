@@ -144,7 +144,7 @@ final class StartupSummary {
         role(policy, key),
         key.alg(),
         policy.signaturesFor(key).name().toLowerCase(Locale.ROOT),
-        describe(algorithms.wrapper(key.alg()).orElseThrow(), key, warnings));
+        describe(algorithms.wrapper(key.alg()).orElseThrow(), policy.keyRef(key), warnings));
   }
 
   private static String line(Key key) {
@@ -180,10 +180,10 @@ final class StartupSummary {
    * code points; {@code null} if asking failed, which is warned about naming the key but never the
    * failure's message. A failing add-on never fails the build.
    */
-  private static String describe(KeyWrapper wrapper, KeyConfig key, System.Logger warnings) {
+  private static String describe(KeyWrapper wrapper, KeyRef key, System.Logger warnings) {
     String text;
     try {
-      text = wrapper.describe(new KeyRef(key.name(), key.alg(), key.kid(), key.settings()));
+      text = wrapper.describe(key);
     } catch (Exception _) {
       // Exception, not only RuntimeException: an add-on compiled elsewhere may throw an
       // undeclared checked one, and its message may hold anything.

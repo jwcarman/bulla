@@ -24,11 +24,19 @@ import static org.jwcarman.bulla.ConfigFixtures.seed;
 import static org.jwcarman.bulla.ConfigFixtures.verifyOnly;
 
 import java.security.KeyPair;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.spi.KeyRef;
+import org.jwcarman.bulla.spi.KeySettings;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
+import org.jwcarman.bulla.spi.SignatureScheme;
 
 /** Keys and signers whose private key a {@code PrivateKeyHolder} holds, end to end. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -85,6 +93,94 @@ class PrivateKeyHolderTest {
     var opened = reader(heldKem()).build().open(envelope, CTX);
 
     assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @Test
+  void a_keys_holder_is_resolved_once_at_startup_and_not_again_on_open() {
+    var envelope = sealer().build().seal(PLAINTEXT, CTX);
+    var counting = new CountingHolder(holder);
+    var reader =
+        Bulla.builder()
+            .deployment("prod")
+            .openOnly()
+            .key(heldKem())
+            .signer(verifyOnly("writer", "writer-sid", "ML-DSA-65", DSA))
+            .privateKeyHolder(counting)
+            .build();
+    var lookups = counting.lookups.get();
+
+    reader.open(envelope, CTX);
+    reader.open(envelope, CTX);
+
+    assertThat(lookups).isEqualTo(1);
+    assertThat(counting.lookups).hasValue(1);
+  }
+
+  @Test
+  void a_key_reference_no_holder_holds_is_refused_naming_the_key() {
+    var builder = Bulla.builder().deployment("prod").openOnly().key(heldKem());
+
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessageStartingWith("key 'kem': private-key-ref is not held");
+  }
+
+  @Test
+  void an_add_on_key_wrapper_is_handed_the_holder_of_its_keys_reference() {
+    var described = new ArrayList<KeyRef>();
+    var wrapper =
+        StubKeyWrapper.describing(
+            "ADD-ON",
+            ref -> {
+              described.add(ref);
+              return "";
+            });
+    var key =
+        new KeyConfig(
+            "add-on",
+            "ADD-ON",
+            "add-on-1",
+            KeyState.ACTIVE,
+            Optional.empty(),
+            List.of(),
+            KeySettings.of(Map.of("private-key-ref", KEM_REF)));
+    var bulla =
+        Bulla.builder()
+            .deployment("prod")
+            .openOnly()
+            .keyWrapper(wrapper)
+            .key(key)
+            .privateKeyHolder(holder)
+            .build();
+
+    bulla.configurationSummary();
+
+    assertThat(wrapper.validated().getFirst().privateKeyHolder()).containsSame(holder);
+    assertThat(described.getFirst().privateKeyHolder()).containsSame(holder);
+  }
+
+  @Test
+  void a_key_without_a_reference_is_handed_no_holder() {
+    var wrapper = new StubKeyWrapper("ADD-ON");
+    var key =
+        new KeyConfig(
+            "add-on",
+            "ADD-ON",
+            "add-on-1",
+            KeyState.ACTIVE,
+            Optional.empty(),
+            List.of(),
+            KeySettings.of(Map.of()));
+
+    Bulla.builder()
+        .deployment("prod")
+        .openOnly()
+        .keyWrapper(wrapper)
+        .key(key)
+        .privateKeyHolder(holder)
+        .build();
+
+    assertThat(wrapper.validated().getFirst().privateKeyHolder()).isEmpty();
   }
 
   @Test
@@ -220,5 +316,33 @@ class PrivateKeyHolderTest {
     assertThatThrownBy(() -> builder.privateKeyHolder(null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("holder");
+  }
+
+  /** Counts the lookups of a reference; serves them from {@code delegate}. */
+  private static final class CountingHolder implements PrivateKeyHolder {
+
+    private final PrivateKeyHolder delegate;
+    private final AtomicInteger lookups = new AtomicInteger();
+
+    private CountingHolder(PrivateKeyHolder delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public boolean holds(String ref) {
+      lookups.incrementAndGet();
+      return delegate.holds(ref);
+    }
+
+    @Override
+    public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
+      return delegate.decapsulate(keyName, ref, ciphertext);
+    }
+
+    @Override
+    public SignatureScheme.Signer signer(
+        String signerName, String ref, String alg, byte[] publicKey) {
+      return delegate.signer(signerName, ref, alg, publicKey);
+    }
   }
 }
