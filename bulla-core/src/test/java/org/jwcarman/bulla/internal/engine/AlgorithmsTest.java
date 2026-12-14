@@ -152,7 +152,8 @@ class AlgorithmsTest {
       "X-WING-DRAFT-11-SHA256, bulla-bouncycastle",
       "HQC-128-20261012-SHA256, bulla-bouncycastle",
       "HQC-192-20261012-SHA256, bulla-bouncycastle",
-      "HQC-256-20261012-SHA256, bulla-bouncycastle"
+      "HQC-256-20261012-SHA256, bulla-bouncycastle",
+      "PKCS11-SP800-108-HMAC-SHA256, bulla-pkcs11"
     })
     void are_named_for_their_algs(String alg, String module) {
       assertThat(Algorithms.moduleFor(alg)).contains(module);

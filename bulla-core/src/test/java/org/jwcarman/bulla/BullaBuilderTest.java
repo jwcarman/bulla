@@ -297,7 +297,8 @@ class BullaBuilderTest {
       "X-WING-DRAFT-11-SHA256,bulla-bouncycastle",
       "HQC-128-20261012-SHA256,bulla-bouncycastle",
       "HQC-192-20261012-SHA256,bulla-bouncycastle",
-      "HQC-256-20261012-SHA256,bulla-bouncycastle"
+      "HQC-256-20261012-SHA256,bulla-bouncycastle",
+      "PKCS11-SP800-108-HMAC-SHA256,bulla-pkcs11"
     })
     void unknown_alg_names_missing_module(String alg, String module) {
       var builder =

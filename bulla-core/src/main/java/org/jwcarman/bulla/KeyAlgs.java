@@ -48,5 +48,11 @@ public final class KeyAlgs {
   /** OpenBao Transit keys. Needs the {@code bulla-openbao} module. */
   public static final String OPENBAO_TRANSIT_SHA256 = "OPENBAO-TRANSIT-SHA256";
 
+  /**
+   * A key held in an HSM through PKCS#11: the HSM derives each slot's KWK with the NIST SP 800-108
+   * counter-mode KDF over HMAC-SHA256. Needs the {@code bulla-pkcs11} module.
+   */
+  public static final String PKCS11_SP800_108_HMAC_SHA256 = "PKCS11-SP800-108-HMAC-SHA256";
+
   private KeyAlgs() {}
 }

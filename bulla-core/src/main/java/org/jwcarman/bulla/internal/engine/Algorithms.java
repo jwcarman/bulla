@@ -82,7 +82,9 @@ public final class Algorithms {
           "HQC-192-20261012-SHA256",
           BOUNCY_CASTLE_MODULE,
           "HQC-256-20261012-SHA256",
-          BOUNCY_CASTLE_MODULE);
+          BOUNCY_CASTLE_MODULE,
+          "PKCS11-SP800-108-HMAC-SHA256",
+          "bulla-pkcs11");
   private static final Set<String> BOUNCY_CASTLE_SCHEMES =
       Set.of(
           "SLH-DSA-SHA2-128s",
