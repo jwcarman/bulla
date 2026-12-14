@@ -149,7 +149,8 @@ The default wrapper uses [`DefaultAzureCredential`](https://learn.microsoft.com/
 (environment variables, workload or managed identity, `az login`, and so on) and the JDK's HTTP
 client with a 10-second response timeout (10 seconds to connect), both created on first use and
 kept for the life of the JVM. So a hung service fails a call within about 30 seconds (two
-tries of 10 seconds, plus the wait); Bulla then tries the next slot. Each call asks the credential for a token: managed, workload
+tries of 10 seconds, plus the wait); Bulla then tries the next slot. A throttled vault whose
+`Retry-After` asks for a longer wait can take longer, as the SDK honours it. Each call asks the credential for a token: managed, workload
 and environment credentials answer from their own cache, but walking the whole chain, or the
 Azure CLI, can take seconds. In production, pass the one credential you use, such as a
 `ManagedIdentityCredential`.

@@ -272,7 +272,8 @@ Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 
 `HttpTransport.of` refuses a client that follows redirects. Each request still gets the
 10-second deadline. You own the client and close it. `HttpTransport` is a one-method
-interface, so any other HTTP stack can be plugged in too.
+interface, so any other HTTP stack can be plugged in too. A transport you supply is retried
+once like the default, so a call over it can take about twice its own timeout.
 
 ## Testing
 

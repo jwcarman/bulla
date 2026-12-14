@@ -92,6 +92,10 @@ under an unconfigured key.
 
 Each KMS backend's page lists exactly how its errors map onto these.
 
+Each key-service backend bounds a service call at about 30 seconds, retries included. The
+bound is per call, so the first use of a key after startup may make two (a login or key
+check, then the operation).
+
 ## The `KeyWrapper` SPI
 
 A key backend is one implementation of `org.jwcarman.bulla.spi.KeyWrapper`:
