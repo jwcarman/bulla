@@ -34,6 +34,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -69,11 +71,11 @@ import org.jwcarman.bulla.spi.KeySettings;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AzureKeyVaultLiveTest {
 
-  private static final String ALG = "AZURE-KV-AES-GCM-SHA256";
+  private static final String ALG = "AZURE-KV-AES-256-GCM-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
 
-  private final AzureKeyVaultKeyWrapper wrapper = new AzureKeyVaultKeyWrapper();
+  private final AzureKeyVaultKeyWrapper wrapper = new AzureKeyVaultKeyWrapper.Sha256();
 
   private static String optionalEnv(String name) {
     var value = System.getenv(name);
@@ -100,12 +102,13 @@ class AzureKeyVaultLiveTest {
         .buildAsyncClient();
   }
 
-  @Test
-  void seal_open_round_trip_against_real_key_vault() {
+  @ParameterizedTest
+  @ValueSource(strings = {ALG, "AZURE-KV-AES-256-GCM-SHA384"})
+  void seal_open_round_trip_against_real_key_vault(String alg) {
     var key =
         new KeyConfig(
             "live",
-            ALG,
+            alg,
             System.getenv("BULLA_AZURE_KEY"),
             KeyState.ACTIVE,
             Optional.empty(),

@@ -44,7 +44,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
@@ -60,7 +62,7 @@ import reactor.core.publisher.Mono;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AzureKeyVaultKeyWrapperTest {
 
-  private static final String ALG = "AZURE-KV-AES-GCM-SHA256";
+  private static final String ALG = "AZURE-KV-AES-256-GCM-SHA256";
   private static final String KID = url("kwk");
   private static final String OTHER = url("other");
   private static final Context CTX = Context.of("table", "patients", "id", "42");
@@ -68,7 +70,7 @@ class AzureKeyVaultKeyWrapperTest {
 
   private final FakeKeyVault vault = new FakeKeyVault().key("kwk").key("other");
   private final AzureKeyVaultKeyWrapper wrapper =
-      new AzureKeyVaultKeyWrapper(vault.credential(), vault);
+      new AzureKeyVaultKeyWrapper.Sha256(vault.credential(), vault);
 
   @AfterEach
   void stop_the_vault() {
@@ -124,7 +126,8 @@ class AzureKeyVaultKeyWrapperTest {
       var discovered =
           ServiceLoader.load(KeyWrapper.class).stream().map(ServiceLoader.Provider::type).toList();
 
-      assertThat(discovered).contains(AzureKeyVaultKeyWrapper.class);
+      assertThat(discovered)
+          .contains(AzureKeyVaultKeyWrapper.Sha256.class, AzureKeyVaultKeyWrapper.Sha384.class);
     }
 
     @Test
@@ -135,7 +138,7 @@ class AzureKeyVaultKeyWrapperTest {
       assertThat(credential).isNotNull().isSameAs(AzureKeyVaultKeyWrapper.Defaults.credential());
       assertThat(httpClient).isSameAs(AzureKeyVaultKeyWrapper.Defaults.httpClient());
       assertThat(httpClient.getClass().getName()).contains("Jdk");
-      assertThat(new AzureKeyVaultKeyWrapper().alg()).isEqualTo(ALG);
+      assertThat(new AzureKeyVaultKeyWrapper.Sha256().alg()).isEqualTo(ALG);
     }
 
     @Test
@@ -144,12 +147,63 @@ class AzureKeyVaultKeyWrapperTest {
       HttpClient noClient = null;
       var credential = vault.credential();
 
-      assertThatThrownBy(() -> new AzureKeyVaultKeyWrapper(noCredential, vault))
+      assertThatThrownBy(() -> new AzureKeyVaultKeyWrapper.Sha256(noCredential, vault))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("credential");
-      assertThatThrownBy(() -> new AzureKeyVaultKeyWrapper(credential, noClient))
+      assertThatThrownBy(() -> new AzureKeyVaultKeyWrapper.Sha256(credential, noClient))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("httpClient");
+    }
+  }
+
+  @Nested
+  class Sha384 {
+
+    private static final String ALG_384 = "AZURE-KV-AES-256-GCM-SHA384";
+
+    @Test
+    void alg_id_ends_in_the_sha384_it_declares() {
+      var sha384 = new AzureKeyVaultKeyWrapper.Sha384();
+
+      assertThat(sha384.alg()).isEqualTo(ALG_384);
+      assertThat(sha384.hash()).isEqualTo(SuiteHash.SHA_384);
+    }
+
+    @Test
+    void a_null_credential_or_http_client_is_refused() {
+      TokenCredential noCredential = null;
+      HttpClient noClient = null;
+      var credential = vault.credential();
+
+      assertThatThrownBy(() -> new AzureKeyVaultKeyWrapper.Sha384(noCredential, vault))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("credential");
+      assertThatThrownBy(() -> new AzureKeyVaultKeyWrapper.Sha384(credential, noClient))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("httpClient");
+    }
+
+    @Test
+    void seal_open_round_trip_binds_the_sha384_hash() {
+      var bulla =
+          Bulla.builder()
+              .keyWrapper(new AzureKeyVaultKeyWrapper.Sha384(vault.credential(), vault))
+              .key(
+                  new KeyConfig(
+                      "cnsa",
+                      ALG_384,
+                      KID,
+                      KeyState.ACTIVE,
+                      Optional.empty(),
+                      List.of(),
+                      KeySettings.of(Map.of())))
+              .build();
+      var envelope = bulla.seal(PLAINTEXT, CTX);
+
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.header(envelope).slots())
+          .extracting(HeaderView.SlotView::alg)
+          .containsExactly(ALG_384);
     }
   }
 
@@ -268,7 +322,7 @@ class AzureKeyVaultKeyWrapperTest {
     void a_credential_that_cannot_get_a_token_is_service_unavailable_with_its_cause() {
       TokenCredential none =
           context -> Mono.error(new ClientAuthenticationException("no credentials", null));
-      var broken = new AzureKeyVaultKeyWrapper(none, vault);
+      var broken = new AzureKeyVaultKeyWrapper.Sha256(none, vault);
       var ref = key(KID);
       var bind = bind(1);
 

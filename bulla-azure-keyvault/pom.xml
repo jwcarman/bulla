@@ -29,7 +29,7 @@
 
     <artifactId>bulla-azure-keyvault</artifactId>
     <name>Bulla Azure Key Vault</name>
-    <description>Azure Key Vault for Bulla: the AZURE-KV-AES-GCM-SHA256 key wrapper, over an AES-256 key in a Premium vault or Managed HSM</description>
+    <description>Azure Key Vault for Bulla: the AZURE-KV-AES-256-GCM-SHA256 and -SHA384 key wrappers, over an AES-256 key in a Premium vault or Managed HSM</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.azure</module.name>

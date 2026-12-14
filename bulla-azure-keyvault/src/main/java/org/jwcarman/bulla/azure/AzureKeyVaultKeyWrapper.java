@@ -51,9 +51,10 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The {@code AZURE-KV-AES-GCM-SHA256} key wrapper: each slot's key-wrapping key is 32 random bytes
- * encrypted with AES-256-GCM by an AES key in Azure Key Vault, an {@code oct-HSM} key in a Premium
- * vault or a key in a Managed HSM. The id names the mechanism because one Azure key allows several.
+ * The {@code AZURE-KV-AES-256-GCM-SHA256} and {@code AZURE-KV-AES-256-GCM-SHA384} key wrappers:
+ * each slot's key-wrapping key is 32 random bytes encrypted with AES-256-GCM by an AES key in Azure
+ * Key Vault, an {@code oct-HSM} key in a Premium vault or a key in a Managed HSM. The two differ
+ * only in the slot hash, which the id's suffix names; use {@link Sha256} or {@link Sha384}.
  *
  * <p><b>Configuration.</b> {@code kid} is the key's URL without a version, {@code
  * https://<vault>.vault.azure.net/keys/<name>} or {@code
@@ -89,7 +90,8 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
+public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper
+    permits AzureKeyVaultKeyWrapper.Sha256, AzureKeyVaultKeyWrapper.Sha384 {
 
   /** A key's URL without a version; groups: vault, service (vault or managedhsm), key. */
   static final Pattern KEY_URL =
@@ -98,7 +100,6 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
               + "\\.(?:azure\\.net|azure\\.cn|usgovcloudapi\\.net)/keys/([A-Za-z0-9-]{1,127})");
 
   private static final Pattern VERSION_ID = Pattern.compile("[0-9a-f]{32}");
-  private static final String ALG = "AZURE-KV-AES-GCM-SHA256";
   private static final String VERSION = "version";
   private static final String IV = "iv";
   private static final String TAG = "tag";
@@ -107,44 +108,97 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
   private static final int TAG_LENGTH = 16;
   private static final SecureRandom RANDOM = new SecureRandom();
 
+  private final String alg;
+  private final SuiteHash hash;
   private final Supplier<TokenCredential> credential;
   private final Supplier<HttpClient> httpClient;
 
-  /**
-   * Creates a wrapper over {@code DefaultAzureCredential} and the JDK's HTTP client, both created
-   * on first use. This is the constructor {@code ServiceLoader} uses.
-   */
-  public AzureKeyVaultKeyWrapper() {
-    this(Defaults::credential, Defaults::httpClient);
-  }
-
-  /**
-   * Creates a wrapper over a caller-supplied credential and HTTP client, for other credentials,
-   * proxies or timeouts. Register it with the builder's {@code keyWrapper(...)}.
-   *
-   * @param credential the credential that gets the tokens
-   * @param httpClient the HTTP client
-   */
-  public AzureKeyVaultKeyWrapper(TokenCredential credential, HttpClient httpClient) {
-    Objects.requireNonNull(credential, "credential");
-    Objects.requireNonNull(httpClient, "httpClient");
-    this(() -> credential, () -> httpClient);
-  }
-
   private AzureKeyVaultKeyWrapper(
-      Supplier<TokenCredential> credential, Supplier<HttpClient> httpClient) {
+      String alg,
+      SuiteHash hash,
+      Supplier<TokenCredential> credential,
+      Supplier<HttpClient> httpClient) {
+    this.alg = alg;
+    this.hash = hash;
     this.credential = credential;
     this.httpClient = httpClient;
   }
 
+  /** The {@code AZURE-KV-AES-256-GCM-SHA256} key wrapper. */
+  public static final class Sha256 extends AzureKeyVaultKeyWrapper {
+
+    /**
+     * Creates a wrapper over {@code DefaultAzureCredential} and the JDK's HTTP client, both created
+     * on first use. This is the constructor {@code ServiceLoader} uses.
+     */
+    public Sha256() {
+      super(
+          "AZURE-KV-AES-256-GCM-SHA256",
+          SuiteHash.SHA_256,
+          Defaults::credential,
+          Defaults::httpClient);
+    }
+
+    /**
+     * Creates a wrapper over a caller-supplied credential and HTTP client, for other credentials,
+     * proxies or timeouts. Register it with the builder's {@code keyWrapper(...)}.
+     *
+     * @param credential the credential that gets the tokens
+     * @param httpClient the HTTP client
+     */
+    public Sha256(TokenCredential credential, HttpClient httpClient) {
+      super(
+          "AZURE-KV-AES-256-GCM-SHA256",
+          SuiteHash.SHA_256,
+          supplied(credential, "credential"),
+          supplied(httpClient, "httpClient"));
+    }
+  }
+
+  /** The {@code AZURE-KV-AES-256-GCM-SHA384} key wrapper, for CNSA 2.0. */
+  public static final class Sha384 extends AzureKeyVaultKeyWrapper {
+
+    /**
+     * Creates a wrapper over the default credential and HTTP client, as {@link Sha256#Sha256()}
+     * does. This is the constructor {@code ServiceLoader} uses.
+     */
+    public Sha384() {
+      super(
+          "AZURE-KV-AES-256-GCM-SHA384",
+          SuiteHash.SHA_384,
+          Defaults::credential,
+          Defaults::httpClient);
+    }
+
+    /**
+     * Creates a wrapper over a caller-supplied credential and HTTP client, as {@link
+     * Sha256#Sha256(TokenCredential, HttpClient)} does.
+     *
+     * @param credential the credential that gets the tokens
+     * @param httpClient the HTTP client
+     */
+    public Sha384(TokenCredential credential, HttpClient httpClient) {
+      super(
+          "AZURE-KV-AES-256-GCM-SHA384",
+          SuiteHash.SHA_384,
+          supplied(credential, "credential"),
+          supplied(httpClient, "httpClient"));
+    }
+  }
+
+  private static <T> Supplier<T> supplied(T value, String name) {
+    Objects.requireNonNull(value, name);
+    return () -> value;
+  }
+
   @Override
   public String alg() {
-    return ALG;
+    return alg;
   }
 
   @Override
   public SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   @Override

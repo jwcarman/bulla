@@ -1,1 +1,2 @@
-org.jwcarman.bulla.azure.AzureKeyVaultKeyWrapper
+org.jwcarman.bulla.azure.AzureKeyVaultKeyWrapper$Sha256
+org.jwcarman.bulla.azure.AzureKeyVaultKeyWrapper$Sha384
