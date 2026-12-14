@@ -37,7 +37,17 @@ import bulla_decode as bd
 import bulla_seal
 import mlkem_encaps
 
-VECTOR_DIR = Path(__file__).resolve().parents[2] / "bulla-core/src/test/resources/vectors"
+ROOT = Path(__file__).resolve().parents[2]
+VECTOR_DIR = ROOT / "bulla-core/src/test/resources/vectors"
+MODULE_VECTOR_DIR = ROOT / "bulla-bouncycastle/src/test/resources/vectors"
+
+# Algorithms of bulla-bouncycastle that `cryptography` 51 cannot do. The decoder does not
+# hand-roll them; a vector that needs one is skipped with the reason.
+UNSUPPORTED = {
+    "SLH-DSA-": "cryptography has no SLH-DSA",
+    "X-WING-": "cryptography has no X-Wing (it has ML-KEM and X25519, but not the combiner)",
+    "HQC-": "cryptography has no HQC",
+}
 
 _KEY = re.compile(r"[a-z0-9][a-z0-9.-]*")
 _HEX = re.compile(r"(?:[0-9a-f]{2})*")
@@ -123,6 +133,21 @@ FAIL = [v for v in VECTORS if v.text("expect") == "fail"]
 REPRODUCE = [v for v in VECTORS if v.text("reproduce") == "true"]
 
 
+def unsupported_reason(vector: Vector) -> str | None:
+    """Why the decoder cannot open ``vector``: the first algorithm of it that is not supported."""
+    for kind in ("key", "signer"):
+        for item in vector.items(kind):
+            for prefix, reason in UNSUPPORTED.items():
+                if str(item["alg"]).startswith(prefix):
+                    return reason
+    return None
+
+
+MODULE_VECTORS = sorted(
+    (parse_vec(p) for p in MODULE_VECTOR_DIR.glob("*.vec")), key=lambda v: v.name
+)
+
+
 def params(vectors: list[Vector]) -> list[object]:
     """One parameter per vector, named for it."""
     return [pytest.param(v, id=v.name) for v in vectors]
@@ -176,6 +201,15 @@ def test_the_vector_set_is_present() -> None:
     assert any(v.name.startswith("limit-") for v in OPEN)
     assert not any(v.text("reproduce") == "true" for v in FAIL)
     assert all(v.has("fails-at") for v in FAIL)
+
+
+@pytest.mark.parametrize("vector", params(MODULE_VECTORS))
+def test_module_vector_is_skipped_for_the_algorithm_cryptography_lacks(vector: Vector) -> None:
+    reason = unsupported_reason(vector)
+    if reason is None:
+        assert open_vector(vector).plaintext == vector.hex("plaintext")
+    else:
+        pytest.skip(reason)
 
 
 @pytest.mark.parametrize("vector", params(OPEN))

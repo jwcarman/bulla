@@ -18,7 +18,7 @@ derivation cites the spec line it implements.
 | `bulla_decode.py` | The decoder: containers and strict text form, the header grammar with every parser limit, the allowlist and `forbid` lists, LOCAL and ML-KEM slots with fall-through, the header MAC, key commitment, signature policy, STREAM frames, and the sign-then-encrypt ML-DSA signature in the trailer after the final frame, which covers the header and a hash of every frame. |
 | `bulla_seal.py` | A deterministic sealer that takes every random value as input. Used only to reproduce the `reproduce = true` vectors byte for byte. |
 | `mlkem_encaps.py` | FIPS 203 `ML-KEM.Encaps_internal(ek, m)` in pure Python. `cryptography` does not accept the encapsulation randomness `m`, so the reseal check needs this. Test use only: it is not constant-time. |
-| `test_vectors.py` | Runs every `.vec` file in `bulla-core/src/test/resources/vectors/`. |
+| `test_vectors.py` | Runs every `.vec` file in `bulla-core/src/test/resources/vectors/`, and skips the ones in `bulla-bouncycastle/src/test/resources/vectors/` with the reasons under "Not supported" below. |
 
 ## Running
 
@@ -46,6 +46,16 @@ signatures from `sig-rnd`. For signed vectors the reseal reuses the stored signa
 the open has already verified against the same `sigInput`. Everything else in a signed
 envelope is still reproduced: the body hash, `sigInput`, the signature padding and box, the
 trailer, slots, header MAC and frames.
+
+## Not supported
+
+The `bulla-bouncycastle` algorithms are not decoded here, because `cryptography` 51 lacks the
+primitive and this decoder never hand-rolls crypto. Each vector that needs one is skipped:
+
+- `SLH-DSA-*` (FIPS 205): `cryptography` has no SLH-DSA.
+- `X-WING-DRAFT-11-SHA256`: `cryptography` has no X-Wing. It has ML-KEM and X25519, but not
+  X-Wing's combiner, which would have to be written here.
+- `HQC-*-20261012-SHA256`: `cryptography` has no HQC.
 
 ## API
 
