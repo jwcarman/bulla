@@ -108,6 +108,7 @@
         <module>bulla-core</module>
         <module>bulla-aws-kms</module>
         <module>bulla-openbao</module>
+        <module>bulla-pkcs11</module>
         <module>bulla-bouncycastle</module>
         <module>bulla-autoconfigure</module>
         <module>bulla-spring-boot-starter</module>
