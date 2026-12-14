@@ -67,6 +67,10 @@ import software.amazon.awssdk.services.kms.model.SigningAlgorithmSpec;
 public final class AwsKmsKeyHolder implements PrivateKeyHolder {
 
   private static final int SHARED_SECRET_LENGTH = 32;
+
+  /** The ciphertext lengths of ML-KEM-768 and ML-KEM-1024, the only KEMs AWS KMS holds. */
+  private static final Set<Integer> ML_KEM_CIPHERTEXT_LENGTHS = Set.of(1088, 1568);
+
   private static final String SHAKE256 = "SHAKE256-512";
   private static final byte[] PURE_EMPTY_CONTEXT = {0, 0};
   private static final Set<String> ML_DSA = Set.of("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
@@ -102,8 +106,18 @@ public final class AwsKmsKeyHolder implements PrivateKeyHolder {
     return KmsArn.parse(ref).filter(KmsArn::isKey).isPresent();
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * @throws BullaConfigurationException if the ciphertext is not an ML-KEM-768 or ML-KEM-1024 one,
+   *     as for a key of another algorithm, such as X-Wing, that names an AWS KMS key
+   */
   @Override
   public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
+    if (!ML_KEM_CIPHERTEXT_LENGTHS.contains(ciphertext.length)) {
+      throw new BullaConfigurationException(
+          "AWS KMS holds only ML-KEM-768 and ML-KEM-1024 decapsulation keys");
+    }
     var request =
         DecapsulateRequest.builder()
             .keyId(ref)

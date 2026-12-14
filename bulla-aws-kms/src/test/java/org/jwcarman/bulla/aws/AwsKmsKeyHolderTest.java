@@ -222,6 +222,16 @@ class AwsKmsKeyHolderTest {
     }
 
     @Test
+    void a_ciphertext_of_another_kem_such_as_x_wing_is_refused_without_calling_kms() {
+      var ciphertext = new byte[1120];
+
+      assertThatThrownBy(() -> holder.decapsulate("xwing", KEM_ARN, ciphertext))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("AWS KMS holds only ML-KEM-768 and ML-KEM-1024 decapsulation keys");
+      assertThat(kms.decapsulateRequests()).isEmpty();
+    }
+
+    @Test
     void asks_kms_to_decapsulate_with_ml_kem() {
       var ciphertext = new byte[1088];
 
