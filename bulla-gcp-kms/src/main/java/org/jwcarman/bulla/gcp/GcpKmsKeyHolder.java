@@ -43,8 +43,8 @@ import org.jwcarman.bulla.spi.SignatureScheme;
 /**
  * Holds ML-KEM, X-Wing and ML-DSA private keys in Cloud KMS, for core's own {@code ML-KEM-*} keys
  * and {@code ML-DSA-*} signers and for X-Wing keys: the algorithm ids, slots and signatures are
- * exactly their wrappers' and schemes', and only the private-key operation runs in Cloud KMS. A {@code private-key-ref} it {@link #holds} is a
- * crypto key version's full resource name, {@code
+ * exactly their wrappers' and schemes', and only the private-key operation runs in Cloud KMS. A
+ * {@code private-key-ref} it {@link #holds} is a crypto key version's full resource name, {@code
  * projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>/cryptoKeyVersions/<n>}:
  * Cloud KMS names a version for every asymmetric operation.
  *
@@ -59,8 +59,8 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * <p><b>X-Wing.</b> A {@code KEY_ENCAPSULATION} key with algorithm {@code KEM_XWING} holds the key
  * of {@code bulla-bouncycastle}'s {@code X-WING-DRAFT-11-SHA256}, the same draft-11 X-Wing. Opening
  * calls {@code Decapsulate} as for ML-KEM, with the 1120-byte X-Wing ciphertext. The public key, in
- * {@code GetPublicKey}'s {@code XWING_RAW_BYTES} format, is the 1216-byte {@code public-key} setting
- * as is.
+ * {@code GetPublicKey}'s {@code XWING_RAW_BYTES} format, is the 1216-byte {@code public-key}
+ * setting as is.
  *
  * <p><b>ML-DSA.</b> The key's purpose is {@code ASYMMETRIC_SIGN} and its algorithm {@code
  * PQ_SIGN_ML_DSA_44_EXTERNAL_MU}, {@code PQ_SIGN_ML_DSA_65_EXTERNAL_MU} or {@code
