@@ -18,6 +18,7 @@ package org.jwcarman.bulla.gcp;
 import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.KeyManagementServiceSettings;
 import java.io.IOException;
+import java.time.Duration;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 
 /**
@@ -27,6 +28,9 @@ import org.jwcarman.bulla.KeyServiceUnavailableException;
  * KeyServiceUnavailableException} and is tried again on the next call. Thread-safe.
  */
 final class KmsClient {
+
+  static final Duration ATTEMPT_TIMEOUT = Duration.ofSeconds(10);
+  static final Duration CALL_TIMEOUT = Duration.ofSeconds(30);
 
   /** Creates the client from the settings the module uses by default. */
   @FunctionalInterface
@@ -45,16 +49,31 @@ final class KmsClient {
    * The client. The default settings use Application Default Credentials and the HTTP/JSON
    * transport, which (with Conscrypt left out, as this module's dependencies do) runs over the
    * JDK's own TLS stack; on JDK 25 that offers the hybrid post-quantum group X25519MLKEM768 by
-   * default.
+   * default. Every call gets 10 seconds per attempt and 30 seconds in all, retries and backoff
+   * included; the SDK's retry codes and backoff are kept.
    */
   synchronized KeyManagementServiceClient get(String keyName) {
     if (client == null) {
       try {
-        client = factory.create(KeyManagementServiceSettings.newHttpJsonBuilder().build());
+        client = factory.create(settings());
       } catch (IOException e) {
         throw new KeyServiceUnavailableException(keyName, e);
       }
     }
     return client;
+  }
+
+  private static KeyManagementServiceSettings settings() throws IOException {
+    var builder = KeyManagementServiceSettings.newHttpJsonBuilder();
+    builder.applyToAllUnaryMethods(call -> {
+      call.setRetrySettings(
+          call.getRetrySettings().toBuilder()
+              .setInitialRpcTimeoutDuration(ATTEMPT_TIMEOUT)
+              .setMaxRpcTimeoutDuration(ATTEMPT_TIMEOUT)
+              .setTotalTimeoutDuration(CALL_TIMEOUT)
+              .build());
+      return null;
+    });
+    return builder.build();
   }
 }

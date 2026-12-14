@@ -128,9 +128,10 @@ at startup for a configuration that only names the key, with
 service account) and the **HTTP/JSON** transport. If the client can't be created (no
 credentials, for one), the call fails with `KeyServiceUnavailableException` and the next call
 tries again. One client serves every location; the default client lives for the life of the
-JVM. Timeouts and retries are the client's defaults for Cloud KMS: about 60 seconds a call
-before an unreachable endpoint fails (a refused connection fails at once). Supply your own
-client for tighter ones.
+JVM. Each call gets **10 seconds per attempt and 30 seconds in all**, retries and backoff
+included, with the client's own retry codes for Cloud KMS (`UNAVAILABLE` and
+`DEADLINE_EXCEEDED`; `Decapsulate` is never retried). So a hung service fails a call within
+about 30 seconds; Bulla then tries the next slot. A client you supply keeps its own settings.
 
 The module excludes the gRPC transport's runtime (Netty, ALTS, xDS) and Conscrypt from
 `google-cloud-kms`'s dependencies, which takes them from about 47 MiB to about 15 MiB. Without

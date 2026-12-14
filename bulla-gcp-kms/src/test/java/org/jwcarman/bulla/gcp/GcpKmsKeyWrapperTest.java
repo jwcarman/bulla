@@ -204,6 +204,40 @@ class GcpKmsKeyWrapperTest {
     }
 
     @Test
+    void
+        every_call_bulla_makes_has_10_seconds_per_attempt_and_30_in_all_with_the_sdk_retry_codes() {
+      var captured = new ArrayList<KeyManagementServiceSettings>();
+      var lazy =
+          new GcpKmsKeyWrapper.Sha256(settings -> {
+            captured.add(settings);
+            return kms.client();
+          });
+
+      lazy.newKwk(key(KID), bind(1));
+
+      var settings = captured.getFirst();
+      var defaults = KeyManagementServiceSettings.newHttpJsonBuilder();
+      assertThat(
+              List.of(
+                  settings.encryptSettings(),
+                  settings.decryptSettings(),
+                  settings.decapsulateSettings(),
+                  settings.asymmetricSignSettings(),
+                  settings.getPublicKeySettings()))
+          .allSatisfy(call -> {
+            var retry = call.getRetrySettings();
+            assertThat(retry.getInitialRpcTimeoutDuration()).isEqualTo(Duration.ofSeconds(10));
+            assertThat(retry.getMaxRpcTimeoutDuration()).isEqualTo(Duration.ofSeconds(10));
+            assertThat(retry.getTotalTimeoutDuration()).isEqualTo(Duration.ofSeconds(30));
+          });
+      assertThat(settings.encryptSettings().getRetryableCodes())
+          .isEqualTo(defaults.encryptSettings().getRetryableCodes())
+          .isNotEmpty();
+      assertThat(settings.decapsulateSettings().getRetryableCodes())
+          .isEqualTo(defaults.decapsulateSettings().getRetryableCodes());
+    }
+
+    @Test
     void a_client_that_cannot_be_created_is_service_unavailable_and_tried_again() {
       var failure = new IOException("no Application Default Credentials");
       var attempts = new AtomicInteger();
