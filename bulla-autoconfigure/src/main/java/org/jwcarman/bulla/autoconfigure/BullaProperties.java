@@ -69,6 +69,7 @@ public record BullaProperties(
 
   private static final String PUBLIC_KEY = "public-key";
   private static final String PRIVATE_KEY = "private-key";
+  private static final String PRIVATE_KEY_REF = "private-key-ref";
 
   /** Keeps the configured order of keys and signers, read-only. */
   public BullaProperties {
@@ -168,6 +169,9 @@ public record BullaProperties(
    * @param publicKey ML-KEM: the raw FIPS 203 encapsulation key, base64.
    * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. Omit on writer-only
    *     services.
+   * @param privateKeyRef ML-KEM: a private key held outside the process, in place of private-key,
+   *     such as the key ARN of an AWS KMS ML-KEM key (with bulla-aws-kms). Slots are unchanged and
+   *     only decapsulation happens there.
    * @param callAs AWS-KMS-SHA256: the key ARN or alias ARN that Bulla calls; its Region picks the
    *     endpoint. Defaults to the kid.
    * @param address OPENBAO-TRANSIT-SHA256: the server, https://host[:port] (plain http for loopback
@@ -202,6 +206,7 @@ public record BullaProperties(
       String secret,
       String publicKey,
       String privateKey,
+      String privateKeyRef,
       String callAs,
       String address,
       String mount,
@@ -314,6 +319,7 @@ public record BullaProperties(
       put(settings, "secret", secret);
       put(settings, PUBLIC_KEY, publicKey);
       put(settings, PRIVATE_KEY, privateKey);
+      put(settings, PRIVATE_KEY_REF, privateKeyRef);
       put(settings, "call-as", callAs);
       put(settings, "address", address);
       put(settings, "mount", mount);
@@ -368,8 +374,12 @@ public record BullaProperties(
    * @param publicKey The verification key, base64.
    * @param privateKey The signing key, base64; only on a service that signs. Held as a String,
    *     which cannot be wiped from memory.
+   * @param privateKeyRef A signing key held outside the process, in place of private-key, such as
+   *     the key ARN of an AWS KMS ML-DSA key (with bulla-aws-kms). Signatures are unchanged, so
+   *     verifiers need only the public key.
    */
-  public record Signer(String sid, String alg, String publicKey, String privateKey) {
+  public record Signer(
+      String sid, String alg, String publicKey, String privateKey, String privateKeyRef) {
 
     /**
      * The signer as the builder takes it. The decoded private key is wiped once copied.
@@ -382,9 +392,16 @@ public record BullaProperties(
       var label = "signer '" + name + "': ";
       var verification = decode(label, PUBLIC_KEY, required(label, PUBLIC_KEY, publicKey));
       var signing = Optional.ofNullable(privateKey).map(value -> decode(label, PRIVATE_KEY, value));
+      var ref =
+          Optional.ofNullable(privateKeyRef).map(value -> resolved(label, PRIVATE_KEY_REF, value));
       try {
         return new SignerConfig(
-            name, required(label, "sid", sid), required(label, "alg", alg), verification, signing);
+            name,
+            required(label, "sid", sid),
+            required(label, "alg", alg),
+            verification,
+            signing,
+            ref);
       } finally {
         signing.ifPresent(bytes -> Arrays.fill(bytes, (byte) 0));
       }

@@ -19,6 +19,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -30,11 +31,12 @@ import org.springframework.context.annotation.Bean;
  * Builds the application's {@link Bulla} from the {@code bulla.*} properties, unless the
  * application defines its own.
  *
- * <p>Every {@link KeyWrapper}, {@link DataCipher} and {@link SignatureScheme} bean is registered
- * with the builder explicitly, which takes precedence over the same id found through {@code
- * ServiceLoader}; the backend modules' own auto-configurations contribute their wrappers this way.
- * Registering an add-on does not enable it: keys, signers and {@code bulla.allow.ciphers} still
- * decide what is used. {@link BullaBuilderCustomizer} beans run last.
+ * <p>Every {@link KeyWrapper}, {@link DataCipher}, {@link SignatureScheme} and {@link
+ * PrivateKeyHolder} bean is registered with the builder explicitly, which takes precedence over the
+ * same id found through {@code ServiceLoader}; the backend modules' own auto-configurations
+ * contribute their wrappers this way. Registering an add-on does not enable it: keys, signers and
+ * {@code bulla.allow.ciphers} still decide what is used. {@link BullaBuilderCustomizer} beans run
+ * last.
  *
  * <p>An invalid configuration fails startup with a {@code BullaConfigurationException} naming the
  * entry and setting at fault, never a value.
@@ -55,6 +57,7 @@ public class BullaAutoConfiguration {
    * @param keyWrappers key wrapper beans, registered explicitly
    * @param dataCiphers data cipher beans, registered explicitly
    * @param signatureSchemes signature scheme beans, registered explicitly
+   * @param privateKeyHolders private key holder beans, registered explicitly
    * @param customizers applied after the properties, in order
    * @return the validated instance
    */
@@ -65,12 +68,14 @@ public class BullaAutoConfiguration {
       ObjectProvider<KeyWrapper> keyWrappers,
       ObjectProvider<DataCipher> dataCiphers,
       ObjectProvider<SignatureScheme> signatureSchemes,
+      ObjectProvider<PrivateKeyHolder> privateKeyHolders,
       ObjectProvider<BullaBuilderCustomizer> customizers) {
     BullaBuilder builder = Bulla.builder();
     properties.applyTo(builder);
     keyWrappers.orderedStream().forEach(builder::keyWrapper);
     dataCiphers.orderedStream().forEach(builder::dataCipher);
     signatureSchemes.orderedStream().forEach(builder::signatureScheme);
+    privateKeyHolders.orderedStream().forEach(builder::privateKeyHolder);
     customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
     return builder.build();
   }

@@ -45,11 +45,13 @@ import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.aws.AwsKmsKeyHolder;
 import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
 import org.jwcarman.bulla.openbao.HttpTransport;
 import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
@@ -307,6 +309,14 @@ class BullaAutoConfigurationTest {
                   "bulla.deployment=prod",
                   "bulla.signers.api.sid=api-2026",
                   "bulla.signers.api.alg=ML-DSA-65",
+                  "bulla.signers.api.public-key=" + dsaPublic,
+                  "bulla.signers.api.private-key-ref=${" + UNSET + "}"),
+              "signer 'api': private-key-ref"),
+          Arguments.of(
+              localKey(
+                  "bulla.deployment=prod",
+                  "bulla.signers.api.sid=api-2026",
+                  "bulla.signers.api.alg=ML-DSA-65",
                   "bulla.signers.api.public-key=${" + UNSET + "}"),
               "signer 'api': public-key"));
     }
@@ -479,16 +489,44 @@ class BullaAutoConfigurationTest {
     @Test
     void aws_wrapper_bean_present_only_when_module_on_classpath() {
       var configured = runner.withPropertyValues(localKey());
-      configured.run(context -> assertThat(context).hasSingleBean(AwsKmsKeyWrapper.class));
+      configured.run(context -> {
+        assertThat(context).hasSingleBean(AwsKmsKeyWrapper.class);
+        assertThat(context).hasSingleBean(AwsKmsKeyHolder.class);
+      });
       configured
           .withClassLoader(new FilteredClassLoader(AwsKmsKeyWrapper.class))
           .run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).doesNotHaveBean(AwsKmsKeyWrapper.class);
+            assertThat(context).doesNotHaveBean(AwsKmsKeyHolder.class);
           });
       configured
           .withClassLoader(new FilteredClassLoader("software.amazon.awssdk.services.kms"))
           .run(context -> assertThat(context).doesNotHaveBean(AwsKmsKeyWrapper.class));
+    }
+
+    @Test
+    void held_keys_bind_from_properties_and_use_the_private_key_holder_beans() {
+      runner
+          .withPropertyValues(
+              "bulla.deployment=prod",
+              "bulla.keys.kem.alg=" + KeyAlgs.ML_KEM_768,
+              "bulla.keys.kem.kid=kem-2026",
+              "bulla.keys.kem.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
+              "bulla.keys.kem.private-key-ref=" + TestKeyHolder.KEM_REF,
+              "bulla.signers.api.sid=api-2026",
+              "bulla.signers.api.alg=ML-DSA-65",
+              "bulla.signers.api.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+              "bulla.signers.api.private-key-ref=" + TestKeyHolder.DSA_REF,
+              "bulla.seal.signer=api")
+          .withBean(TestKeyHolder.class, TestKeyHolder::new)
+          .run(context -> {
+            var signer = context.getBean(BullaProperties.class).signers().get("api");
+            assertThat(signer.toConfig("api").privateKeyRef()).contains(TestKeyHolder.DSA_REF);
+            var bulla = context.getBean(Bulla.class);
+            byte[] env = bulla.seal(RECORD, CTX);
+            assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
+          });
     }
 
     @Test
@@ -766,7 +804,8 @@ class BullaAutoConfigurationTest {
               "bulla.keys.k.secret-id-file=14",
               "bulla.keys.k.role=15",
               "bulla.keys.k.service-account-token-file=16",
-              "bulla.keys.k.auth-mount=17")
+              "bulla.keys.k.auth-mount=17",
+              "bulla.keys.k.private-key-ref=18")
           .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
           .run(context -> {
             var key = context.getBean(BullaProperties.class).keys().get("k").toConfig("k");
@@ -790,7 +829,8 @@ class BullaAutoConfigurationTest {
                             Map.entry("secret-id-file", "14"),
                             Map.entry("role", "15"),
                             Map.entry("service-account-token-file", "16"),
-                            Map.entry("auth-mount", "17"))));
+                            Map.entry("auth-mount", "17"),
+                            Map.entry("private-key-ref", "18"))));
           });
     }
 
@@ -842,6 +882,7 @@ class BullaAutoConfigurationTest {
           KeyState.ACTIVE,
           null,
           equivalents,
+          null,
           null,
           null,
           null,
