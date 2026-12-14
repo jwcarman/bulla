@@ -56,7 +56,7 @@ version they introduce.
   `public-key` (2241 / 4514 / 7237 bytes) and optional 32-byte `private-key` (the seed), a key
   without a private key is writer-only, and signatures are required by default. Each slot
   stores a `kemct` (4433 / 8978 / 14421 bytes); the KWK is HKDF-SHA256 with ML-KEM's info
-  layout under its own label. Test vector `aes256gcm-hqc19220261012-signed-attached`, beside
+  layout under its own label. Test vector `aes256gcm-hqc192-20261012-signed-attached`, beside
   the others. **Provisional** until FIPS 207 is final: Bouncy Castle already broke HQC's byte
   format once on the way there, so the ids pin the specification's date, and FIPS 207 is
   expected to change the bytes again (as FIPS 203 did from Kyber), so expect a rewrap. The

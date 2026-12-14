@@ -38,7 +38,7 @@ final class Vectors {
 
   static final String SLH_DSA = "aes256gcm-local-signed-slhdsa-sha2-128s-attached";
   static final String X_WING = "aes256gcm-xwingdraft11-signed-attached";
-  static final String HQC = "aes256gcm-hqc19220261012-signed-attached";
+  static final String HQC = "aes256gcm-hqc192-20261012-signed-attached";
   static final List<String> NAMES = List.of(SLH_DSA, X_WING, HQC);
 
   private static final String SIG_ALG = SlhDsaScheme.Sha2Small128.ALG;
