@@ -68,6 +68,7 @@ public final class Algorithms {
 
   private static final Pattern ID = Pattern.compile("[A-Za-z0-9._+-]{1,64}");
   private static final int MAX_SIGNATURE_LENGTH = 65517;
+  private static final String OPENBAO_MODULE = "bulla-openbao";
   private static final String BOUNCY_CASTLE_MODULE = "bulla-bouncycastle";
   private static final Map<String, String> OPTIONAL_MODULES =
       Map.ofEntries(
@@ -77,9 +78,9 @@ public final class Algorithms {
           Map.entry("GCP-KMS-AES-256-GCM-SHA384", "bulla-gcp-kms"),
           Map.entry("AZURE-KV-AES-256-GCM-SHA256", "bulla-azure-keyvault"),
           Map.entry("AZURE-KV-AES-256-GCM-SHA384", "bulla-azure-keyvault"),
-          Map.entry("OPENBAO-AES-256-GCM-SHA256", "bulla-openbao"),
-          Map.entry("OPENBAO-AES-256-GCM-SHA384", "bulla-openbao"),
-          Map.entry("OPENBAO-CHACHA20-POLY1305-SHA256", "bulla-openbao"),
+          Map.entry("OPENBAO-AES-256-GCM-SHA256", OPENBAO_MODULE),
+          Map.entry("OPENBAO-AES-256-GCM-SHA384", OPENBAO_MODULE),
+          Map.entry("OPENBAO-CHACHA20-POLY1305-SHA256", OPENBAO_MODULE),
           Map.entry("X-WING-DRAFT-11-SHA256", BOUNCY_CASTLE_MODULE),
           Map.entry("HQC-128-20261012-SHA256", BOUNCY_CASTLE_MODULE),
           Map.entry("HQC-192-20261012-SHA256", BOUNCY_CASTLE_MODULE),

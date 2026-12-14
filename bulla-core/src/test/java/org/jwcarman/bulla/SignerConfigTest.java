@@ -94,8 +94,8 @@ class SignerConfigTest {
       var one = new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("a"));
       var two = new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("b"));
 
-      assertThat(one).isNotEqualTo(two);
       assertThat(one)
+          .isNotEqualTo(two)
           .isEqualTo(
               new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("a")));
     }
