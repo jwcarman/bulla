@@ -9,6 +9,7 @@
 
 *Pronounced* **BULL-uh** (/ˈbʊl.ə/), *like "bull" with an "uh" on the end.*
 
+[![Maven Central](https://img.shields.io/maven-central/v/org.jwcarman.bulla/bulla-core)](https://central.sonatype.com/namespace/org.jwcarman.bulla)
 [![CI](https://github.com/jwcarman/bulla/actions/workflows/maven.yml/badge.svg)](https://github.com/jwcarman/bulla/actions/workflows/maven.yml)
 [![CodeQL](https://github.com/jwcarman/bulla/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/jwcarman/bulla/actions/workflows/github-code-scanning/codeql)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jwcarman/bulla/badge)](https://scorecard.dev/viewer/?uri=github.com/jwcarman/bulla)
