@@ -136,7 +136,7 @@ class AlgorithmsTest {
 
     @Test
     void unknown_ids_are_absent() {
-      assertThat(algorithms.wrapper("AWS-KMS-SHA256")).isEmpty();
+      assertThat(algorithms.wrapper("AWS-KMS-AES-256-GCM-SHA256")).isEmpty();
       assertThat(algorithms.cipher("XChaCha20-Poly1305")).isEmpty();
       assertThat(algorithms.scheme("SLH-DSA-SHA2-128s")).isEmpty();
     }
@@ -147,15 +147,21 @@ class AlgorithmsTest {
 
     @ParameterizedTest
     @CsvSource({
-      "AWS-KMS-SHA256, bulla-aws-kms",
-      "GCP-KMS-SHA256, bulla-gcp-kms",
-      "AZURE-KV-AES-GCM-SHA256, bulla-azure-keyvault",
-      "OPENBAO-TRANSIT-SHA256, bulla-openbao",
+      "AWS-KMS-AES-256-GCM-SHA256, bulla-aws-kms",
+      "AWS-KMS-AES-256-GCM-SHA384, bulla-aws-kms",
+      "GCP-KMS-AES-256-GCM-SHA256, bulla-gcp-kms",
+      "GCP-KMS-AES-256-GCM-SHA384, bulla-gcp-kms",
+      "AZURE-KV-AES-256-GCM-SHA256, bulla-azure-keyvault",
+      "AZURE-KV-AES-256-GCM-SHA384, bulla-azure-keyvault",
+      "OPENBAO-AES-256-GCM-SHA256, bulla-openbao",
+      "OPENBAO-AES-256-GCM-SHA384, bulla-openbao",
+      "OPENBAO-CHACHA20-POLY1305-SHA256, bulla-openbao",
       "X-WING-DRAFT-11-SHA256, bulla-bouncycastle",
       "HQC-128-20261012-SHA256, bulla-bouncycastle",
       "HQC-192-20261012-SHA256, bulla-bouncycastle",
       "HQC-256-20261012-SHA256, bulla-bouncycastle",
-      "PKCS11-SP800-108-HMAC-SHA256, bulla-pkcs11"
+      "PKCS11-SP800-108-HMAC-SHA256, bulla-pkcs11",
+      "PKCS11-SP800-108-HMAC-SHA384, bulla-pkcs11"
     })
     void are_named_for_their_algs(String alg, String module) {
       assertThat(Algorithms.moduleFor(alg)).contains(module);
@@ -174,7 +180,7 @@ class AlgorithmsTest {
     @Test
     void scheme_modules_are_kept_apart_from_key_algs() {
       assertThat(Algorithms.schemeModuleFor("ML-DSA-65")).isEmpty();
-      assertThat(Algorithms.schemeModuleFor("AWS-KMS-SHA256")).isEmpty();
+      assertThat(Algorithms.schemeModuleFor("AWS-KMS-AES-256-GCM-SHA256")).isEmpty();
       assertThat(Algorithms.moduleFor("SLH-DSA-SHA2-128s")).isEmpty();
     }
   }
@@ -184,13 +190,13 @@ class AlgorithmsTest {
 
     @Test
     void supplies_an_add_on_of_each_kind() {
-      var wrapper = new StubKeyWrapper("AWS-KMS-SHA256");
+      var wrapper = new StubKeyWrapper("AWS-KMS-AES-256-GCM-SHA256");
       var cipher = ToyCipher.wide("TOY-CIPHER");
       var scheme = new ToyScheme("TOY-SIG", 100);
       var algorithms =
           explicit(new Algorithms.Catalog(List.of(wrapper), List.of(cipher), List.of(scheme)));
 
-      assertThat(algorithms.wrapper("AWS-KMS-SHA256")).containsSame(wrapper);
+      assertThat(algorithms.wrapper("AWS-KMS-AES-256-GCM-SHA256")).containsSame(wrapper);
       assertThat(algorithms.cipher("TOY-CIPHER"))
           .get()
           .extracting(CheckedCipher::cipher)
@@ -201,10 +207,10 @@ class AlgorithmsTest {
 
     @Test
     void a_wrapper_hash_is_read_once_at_registration() {
-      var wrapper = StubKeyWrapper.hashing("AWS-KMS-SHA256", SuiteHash.SHA_384);
+      var wrapper = StubKeyWrapper.hashing("AWS-KMS-AES-256-GCM-SHA256", SuiteHash.SHA_384);
       var algorithms = explicit(new Algorithms.Catalog(List.of(wrapper), List.of(), List.of()));
 
-      assertThat(algorithms.wrapperHash("AWS-KMS-SHA256")).isEqualTo(JcaHash.SHA_384);
+      assertThat(algorithms.wrapperHash("AWS-KMS-AES-256-GCM-SHA256")).isEqualTo(JcaHash.SHA_384);
       assertThat(algorithms.wrapperHash("LOCAL-HKDF-SHA256")).isEqualTo(JcaHash.SHA_256);
       assertThat(algorithms.wrapperHash("NONE")).isNull();
     }
@@ -213,13 +219,15 @@ class AlgorithmsTest {
     void a_wrapper_that_declares_no_hash_is_refused() {
       var catalog =
           new Algorithms.Catalog(
-              List.of(StubKeyWrapper.hashing("AWS-KMS-SHA256", null)), List.of(), List.of());
+              List.of(StubKeyWrapper.hashing("AWS-KMS-AES-256-GCM-SHA256", null)),
+              List.of(),
+              List.of());
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "key wrapper AWS-KMS-SHA256 ("
+              "key wrapper AWS-KMS-AES-256-GCM-SHA256 ("
                   + StubKeyWrapper.class.getName()
                   + "): hash must not be null")
           .hasNoCause();
@@ -394,14 +402,15 @@ class AlgorithmsTest {
 
     @Test
     void each_kind_is_discovered_when_named() {
-      var wrapper = new StubKeyWrapper("AWS-KMS-SHA256");
+      var wrapper = new StubKeyWrapper("AWS-KMS-AES-256-GCM-SHA256");
       var scheme = new ToyScheme("TOY-SIG", 10);
       var discovery = discovered(List.of(wrapper), List.of(), List.of(scheme));
-      var named = new Algorithms.Names(Set.of("AWS-KMS-SHA256"), Set.of(), Set.of("TOY-SIG"));
+      var named =
+          new Algorithms.Names(Set.of("AWS-KMS-AES-256-GCM-SHA256"), Set.of(), Set.of("TOY-SIG"));
 
       var algorithms = Algorithms.of(Algorithms.builtins(), discovery, NONE, named);
 
-      assertThat(algorithms.wrapper("AWS-KMS-SHA256")).containsSame(wrapper);
+      assertThat(algorithms.wrapper("AWS-KMS-AES-256-GCM-SHA256")).containsSame(wrapper);
       assertThat(algorithms.scheme("TOY-SIG")).containsSame(scheme);
     }
   }

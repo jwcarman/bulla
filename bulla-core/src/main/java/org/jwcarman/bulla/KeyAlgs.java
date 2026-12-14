@@ -42,17 +42,41 @@ public final class KeyAlgs {
    */
   public static final String ML_KEM_1024_SHA384 = "ML-KEM-1024-SHA384";
 
-  /** AWS KMS symmetric keys. Needs the {@code bulla-aws-kms} module. */
-  public static final String AWS_KMS_SHA256 = "AWS-KMS-SHA256";
+  /**
+   * AWS KMS symmetric keys, which wrap each slot's KWK with AES-256-GCM. Needs the {@code
+   * bulla-aws-kms} module.
+   */
+  public static final String AWS_KMS_AES_256_GCM_SHA256 = "AWS-KMS-AES-256-GCM-SHA256";
 
-  /** OpenBao Transit keys. Needs the {@code bulla-openbao} module. */
-  public static final String OPENBAO_TRANSIT_SHA256 = "OPENBAO-TRANSIT-SHA256";
+  /**
+   * {@link #AWS_KMS_AES_256_GCM_SHA256} with SHA-384 as the slot hash: for CNSA 2.0. Needs the
+   * {@code bulla-aws-kms} module.
+   */
+  public static final String AWS_KMS_AES_256_GCM_SHA384 = "AWS-KMS-AES-256-GCM-SHA384";
+
+  /** OpenBao Transit {@code aes256-gcm96} keys. Needs the {@code bulla-openbao} module. */
+  public static final String OPENBAO_AES_256_GCM_SHA256 = "OPENBAO-AES-256-GCM-SHA256";
+
+  /**
+   * {@link #OPENBAO_AES_256_GCM_SHA256} with SHA-384 as the slot hash: for CNSA 2.0. Needs the
+   * {@code bulla-openbao} module.
+   */
+  public static final String OPENBAO_AES_256_GCM_SHA384 = "OPENBAO-AES-256-GCM-SHA384";
+
+  /** OpenBao Transit {@code chacha20-poly1305} keys. Needs the {@code bulla-openbao} module. */
+  public static final String OPENBAO_CHACHA20_POLY1305_SHA256 = "OPENBAO-CHACHA20-POLY1305-SHA256";
 
   /**
    * A key held in an HSM through PKCS#11: the HSM derives each slot's KWK with the NIST SP 800-108
    * counter-mode KDF over HMAC-SHA256. Needs the {@code bulla-pkcs11} module.
    */
   public static final String PKCS11_SP800_108_HMAC_SHA256 = "PKCS11-SP800-108-HMAC-SHA256";
+
+  /**
+   * {@link #PKCS11_SP800_108_HMAC_SHA256} over HMAC-SHA384, with SHA-384 as the slot hash: for CNSA
+   * 2.0. Needs the {@code bulla-pkcs11} module.
+   */
+  public static final String PKCS11_SP800_108_HMAC_SHA384 = "PKCS11-SP800-108-HMAC-SHA384";
 
   private KeyAlgs() {}
 }

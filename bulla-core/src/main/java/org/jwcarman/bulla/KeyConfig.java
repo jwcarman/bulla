@@ -37,7 +37,8 @@ import org.jwcarman.bulla.spi.KeySettings;
  *     {@code REQUIRED} when the key's wrapper seals with a public key (ML-KEM) and {@code OPTIONAL}
  *     otherwise (see {@code KeyWrapper.sealsWithPublicKey()})
  * @param equivalents other key ids that select this entry; only for wrappers that allow them, such
- *     as {@code AWS-KMS-SHA256} multi-Region keys (see {@code KeyWrapper.allowsEquivalents()})
+ *     as {@code AWS-KMS-AES-256-GCM-SHA256} multi-Region keys (see {@code
+ *     KeyWrapper.allowsEquivalents()})
  * @param settings backend settings, which may hold secrets and are never printed
  */
 public record KeyConfig(

@@ -85,7 +85,13 @@ class KeyConfigTest {
     var equivalents = new ArrayList<>(List.of("x"));
     var config =
         new KeyConfig(
-            "a", "AWS-KMS-SHA256", "k", KeyState.ACTIVE, Optional.empty(), equivalents, SETTINGS);
+            "a",
+            "AWS-KMS-AES-256-GCM-SHA256",
+            "k",
+            KeyState.ACTIVE,
+            Optional.empty(),
+            equivalents,
+            SETTINGS);
     equivalents.add("y");
 
     assertThat(config.equivalents()).containsExactly("x");

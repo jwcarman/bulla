@@ -54,7 +54,9 @@ public final class StubKeyWrapper implements KeyWrapper {
     return stub;
   }
 
-  /** A stand-in for a wrapper whose keys may list equivalents, such as AWS-KMS-SHA256. */
+  /**
+   * A stand-in for a wrapper whose keys may list equivalents, such as AWS-KMS-AES-256-GCM-SHA256.
+   */
   public static StubKeyWrapper withEquivalents(String alg) {
     var stub = new StubKeyWrapper(alg);
     stub.equivalents = true;

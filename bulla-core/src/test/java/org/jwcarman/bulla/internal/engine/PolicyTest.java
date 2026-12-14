@@ -75,7 +75,7 @@ class PolicyTest {
   private static KeyConfig aws(String name, String kid, List<String> equivalents) {
     return new KeyConfig(
         name,
-        "AWS-KMS-SHA256",
+        "AWS-KMS-AES-256-GCM-SHA256",
         kid,
         KeyState.ACTIVE,
         Optional.empty(),
@@ -106,7 +106,11 @@ class PolicyTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"LOCAL-HKDF-SHA256,other-kid", "ML-KEM-768-SHA256,a-kid", "AWS-KMS-SHA256,a-kid"})
+    @CsvSource({
+      "LOCAL-HKDF-SHA256,other-kid",
+      "ML-KEM-768-SHA256,a-kid",
+      "AWS-KMS-AES-256-GCM-SHA256,a-kid"
+    })
     void a_slot_with_another_alg_or_kid_never_matches(String alg, String kid) {
       var policy = policy(List.of(local("a")), NOTHING);
 
@@ -118,15 +122,15 @@ class PolicyTest {
       var key = aws("prod", "arn:east", List.of("arn:west"));
       var policy = policy(List.of(key), NOTHING);
 
-      assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:west")).containsSame(key);
-      assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:east")).containsSame(key);
+      assertThat(policy.matchSlot("AWS-KMS-AES-256-GCM-SHA256", "arn:west")).containsSame(key);
+      assertThat(policy.matchSlot("AWS-KMS-AES-256-GCM-SHA256", "arn:east")).containsSame(key);
     }
 
     @Test
     void an_unlisted_aws_kid_does_not_match() {
       var policy = policy(List.of(aws("prod", "arn:east", List.of("arn:west"))), NOTHING);
 
-      assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:north")).isEmpty();
+      assertThat(policy.matchSlot("AWS-KMS-AES-256-GCM-SHA256", "arn:north")).isEmpty();
     }
 
     @Test
@@ -161,8 +165,8 @@ class PolicyTest {
               List.of(aws("prod", "arn:east", List.of("arn:west"))),
               new Forbidden(Set.of("arn:west"), Set.of()));
 
-      assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:west")).isEmpty();
-      assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:east")).isPresent();
+      assertThat(policy.matchSlot("AWS-KMS-AES-256-GCM-SHA256", "arn:west")).isEmpty();
+      assertThat(policy.matchSlot("AWS-KMS-AES-256-GCM-SHA256", "arn:east")).isPresent();
     }
 
     @Test
@@ -172,7 +176,7 @@ class PolicyTest {
               List.of(aws("prod", "arn:east", List.of("arn:west"))),
               new Forbidden(Set.of("arn:east"), Set.of()));
 
-      assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:west")).isEmpty();
+      assertThat(policy.matchSlot("AWS-KMS-AES-256-GCM-SHA256", "arn:west")).isEmpty();
     }
 
     @Test
@@ -329,8 +333,8 @@ class PolicyTest {
     @CsvSource({
       "ML-KEM-768-SHA256,any-kid",
       "LOCAL-HKDF-SHA256,x-kid",
-      "AWS-KMS-SHA256,arn:west",
-      "AWS-KMS-SHA256,arn:east"
+      "AWS-KMS-AES-256-GCM-SHA256,arn:west",
+      "AWS-KMS-AES-256-GCM-SHA256,arn:east"
     })
     void a_slot_naming_a_forbidden_alg_kid_or_key_is_forbidden(String alg, String kid) {
       assertThat(policy.slotForbidden(alg, kid)).isTrue();
@@ -340,7 +344,7 @@ class PolicyTest {
     @CsvSource({
       "LOCAL-HKDF-SHA256,a-kid",
       "LOCAL-HKDF-SHA256,unknown-kid",
-      "AWS-KMS-SHA256,arn:north"
+      "AWS-KMS-AES-256-GCM-SHA256,arn:north"
     })
     void any_other_slot_is_not_forbidden(String alg, String kid) {
       assertThat(policy.slotForbidden(alg, kid)).isFalse();

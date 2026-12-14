@@ -32,7 +32,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 public final class ConfigFixtures {
 
   public static final String LOCAL_ALG = "LOCAL-HKDF-SHA256";
-  public static final String AWS_ALG = "AWS-KMS-SHA256";
+  public static final String AWS_ALG = "AWS-KMS-AES-256-GCM-SHA256";
 
   private static final int SPKI_PREFIX = 22;
   private static final int SEED_LENGTH = 32;
@@ -41,7 +41,7 @@ public final class ConfigFixtures {
 
   /**
    * The wrapper for an algorithm id, as a policy looks it up: the core wrappers, and a stand-in for
-   * {@code AWS-KMS-SHA256} that allows equivalents.
+   * {@code AWS-KMS-AES-256-GCM-SHA256} that allows equivalents.
    */
   public static Optional<KeyWrapper> wrapper(String alg) {
     return Optional.ofNullable(

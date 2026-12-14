@@ -85,7 +85,7 @@ public record HeaderView(
   /**
    * One key slot as the header names it. Unauthenticated, like the rest of the view.
    *
-   * @param alg the key wrapper algorithm id, for example {@code AWS-KMS-SHA256}
+   * @param alg the key wrapper algorithm id, for example {@code AWS-KMS-AES-256-GCM-SHA256}
    * @param kid the key id the slot was wrapped for
    * @param keyVersion the header's claimed key version, if it claims one
    * @param fields the names and byte lengths of the slot's fields (such as a KMS ciphertext or an
