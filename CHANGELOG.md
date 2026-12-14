@@ -35,6 +35,18 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
     HKDF-SHA384, with SHA-384 as the slot hash.
 - `KeyConfig.local(name, alg, kid, secret)`, which takes the suite; `local(name, kid, secret)`
   still means `LOCAL-HKDF-SHA256`.
+- **ML-KEM and ML-DSA private keys held in AWS KMS** (`bulla-aws-kms`), with no new
+  algorithm ids and no format change. An `ML-KEM-*` key with `private-key-ref: <KMS key ARN>`
+  in place of `private-key` makes ordinary ML-KEM slots and opens them with KMS `Decapsulate`;
+  writers seal with the exported public key and need no AWS credentials. An `ML-DSA-*` signer
+  with `private-key-ref` signs with KMS `Sign` (`ML_DSA_SHAKE_256`, `EXTERNAL_MU`), and its
+  signatures are ordinary ML-DSA, so verifiers need only the public key. Startup decapsulates
+  or signs once to check each ARN against its public key. Live tests on
+  `BULLA_AWS_MLKEM_ARN` and `BULLA_AWS_MLDSA_ARN`.
+- The **`PrivateKeyHolder` SPI** behind it, in `bulla-core`: where a private key named by
+  `private-key-ref` lives. `BullaBuilder.privateKeyHolder(...)`, `KeyConfig.mlKemHeld(...)`, and
+  `SignerConfig.privateKeyRef()` (the five-argument constructor stays). Spring Boot binds
+  `private-key-ref` on keys and signers and registers `PrivateKeyHolder` beans.
 - Test vectors `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
   ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
   data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).

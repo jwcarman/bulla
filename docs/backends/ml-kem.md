@@ -35,7 +35,14 @@ a secrets manager or the environment ([Where secrets live](../secrets.md)).
 :   The decapsulation key, base64, in the PKCS#8 encoding the JDK's `getEncoded()` returns
     (the default seed-only form, or the expanded forms). Omit it on services that only seal.
 
-At startup Bulla checks each configured key pair with a test encapsulate and decapsulate.
+`private-key-ref`
+:   In place of `private-key`: a decapsulation key held outside the process, such as the
+    ARN of an [AWS KMS ML-KEM key](aws-kms.md#post-quantum-keys-in-kms). Only decapsulation
+    happens there; the slots are the same, so writers seal with the public key alone, and a
+    local private key of the same pair opens them too.
+
+At startup Bulla checks each configured key pair with a test encapsulate and decapsulate
+(for a `private-key-ref`, one decapsulation by the key's holder).
 
 ## Generating keys
 

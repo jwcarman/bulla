@@ -125,7 +125,7 @@ to choose and rename.
 
 Backend settings
 :   Everything else under a key belongs to its backend: `secret` for
-    [local keys](backends/local.md), `public-key` and `private-key` for
+    [local keys](backends/local.md), `public-key` and `private-key` (or `private-key-ref`) for
     [ML-KEM](backends/ml-kem.md), `call-as` for [AWS KMS](backends/aws-kms.md), and
     `address`, `mount`, `key`, `namespace`, `auth`, `token`, `token-file`, `role-id`,
     `secret-id`, `secret-id-file`, `role`, `service-account-token-file` and `auth-mount` for
@@ -155,6 +155,11 @@ Backend settings
     keys. Readers need only the public key; the private key is needed
     only on a service that signs, and must match the public key. A reader that never seals
     is an [open-only service](#open-only-services).
+
+`private-key-ref`
+:   In place of `private-key`: a signing key held outside the process, such as the ARN of an
+    [AWS KMS ML-DSA key](backends/aws-kms.md#post-quantum-keys-in-kms). The signatures are
+    the same, so verifiers configure only the public key.
 
 ## Open-only services
 

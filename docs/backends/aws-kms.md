@@ -2,7 +2,9 @@
 
 `alg: AWS-KMS-SHA256` · module: `bulla-aws-kms`
 
-Wraps data keys with an AWS KMS symmetric encryption key. The module depends only on
+Wraps data keys with an AWS KMS symmetric encryption key, and holds
+[post-quantum ML-KEM and ML-DSA private keys](#post-quantum-keys-in-kms) for core's own
+`ML-KEM-*` keys and `ML-DSA-*` signers. The module depends only on
 `bulla-core` and the AWS SDK for Java v2 `kms` client (with the SDK's URL-connection HTTP
 client; see [HTTP client and TLS](#http-client-and-tls)).
 
@@ -241,6 +243,128 @@ factory that returns `null` makes the call fail with `KeyServiceUnavailableExcep
 startup, resolving an alias: `BullaConfigurationException`), never a
 `NullPointerException`.
 
+## Post-quantum keys in KMS
+
+An ML-KEM or ML-DSA key pair whose private key stays in AWS KMS is configured as core's own
+`ML-KEM-768-SHA256` / `ML-KEM-1024-SHA256` / `ML-KEM-1024-SHA384` key or `ML-DSA-44` /
+`ML-DSA-65` / `ML-DSA-87` signer, with `private-key-ref: <key ARN>` in place of
+`private-key`. The algorithm id names the math; the ARN only says where the private key lives.
+So there are no new algorithm ids and no new slot format:
+
+- an ML-KEM slot is the ordinary slot of its id, with the same KWK derivation; only
+  decapsulation happens in KMS. Writers seal with the exported public key as an ordinary
+  writer-only key, **with no AWS credentials**, and a local copy of the same private key (if
+  one existed) would open the same slots;
+- an ML-DSA signature is ordinary pure ML-DSA with the empty context, so readers verify it with
+  the public key alone, **with no AWS credentials**.
+
+A writer that seals for a KMS-held ML-KEM key and signs with a KMS-held ML-DSA key:
+
+```yaml
+bulla:
+  deployment: prod
+  seal:
+    signer: orders-api
+  keys:
+    intake-kem:
+      alg: ML-KEM-768-SHA256
+      kid: intake-kem-2026
+      public-key: ${BULLA_KEM_PUBLIC_KEY}     # raw FIPS 203 key, base64; not secret
+  signers:
+    orders-api:
+      sid: orders-api-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}  # raw FIPS 204 key, base64; not secret
+      private-key-ref: arn:aws:kms:us-east-2:111122223333:key/2222bbbb-12ab-34cd-56ef-1234567890ab
+```
+
+The reader, which opens through KMS and verifies locally:
+
+```yaml
+bulla:
+  deployment: prod
+  open-only: true
+  keys:
+    intake-kem:
+      alg: ML-KEM-768-SHA256
+      kid: intake-kem-2026
+      public-key: ${BULLA_KEM_PUBLIC_KEY}
+      private-key-ref: arn:aws:kms:us-east-2:111122223333:key/1111aaaa-12ab-34cd-56ef-1234567890ab
+  signers:
+    orders-api:
+      sid: orders-api-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}
+```
+
+Without Spring, use `KeyConfig.mlKemHeld(name, alg, kid, publicKey, arn)` and
+`new SignerConfig(name, sid, alg, publicKey, Optional.empty(), Optional.of(arn))`. The
+holder, `AwsKmsKeyHolder`, is found through `ServiceLoader` when a configured
+`private-key-ref` is a KMS key ARN; to supply your own clients, register
+`new AwsKmsKeyHolder(region -> client)` with the builder's `privateKeyHolder(...)` (or define
+it as a bean). Its clients follow the [same rules](#http-client-and-tls) as the wrapper's.
+A `private-key-ref` must be a key ARN, never an alias.
+
+### Key specs
+
+| KMS key spec | Key usage | Bulla |
+|---|---|---|
+| `ML_KEM_768` | `ENCAPSULATE_DECAPSULATE` | `ML-KEM-768-SHA256` |
+| `ML_KEM_1024` | `ENCAPSULATE_DECAPSULATE` | `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384` |
+| `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87` | `SIGN_VERIFY` | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` |
+
+`ML_KEM_512` has no Bulla id. AWS doesn't offer ML-KEM keys in the China Regions.
+
+### Exporting the public key
+
+`GetPublicKey` returns an X.509 SubjectPublicKeyInfo; Bulla takes the raw FIPS 203 or 204
+key. For every ML-KEM and ML-DSA parameter set the SubjectPublicKeyInfo is a 22-byte header
+followed by the raw key (1206 bytes for ML-KEM-768, 1974 for ML-DSA-65), so drop the header:
+
+```bash
+aws kms get-public-key --key-id "$ARN" --query PublicKey --output text \
+  | base64 --decode | tail -c +23 | base64 | tr -d '\n'
+```
+
+Export once and distribute the public key to writers and verifiers as configuration.
+
+### How it works
+
+Opening an ML-KEM slot calls
+`Decapsulate(KeyId = ARN, SharedSecretCiphertextBlob = kemct, EncapsulationAlgorithm = ML_KEM)`;
+the 32-byte shared secret goes into the usual KWK derivation. The `KeyId` KMS reports must be
+the ARN and the secret 32 bytes, or the open fails generically.
+
+Signing calls `Sign(KeyId = ARN, SigningAlgorithm = ML_DSA_SHAKE_256, MessageType = EXTERNAL_MU,
+Message = mu)`, with mu computed locally as FIPS 204 section 6.2 defines it for pure ML-DSA with
+the empty context: `mu = SHAKE256(SHAKE256(publicKey, 64) || 0x00 || 0x00 || message, 64)`.
+AWS documents an `EXTERNAL_MU` signature as the same as a `RAW` one on the whole message.
+`RAW` takes at most 4096 bytes, and Bulla's signature input can be longer (the context alone
+may be 4096 bytes), so `EXTERNAL_MU` is always used. The `KeyId` KMS reports must be the ARN,
+or the seal fails with `KeyUnusableException`.
+
+At **startup**, each KMS-held ML-KEM key decapsulates one test ciphertext and each KMS-held
+signer signs one test message, which catches an ARN that doesn't match its `public-key`. So
+startup needs KMS: if KMS is unreachable, or the key is refused, the configuration is refused
+with a `BullaConfigurationException` naming the setting.
+
+### Permissions
+
+| Action | Who needs it |
+|---|---|
+| `kms:Decapsulate` | readers of a KMS-held ML-KEM key |
+| `kms:Sign` | services that sign with a KMS-held ML-DSA key |
+| `kms:GetPublicKey` | whoever exports the public key, once |
+
+Writers that seal for a KMS-held ML-KEM key and readers that verify a KMS-held signer need
+no AWS permissions at all.
+
+Errors map as in [Errors](#errors): `Decapsulate` failures as an open (throttling and outages
+are `KeyServiceUnavailableException`; `AccessDeniedException` and `InvalidCiphertextException`
+the generic failure), `Sign` failures as a seal (`AccessDeniedException` is
+`KeyUnusableException`). A wrong or swapped ML-KEM key isn't an error at KMS: ML-KEM's implicit
+rejection returns an unrelated secret, so the open fails generically.
+
 ## Testing
 
 The default test suite uses an in-memory fake KMS client: no containers, no network.
@@ -254,6 +378,8 @@ class path includes `signin`, so an `aws login` session works too:
 | `BULLA_AWS_LIVE` | `true` to enable the live tests |
 | `BULLA_AWS_KEY_ARN` | a symmetric key ARN; use a multi-Region primary to also test equivalents |
 | `BULLA_AWS_REPLICA_ARN` | optional: a replica of that key in another Region; without it the equivalents test is skipped |
+| `BULLA_AWS_MLKEM_ARN` | optional: an `ML_KEM_768` key (`ENCAPSULATE_DECAPSULATE`); without it the `ml_kem` test is skipped |
+| `BULLA_AWS_MLDSA_ARN` | optional: an `ML_DSA_65` key (`SIGN_VERIFY`); without it the `ml_dsa` tests are skipped |
 
 ```bash
 BULLA_AWS_LIVE=true \
@@ -266,3 +392,16 @@ The credentials need `kms:GenerateDataKey` and `kms:Decrypt` on the primary key,
 `kms:Decrypt` on the replica. The tests check a seal/open round trip, that the replica opens
 the primary's envelopes through `equivalents`, and that `KeyMaterialId` is reported as the
 key version.
+
+The post-quantum tests need `kms:GetPublicKey` and `kms:Decapsulate` on the ML-KEM key, and
+`kms:GetPublicKey` and `kms:Sign` on the ML-DSA key. They check that a KMS ML-KEM key opens
+what its exported public key sealed without AWS, that a KMS ML-DSA signature verifies with the
+JDK's ML-DSA, and that a KMS-signed envelope (with a signature input over 4096 bytes) opens
+with only the public key. To run only them:
+
+```bash
+BULLA_AWS_LIVE=true \
+BULLA_AWS_MLKEM_ARN=arn:aws:kms:us-east-2:111122223333:key/1111aaaa-12ab-34cd-56ef-1234567890ab \
+BULLA_AWS_MLDSA_ARN=arn:aws:kms:us-east-2:111122223333:key/2222bbbb-12ab-34cd-56ef-1234567890ab \
+./mvnw -B -pl bulla-aws-kms -am test '-Dtest=AwsKmsLiveTest#ml_*' -Dsurefire.failIfNoSpecifiedTests=false
+```
