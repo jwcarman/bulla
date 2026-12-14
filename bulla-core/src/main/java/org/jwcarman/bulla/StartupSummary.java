@@ -101,10 +101,7 @@ final class StartupSummary {
     var forbidden = built.forbidden();
     var restrictions =
         new Restrictions(
-            sorted(built.allowCiphers()),
-            forbidden.kids().size(),
-            sorted(forbidden.algs()),
-            sorted(forbidden.ciphers()));
+            sorted(built.allowCiphers()), forbidden.kids().size(), sorted(forbidden.algs()));
     return new ConfigurationSummary(header, keys, signers, restrictions);
   }
 
@@ -137,7 +134,6 @@ final class StartupSummary {
           .append(" (kids not shown)");
     }
     list(out, "forbid.algs", restrictions.forbidAlgs());
-    list(out, "forbid.ciphers", restrictions.forbidCiphers());
     return out.toString();
   }
 

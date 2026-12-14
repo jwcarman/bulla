@@ -71,7 +71,7 @@ class HashSuiteTest {
   }
 
   private static Bulla both() {
-    return builder().key(A).allowCipher(SHA_384).build();
+    return builder().key(A).build();
   }
 
   private static byte[] hkdf384(byte[] dek, byte[] info, int length)
@@ -350,7 +350,7 @@ class HashSuiteTest {
     @Test
     void reencrypt_from_sha384_to_sha256() {
       byte[] envelope = sealer().seal(PLAINTEXT, CTX);
-      var bulla = builder().key(A).allowCipher(SHA_384).build();
+      var bulla = builder().key(A).build();
 
       byte[] moved = bulla.reencrypt(envelope, CTX);
 

@@ -342,16 +342,16 @@ class OpenOnlyTest {
 
       assertRefused(
           builder,
-          "forbid.algs: AES-256-GCM-SHA256 is a data cipher id; forbid it in forbid.ciphers");
+          "forbid.algs: AES-256-GCM-SHA256 is a data cipher id; leave it out of allow.ciphers instead");
     }
 
     @Test
-    void the_default_seal_cipher_may_be_forbidden_since_nothing_seals() {
+    void the_default_seal_cipher_may_be_left_out_of_allow_ciphers_since_nothing_seals() {
       var sealer = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       byte[] chacha = sealer.seal(PLAINTEXT, CTX);
       byte[] gcm = builder().key(LOCAL).build().seal(PLAINTEXT, CTX);
 
-      var reader = openOnlyLocal().forbidCipher(Ciphers.AES_256_GCM).build();
+      var reader = openOnlyLocal().allowCipher(Ciphers.CHACHA20_POLY1305).build();
 
       assertThat(reader.open(chacha, CTX).bytes()).isEqualTo(PLAINTEXT);
       assertOpenFails(reader, gcm, CTX);

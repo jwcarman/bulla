@@ -188,6 +188,7 @@ class StartupSummaryTest {
         .sealCipher(Ciphers.CHACHA20_POLY1305)
         .dataCipher(ToyCipher.wide(TOY))
         .allowCipher(TOY)
+        .allowCipher(Ciphers.CHACHA20_POLY1305)
         .key(local("main", "main-2026", secretBytes(1)))
         .key(kemWriterOnly("dr", KeyAlgs.ML_KEM_1024, "dr-2026", KEM_1024))
         .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
@@ -199,8 +200,7 @@ class StartupSummaryTest {
         .sealKeys("main", "dr")
         .sealSigner("api")
         .forbidKid("gone-2024")
-        .forbidAlg(SignatureSchemes.ML_DSA_87)
-        .forbidCipher("AES-128-GCM");
+        .forbidAlg(SignatureSchemes.ML_DSA_87);
   }
 
   @Nested
@@ -303,10 +303,9 @@ class StartupSummaryTest {
                   "  signer 'revoked': role forbidden, sid 'revoked-2025', alg ML-DSA-87,"
                       + " public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_87)),
-                  "  allow.ciphers: TOY-CIPHER",
+                  "  allow.ciphers: ChaCha20-Poly1305-SHA256, TOY-CIPHER",
                   "  forbid.keys: 1 (kids not shown)",
-                  "  forbid.algs: ML-DSA-87",
-                  "  forbid.ciphers: AES-128-GCM"));
+                  "  forbid.algs: ML-DSA-87"));
     }
 
     @Test
@@ -620,7 +619,7 @@ class StartupSummaryTest {
       assertThat(model.restrictions())
           .isEqualTo(
               new Restrictions(
-                  List.of(TOY), 1, List.of(SignatureSchemes.ML_DSA_87), List.of("AES-128-GCM")));
+                  List.of(Ciphers.CHACHA20_POLY1305, TOY), 1, List.of(SignatureSchemes.ML_DSA_87)));
     }
 
     @Test
@@ -630,8 +629,7 @@ class StartupSummaryTest {
 
       assertThat(model.header()).isEqualTo(new Header("", "open-only", null, null));
       assertThat(model.signers()).isEmpty();
-      assertThat(model.restrictions())
-          .isEqualTo(new Restrictions(List.of(), 0, List.of(), List.of()));
+      assertThat(model.restrictions()).isEqualTo(new Restrictions(List.of(), 0, List.of()));
     }
 
     @Test
@@ -718,7 +716,7 @@ class StartupSummaryTest {
     void refuses_null_parts() {
       var header = new Header("", "open-only", null, null);
       var none = List.<String>of();
-      var restrictions = new Restrictions(none, 0, none, none);
+      var restrictions = new Restrictions(none, 0, none);
       List<Key> keys = List.of();
       List<Signer> signers = List.of();
 
@@ -740,15 +738,12 @@ class StartupSummaryTest {
     void restrictions_refuse_null_lists() {
       var none = List.<String>of();
 
-      assertThatThrownBy(() -> new Restrictions(null, 0, none, none))
+      assertThatThrownBy(() -> new Restrictions(null, 0, none))
           .isInstanceOf(NullPointerException.class)
           .hasMessage("allowCiphers");
-      assertThatThrownBy(() -> new Restrictions(none, 0, null, none))
+      assertThatThrownBy(() -> new Restrictions(none, 0, null))
           .isInstanceOf(NullPointerException.class)
           .hasMessage("forbidAlgs");
-      assertThatThrownBy(() -> new Restrictions(none, 0, none, null))
-          .isInstanceOf(NullPointerException.class)
-          .hasMessage("forbidCiphers");
     }
 
     @Test
@@ -758,13 +753,11 @@ class StartupSummaryTest {
       var signers = model.signers();
       var allowCiphers = model.restrictions().allowCiphers();
       var forbidAlgs = model.restrictions().forbidAlgs();
-      var forbidCiphers = model.restrictions().forbidCiphers();
 
       assertThatThrownBy(keys::clear).isInstanceOf(UnsupportedOperationException.class);
       assertThatThrownBy(signers::clear).isInstanceOf(UnsupportedOperationException.class);
       assertThatThrownBy(allowCiphers::clear).isInstanceOf(UnsupportedOperationException.class);
       assertThatThrownBy(forbidAlgs::clear).isInstanceOf(UnsupportedOperationException.class);
-      assertThatThrownBy(forbidCiphers::clear).isInstanceOf(UnsupportedOperationException.class);
     }
   }
 

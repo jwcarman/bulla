@@ -47,6 +47,7 @@ class AddOnCipherTest {
     return builder()
         .key(LOCAL)
         .dataCipher(ToyCipher.wide(TOY))
+        .allowCipher(TOY)
         .sealCipher(TOY)
         .build()
         .seal(plaintext(100), CTX);
@@ -65,7 +66,7 @@ class AddOnCipherTest {
     @Test
     void add_on_cipher_with_24_byte_nonce_and_32_byte_tag_round_trips() {
       var toy = ToyCipher.wide(TOY);
-      var bulla = builder().key(LOCAL).dataCipher(toy).sealCipher(TOY).build();
+      var bulla = builder().key(LOCAL).dataCipher(toy).allowCipher(TOY).sealCipher(TOY).build();
       int before = toy.calls();
 
       byte[] envelope = bulla.seal(plaintext(140_000), CTX);
@@ -91,7 +92,13 @@ class AddOnCipherTest {
 
     @Test
     void an_empty_plaintext_is_one_tag_long_frame() {
-      var bulla = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).sealCipher(TOY).build();
+      var bulla =
+          builder()
+              .key(LOCAL)
+              .dataCipher(ToyCipher.wide(TOY))
+              .allowCipher(TOY)
+              .sealCipher(TOY)
+              .build();
 
       byte[] envelope = bulla.seal(new byte[0], CTX);
 
@@ -101,7 +108,13 @@ class AddOnCipherTest {
 
     @Test
     void a_truncated_body_fails_generically() {
-      var bulla = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).sealCipher(TOY).build();
+      var bulla =
+          builder()
+              .key(LOCAL)
+              .dataCipher(ToyCipher.wide(TOY))
+              .allowCipher(TOY)
+              .sealCipher(TOY)
+              .build();
       byte[] envelope = bulla.seal(plaintext(10), CTX);
       byte[] truncated = Arrays.copyOf(envelope, envelope.length - 11);
 
@@ -116,7 +129,13 @@ class AddOnCipherTest {
     void add_on_cipher_unusable_until_allowed() {
       byte[] envelope = toyEnvelope();
       var registeredOnly = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).build();
-      var allowed = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).allowCipher(TOY).build();
+      var allowed =
+          builder()
+              .key(LOCAL)
+              .dataCipher(ToyCipher.wide(TOY))
+              .allowCipher(TOY)
+              .sealCipher(TOY)
+              .build();
 
       assertOpenFails(registeredOnly, envelope, CTX);
       assertThat(allowed.open(envelope, CTX).bytes()).isEqualTo(plaintext(100));
@@ -134,37 +153,6 @@ class AddOnCipherTest {
     }
 
     @Test
-    void seal_cipher_counts_as_allowed() {
-      var bulla = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).sealCipher(TOY).build();
-      byte[] aes = builder().key(LOCAL).build().seal(plaintext(5), CTX);
-
-      assertThat(bulla.open(toyEnvelope(), CTX).bytes()).isEqualTo(plaintext(100));
-      assertThat(bulla.open(aes, CTX).bytes()).isEqualTo(plaintext(5));
-    }
-
-    @Test
-    void forbid_beats_allow() {
-      byte[] envelope = toyEnvelope();
-      var bulla =
-          builder()
-              .key(LOCAL)
-              .dataCipher(ToyCipher.wide(TOY))
-              .allowCipher(TOY)
-              .forbidCipher(TOY)
-              .build();
-
-      assertOpenFails(bulla, envelope, CTX);
-    }
-
-    @Test
-    void a_forbidden_seal_cipher_is_refused() {
-      var builder =
-          builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).sealCipher(TOY).forbidCipher(TOY);
-
-      assertRefused(builder, "seal.cipher TOY-AEAD is forbidden");
-    }
-
-    @Test
     void allowing_an_unknown_cipher_fails_at_startup() {
       assertRefused(
           builder().key(LOCAL).allowCipher("NOPE"), "allow.ciphers: cipher NOPE is unknown");
@@ -176,28 +164,13 @@ class AddOnCipherTest {
     }
 
     @Test
-    void forbidding_an_unknown_cipher_is_legal() {
-      var builder = builder().key(LOCAL).forbidCipher("NOPE");
-
-      assertThatCode(builder::build).doesNotThrowAnyException();
-    }
-
-    @Test
-    void allowing_a_built_in_cipher_changes_nothing() {
-      var builder = builder().key(LOCAL).allowCipher(Ciphers.CHACHA20_POLY1305);
-
-      assertThatCode(builder::build).doesNotThrowAnyException();
-    }
-
-    @Test
-    void a_forbidden_built_in_fails_on_open() {
+    void allowing_a_built_in_cipher_allows_only_it() {
       byte[] envelope = builder().key(LOCAL).build().seal(plaintext(5), CTX);
       var bulla =
           builder()
               .key(LOCAL)
-              .dataCipher(ToyCipher.wide(TOY))
-              .sealCipher(TOY)
-              .forbidCipher(Ciphers.AES_256_GCM)
+              .allowCipher(Ciphers.CHACHA20_POLY1305)
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
               .build();
 
       assertOpenFails(bulla, envelope, CTX);
@@ -219,15 +192,15 @@ class AddOnCipherTest {
     void an_enabled_add_on_is_self_tested_at_startup() {
       var toy = ToyCipher.wide(TOY);
 
-      builder().key(LOCAL).dataCipher(toy).allowCipher(TOY).build();
+      builder().key(LOCAL).dataCipher(toy).allowCipher(TOY).sealCipher(TOY).build();
 
       assertThat(toy.calls()).isPositive();
     }
 
     @Test
-    void a_forbidden_add_on_is_not_self_tested() {
+    void an_add_on_that_is_not_allowed_is_not_self_tested() {
       var lax = ToyCipher.ignoringAad("LAX");
-      var builder = builder().key(LOCAL).dataCipher(lax).allowCipher("LAX").forbidCipher("LAX");
+      var builder = builder().key(LOCAL).dataCipher(lax);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
       assertThat(lax.calls()).isZero();

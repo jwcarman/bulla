@@ -18,20 +18,18 @@ package org.jwcarman.bulla.internal.engine;
 import java.util.Set;
 
 /**
- * The forbid lists of a policy: key ids, algorithm ids and cipher ids that are refused whatever
- * else is configured. Algorithm ids cover key algorithms and signature schemes in one namespace,
- * since ids are unique across kinds.
+ * The forbid lists of a policy: key ids and algorithm ids that are refused whatever else is
+ * configured. Algorithm ids cover key algorithms and signature schemes in one namespace, since ids
+ * are unique across kinds.
  *
  * @param kids forbidden key ids
  * @param algs forbidden key and signature algorithm ids
- * @param ciphers forbidden data cipher ids
  */
-public record Forbidden(Set<String> kids, Set<String> algs, Set<String> ciphers) {
+public record Forbidden(Set<String> kids, Set<String> algs) {
 
   /** Copies the sets. */
   public Forbidden {
     kids = Set.copyOf(kids);
     algs = Set.copyOf(algs);
-    ciphers = Set.copyOf(ciphers);
   }
 }

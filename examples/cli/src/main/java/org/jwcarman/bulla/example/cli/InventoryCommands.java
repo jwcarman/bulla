@@ -140,11 +140,7 @@ final class InventoryCommands {
     print(schemes);
     out.println();
     Restrictions restrictions = summary.restrictions();
-    out.println(
-        "  forbidden: algorithms "
-            + list(restrictions.forbidAlgs())
-            + "; ciphers "
-            + list(restrictions.forbidCiphers()));
+    out.println("  forbidden: algorithms " + list(restrictions.forbidAlgs()));
     out.println(
         "  "
             + AlgorithmFacts.HKDF_SHA256
@@ -154,7 +150,7 @@ final class InventoryCommands {
     inventory.uncounted().ifPresent(line -> out.println(paint.yellow("  " + line)));
   }
 
-  /** The built-in ciphers, then the add-ons allowed and the seal cipher if it is neither. */
+  /** The built-in ciphers, then any others allowed and the seal cipher if it is neither. */
   private static Set<String> ciphers(ConfigurationSummary summary) {
     Set<String> ciphers = new LinkedHashSet<>();
     ciphers.add(Ciphers.AES_256_GCM);
@@ -164,7 +160,9 @@ final class InventoryCommands {
     return ciphers;
   }
 
-  /** This demo never forbids a cipher, so a cipher seals new envelopes or only opens old ones. */
+  /**
+   * This demo leaves allow.ciphers unset, so a cipher seals new envelopes or only opens old ones.
+   */
   private static String cipherRole(ConfigurationSummary summary, String cipher) {
     return cipher.equals(summary.header().cipher()) ? "seal" : "open";
   }

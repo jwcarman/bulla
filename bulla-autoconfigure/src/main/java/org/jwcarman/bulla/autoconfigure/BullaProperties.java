@@ -406,10 +406,11 @@ public record BullaProperties(
   }
 
   /**
-   * Add-on algorithms to enable.
+   * The data ciphers to allow.
    *
-   * @param ciphers Add-on data ciphers that may seal and open. Built-in ciphers are always allowed;
-   *     allowing an id that no module provides is a startup error.
+   * @param ciphers Data ciphers that may seal and open: exactly these, built-ins included. Unset,
+   *     every built-in cipher is allowed and no add-on is. seal.cipher must be one of them; an id
+   *     that no module provides is a startup error.
    */
   public record Allow(@DefaultValue List<String> ciphers) {
 
@@ -424,24 +425,18 @@ public record BullaProperties(
    *
    * @param keys Forbidden keys, by kid (not entry name).
    * @param algs Forbidden key-wrapping and signature algorithms; they share one namespace.
-   * @param ciphers Forbidden data ciphers. Forbidding beats allowing.
    */
-  public record Forbid(
-      @DefaultValue List<String> keys,
-      @DefaultValue List<String> algs,
-      @DefaultValue List<String> ciphers) {
+  public record Forbid(@DefaultValue List<String> keys, @DefaultValue List<String> algs) {
 
     /** Copies the ids. */
     public Forbid {
       keys = List.copyOf(keys);
       algs = List.copyOf(algs);
-      ciphers = List.copyOf(ciphers);
     }
 
     void applyTo(BullaBuilder builder) {
       keys.forEach(builder::forbidKid);
       algs.forEach(builder::forbidAlg);
-      ciphers.forEach(builder::forbidCipher);
     }
   }
 }

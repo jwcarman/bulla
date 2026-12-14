@@ -279,7 +279,7 @@ class BullaEndpointTest {
                         + "\"description\":\"kid main-2026\"}],"
                         + "\"signers\":[],"
                         + "\"restrictions\":{\"allowCiphers\":[],\"forbiddenKeys\":1,"
-                        + "\"forbidAlgs\":[],\"forbidCiphers\":[]}}");
+                        + "\"forbidAlgs\":[]}}");
           });
     }
 
@@ -341,16 +341,15 @@ class BullaEndpointTest {
                   LOCAL_KEY,
                   ACCESS,
                   EXPOSE,
-                  "bulla.forbid.algs=ML-KEM-1024-SHA256,ML-DSA-44",
-                  "bulla.forbid.ciphers=AES-128-GCM"))
+                  "bulla.allow.ciphers=ChaCha20-Poly1305-SHA256,AES-256-GCM-SHA256",
+                  "bulla.forbid.algs=ML-KEM-1024-SHA256,ML-DSA-44"))
           .run(context ->
               assertThat(context.getBean(BullaEndpoint.class).configuration().restrictions())
                   .isEqualTo(
                       new Restrictions(
-                          List.of(),
+                          List.of("AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"),
                           0,
-                          List.of("ML-DSA-44", "ML-KEM-1024-SHA256"),
-                          List.of("AES-128-GCM"))));
+                          List.of("ML-DSA-44", "ML-KEM-1024-SHA256"))));
     }
   }
 

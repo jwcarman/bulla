@@ -69,6 +69,7 @@ class ByteIdentityTest {
   private static final Context CTX = Context.of("table", "patients", "id", "42");
   private static final KeyConfig KEY = ConfigFixtures.local("a");
   private static final Entropy ZEROS = out -> Arrays.fill(out, (byte) 0);
+  private static final List<CheckedCipher> BOTH = List.of(TestCiphers.AES, TestCiphers.CHACHA);
 
   private static Map<String, String> fixture;
   private static SignerConfig signerConfig;
@@ -105,7 +106,7 @@ class ByteIdentityTest {
     };
   }
 
-  private static byte[] seal(CheckedCipher cipher, boolean signed, Set<String> forbiddenCiphers) {
+  private static byte[] seal(CheckedCipher cipher, boolean signed, List<CheckedCipher> allowed) {
     var scheme = MlDsaScheme.mlDsa65(ZEROS);
     var trusted =
         new TrustedSigner(
@@ -133,8 +134,8 @@ class ByteIdentityTest {
             List.of(KEY),
             List.of(trusted),
             new Seal(cipher, 4096, List.of(KEY), signed ? Optional.of(trusted) : Optional.empty()),
-            new Forbidden(Set.of(), Set.of(), forbiddenCiphers),
-            List.of(TestCiphers.AES, TestCiphers.CHACHA),
+            new Forbidden(Set.of(), Set.of()),
+            allowed,
             algorithms::wrapper);
     return new Engine(policy, algorithms, counter(0x10)).seal(plaintext(), CTX);
   }
@@ -155,7 +156,7 @@ class ByteIdentityTest {
     "ChaCha20-Poly1305-SHA256, signed"
   })
   void built_in_envelopes_are_byte_identical(String cipher, String signing) {
-    byte[] envelope = seal(TestCiphers.of(cipher), signing.equals("signed"), Set.of());
+    byte[] envelope = seal(TestCiphers.of(cipher), signing.equals("signed"), BOTH);
 
     assertThat(HexFormat.of().formatHex(envelope)).isEqualTo(fixture.get(cipher + " " + signing));
   }
@@ -182,12 +183,12 @@ class ByteIdentityTest {
   }
 
   @Test
-  void forbidding_the_data_cipher_aes_gcm_leaves_slot_and_signature_bytes_unchanged() {
-    byte[] allowed = seal(TestCiphers.CHACHA, true, Set.of());
-    byte[] forbidden = seal(TestCiphers.CHACHA, true, Set.of("AES-256-GCM-SHA256"));
+  void leaving_the_data_cipher_aes_gcm_out_leaves_slot_and_signature_bytes_unchanged() {
+    byte[] both = seal(TestCiphers.CHACHA, true, BOTH);
+    byte[] chachaOnly = seal(TestCiphers.CHACHA, true, List.of(TestCiphers.CHACHA));
 
-    assertThat(forbidden).isEqualTo(allowed);
-    assertThat(HexFormat.of().formatHex(forbidden))
+    assertThat(chachaOnly).isEqualTo(both);
+    assertThat(HexFormat.of().formatHex(chachaOnly))
         .isEqualTo(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
   }
 
@@ -198,8 +199,8 @@ class ByteIdentityTest {
             .deployment("test")
             .key(KEY)
             .signer(signerConfig)
+            .allowCipher("ChaCha20-Poly1305-SHA256")
             .sealCipher("ChaCha20-Poly1305-SHA256")
-            .forbidCipher("AES-256-GCM-SHA256")
             .build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
 

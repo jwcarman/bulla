@@ -255,15 +255,6 @@ class BullaBuilderTest {
     }
 
     @Test
-    void a_null_forbidden_cipher_is_refused() {
-      var builder = Bulla.builder();
-
-      assertThatThrownBy(() -> builder.forbidCipher(null))
-          .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("id");
-    }
-
-    @Test
     void a_null_allowed_cipher_is_refused() {
       var builder = Bulla.builder();
 
@@ -723,15 +714,19 @@ class BullaBuilderTest {
   class Seal_settings {
 
     @Test
-    void the_seal_cipher_may_not_be_forbidden() {
-      var builder = Bulla.builder().key(local("a")).forbidCipher(Ciphers.AES_256_GCM);
+    void the_seal_cipher_must_be_allowed() {
+      var builder = Bulla.builder().key(local("a")).allowCipher(Ciphers.CHACHA20_POLY1305);
 
-      assertRefused(builder, "seal.cipher", "forbidden");
+      assertRefused(builder, "seal.cipher", "not in allow.ciphers");
     }
 
     @Test
-    void another_forbidden_cipher_does_not_affect_sealing() {
-      var builder = Bulla.builder().key(local("a")).forbidCipher(Ciphers.CHACHA20_POLY1305);
+    void another_allowed_cipher_does_not_affect_sealing() {
+      var builder =
+          Bulla.builder()
+              .key(local("a"))
+              .allowCipher(Ciphers.AES_256_GCM)
+              .allowCipher(Ciphers.CHACHA20_POLY1305);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -1234,23 +1229,8 @@ class BullaBuilderTest {
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "forbid.algs: ChaCha20-Poly1305-SHA256 is a data cipher id; forbid it in forbid.ciphers");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"LOCAL-HKDF-SHA256", "ML-DSA-65", "AWS-KMS-SHA256"})
-    void a_key_or_signature_alg_in_forbid_ciphers_is_refused(String alg) {
-      var builder = Bulla.builder().key(local("a")).forbidCipher(alg);
-
-      assertRefused(builder, "forbid.ciphers: " + alg, "key or signature algorithm id");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"aes-256-gcm-sha256", "CHACHA20-POLY1305-SHA256", "ml-kem-768-sha256"})
-    void a_cipher_that_differs_only_in_case_is_refused(String id) {
-      var builder = Bulla.builder().key(local("a")).forbidCipher(id);
-
-      assertRefused(builder, "forbid.ciphers: " + id, "differs only in case");
+              "forbid.algs: ChaCha20-Poly1305-SHA256 is a data cipher id;"
+                  + " leave it out of allow.ciphers instead");
     }
 
     @ParameterizedTest
@@ -1264,8 +1244,7 @@ class BullaBuilderTest {
 
     @Test
     void unknown_ids_stay_legal() {
-      var builder =
-          Bulla.builder().key(local("a")).forbidAlg("FUTURE-KEM-1").forbidCipher("Future-Cipher-1");
+      var builder = Bulla.builder().key(local("a")).forbidAlg("FUTURE-KEM-1");
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -1276,8 +1255,7 @@ class BullaBuilderTest {
           Bulla.builder()
               .key(local("a"))
               .forbidAlg("ML-KEM-768-SHA256")
-              .forbidAlg("OPENBAO-TRANSIT-SHA256")
-              .forbidCipher(Ciphers.CHACHA20_POLY1305);
+              .forbidAlg("OPENBAO-TRANSIT-SHA256");
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -1295,20 +1273,16 @@ class BullaBuilderTest {
         })
     void an_entry_that_is_not_an_id_is_refused_without_its_value(String id) {
       var algs = Bulla.builder().key(local("a")).forbidAlg(id);
-      var ciphers = Bulla.builder().key(local("a")).forbidCipher(id);
 
       assertThatThrownBy(algs::build)
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage("forbid.algs: an alg is not 1 to 64 characters of [A-Za-z0-9._+-]");
-      assertThatThrownBy(ciphers::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("forbid.ciphers: a cipher is not 1 to 64 characters of [A-Za-z0-9._+-]");
     }
 
     @Test
     void an_id_of_64_characters_of_every_allowed_kind_is_accepted() {
       var id = "Az09._+-".repeat(8);
-      var builder = Bulla.builder().key(local("a")).forbidAlg(id).forbidCipher(id);
+      var builder = Bulla.builder().key(local("a")).forbidAlg(id);
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }

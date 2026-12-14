@@ -103,30 +103,25 @@ public record ConfigurationSummary(
   /**
    * The allow and forbid lists, each sorted.
    *
-   * @param allowCiphers the add-on data ciphers allowed
+   * @param allowCiphers the data ciphers allowed, as configured; empty when unset, which allows
+   *     every built-in cipher and no add-on
    * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
    * @param forbidAlgs the forbidden key and signature algorithm ids
-   * @param forbidCiphers the forbidden data cipher ids
    */
   public record Restrictions(
-      List<String> allowCiphers,
-      int forbiddenKeys,
-      List<String> forbidAlgs,
-      List<String> forbidCiphers) {
+      List<String> allowCiphers, int forbiddenKeys, List<String> forbidAlgs) {
 
     /**
      * Checks and copies the lists.
      *
-     * @param allowCiphers the add-on data ciphers allowed
+     * @param allowCiphers the data ciphers allowed, as configured; empty when unset
      * @param forbiddenKeys how many key ids are forbidden; the ids are never shown
      * @param forbidAlgs the forbidden key and signature algorithm ids
-     * @param forbidCiphers the forbidden data cipher ids
      * @throws NullPointerException naming the list that is {@code null}
      */
     public Restrictions {
       allowCiphers = List.copyOf(Objects.requireNonNull(allowCiphers, "allowCiphers"));
       forbidAlgs = List.copyOf(Objects.requireNonNull(forbidAlgs, "forbidAlgs"));
-      forbidCiphers = List.copyOf(Objects.requireNonNull(forbidCiphers, "forbidCiphers"));
     }
   }
 }

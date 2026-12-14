@@ -75,7 +75,7 @@ class MissingAlgorithmTest {
   private static final String VANISHING_KEY = "VANISHING-KEY";
   private static final String PRIMITIVE_MISSING = "VANISH-PRIMITIVE is missing";
   private static final String MISSING_ON_USE = "VANISH-PRIMITIVE is missing on use";
-  private static final String FORBID_IT = "; add it to forbid.ciphers to run without it";
+  private static final String FORBID_IT = "; leave it out of allow.ciphers to run without it";
   private static final String REMOVE_KEYS = "; remove the keys that use it";
   private static final String REMOVE_SIGNERS = "; remove the signers that use it";
 
@@ -281,9 +281,14 @@ class MissingAlgorithmTest {
     }
 
     @Test
-    void a_forbidden_cipher_is_not_checked() {
+    void a_cipher_left_out_of_allow_ciphers_is_not_checked() {
       try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
-        var bulla = builder().key(LOCAL).forbidCipher(Ciphers.CHACHA20_POLY1305).build();
+        var bulla =
+            builder()
+                .key(LOCAL)
+                .allowCipher(Ciphers.AES_256_GCM)
+                .allowCipher(Ciphers.AES_256_GCM_SHA384)
+                .build();
 
         assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).bytes())
             .isEqualTo(plaintext(10));
@@ -329,16 +334,11 @@ class MissingAlgorithmTest {
     }
 
     @Test
-    void a_forbidden_add_on_cipher_is_not_checked() {
+    void a_registered_add_on_cipher_that_is_not_allowed_is_not_checked() {
       var cipher = new VanishingCipher();
       cipher.available = false;
 
-      builder()
-          .key(LOCAL)
-          .dataCipher(cipher)
-          .allowCipher(VANISHING)
-          .forbidCipher(VANISHING)
-          .build();
+      builder().key(LOCAL).dataCipher(cipher).build();
 
       assertThat(cipher.checks).hasValue(0);
     }

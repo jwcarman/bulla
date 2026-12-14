@@ -29,7 +29,7 @@ class ForbiddenTest {
   @Test
   void forbidden_copies_its_sets() {
     var kids = new HashSet<>(Set.of("a"));
-    var forbidden = new Forbidden(kids, Set.of(), Set.of());
+    var forbidden = new Forbidden(kids, Set.of());
     kids.clear();
 
     assertThat(forbidden.kids()).containsExactly("a");

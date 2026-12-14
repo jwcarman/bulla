@@ -461,7 +461,7 @@ class CommandsTest {
           .contains("ML-KEM-1024-SHA256 is forbidden")
           .contains("No stored record needed it");
       assertThat(driver.run("retire ML-KEM-1024-SHA256")).contains("already forbidden");
-      assertThat(driver.run("algorithms")).contains("forbidden: algorithms ML-KEM-1024-SHA256;");
+      assertThat(driver.run("algorithms")).contains("forbidden: algorithms ML-KEM-1024-SHA256");
     }
 
     @Test
@@ -584,7 +584,8 @@ class CommandsTest {
           .containsPattern("AES-256-GCM-SHA256 +open +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(CHACHA + " +seal +0")
           .containsPattern("ML-DSA-87 +verify +0 +post-quantum: NIST category 5")
-          .contains("forbidden: algorithms none; ciphers none")
+          .contains("forbidden: algorithms none")
+          .doesNotContain("ciphers none")
           .doesNotContain("classical")
           .doesNotContain("no readable header");
     }

@@ -458,7 +458,8 @@ public final class Algorithms {
   }
 
   /**
-   * Returns whether a cipher id is built in; built-in ciphers are enabled unless forbidden.
+   * Returns whether a cipher id is built in; built-in ciphers are allowed when allow.ciphers is
+   * unset.
    *
    * @param id the id
    * @return true for a built-in cipher

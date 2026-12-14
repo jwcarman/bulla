@@ -194,8 +194,8 @@ class BullaAutoConfigurationTest {
           Arguments.of(localKey("bulla.seal.keys=nope"), "seal.keys: key 'nope'"),
           Arguments.of(localKey("bulla.allow.ciphers=Nope-2"), "allow.ciphers: cipher Nope-2"),
           Arguments.of(
-              localKey("bulla.forbid.ciphers=AES-256-GCM-SHA256"),
-              "seal.cipher AES-256-GCM-SHA256 is forbidden"),
+              localKey("bulla.allow.ciphers=AES-256-GCM-SHA384"),
+              "seal.cipher AES-256-GCM-SHA256 is not in allow.ciphers"),
           Arguments.of(
               localKey("bulla.forbid.keys=main-2026"), "seal.keys: key 'main' is forbidden"),
           Arguments.of(
@@ -204,8 +204,8 @@ class BullaAutoConfigurationTest {
               localKey("bulla.forbid.algs=ChaCha20-Poly1305-SHA256"),
               "forbid.algs: ChaCha20-Poly1305-SHA256 is a data cipher id"),
           Arguments.of(
-              localKey("bulla.forbid.ciphers=aes-256-gcm-sha256"),
-              "forbid.ciphers: aes-256-gcm-sha256 differs only in case"),
+              localKey("bulla.allow.ciphers=aes-256-gcm-sha256"),
+              "allow.ciphers: cipher aes-256-gcm-sha256 is unknown"),
           Arguments.of(localKey(signer), "deployment must be set"),
           Arguments.of(
               localKey(concat(signer, "bulla.deployment=" + "d".repeat(256))),
@@ -335,7 +335,7 @@ class BullaAutoConfigurationTest {
             var analysis =
                 new BullaConfigurationFailureAnalyzer().analyze(context.getStartupFailure());
             assertThat(analysis.getDescription())
-                .contains("forbid.algs", "ChaCha20-Poly1305-SHA256", "forbid.ciphers");
+                .contains("forbid.algs", "ChaCha20-Poly1305-SHA256", "allow.ciphers");
           });
     }
 
@@ -532,7 +532,8 @@ class BullaAutoConfigurationTest {
     void a_data_cipher_bean_is_registered_and_usable_once_allowed() {
       runner
           .withBean(DataCipher.class, () -> new StandInCipher("AES-256-GCM-SIV"))
-          .withPropertyValues(localKey("bulla.seal.cipher=AES-256-GCM-SIV"))
+          .withPropertyValues(
+              localKey("bulla.allow.ciphers=AES-256-GCM-SIV", "bulla.seal.cipher=AES-256-GCM-SIV"))
           .run(context -> {
             var bulla = context.getBean(Bulla.class);
             byte[] env = bulla.seal(RECORD, CTX);
@@ -658,6 +659,18 @@ class BullaAutoConfigurationTest {
             var analysis = Analyzers.analyze(context.getStartupFailure());
             assertThat(analysis.analyzer()).isInstanceOf(BullaConfigurationFailureAnalyzer.class);
             assertThat(analysis.text()).contains(property).doesNotContain(PLANTED);
+          });
+    }
+
+    @Test
+    void the_removed_forbid_ciphers_setting_fails_startup() {
+      runner
+          .withPropertyValues(localKey("bulla.forbid.ciphers=" + Ciphers.CHACHA20_POLY1305))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            var analysis = Analyzers.analyze(context.getStartupFailure());
+            assertThat(analysis.analyzer()).isInstanceOf(BullaConfigurationFailureAnalyzer.class);
+            assertThat(analysis.text()).contains("bulla.forbid.ciphers");
           });
     }
   }

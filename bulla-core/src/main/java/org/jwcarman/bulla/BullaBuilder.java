@@ -79,7 +79,6 @@ public final class BullaBuilder {
   private final Set<String> allowCiphers = new LinkedHashSet<>();
   private final Set<String> forbidKids = new HashSet<>();
   private final Set<String> forbidAlgs = new HashSet<>();
-  private final Set<String> forbidCiphers = new HashSet<>();
 
   BullaBuilder(System.Logger logger) {
     this.logger = Objects.requireNonNull(logger, "logger");
@@ -98,8 +97,8 @@ public final class BullaBuilder {
   }
 
   /**
-   * Sets the data cipher for new envelopes; the default is {@link Ciphers#AES_256_GCM}. Naming an
-   * add-on cipher here also allows it. Not allowed in an open-only configuration.
+   * Sets the data cipher for new envelopes; the default is {@link Ciphers#AES_256_GCM}. It must be
+   * allowed (see {@link #allowCipher(String)}). Not allowed in an open-only configuration.
    *
    * @param id the cipher id
    * @return this builder
@@ -111,10 +110,11 @@ public final class BullaBuilder {
   }
 
   /**
-   * Allows an add-on data cipher for sealing and opening. The built-in ciphers are always allowed;
-   * an add-on cipher is usable only if allowed here or named by {@link #sealCipher(String)}, so a
-   * jar on the classpath never widens what this instance accepts. Allowing an id that no module
-   * provides is a startup error.
+   * Allows a data cipher for sealing and opening. Until this is called, every built-in cipher is
+   * allowed and no add-on is. Once it is called, exactly the ciphers allowed here are, built-ins
+   * included: every other cipher, and any built-in a later release adds, is refused. A jar on the
+   * classpath never widens what this instance accepts. Allowing an id that no module provides is a
+   * startup error.
    *
    * @param id the cipher id
    * @return this builder
@@ -211,31 +211,15 @@ public final class BullaBuilder {
    * Refuses an algorithm id, whatever else is configured. Key algorithms and signature schemes
    * share one namespace, so this refuses keys and signers of that id alike. Ids are case-sensitive.
    * So that a typo never forbids nothing, {@link #build()} refuses an entry that is not 1 to 64
-   * characters of {@code [A-Za-z0-9._+-]}, a data cipher id here (use {@link
-   * #forbidCipher(String)}) and an id that differs from a known id only in case; an unknown id is
-   * allowed.
+   * characters of {@code [A-Za-z0-9._+-]}, a data cipher id here (leave it out of {@link
+   * #allowCipher(String)} instead) and an id that differs from a known id only in case; an unknown
+   * id is allowed.
    *
    * @param alg the algorithm id
    * @return this builder
    */
   public BullaBuilder forbidAlg(String alg) {
     forbidAlgs.add(Objects.requireNonNull(alg, "alg"));
-    return this;
-  }
-
-  /**
-   * Refuses a data cipher for sealing and opening, whatever else is configured; it beats {@link
-   * #allowCipher(String)}. Forbidding an unknown id is allowed, but {@link #build()} refuses an
-   * entry that is not 1 to 64 characters of {@code [A-Za-z0-9._+-]}, a key or signature algorithm
-   * id here (use {@link #forbidAlg(String)}) and an id that differs from a known id only in case,
-   * so that a typo never forbids nothing. It never affects the key layer, whose AES-256-GCM is part
-   * of the format.
-   *
-   * @param id the cipher id
-   * @return this builder
-   */
-  public BullaBuilder forbidCipher(String id) {
-    forbidCiphers.add(Objects.requireNonNull(id, "id"));
     return this;
   }
 
@@ -253,8 +237,8 @@ public final class BullaBuilder {
 
   /**
    * Registers an add-on data cipher explicitly. Registering does not enable it: allow it with
-   * {@link #allowCipher(String)} or name it with {@link #sealCipher(String)}. It settles a conflict
-   * between discovered ciphers with the same id; it may not use a built-in id.
+   * {@link #allowCipher(String)}. It settles a conflict between discovered ciphers with the same
+   * id; it may not use a built-in id.
    *
    * @param cipher the cipher
    * @return this builder
@@ -295,7 +279,6 @@ public final class BullaBuilder {
     }
     checkForbidden(forbidKids, "forbid.keys: a kid ");
     checkForbiddenForm(forbidAlgs, "forbid.algs: an alg ");
-    checkForbiddenForm(forbidCiphers, "forbid.ciphers: a cipher ");
     var algorithms =
         Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
     checkFormatAlgorithms();
@@ -303,7 +286,7 @@ public final class BullaBuilder {
     var warnings = checkKeys(algorithms);
     var trusted = checkSigners(algorithms);
     checkDeployment();
-    var forbidden = new Forbidden(forbidKids, forbidAlgs, forbidCiphers);
+    var forbidden = new Forbidden(forbidKids, forbidAlgs);
     var policy =
         openOnly
             ? openOnlyPolicy(algorithms, trusted, forbidden)
@@ -325,8 +308,8 @@ public final class BullaBuilder {
 
   private Policy sealingPolicy(
       Algorithms algorithms, List<TrustedSigner> trusted, Forbidden forbidden) {
-    checkSealing();
     var enabled = enabledCiphers(algorithms);
+    checkSealCipher(algorithms, enabled);
     var sealKeyConfigs = resolveSealKeys(forbidden);
     var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted, algorithms);
     return new Policy(
@@ -428,10 +411,9 @@ public final class BullaBuilder {
   }
 
   /**
-   * An alg or cipher entry that is not in the form of an id can't match one, so it would silently
-   * forbid nothing; it could also be a pasted ARN, which the startup summary would then show.
-   * Refuse it without its value. Signer ids are only required to be printable, as every {@code sid}
-   * is.
+   * An alg entry that is not in the form of an id can't match one, so it would silently forbid
+   * nothing; it could also be a pasted ARN, which the startup summary would then show. Refuse it
+   * without its value. Signer ids are only required to be printable, as every {@code sid} is.
    */
   private static void checkForbiddenForm(Set<String> ids, String setting) {
     if (!ids.stream().allMatch(Algorithms::isId)) {
@@ -441,30 +423,20 @@ public final class BullaBuilder {
   }
 
   /**
-   * A forbid entry in the wrong list, or in the wrong case, would match nothing and so silently
+   * A forbid entry naming a data cipher, or in the wrong case, would match nothing and so silently
    * forbid nothing: refuse both rather than fail open. Ids are case-sensitive, so an entry that
    * differs from a known id only in case is a typo. An unknown id stays legal.
    */
   private void checkForbiddenIds(Algorithms algorithms) {
-    var algIds = algorithms.algIds();
     var cipherIds = algorithms.cipherIds();
-    var known = new HashSet<>(algIds);
+    var known = new HashSet<>(algorithms.algIds());
     known.addAll(cipherIds);
     for (String id : forbidAlgs) {
       if (cipherIds.contains(id)) {
         throw new BullaConfigurationException(
-            "forbid.algs: " + id + " is a data cipher id; forbid it in forbid.ciphers");
+            "forbid.algs: " + id + " is a data cipher id; leave it out of allow.ciphers instead");
       }
       checkCase("forbid.algs: ", id, known);
-    }
-    for (String id : forbidCiphers) {
-      if (algIds.contains(id)) {
-        throw new BullaConfigurationException(
-            "forbid.ciphers: "
-                + id
-                + " is a key or signature algorithm id; forbid it in forbid.algs");
-      }
-      checkCase("forbid.ciphers: ", id, known);
     }
   }
 
@@ -667,35 +639,31 @@ public final class BullaBuilder {
     }
   }
 
-  private void checkSealing() {
-    if (forbidCiphers.contains(sealCipher)) {
-      throw new BullaConfigurationException("seal.cipher " + sealCipher + " is forbidden");
+  private void checkSealCipher(Algorithms algorithms, Map<String, CheckedCipher> enabled) {
+    known(algorithms, sealCipher, "seal.cipher");
+    if (!enabled.containsKey(sealCipher)) {
+      throw new BullaConfigurationException(
+          "seal.cipher " + sealCipher + " is not in allow.ciphers");
     }
   }
 
-  // Built-ins are enabled by default; an add-on only through allow.ciphers or seal.cipher. A
-  // forbidden cipher stays in the list for the policy to drop, and is neither checked for
-  // availability nor self-tested. Every other enabled cipher, built-in or add-on, must be
-  // available in this runtime; an add-on must then pass its self-test.
+  // allow.ciphers is an exact allowlist; unset, it is every built-in and no add-on. Only allowed
+  // ciphers are checked: each must be available in this runtime, and an add-on must then pass its
+  // self-test.
   private Map<String, CheckedCipher> enabledCiphers(Algorithms algorithms) {
+    var ids = allowCiphers.isEmpty() ? algorithms.builtinCiphers() : allowCiphers;
     var enabled = new LinkedHashMap<String, CheckedCipher>();
-    for (String id : algorithms.builtinCiphers()) {
-      enabled.put(id, algorithms.cipher(id).orElseThrow());
-    }
-    for (String id : allowCiphers) {
+    for (String id : ids) {
       enabled.put(id, known(algorithms, id, "allow.ciphers"));
     }
-    enabled.put(sealCipher, known(algorithms, sealCipher, "seal.cipher"));
     for (CheckedCipher cipher : enabled.values()) {
-      if (!forbidCiphers.contains(cipher.id())) {
-        AddOns.checkAvailable(
-            "data cipher",
-            cipher.id(),
-            "add it to forbid.ciphers to run without it",
-            cipher.cipher()::checkAvailable);
-        cipher.suiteHash().checkAvailable();
-        selfTestAddOn(algorithms, cipher);
-      }
+      AddOns.checkAvailable(
+          "data cipher",
+          cipher.id(),
+          "leave it out of allow.ciphers to run without it",
+          cipher.cipher()::checkAvailable);
+      cipher.suiteHash().checkAvailable();
+      selfTestAddOn(algorithms, cipher);
     }
     return enabled;
   }
@@ -718,7 +686,7 @@ public final class BullaBuilder {
   }
 
   // Every configured key and signer is checked, forbidden or not, as validate and key decoding
-  // cover them all; only a forbidden cipher, which has no entry to validate, is skipped.
+  // cover them all.
   private static void checkAvailableOnce(
       Set<String> checked, String noun, String id, String remedy, Runnable check) {
     if (checked.add(id)) {

@@ -53,7 +53,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PolicyTest {
 
-  private static final Forbidden NOTHING = new Forbidden(Set.of(), Set.of(), Set.of());
+  private static final Forbidden NOTHING = new Forbidden(Set.of(), Set.of());
 
   private static final List<CheckedCipher> BUILT_INS = List.of(TestCiphers.AES, TestCiphers.CHACHA);
 
@@ -138,8 +138,7 @@ class PolicyTest {
     @Test
     void forbidden_kid_never_matches() {
       var policy =
-          policy(
-              List.of(local("a"), local("b")), new Forbidden(Set.of("a-kid"), Set.of(), Set.of()));
+          policy(List.of(local("a"), local("b")), new Forbidden(Set.of("a-kid"), Set.of()));
 
       assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "a-kid")).isEmpty();
       assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "b-kid")).isPresent();
@@ -150,7 +149,7 @@ class PolicyTest {
       var policy =
           policy(
               List.of(aws("prod", "arn:east", List.of("arn:west"))),
-              new Forbidden(Set.of("arn:west"), Set.of(), Set.of()));
+              new Forbidden(Set.of("arn:west"), Set.of()));
 
       assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:west")).isEmpty();
       assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:east")).isPresent();
@@ -161,7 +160,7 @@ class PolicyTest {
       var policy =
           policy(
               List.of(aws("prod", "arn:east", List.of("arn:west"))),
-              new Forbidden(Set.of("arn:east"), Set.of(), Set.of()));
+              new Forbidden(Set.of("arn:east"), Set.of()));
 
       assertThat(policy.matchSlot("AWS-KMS-SHA256", "arn:west")).isEmpty();
     }
@@ -169,8 +168,7 @@ class PolicyTest {
     @Test
     void forbidden_alg_never_matches() {
       var policy =
-          policy(
-              List.of(local("a")), new Forbidden(Set.of(), Set.of("LOCAL-HKDF-SHA256"), Set.of()));
+          policy(List.of(local("a")), new Forbidden(Set.of(), Set.of("LOCAL-HKDF-SHA256")));
 
       assertThat(policy.matchSlot("LOCAL-HKDF-SHA256", "a-kid")).isEmpty();
     }
@@ -206,24 +204,15 @@ class PolicyTest {
 
     @Test
     void a_signer_with_a_forbidden_alg_is_not_trusted() {
-      var policy = withSigner(new Forbidden(Set.of(), Set.of("ML-DSA-65"), Set.of()));
+      var policy = withSigner(new Forbidden(Set.of(), Set.of("ML-DSA-65")));
 
       assertThat(policy.trustedSigner("api-sid")).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
-    void every_enabled_cipher_is_usable_unless_forbidden(String id) {
+    void every_enabled_cipher_is_usable(String id) {
       assertThat(withSigner(NOTHING).cipher(id)).containsSame(TestCiphers.of(id));
-    }
-
-    @Test
-    void a_forbidden_cipher_is_not_usable() {
-      var policy =
-          withSigner(new Forbidden(Set.of(), Set.of(), Set.of("ChaCha20-Poly1305-SHA256")));
-
-      assertThat(policy.cipher("ChaCha20-Poly1305-SHA256")).isEmpty();
-      assertThat(policy.cipher("AES-256-GCM-SHA256")).containsSame(TestCiphers.AES);
     }
 
     @Test
@@ -324,7 +313,7 @@ class PolicyTest {
     private final Policy policy =
         policy(
             List.of(local("a"), aws("prod", "arn:east", List.of("arn:west"))),
-            new Forbidden(Set.of("x-kid", "arn:east"), Set.of("ML-KEM-768-SHA256"), Set.of()));
+            new Forbidden(Set.of("x-kid", "arn:east"), Set.of("ML-KEM-768-SHA256")));
 
     @ParameterizedTest
     @CsvSource({

@@ -51,7 +51,7 @@ public final class Policy {
    * @param signers the trusted signers
    * @param seal what new envelopes use
    * @param forbidden the forbid lists
-   * @param ciphers the enabled data ciphers; a forbidden one is never used
+   * @param ciphers the allowed data ciphers; no other is ever used
    * @param wrappers the key wrapper for an algorithm id, whose capabilities decide a key's default
    *     signature policy and whether it may list equivalents
    */
@@ -89,7 +89,6 @@ public final class Policy {
     this.forbidden = forbidden;
     this.ciphers =
         ciphers.stream()
-            .filter(cipher -> !forbidden.ciphers().contains(cipher.id()))
             .collect(Collectors.toUnmodifiableMap(CheckedCipher::id, Function.identity()));
     this.wrappers = wrappers;
   }
@@ -103,7 +102,7 @@ public final class Policy {
    * @param keys the key allowlist
    * @param signers the trusted signers
    * @param forbidden the forbid lists
-   * @param ciphers the enabled data ciphers; a forbidden one is never used
+   * @param ciphers the allowed data ciphers; no other is ever used
    * @param wrappers the key wrapper for an algorithm id
    * @return the policy
    */
@@ -256,10 +255,10 @@ public final class Policy {
   }
 
   /**
-   * Returns the data cipher envelopes may use under an id: built-in or allowed, and not forbidden.
+   * Returns the data cipher envelopes may use under an id, if it is allowed.
    *
    * @param id the cipher id, for example from an envelope header
-   * @return the cipher, or empty when the id is unknown, not enabled or forbidden
+   * @return the cipher, or empty when the id is unknown or not allowed
    */
   public Optional<CheckedCipher> cipher(String id) {
     return Optional.ofNullable(ciphers.get(id));

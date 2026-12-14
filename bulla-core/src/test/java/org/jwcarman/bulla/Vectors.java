@@ -53,6 +53,8 @@ final class Vectors {
           KEM_1024_SHA384, "3054020100300b060960864801650304040304428040");
 
   private static final HexFormat HEX = HexFormat.of();
+  private static final List<String> BUILT_IN_CIPHERS =
+      List.of(Ciphers.AES_256_GCM, Ciphers.AES_256_GCM_SHA384, Ciphers.CHACHA20_POLY1305);
   private static final int CTX_VERSION = 1;
 
   private Vectors() {}
@@ -70,7 +72,14 @@ final class Vectors {
     v.optional("seal.signer").ifPresent(builder::sealSigner);
     v.list("forbid.kids").forEach(builder::forbidKid);
     v.list("forbid.algs").forEach(builder::forbidAlg);
-    v.list("forbid.ciphers").forEach(builder::forbidCipher);
+    // A vector's forbidden ciphers (forbid.ciphers) are ones this reader leaves out of
+    // allow.ciphers.
+    var forbiddenCiphers = v.list("forbid.ciphers");
+    if (!forbiddenCiphers.isEmpty()) {
+      BUILT_IN_CIPHERS.stream()
+          .filter(cipher -> !forbiddenCiphers.contains(cipher))
+          .forEach(builder::allowCipher);
+    }
     return builder.build();
   }
 
