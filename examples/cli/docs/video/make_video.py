@@ -25,8 +25,9 @@ lays the voice over it and adds the captions as a subtitle track.
     python3 examples/cli/docs/video/make_video.py              # macOS `say` voice
     TTS=elevenlabs ELEVENLABS_API_KEY=... ELEVENLABS_VOICE_ID=... python3 examples/cli/docs/video/make_video.py
 
-Outputs in examples/cli/docs/video/out/: bulla_demo.mp4 (voice + subtitle track),
-bulla_demo_captions_only.mp4 (no voice), bulla_demo.srt and the generated bulla_demo.tape.
+Each run writes to its own folder, examples/cli/docs/video/out/runs/<date_time>/: bulla_demo.mp4
+(voice + subtitle track), bulla_demo_captions_only.mp4 (no voice), bulla_demo.srt, the generated
+bulla_demo.tape and settings.txt (the voice and pacing settings the run used).
 Only the narration text is ever sent to a TTS service, and only when TTS=elevenlabs. Voice clips
 are cached by a hash of their text, so a re-run pays only for changed lines.
 """
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +49,7 @@ CLI = ROOT / "examples" / "cli"
 OUT = HERE / "out"
 AUDIO = OUT / "audio"
 WORK = OUT / "work"
+RUN = OUT / "runs" / datetime.now().strftime("%Y-%m-%d_%H%M%S")  # this run's videos
 SILENT = "--silent" in sys.argv
 TTS = os.environ.get("TTS", "say")
 
@@ -55,6 +58,7 @@ TYPING = 0.07     # seconds per typed character: close to someone typing on stag
 MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to read it
 TAIL = 2.0        # seconds of quiet after each scene's narration
 PAUSE = "0.6s"    # ElevenLabs pause between sentences inside a scene (a <break> tag)
+MODEL = "eleven_multilingual_v2"  # the ElevenLabs model
 SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
 STABILITY = 0.35  # ElevenLabs: lower = more emotional range (its default is 0.5)
 STYLE = 0.3       # ElevenLabs: exaggerates the voice's own speaking style (its default is 0)
@@ -130,7 +134,7 @@ def synth(text):
         if not clip.exists():
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
-                data=json.dumps({"text": spoken(text), "model_id": "eleven_multilingual_v2",
+                data=json.dumps({"text": spoken(text), "model_id": MODEL,
                             "voice_settings": {"speed": SPEED, "stability": STABILITY,
                                                "style": STYLE}}).encode(),
                 headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"],
@@ -183,7 +187,7 @@ def launcher():
 def tape(script, holds):
     """Builds the VHS tape and returns it with each scene's start time in the recording."""
     lines = [
-        f'Output "{OUT / "raw.mp4"}"',
+        f'Output "{RUN / "raw.mp4"}"',
         f"Set Width {WIDTH}", f"Set Height {HEIGHT}", f"Set FontSize {FONT_SIZE}",
         'Set Theme "Catppuccin Mocha"', "Set Padding 24", f"Set TypingSpeed {int(TYPING * 1000)}ms",
         # Clear the hidden launch line first, so the recording opens on the CLI's banner.
@@ -225,21 +229,21 @@ def main():
         if not os.environ.get("ELEVENLABS_API_KEY") or not os.environ.get("ELEVENLABS_VOICE_ID"):
             sys.exit("Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID first, for example:\n"
                      "  read -s ELEVENLABS_API_KEY; export ELEVENLABS_API_KEY")
-    for d in (OUT, AUDIO, WORK):
+    for d in (RUN, AUDIO, WORK):
         d.mkdir(parents=True, exist_ok=True)
     clips = [None if SILENT else synth(text) for text, _ in SCENES]
     holds = [(duration(c) if c else len(t) / 14) + TAIL for c, (t, _) in zip(clips, SCENES)]
 
     body, starts = tape(launcher(), holds)
-    (OUT / "bulla_demo.tape").write_text(body)
-    run(["vhs", str(OUT / "bulla_demo.tape")])
-    raw = OUT / "raw.mp4"
+    (RUN / "bulla_demo.tape").write_text(body)
+    run(["vhs", str(RUN / "bulla_demo.tape")])
+    raw = RUN / "raw.mp4"
 
-    srt = OUT / "bulla_demo.srt"
+    srt = RUN / "bulla_demo.srt"
     srt.write_text(captions(starts, holds))
     subs = ["-i", str(srt), "-c:s", "mov_text", "-metadata:s:s:0", "language=eng"]
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), *subs,
-         "-map", "0:v", "-map", "1", "-c:v", "copy", str(OUT / "bulla_demo_captions_only.mp4")])
+         "-map", "0:v", "-map", "1", "-c:v", "copy", str(RUN / "bulla_demo_captions_only.mp4")])
     if not SILENT:
         inputs, delays = [], []
         for i, (clip, start) in enumerate(zip(clips, starts)):
@@ -250,8 +254,12 @@ def main():
         run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-i", str(srt), *inputs,
              "-filter_complex", mix, "-map", "0:v", "-map", "[aout]", "-map", "1",
              "-c:v", "copy", "-c:a", "aac", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
-             str(OUT / "bulla_demo.mp4")])
-    print("done:", ", ".join(p.name for p in sorted(OUT.glob("bulla_demo*"))), f"({duration(raw):.0f}s)")
+             str(RUN / "bulla_demo.mp4")])
+    (RUN / "settings.txt").write_text(
+        f"TTS={'none' if SILENT else TTS}\nmodel={MODEL}\nSPEED={SPEED}\nSTABILITY={STABILITY}\n"
+        f"STYLE={STYLE}\nPAUSE={PAUSE}\nTYPING={TYPING}\nMIN_HOLD={MIN_HOLD}\nTAIL={TAIL}\n")
+    print("done:", ", ".join(p.name for p in sorted(RUN.glob("bulla_demo*"))), f"({duration(raw):.0f}s)")
+    print("in", RUN)
 
 
 if __name__ == "__main__":
