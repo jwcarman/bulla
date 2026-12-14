@@ -149,6 +149,7 @@ class AlgorithmsTest {
     @CsvSource({
       "AWS-KMS-SHA256, bulla-aws-kms",
       "GCP-KMS-SHA256, bulla-gcp-kms",
+      "AZURE-KV-AES-GCM-SHA256, bulla-azure-keyvault",
       "OPENBAO-TRANSIT-SHA256, bulla-openbao",
       "X-WING-DRAFT-11-SHA256, bulla-bouncycastle",
       "HQC-128-20261012-SHA256, bulla-bouncycastle",
