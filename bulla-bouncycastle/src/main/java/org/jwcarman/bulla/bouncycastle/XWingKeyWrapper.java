@@ -15,21 +15,14 @@
  */
 package org.jwcarman.bulla.bouncycastle;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
-import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import org.bouncycastle.crypto.Digest;
 import org.bouncycastle.crypto.digests.SHA256Digest;
-import org.bouncycastle.crypto.generators.HKDFBytesGenerator;
-import org.bouncycastle.crypto.params.HKDFParameters;
 import org.bouncycastle.pqc.crypto.xwing.XWingKEMExtractor;
 import org.bouncycastle.pqc.crypto.xwing.XWingKEMGenerator;
 import org.bouncycastle.pqc.crypto.xwing.XWingPrivateKeyParameters;
@@ -41,7 +34,6 @@ import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
-import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
 import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
@@ -79,9 +71,9 @@ public final class XWingKeyWrapper implements KeyWrapper {
   /** The id. */
   public static final String ALG = "X-WING-DRAFT-11-SHA256";
 
-  private static final String PUBLIC_KEY = "public-key";
-  private static final String PRIVATE_KEY = "private-key";
-  private static final String KEMCT = "kemct";
+  private static final String PUBLIC_KEY = Kems.PUBLIC_KEY;
+  private static final String PRIVATE_KEY = Kems.PRIVATE_KEY;
+  private static final String KEMCT = Kems.KEMCT;
   private static final String LABEL = "bulla/key1/xwing";
   private static final int PUBLIC_KEY_LENGTH = 1216;
   private static final int PRIVATE_KEY_LENGTH = 32;
@@ -131,7 +123,9 @@ public final class XWingKeyWrapper implements KeyWrapper {
     var kemct = encapsulated.getEncapsulation();
     try {
       return new NewKwk(
-          deriveKwk(secret, pk, kemct), Fields.of(Map.of(KEMCT, kemct)), Optional.empty());
+          Kems.deriveKwk(KWK_KDF_HASH, LABEL, ALG, secret, pk, kemct),
+          Fields.of(Map.of(KEMCT, kemct)),
+          Optional.empty());
     } finally {
       Arrays.fill(secret, (byte) 0);
     }
@@ -154,7 +148,8 @@ public final class XWingKeyWrapper implements KeyWrapper {
       throw new EnvelopeOpenException();
     }
     try {
-      return new RecoveredKwk(deriveKwk(secret, pk, kemct), Optional.empty());
+      return new RecoveredKwk(
+          Kems.deriveKwk(KWK_KDF_HASH, LABEL, ALG, secret, pk, kemct), Optional.empty());
     } finally {
       Arrays.fill(secret, (byte) 0);
     }
@@ -175,15 +170,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
    */
   @Override
   public String describe(KeyRef key) {
-    var hex = HexFormat.of().formatHex(digest(key.settings().requireBase64(PUBLIC_KEY)));
-    var text =
-        "kid "
-            + key.kid()
-            + ", public-key sha256:"
-            + hex.substring(0, 8)
-            + "\u2026"
-            + hex.substring(hex.length() - 4);
-    return canOpen(key) ? text : text + ", writer-only";
+    return Kems.describe(key, canOpen(key));
   }
 
   /**
@@ -192,12 +179,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
    */
   @Override
   public void validate(KeyRef key) {
-    for (var name : key.settings().names()) {
-      if (!PUBLIC_KEY.equals(name) && !PRIVATE_KEY.equals(name)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + name);
-      }
-    }
+    Kems.refuseUnknownSettings(key);
     var pk = publicKey(key);
     try {
       new XWingKEMGenerator(new SecureRandom()).generateEncapsulated(publicKey(pk));
@@ -206,54 +188,17 @@ public final class XWingKeyWrapper implements KeyWrapper {
     }
     if (canOpen(key)
         && !MessageDigest.isEqual(pk, privateKey(key).getPublicKeyParameters().getEncoded())) {
-      throw new BullaConfigurationException(
-          "key setting does not match the public key: " + PRIVATE_KEY);
+      throw Kems.mismatchedPrivateKey();
     }
   }
 
   @Override
   public void validateFields(Fields fields) {
-    if (!Set.of(KEMCT).equals(fields.names())
-        || fields.require(KEMCT).length != CIPHERTEXT_LENGTH) {
-      throw new EnvelopeOpenException();
-    }
-  }
-
-  private static Kwk deriveKwk(byte[] sharedSecret, byte[] pk, byte[] kemct) {
-    var info = new ByteArrayOutputStream();
-    str8(info, LABEL);
-    str8(info, ALG);
-    info.writeBytes(digest(pk));
-    info.write(kemct.length >> 8);
-    info.write(kemct.length);
-    info.writeBytes(kemct);
-    var hkdf = new HKDFBytesGenerator(KWK_KDF_HASH.get());
-    hkdf.init(new HKDFParameters(sharedSecret, null, info.toByteArray()));
-    var derived = new byte[Kwk.LENGTH];
-    hkdf.generateBytes(derived, 0, derived.length);
-    try {
-      return Kwk.of(derived);
-    } finally {
-      Arrays.fill(derived, (byte) 0);
-    }
-  }
-
-  private static void str8(ByteArrayOutputStream out, String text) {
-    var bytes = text.getBytes(UTF_8);
-    out.write(bytes.length);
-    out.writeBytes(bytes);
-  }
-
-  private static byte[] digest(byte[] bytes) {
-    var digest = KWK_KDF_HASH.get();
-    digest.update(bytes, 0, bytes.length);
-    var out = new byte[digest.getDigestSize()];
-    digest.doFinal(out, 0);
-    return out;
+    Kems.requireKemct(fields, CIPHERTEXT_LENGTH);
   }
 
   private static byte[] publicKey(KeyRef key) {
-    return exactly(key.settings().requireBase64(PUBLIC_KEY), PUBLIC_KEY_LENGTH, PUBLIC_KEY);
+    return Kems.exactly(key.settings().requireBase64(PUBLIC_KEY), PUBLIC_KEY_LENGTH, PUBLIC_KEY);
   }
 
   private static XWingPublicKeyParameters publicKey(byte[] pk) {
@@ -265,21 +210,13 @@ public final class XWingKeyWrapper implements KeyWrapper {
   }
 
   private static XWingPrivateKeyParameters privateKey(KeyRef key) {
-    var seed = exactly(key.settings().requireBase64(PRIVATE_KEY), PRIVATE_KEY_LENGTH, PRIVATE_KEY);
+    var seed =
+        Kems.exactly(key.settings().requireBase64(PRIVATE_KEY), PRIVATE_KEY_LENGTH, PRIVATE_KEY);
     try {
       return new XWingPrivateKeyParameters(seed);
     } finally {
       Arrays.fill(seed, (byte) 0);
     }
-  }
-
-  private static byte[] exactly(byte[] bytes, int length, String setting) {
-    if (bytes.length != length) {
-      Arrays.fill(bytes, (byte) 0);
-      throw new BullaConfigurationException(
-          "key setting must decode to exactly " + length + " bytes: " + setting);
-    }
-    return bytes;
   }
 
   private static BullaConfigurationException invalid(String setting) {
