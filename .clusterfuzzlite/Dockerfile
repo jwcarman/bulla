@@ -21,7 +21,7 @@
 FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS jdk
 
 # The OSS-Fuzz JVM builder (clang, libFuzzer, Jazzer).
-FROM gcr.io/oss-fuzz-base/base-builder-jvm:latest@sha256:116354cde87292709f294b38d43e3de3218852884a209d112155c61b846005e4
+FROM gcr.io/oss-fuzz-base/base-builder-jvm:latest@sha256:a98724acb6cbbccc808a7b41e9b6175d998d3431f6cd180324b274b3e601dca3
 
 COPY --from=jdk /opt/java/openjdk /opt/jdk-25
 ENV JAVA_25_HOME=/opt/jdk-25
