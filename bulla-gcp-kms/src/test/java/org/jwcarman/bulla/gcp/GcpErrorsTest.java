@@ -17,10 +17,17 @@ package org.jwcarman.bulla.gcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.api.gax.httpjson.HttpJsonStatusCode;
+import com.google.api.gax.rpc.ApiExceptionFactory;
+import com.google.api.gax.rpc.ErrorDetails;
 import com.google.api.gax.rpc.StatusCode.Code;
+import com.google.protobuf.Any;
+import com.google.rpc.ErrorInfo;
+import java.util.List;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -75,10 +82,40 @@ class GcpErrorsTest {
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasCause(error);
     }
+
+    @Test
+    void a_disabled_key_version_over_http_json_is_key_unusable_on_open_with_its_cause() {
+      var error = FakeKms.disabled("k");
+
+      assertThat(error.getStatusCode().getCode()).isEqualTo(Code.INVALID_ARGUMENT);
+      assertThat(GcpErrors.onOpen("k", error))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasCause(error);
+    }
   }
 
   @Nested
   class Everything_else {
+
+    @Test
+    void an_invalid_argument_with_other_details_is_the_generic_failure_on_open() {
+      var info =
+          ErrorInfo.newBuilder()
+              .setReason("INDECIPHERABLE_CIPHERTEXT_FOR_CRYPTOKEY")
+              .setDomain("cloudkms.googleapis.com")
+              .build();
+      var error =
+          ApiExceptionFactory.createException(
+              "Decryption failed",
+              null,
+              HttpJsonStatusCode.of(Code.INVALID_ARGUMENT),
+              false,
+              ErrorDetails.builder().setRawErrorMessages(List.of(Any.pack(info))).build());
+
+      assertThat(GcpErrors.onOpen("k", error))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasNoCause();
+    }
 
     @ParameterizedTest
     @EnumSource(

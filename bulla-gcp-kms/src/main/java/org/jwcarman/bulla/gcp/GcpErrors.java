@@ -34,11 +34,15 @@ import org.jwcarman.bulla.KeyUnusableException;
  *       (credentials that could not be used; about the caller, not the envelope) and {@code
  *       UNKNOWN}, which the HTTP/JSON transport reports for a network failure such as a refused
  *       connection: {@link KeyServiceUnavailableException}.
- *   <li>The key is unusable, on seal and open: {@code PERMISSION_DENIED}, {@code NOT_FOUND} and
- *       {@code FAILED_PRECONDITION} (a disabled or destroyed key version): {@link
- *       KeyUnusableException}. Bulla always names the configured key and Cloud KMS has no policy on
- *       associated data, so an edited envelope cannot cause a permission refusal; it is reported as
- *       such.
+ *   <li>The key is unusable, on seal and open: {@code PERMISSION_DENIED}, {@code NOT_FOUND}, {@code
+ *       FAILED_PRECONDITION}, and any failure carrying a {@code google.rpc.PreconditionFailure}
+ *       detail (a disabled or destroyed key version): {@link KeyUnusableException}. The detail is
+ *       the signal that matters over HTTP/JSON, which takes the status code from the HTTP status
+ *       alone: Cloud KMS answers a disabled version with HTTP 400, which the client reports as
+ *       {@code INVALID_ARGUMENT}, with a {@code PreconditionFailure} ({@code KEY_DISABLED}); a
+ *       damaged ciphertext is HTTP 400 with no such detail. Bulla always names the configured key
+ *       and Cloud KMS has no policy on associated data, so an edited envelope cannot cause a
+ *       permission refusal; it is reported as such.
  *   <li>On seal, everything else is {@link KeyUnusableException}.
  *   <li>On open, everything else ({@code INVALID_ARGUMENT} for a wrong associated data or a damaged
  *       ciphertext, and any unlisted code) is the generic {@link EnvelopeOpenException}, with no
@@ -95,10 +99,16 @@ final class GcpErrors {
     if (UNAVAILABLE.contains(code)) {
       return new KeyServiceUnavailableException(keyName, e);
     }
-    if (UNUSABLE.contains(code)) {
+    if (UNUSABLE.contains(code) || preconditionFailed(e)) {
       return new KeyUnusableException(keyName, e);
     }
     return new EnvelopeOpenException();
+  }
+
+  /** Whether the failure carries a {@code PreconditionFailure}: the key version's state. */
+  private static boolean preconditionFailed(ApiException e) {
+    var details = e.getErrorDetails();
+    return details != null && details.getPreconditionFailure() != null;
   }
 
   /**

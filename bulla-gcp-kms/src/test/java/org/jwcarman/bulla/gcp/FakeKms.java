@@ -21,6 +21,7 @@ import com.google.api.gax.httpjson.HttpJsonStatusCode;
 import com.google.api.gax.rpc.ApiCallContext;
 import com.google.api.gax.rpc.ApiException;
 import com.google.api.gax.rpc.ApiExceptionFactory;
+import com.google.api.gax.rpc.ErrorDetails;
 import com.google.api.gax.rpc.StatusCode.Code;
 import com.google.api.gax.rpc.UnaryCallable;
 import com.google.cloud.kms.v1.AsymmetricSignRequest;
@@ -38,16 +39,20 @@ import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.PublicKey;
 import com.google.cloud.kms.v1.PublicKey.PublicKeyFormat;
 import com.google.cloud.kms.v1.stub.KeyManagementServiceStub;
+import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Int64Value;
+import com.google.rpc.PreconditionFailure;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.zip.CRC32C;
@@ -83,6 +88,7 @@ final class FakeKms extends KeyManagementServiceStub {
   private final Map<String, MLDSAPrivateKeyParameters> dsaKeys = new HashMap<>();
   private final Map<String, CryptoKeyVersionAlgorithm> dsaAlgorithms = new HashMap<>();
   private final Map<String, Code> failures = new HashMap<>();
+  private final Set<String> disabled = new HashSet<>();
   private final Map<String, String> reportedNames = new HashMap<>();
   private final Map<Class<?>, Object> replies = new HashMap<>();
   private final List<Object> requests = new ArrayList<>();
@@ -144,6 +150,31 @@ final class FakeKms extends KeyManagementServiceStub {
     return requests.stream().filter(type::isInstance).map(type::cast).toList();
   }
 
+  /**
+   * Every later call naming {@code name} fails as Cloud KMS fails for a disabled key version over
+   * HTTP/JSON: HTTP 400, so {@code INVALID_ARGUMENT}, with a {@code PreconditionFailure} detail.
+   */
+  synchronized FakeKms disable(String name) {
+    disabled.add(name);
+    return this;
+  }
+
+  static ApiException disabled(String name) {
+    var detail =
+        PreconditionFailure.newBuilder()
+            .addViolations(
+                PreconditionFailure.Violation.newBuilder()
+                    .setType("KEY_DISABLED")
+                    .setSubject(name + "/cryptoKeyVersions/1"))
+            .build();
+    return ApiExceptionFactory.createException(
+        name + "/cryptoKeyVersions/1 is not enabled, current state is: DISABLED.",
+        null,
+        HttpJsonStatusCode.of(Code.INVALID_ARGUMENT),
+        false,
+        ErrorDetails.builder().setRawErrorMessages(List.of(Any.pack(detail))).build());
+  }
+
   static ApiException error(Code code) {
     return ApiExceptionFactory.createException(
         "fake " + code, null, HttpJsonStatusCode.of(code), false);
@@ -181,6 +212,9 @@ final class FakeKms extends KeyManagementServiceStub {
       public ApiFuture<R> futureCall(Q request, ApiCallContext context) {
         synchronized (FakeKms.this) {
           requests.add(request);
+          if (disabled.contains(name.apply(request))) {
+            return ApiFutures.immediateFailedFuture(disabled(name.apply(request)));
+          }
           var failure = failures.get(name.apply(request));
           if (failure != null) {
             return ApiFutures.immediateFailedFuture(error(failure));

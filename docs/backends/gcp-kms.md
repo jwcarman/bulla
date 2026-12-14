@@ -51,6 +51,7 @@ bulla:
     slot the key writes. Never a key version: Cloud KMS encrypts with the key's primary version
     and records the version in the ciphertext, so rotating the key needs no configuration
     change, and slots sealed under an older version still open while that version is enabled.
+    Name the project by its ID, not its number: Cloud KMS refuses a name with the project number.
 
 There are no other settings; any setting is refused at startup. Configure as many keys as you
 need, beside keys of other kinds, as for any backend; `equivalents` aren't allowed.
@@ -95,7 +96,7 @@ gcloud kms keys add-iam-policy-binding kwk --keyring=bulla --location=us-east1 \
 | Cloud KMS status | Bulla exception |
 |---|---|
 | `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`, `INTERNAL`, `ABORTED`, `UNAUTHENTICATED`, and `UNKNOWN` (the HTTP/JSON transport's code for a network failure) | `KeyServiceUnavailableException` |
-| `PERMISSION_DENIED`, `NOT_FOUND`, `FAILED_PRECONDITION` (a disabled or destroyed version) | `KeyUnusableException` |
+| `PERMISSION_DENIED`, `NOT_FOUND`, `FAILED_PRECONDITION`, or a `PreconditionFailure` detail (a disabled or destroyed version) | `KeyUnusableException` |
 | On seal, anything else | `KeyUnusableException` |
 | On open, anything else (`INVALID_ARGUMENT` for another binding hash or a damaged ciphertext) | `EnvelopeOpenException` (generic) |
 | A response whose ciphertext, plaintext, shared secret or signature fails its CRC32C (damage in transit) | `KeyServiceUnavailableException` |
@@ -106,6 +107,11 @@ cause. Unlike AWS, a permission refusal is reported as `KeyUnusableException` on
 Bulla always names the configured key and Cloud KMS has no policy on associated data, so an
 edited envelope can't cause one.
 
+Over HTTP/JSON the client takes the status from the HTTP status alone, and Cloud KMS sends a
+disabled version as HTTP 400, so it arrives as `INVALID_ARGUMENT`, like a damaged ciphertext.
+Bulla tells them apart by the `google.rpc.PreconditionFailure` detail (`KEY_DISABLED`) that
+Cloud KMS attaches only to the first.
+
 ## Client and TLS
 
 The default wrapper and holder each create one `KeyManagementServiceClient` on first use, never
@@ -115,12 +121,21 @@ at startup for a configuration that only names the key, with
 service account) and the **HTTP/JSON** transport. If the client can't be created (no
 credentials, for one), the call fails with `KeyServiceUnavailableException` and the next call
 tries again. One client serves every location; the default client lives for the life of the
-JVM. Timeouts and retries are the client's defaults for Cloud KMS.
+JVM. Timeouts and retries are the client's defaults for Cloud KMS: about 60 seconds a call
+before an unreachable endpoint fails (a refused connection fails at once). Supply your own
+client for tighter ones.
 
 The module excludes the gRPC transport's runtime (Netty, ALTS, xDS) and Conscrypt from
 `google-cloud-kms`'s dependencies, which takes them from about 47 MiB to about 15 MiB. Without
 Conscrypt, the HTTP/JSON transport uses the JDK's TLS stack, which on JDK 25 offers the hybrid
-post-quantum key exchange `X25519MLKEM768` first by default.
+post-quantum key exchange `X25519MLKEM768` first by default. If another Google library brings
+Conscrypt back onto the class path, set the system property
+`com.google.api.gax.httpjson.disableConscrypt=true` to keep the JDK's TLS.
+
+The module is built and tested against `com.google.cloud:libraries-bom`; an application whose
+dependency management (Spring Boot's, for one) chooses other versions of protobuf, gRPC or
+`commons-codec` resolves those instead, and a build that enforces upper bounds may need to pin
+`commons-codec` to 1.23.0, as this module does.
 
 To use other credentials, a regional endpoint or the gRPC transport, build the client yourself
 and register it; you own it and close it, Bulla never does:

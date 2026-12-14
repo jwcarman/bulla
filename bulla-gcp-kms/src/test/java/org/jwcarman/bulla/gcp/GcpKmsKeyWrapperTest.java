@@ -404,6 +404,18 @@ class GcpKmsKeyWrapperTest {
     }
 
     @Test
+    void a_disabled_key_version_is_key_unusable() {
+      var fields = wrapper.newKwk(key(KID), bind(3)).fields();
+      kms.disable(KID);
+      var ref = key(KID);
+      var bind = bind(3);
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasMessage("key '" + ref.name() + "' is unusable");
+    }
+
+    @Test
     void a_plaintext_that_fails_its_crc32c_is_service_unavailable() {
       kms.reply(
           DecryptResponse.newBuilder()

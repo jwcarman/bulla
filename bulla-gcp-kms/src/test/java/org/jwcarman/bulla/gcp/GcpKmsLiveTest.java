@@ -17,8 +17,11 @@ package org.jwcarman.bulla.gcp;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
+import com.google.api.gax.rpc.ApiException;
 import com.google.cloud.kms.v1.GetPublicKeyRequest;
 import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.KeyManagementServiceSettings;
@@ -42,11 +45,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.spi.BindHash;
+import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /**
@@ -63,6 +70,8 @@ import org.jwcarman.bulla.spi.KeySettings;
  *   <li>{@code BULLA_GCP_MLDSA_MU_KEY_VERSION}: an {@code ASYMMETRIC_SIGN} key version, algorithm
  *       {@code PQ_SIGN_ML_DSA_65_EXTERNAL_MU} (optional; the {@code ml_dsa} tests are skipped
  *       without it). Needs {@code roles/cloudkms.signerVerifier}.
+ *   <li>{@code BULLA_GCP_DISABLED_KEY}: an {@code ENCRYPT_DECRYPT} crypto key whose primary version
+ *       is disabled (optional). Needs {@code roles/cloudkms.cryptoKeyEncrypter}.
  * </ul>
  *
  * <p>Run: {@code BULLA_GCP_LIVE=true BULLA_GCP_SYMMETRIC_KEY=... BULLA_GCP_MLKEM_KEY_VERSION=...
@@ -137,6 +146,43 @@ class GcpKmsLiveTest {
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
     assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @Test
+  void real_kms_refuses_another_binding_hash_generically() {
+    var wrapper = new GcpKmsKeyWrapper();
+    var ref = new KeyRef("live", ALG, env("BULLA_GCP_SYMMETRIC_KEY"), KeySettings.of(Map.of()));
+    var fields = wrapper.newKwk(ref, bind(1)).fields();
+    var other = bind(2);
+
+    assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, other))
+        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .hasNoCause();
+  }
+
+  /**
+   * A disabled key version can't seal, and the refusal Cloud KMS sends for it (HTTP 400, with a
+   * {@code PreconditionFailure}) is what {@link GcpErrors#onOpen} reads as the key's state. Opening
+   * a real envelope needs one sealed before the version was disabled, which this test can't make.
+   */
+  @Test
+  void a_disabled_key_version_is_key_unusable() {
+    var wrapper = new GcpKmsKeyWrapper();
+    var ref =
+        new KeyRef("live", ALG, optionalEnv("BULLA_GCP_DISABLED_KEY"), KeySettings.of(Map.of()));
+    var bind = bind(1);
+
+    var refusal = catchThrowableOfType(KeyUnusableException.class, () -> wrapper.newKwk(ref, bind));
+
+    assertThat(refusal).hasCauseInstanceOf(ApiException.class);
+    assertThat(GcpErrors.onOpen("live", (ApiException) refusal.getCause()))
+        .isExactlyInstanceOf(KeyUnusableException.class);
+  }
+
+  private static BindHash bind(int fill) {
+    var bytes = new byte[32];
+    Arrays.fill(bytes, (byte) fill);
+    return BindHash.of(bytes);
   }
 
   @Test
