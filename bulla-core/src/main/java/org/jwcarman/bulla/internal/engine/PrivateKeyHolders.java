@@ -94,7 +94,8 @@ public final class PrivateKeyHolders {
     if (found.isEmpty()) {
       throw new BullaConfigurationException(
           "private-key-ref is not held by any private key holder (an AWS KMS reference must be a"
-              + " key ARN, never an alias, and needs bulla-aws-kms)");
+              + " key ARN, never an alias, and needs bulla-aws-kms; a Cloud KMS reference must be a"
+              + " crypto key version name and needs bulla-gcp-kms)");
     }
     return found.getFirst();
   }

@@ -73,6 +73,8 @@ public final class Algorithms {
       Map.of(
           "AWS-KMS-SHA256",
           "bulla-aws-kms",
+          "GCP-KMS-SHA256",
+          "bulla-gcp-kms",
           "OPENBAO-TRANSIT-SHA256",
           "bulla-openbao",
           "X-WING-DRAFT-11-SHA256",
