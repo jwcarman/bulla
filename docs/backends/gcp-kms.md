@@ -160,7 +160,8 @@ Bulla bulla = Bulla.builder()
 ```
 
 With Spring Boot, define `GcpKmsKeyWrapper.Sha256`, `GcpKmsKeyWrapper.Sha384` or
-`GcpKmsKeyHolder` beans of your own; each replaces its default. A gRPC client needs `io.grpc:grpc-netty-shaded` on your class path.
+`GcpKmsKeyHolder` beans of your own; each replaces its default. A gRPC client needs
+`io.grpc:grpc-netty-shaded` on your class path.
 
 ## Post-quantum keys in Cloud KMS
 

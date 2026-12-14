@@ -111,10 +111,11 @@ part of the profile:
 | [PKCS#11 (HSMs)](backends/pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA384` |
 
 Each calls its service exactly as its `-SHA256` sibling does, with the same kind of key: an
-AES-256 key wrapping the key-wrapping key (for PKCS#11, an HMAC-SHA384 derivation). Only the
-suite hash is SHA-384. They are separate ids: a slot records its id, and is opened only by a
-key configured under that id, so move `-SHA256` slots onto the profile with `rewrap`. There are no SHA-384 ids for
-X-Wing, HQC or ChaCha20-Poly1305, which are not CNSA 2.0 algorithms.
+AES-256 key wrapping the key-wrapping key (for PKCS#11, an HMAC-SHA384 derivation). How the
+service runs that cipher inside is the service's own, outside what the id can promise. Only
+the suite hash is SHA-384. They are separate ids: a slot records its id, and is opened only by
+a key configured under that id, so move `-SHA256` slots onto the profile with `rewrap`. There
+are no SHA-384 ids for X-Wing, HQC or ChaCha20-Poly1305, which are not CNSA 2.0 algorithms.
 
 A typical deployment seals with an ML-KEM-1024 key and a KMS key, so either can open:
 

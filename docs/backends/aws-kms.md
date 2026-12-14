@@ -135,7 +135,7 @@ The only encryption context Bulla sends is the per-envelope
 [binding hash](index.md#the-binding-hash):
 
 ```
-EncryptionContext = {"bulla:bind": <64 lowercase hex characters>}
+EncryptionContext = {"bulla:bind": <lowercase hex: 64 characters, 96 for the -SHA384 id>}
 ```
 
 It differs for every envelope, so KMS refuses a slot moved to another envelope, and nothing

@@ -83,10 +83,10 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
  *       the request has a {@code Recipient}, which Bulla never sends. Treated as optional.
  *   <li>{@code Decrypt} returns {@code KeyId}, "the Amazon Resource Name (key ARN) of the KMS key
  *       that was used to decrypt the ciphertext" (API_Decrypt).
- *   <li>Encryption context: Bulla sends one pair, a 10-character key and a 64-character value. The
- *       documentation found limits a grant's encryption-context constraint to 8 pairs of at most
- *       384 characters per value (KMS Developer Guide, grant constraints); Bulla is far below any
- *       limit and never needs a grant constraint.
+ *   <li>Encryption context: Bulla sends one pair, a 10-character key and a 64-character value (96
+ *       for the SHA-384 id). The documentation found limits a grant's encryption-context constraint
+ *       to 8 pairs of at most 384 characters per value (KMS Developer Guide, grant constraints);
+ *       Bulla is far below any limit and never needs a grant constraint.
  *   <li>Hybrid post-quantum TLS: the SDK's Apache, Netty and URL-connection HTTP clients "use the
  *       Java TLS stack"; only the CRT client has its own TLS stack and a {@code
  *       postQuantumTlsEnabled} option (SDK for Java developer guide, "Working with TLS"). This

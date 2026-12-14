@@ -43,8 +43,9 @@ The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renam
 - **OpenBao startup reads the Transit key.** It needs `read` on `<mount>/keys/<key>`, and
   refuses a key whose type is not the one the id names (so `aes128-gcm96` and
   `xchacha20-poly1305` keys are refused), a derived key and a convergent key. A sealed or
-  unreachable OpenBao still doesn't stop startup; the check then runs before the key's first
-  call.
+  unreachable OpenBao still doesn't stop startup, though an address that doesn't answer delays
+  it by up to the connect timeout per key; the check then runs before the key's first call. A
+  custom `HttpTransport` now also receives this `GET`, with an empty body.
 
 ### Added
 

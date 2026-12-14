@@ -587,8 +587,19 @@ and `ML-KEM-*-SHA256` the same id also names the suite's own KWK derivation abov
 
 Reserved, not in v1: X-Wing, whose id names its draft revision and ends in its slot hash (for
 example `X-WING-DRAFT-11-SHA256`; JDK 25 lacks arbitrary-length SHAKE256; the spec is an
-individual IETF draft). Add-on modules since: `GCP-KMS-AES-256-GCM-SHA256` (`bulla-gcp-kms`), `AZURE-KV-AES-256-GCM-SHA256`
-(`bulla-azure-keyvault`).
+individual IETF draft). Add-on modules since: `GCP-KMS-AES-256-GCM-SHA256` (`bulla-gcp-kms`),
+`AZURE-KV-AES-256-GCM-SHA256` (`bulla-azure-keyvault`), `PKCS11-SP800-108-HMAC-SHA256`
+(`bulla-pkcs11`).
+
+Since 0.2.0 (see `docs/backends/index.md`, "How an id is named"): an id names the step distinctive
+to its key type plus the declared hash; a key service that wraps the KWK itself has its cipher
+named; core's fixed AES-256-GCM slot wrap is never repeated; custody is never in an id. 0.1.0's
+`AWS-KMS-SHA256` and `OPENBAO-TRANSIT-SHA256` became `AWS-KMS-AES-256-GCM-SHA256`,
+`OPENBAO-AES-256-GCM-SHA256` (Transit `aes256-gcm96`) and `OPENBAO-CHACHA20-POLY1305-SHA256`
+(`chacha20-poly1305`); OpenBao reads the key at startup and refuses another type, a derived or a
+convergent key. Every key service has a `-SHA384` sibling that changes only Hk
+(`AWS-KMS-`, `GCP-KMS-`, `AZURE-KV-`, `OPENBAO-AES-256-GCM-SHA384`,
+`PKCS11-SP800-108-HMAC-SHA384` with HMAC-SHA384 as the PRF, leftmost 256 bits).
 
 **OpenBao** is the open-source fork of HashiCorp Vault. Its Transit API is shared with
 Vault, so `bulla-openbao` may also work against Vault, but OpenBao is the supported and

@@ -157,7 +157,7 @@ class GcpKmsKeyWrapperTest {
     }
 
     @Test
-    void seal_open_round_trip_binds_the_sha384_hash() {
+    void seal_open_round_trip_under_the_sha384_id() {
       var bulla =
           Bulla.builder()
               .keyWrapper(new GcpKmsKeyWrapper.Sha384(kms.client()))
