@@ -137,7 +137,11 @@ final class JsonWriter {
               && i + 1 < length
               && Character.isLowSurrogate(value.charAt(i + 1))) {
             out.append(c).append(value.charAt(++i));
-          } else if (c < 0x20 || c == 0x7f || c == ' ' || c == ' ' || Character.isSurrogate(c)) {
+          } else if (c < 0x20
+              || c == 0x7f
+              || c == '\u2028'
+              || c == '\u2029'
+              || Character.isSurrogate(c)) {
             unicodeEscape(c);
           } else {
             out.append(c);

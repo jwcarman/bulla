@@ -69,6 +69,13 @@
     </dependencies>
 
     <build>
+        <!-- version.properties carries the project version into the CBOM. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

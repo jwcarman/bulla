@@ -313,18 +313,18 @@ public final class BullaBuilder {
             ? openOnlyPolicy(algorithms, refs, trusted, forbidden)
             : sealingPolicy(algorithms, refs, trusted, forbidden);
     warnings.forEach(warning -> logger.log(System.Logger.Level.WARNING, warning));
-    var summary =
-        StartupSummary.lazy(
-            new StartupSummary.Built(
-                policy,
-                algorithms,
-                List.copyOf(keys),
-                trusted,
-                Set.copyOf(allowCiphers),
-                forbidden,
-                logger));
+    var built =
+        new StartupSummary.Built(
+            policy,
+            algorithms,
+            List.copyOf(keys),
+            trusted,
+            Set.copyOf(allowCiphers),
+            forbidden,
+            logger);
+    var summary = StartupSummary.lazy(built);
     StartupSummary.log(summary);
-    return new Bulla(policy, algorithms, summary);
+    return new Bulla(built, summary);
   }
 
   private Policy sealingPolicy(

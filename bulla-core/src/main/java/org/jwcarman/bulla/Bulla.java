@@ -18,7 +18,10 @@ package org.jwcarman.bulla;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
@@ -41,12 +44,14 @@ public final class Bulla {
   private final Policy policy;
   private final Algorithms algorithms;
   private final Engine engine;
+  private final StartupSummary.Built built;
   private final Supplier<ConfigurationSummary> summary;
 
-  Bulla(Policy policy, Algorithms algorithms, Supplier<ConfigurationSummary> summary) {
-    this.policy = policy;
-    this.algorithms = algorithms;
+  Bulla(StartupSummary.Built built, Supplier<ConfigurationSummary> summary) {
+    this.policy = built.policy();
+    this.algorithms = built.algorithms();
     this.engine = new Engine(policy, algorithms);
+    this.built = built;
     this.summary = summary;
   }
 
@@ -70,6 +75,41 @@ public final class Bulla {
    */
   public ConfigurationSummary configurationSummary() {
     return summary.get();
+  }
+
+  /**
+   * Describes the cryptography this instance is configured with as a CycloneDX 1.6 cryptography
+   * bill of materials (CBOM), in JSON (media type {@code application/vnd.cyclonedx+json}).
+   *
+   * <p>It contains: the time it was taken and a fresh {@code urn:uuid:} serial number; {@code
+   * bulla-core}, with its version, as the tool and as the library that provides the algorithms; the
+   * deployment name as the subject (or {@code application} when none is set); one algorithm
+   * component per algorithm in use, with its CycloneDX properties where Bulla knows them and with
+   * how it is used ({@code bulla:use}: {@code data} for the seal cipher, {@code key-wrapping},
+   * {@code signature}, or {@code format} for what the envelope format itself uses: the slot wrap's
+   * AES-256-GCM and the HKDF and HMAC of each suite hash in use); one component per key, with its
+   * entry name, algorithm, state ({@code active}, or {@code deactivated} when decrypt-only), role
+   * and custody ({@code local}, {@code aws-kms}, {@code gcp-kms}, {@code azure-key-vault}, {@code
+   * openbao}, {@code pkcs11} or {@code unknown}); one per signer, with its name, scheme, {@code
+   * sid}, role, custody and public-key fingerprint; and the dependencies between them. Forbidden
+   * keys and signers are left out, since nothing uses them. An algorithm Bulla has no facts for
+   * (from a third party) is still listed, with its name and use.
+   *
+   * <p>It never contains key material: no secret, private key, seed or credential, and no public
+   * key except as the fingerprint {@link ConfigurationSummary} uses. It contains no {@code kid} and
+   * no {@code private-key-ref} unless {@link CbomOption#INCLUDE_KEY_REFS} is given, nor any key
+   * wrapper's description, which can name a key. It describes the configuration only, never
+   * envelopes: where an application keeps those is its own business.
+   *
+   * <p>Each call writes a new document, with its own timestamp and serial number.
+   *
+   * @param options {@link CbomOption#INCLUDE_KEY_REFS}, if wanted
+   * @return the CBOM, as compact JSON
+   */
+  public String cbom(CbomOption... options) {
+    Objects.requireNonNull(options, OPTIONS);
+    boolean includeKeyRefs = List.of(options).contains(CbomOption.INCLUDE_KEY_REFS);
+    return Cbom.json(built, summary.get(), includeKeyRefs, Instant.now(), UUID.randomUUID());
   }
 
   /**
