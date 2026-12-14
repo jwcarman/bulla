@@ -12,6 +12,7 @@ key, binds the slot to its envelope, and verifies the header.
 | HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) |
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
+| [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256` | `bulla-pkcs11` | `salt` (32 B) |
 
 The `bulla-bouncycastle` rows are covered by [Bouncy Castle Algorithms](../bouncycastle.md),
 which says when to choose each.
@@ -51,7 +52,7 @@ repeats a (key, nonce) pair.
 
 Backends receive a per-envelope **binding hash**: a hash (the suite's own, SHA-256 or SHA-384) over the slot's identity.
 Backends that can bind data to a ciphertext (AWS encryption context, OpenBao Transit
-associated data) do, so the KMS itself also refuses a slot moved to another envelope.
+associated data) or to a derivation (the PKCS#11 KDF input) do, so the KMS itself also refuses a slot moved to another envelope.
 Backends that can't, ignore it; core binds every slot regardless. The value differs for
 every envelope, so it links nothing in an audit log, and nothing about the context reaches
 a KMS.

@@ -99,6 +99,10 @@ tests against a real OpenBao in a container (Testcontainers): `OpenBaoLiveTest` 
 needs Docker**; without it those tests fail rather than skip, so CI can never pass without
 running them. The AWS KMS live tests are opt-in, through environment variables.
 
+`bulla-pkcs11`'s tests run against a throwaway SoftHSM2 token ([details](docs/backends/pkcs11.md#testing)).
+Install SoftHSM2 (`brew install softhsm`, `apt-get install softhsm2`) or point
+`BULLA_PKCS11_LIBRARY` at `libsofthsm2.so`. Without it they skip locally, and fail in CI.
+
 AWS KMS ([details](docs/backends/aws-kms.md)), with credentials from the SDK's
 [default credentials provider chain](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials-chain.html).
 A profile using IAM Identity Center or `aws login` needs the matching SDK module on the class

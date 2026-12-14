@@ -196,6 +196,7 @@ CycloneDX CBOM; it plays back as a scripted walkthrough too:
 | `bulla-core` | The envelope format, data ciphers (AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures, and SPIs for add-on key wrappers, data ciphers and signature schemes. No dependencies beyond the JDK. |
 | [`bulla-aws-kms`](docs/backends/aws-kms.md) | AWS KMS key wrapping: any number of KMS keys, multi-Region equivalents, `call-as` aliases. Depends only on the AWS SDK v2 `kms` client. |
 | [`bulla-openbao`](docs/backends/openbao.md) | OpenBao Transit key wrapping (token, AppRole or Kubernetes auth). Depends only on the JDK `HttpClient` and Jackson's streaming `jackson-core`. |
+| [`bulla-pkcs11`](docs/backends/pkcs11.md) | Keys held in an HSM through PKCS#11: the HSM derives each slot's key-wrapping key (NIST SP 800-108, HMAC-SHA256). Uses the JDK's own SunPKCS11, never registered globally; no dependencies beyond `bulla-core`. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](docs/spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
 | [`bulla-bouncycastle`](docs/bouncycastle.md) | Algorithms the JDK lacks, on Bouncy Castle's lightweight API (no JCE provider is registered): the 12 SLH-DSA signature schemes (FIPS 205), the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`, ML-KEM-768 + X25519) and the HQC key wrappers (`HQC-128-20261012-SHA256` ...). Depends only on `bcprov-jdk18on`. |
 | `bulla-bom` | Version alignment. |

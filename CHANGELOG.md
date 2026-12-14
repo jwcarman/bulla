@@ -91,6 +91,14 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   bytes of these ids never change, so their envelopes always open. When FIPS 207 is final, a
   new id is added: an alias if its bytes match, otherwise move with `rewrap`. The draft ids
   keep opening for a transition period and are removed only with notice.
+- **`bulla-pkcs11`: keys held in an HSM through PKCS#11** (`PKCS11-SP800-108-HMAC-SHA256`,
+  `KeyAlgs.PKCS11_SP800_108_HMAC_SHA256`), with no format change. A 256-bit HMAC key that never
+  leaves the HSM derives each slot's key-wrapping key with the NIST SP 800-108 counter-mode KDF
+  (HMAC-SHA256, one block), over a 32-byte random `salt` stored in the slot and the envelope's
+  binding hash; core wraps the data key under it as for every backend. Settings `library`,
+  `slot`, `key-label` and `pin` (a secret, never logged or shown), bound by Spring Boot as typed
+  properties. Uses the JDK's own `SunPKCS11` through a private provider instance that is never
+  registered globally, and has no dependencies beyond `bulla-core`. Tested against SoftHSM2.
 
 ### Changed
 

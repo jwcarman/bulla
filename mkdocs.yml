@@ -117,6 +117,7 @@ plugins:
           - backends/index.md: key backends and the KeyWrapper SPI
           - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, IAM permissions and errors
           - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, policy and errors
+          - backends/pkcs11.md: HSM keys through PKCS#11 (SunPKCS11), the SP 800-108 HMAC-SHA256 derivation, settings, creating the key, errors
           - bouncycastle.md: the bulla-bouncycastle module, SLH-DSA, X-Wing and HQC, when to choose each, the provisional policy, no JCE provider
           - operations.md: rewrap, recontext, reencrypt, resign, attest
           - security.md: the security model, guarantees and accepted limits
@@ -145,6 +146,7 @@ nav:
       - ML-KEM: backends/ml-kem.md
       - AWS KMS: backends/aws-kms.md
       - OpenBao Transit: backends/openbao.md
+      - PKCS#11 (HSMs): backends/pkcs11.md
       - Bouncy Castle: bouncycastle.md
   - Operations: operations.md
   - Security:

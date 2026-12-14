@@ -29,12 +29,16 @@ starter, configure at least one key, inject `Bulla`.
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-openbao</artifactId>
   </dependency>
+  <dependency>  <!-- only for PKCS11-SP800-108-HMAC-SHA256 keys -->
+    <groupId>org.jwcarman.bulla</groupId>
+    <artifactId>bulla-pkcs11</artifactId>
+  </dependency>
 </dependencies>
 ```
 
 Local keys and ML-KEM are in `bulla-core`, which the starter brings. The BOM lists
-`bulla-core`, `bulla-aws-kms`, `bulla-openbao`, `bulla-autoconfigure` and
-`bulla-spring-boot-starter`, and nothing else: importing it never changes your Spring Boot,
+`bulla-core`, `bulla-aws-kms`, `bulla-openbao`, `bulla-pkcs11`, `bulla-bouncycastle`,
+`bulla-autoconfigure` and `bulla-spring-boot-starter`, and nothing else: importing it never changes your Spring Boot,
 Jackson or AWS SDK versions.
 
 Every YAML example on this page is a file that Bulla's own tests start a Spring Boot
