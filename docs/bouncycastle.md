@@ -10,7 +10,21 @@ API (`bcprov-jdk18on`). Nothing changes until a configured key or signer names o
 </dependency>
 ```
 
-Version it with `bulla-bom`. It registers no JCE provider and never calls
+Version it with `bulla-bom`. It needs `bcprov-jdk18on` 1.87 or later: on an older one, startup
+refuses any key that uses X-Wing or HQC with `key wrapper <id> is unavailable: needs
+bcprov-jdk18on 1.87 or later`. A BOM that manages Bouncy Castle can bring an older one in;
+Spring Cloud 2026.0.0's brings 1.86. Pin it in your own `dependencyManagement`, which wins over an
+imported BOM:
+
+```xml
+<dependency>
+  <groupId>org.bouncycastle</groupId>
+  <artifactId>bcprov-jdk18on</artifactId>
+  <version>1.87</version>
+</dependency>
+```
+
+It registers no JCE provider and never calls
 `Security.addProvider`: the JVM's providers stay exactly as they were, and Bouncy Castle is used
 only inside this module. Without it on the class path, a configuration that names one of its
 ids refuses startup with `alg <id> needs the module bulla-bouncycastle`.

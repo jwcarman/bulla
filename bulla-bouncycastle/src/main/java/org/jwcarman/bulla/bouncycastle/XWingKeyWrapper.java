@@ -88,6 +88,10 @@ public final class XWingKeyWrapper implements KeyWrapper {
   private static final int PRIVATE_KEY_LENGTH = 32;
   private static final int CIPHERTEXT_LENGTH = 1120;
 
+  /** SHA-256 of the public key of the all-zero seed, as Bouncy Castle 1.87 derives it. */
+  private static final String KNOWN_ANSWER =
+      "3bb0b003f553f49f38bab31546b7f4fdd323c74cbf4aaf97d9703ede4e83eff7";
+
   /** The hash of the KWK derivation and its key digest, as the id's suffix names it. */
   private static final Supplier<Digest> KWK_KDF_HASH = SHA256Digest::new;
 
@@ -122,6 +126,22 @@ public final class XWingKeyWrapper implements KeyWrapper {
   @Override
   public boolean sealsWithPublicKey() {
     return true;
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A known-answer check: the public key Bouncy Castle derives from an all-zero seed must be the
+   * one Bouncy Castle 1.87 derives. Bouncy Castle 1.86 lacks a method this wrapper calls.
+   */
+  @Override
+  public void checkAvailable() {
+    Kems.requireBouncyCastle(
+        () ->
+            new XWingPrivateKeyParameters(new byte[PRIVATE_KEY_LENGTH])
+                .getPublicKeyParameters()
+                .getEncoded(),
+        KNOWN_ANSWER);
   }
 
   @Override

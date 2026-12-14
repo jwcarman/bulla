@@ -185,6 +185,12 @@ class HqcKeyWrapperTest {
       assertThat(level.wrapper().sealsWithPublicKey()).isTrue();
     }
 
+    @ParameterizedTest
+    @MethodSource("org.jwcarman.bulla.bouncycastle.HqcKeyWrapperTest#levels")
+    void are_available_on_the_bouncy_castle_whose_bytes_the_ids_name(Level level) {
+      level.wrapper().checkAvailable();
+    }
+
     @Test
     void sealing_and_opening_register_no_provider() {
       List<Provider> before = List.of(Security.getProviders());

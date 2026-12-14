@@ -48,6 +48,32 @@ final class Kems {
 
   private Kems() {}
 
+  /**
+   * The startup check that Bouncy Castle is a version whose bytes the ids name: {@code
+   * knownAnswer}, a public key derived from a fixed seed, must have the SHA-256 digest {@code
+   * sha256Hex}. An older Bouncy Castle (1.86, which some BOMs still manage) lacks a method the
+   * wrappers call, refuses the seed, or makes other bytes of the same length: HQC's bytes changed
+   * in 1.87.
+   *
+   * @throws BullaConfigurationException naming the Bouncy Castle version needed
+   */
+  static void requireBouncyCastle(Supplier<byte[]> knownAnswer, String sha256Hex) {
+    byte[] answer;
+    try {
+      answer = knownAnswer.get();
+    } catch (LinkageError | RuntimeException _) {
+      // 1.86 lacks X-Wing's method and refuses HQC's 32-byte seed.
+      throw olderBouncyCastle();
+    }
+    if (!HexFormat.of().formatHex(digest(SHA256Digest::new, answer)).equals(sha256Hex)) {
+      throw olderBouncyCastle();
+    }
+  }
+
+  private static BullaConfigurationException olderBouncyCastle() {
+    return new BullaConfigurationException("needs bcprov-jdk18on 1.87 or later");
+  }
+
   /** Refuses any setting not in {@code known}. */
   static void refuseUnknownSettings(KeyRef key, Set<String> known) {
     for (var name : key.settings().names()) {

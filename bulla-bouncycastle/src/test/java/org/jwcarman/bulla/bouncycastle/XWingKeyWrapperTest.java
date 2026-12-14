@@ -144,6 +144,11 @@ class XWingKeyWrapperTest {
     }
 
     @Test
+    void is_available_on_the_bouncy_castle_it_needs() {
+      WRAPPER.checkAvailable();
+    }
+
+    @Test
     void seals_with_a_public_key_so_its_keys_require_signatures() {
       assertThat(WRAPPER.sealsWithPublicKey()).isTrue();
     }

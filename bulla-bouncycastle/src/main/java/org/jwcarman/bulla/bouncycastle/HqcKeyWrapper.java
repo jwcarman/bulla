@@ -80,26 +80,32 @@ public class HqcKeyWrapper implements KeyWrapper {
   private static final String LABEL = "bulla/key1/hqc";
   private static final int PRIVATE_KEY_LENGTH = 32;
 
+  /** The fixed seed of the startup known-answer check. */
+  private static final int KNOWN_ANSWER_SEED_LENGTH = 32;
+
   /** The hash of the KWK derivation and its key digest, as the ids' suffix names it. */
   private static final Supplier<Digest> KWK_KDF_HASH = SHA256Digest::new;
 
   private final String alg;
   private final HQCParameters parameters;
+  private final String knownAnswer;
   private final SecureRandom random;
 
-  private HqcKeyWrapper(String alg, HQCParameters parameters, SecureRandom random) {
+  private HqcKeyWrapper(
+      String alg, HQCParameters parameters, String knownAnswer, SecureRandom random) {
     this.alg = alg;
     this.parameters = parameters;
+    this.knownAnswer = knownAnswer;
     this.random = random;
   }
 
-  private HqcKeyWrapper(String alg, HQCParameters parameters) {
-    this(alg, parameters, new SecureRandom());
+  private HqcKeyWrapper(String alg, HQCParameters parameters, String knownAnswer) {
+    this(alg, parameters, knownAnswer, new SecureRandom());
   }
 
   /** Test seam: the same parameter set, drawing encapsulation's randomness from {@code random}. */
   HqcKeyWrapper withRandom(SecureRandom random) {
-    return new HqcKeyWrapper(alg, parameters, random);
+    return new HqcKeyWrapper(alg, parameters, knownAnswer, random);
   }
 
   @Override
@@ -121,6 +127,23 @@ public class HqcKeyWrapper implements KeyWrapper {
   @Override
   public final boolean sealsWithPublicKey() {
     return true;
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A known-answer check: the public key Bouncy Castle derives from an all-zero seed must be the
+   * one Bouncy Castle 1.87 derives. Earlier versions make other HQC bytes of the same lengths, so
+   * without this check a writer-only key would seal envelopes no reader can open.
+   */
+  @Override
+  public final void checkAvailable() {
+    Kems.requireBouncyCastle(
+        () ->
+            new HQCPrivateKeyParameters(parameters, new byte[KNOWN_ANSWER_SEED_LENGTH])
+                .getPublicKeyParameters()
+                .getEncoded(),
+        knownAnswer);
   }
 
   @Override
@@ -219,7 +242,10 @@ public class HqcKeyWrapper implements KeyWrapper {
 
     /** Creates the wrapper. */
     public Hqc128() {
-      super(ALG_ID, HQCParameters.hqc128);
+      super(
+          ALG_ID,
+          HQCParameters.hqc128,
+          "ad771b6749d788fb0dd219dc7cbd2f342ee6d44012bde67ad08e904a5c181d14");
     }
   }
 
@@ -231,7 +257,10 @@ public class HqcKeyWrapper implements KeyWrapper {
 
     /** Creates the wrapper. */
     public Hqc192() {
-      super(ALG_ID, HQCParameters.hqc192);
+      super(
+          ALG_ID,
+          HQCParameters.hqc192,
+          "a30eb98eefdd1193fd760d34a8763731eec54a9fd32b6563feefcae0c3545594");
     }
   }
 
@@ -243,7 +272,10 @@ public class HqcKeyWrapper implements KeyWrapper {
 
     /** Creates the wrapper. */
     public Hqc256() {
-      super(ALG_ID, HQCParameters.hqc256);
+      super(
+          ALG_ID,
+          HQCParameters.hqc256,
+          "b40605a50832b11697e40c721e2efb826e3400013e0891829a900b99e9f920f1");
     }
   }
 }
