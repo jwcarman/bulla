@@ -313,7 +313,8 @@ A `private-key-ref` must be a key ARN, never an alias.
 | `ML_KEM_1024` | `ENCAPSULATE_DECAPSULATE` | `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384` |
 | `ML_DSA_44`, `ML_DSA_65`, `ML_DSA_87` | `SIGN_VERIFY` | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` |
 
-`ML_KEM_512` has no Bulla id. AWS doesn't offer ML-KEM keys in the China Regions.
+`ML_KEM_512` has no Bulla id. AWS doesn't offer ML-KEM keys in the China Regions
+([AWS KMS post-quantum keys](https://docs.aws.amazon.com/kms/latest/developerguide/pqkeys.html)).
 
 ### Exporting the public key
 
@@ -345,8 +346,16 @@ or the seal fails with `KeyUnusableException`.
 
 At **startup**, each KMS-held ML-KEM key decapsulates one test ciphertext and each KMS-held
 signer signs one test message, which catches an ARN that doesn't match its `public-key`. So
-startup needs KMS: if KMS is unreachable, or the key is refused, the configuration is refused
-with a `BullaConfigurationException` naming the setting.
+startup needs KMS. Each failure is a `BullaConfigurationException` naming the entry:
+
+- `private-key-ref does not match public-key` (a signer) or `key setting does not match the
+  public key: private-key-ref` (an ML-KEM key): KMS answered, but with another key pair.
+- `private-key-ref could not be checked: the key service was unreachable at startup`:
+  throttling, a 5xx, or a network or credentials failure.
+- `private-key-ref could not be checked: <exception>`: KMS refused the call, for example
+  without `kms:Sign` or `kms:Decapsulate`, or a disabled key.
+
+The exception from the holder is the cause, with the AWS request details.
 
 ### Permissions
 

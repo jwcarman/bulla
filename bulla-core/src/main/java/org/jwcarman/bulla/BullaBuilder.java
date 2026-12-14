@@ -546,7 +546,7 @@ public final class BullaBuilder {
       var message = Objects.requireNonNullElse(e.getMessage(), "validation failed");
       var named = "'" + key.name() + "'";
       throw new BullaConfigurationException(
-          message.contains(named) ? message : "key " + named + ": " + message);
+          message.contains(named) ? message : "key " + named + ": " + message, e.getCause());
     } catch (RuntimeException _) {
       throw new BullaConfigurationException("key '" + key.name() + "': validation failed");
     }
@@ -620,11 +620,8 @@ public final class BullaBuilder {
                 .map(key -> decode(() -> scheme.signer(key), label + PRIVATE_KEY + invalid))
             : Optional.of(held(signer, label, held));
     int maxSignatureLength = algorithms.maxSignatureLength(signer.alg());
-    var mismatch =
-        signer.privateKeyRef().isEmpty()
-            ? PRIVATE_KEY + " does not match public-key"
-            : PRIVATE_KEY_REF + " does not match public-key, or its holder could not sign";
-    signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label + mismatch));
+    var isHeld = signer.privateKeyRef().isPresent();
+    signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label, isHeld));
     return new TrustedSigner(signer, maxSignatureLength, verifier, signing);
   }
 
@@ -660,7 +657,8 @@ public final class BullaBuilder {
       SignatureScheme.Signer signer,
       SignatureScheme.Verifier verifier,
       int maxSignatureLength,
-      String mismatch) {
+      String label,
+      boolean held) {
     boolean matches;
     try {
       byte[] signature = signer.sign(PROBE.clone());
@@ -668,12 +666,17 @@ public final class BullaBuilder {
           signature != null
               && signature.length <= maxSignatureLength
               && verifier.verify(PROBE.clone(), signature);
-    } catch (Exception _) {
+    } catch (Exception e) {
       // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
+      // A holder that could not sign (no permission, an outage) is not a mismatch: say so.
+      if (held) {
+        throw PrivateKeyHolders.uncheckable(label, e);
+      }
       matches = false;
     }
     if (!matches) {
-      throw new BullaConfigurationException(mismatch);
+      throw new BullaConfigurationException(
+          label + (held ? PRIVATE_KEY_REF : PRIVATE_KEY) + " does not match public-key");
     }
   }
 

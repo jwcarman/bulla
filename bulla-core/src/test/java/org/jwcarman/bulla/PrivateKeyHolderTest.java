@@ -158,9 +158,34 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(BullaConfigurationException.class)
+        .hasMessage("signer 'writer': private-key-ref does not match public-key")
+        .hasNoCause();
+  }
+
+  @Test
+  void a_key_service_unreachable_at_startup_is_reported_as_such_with_its_cause() {
+    var failure = new KeyServiceUnavailableException("writer", new IllegalStateException("down"));
+    holder.fail(failure);
+    var builder = sealer();
+
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
         .hasMessage(
-            "signer 'writer': private-key-ref does not match public-key, or its holder could"
-                + " not sign");
+            "signer 'writer': private-key-ref could not be checked: the key service was"
+                + " unreachable at startup")
+        .hasCause(failure);
+  }
+
+  @Test
+  void a_holder_refusing_to_sign_at_startup_is_named_with_its_cause() {
+    var failure = new KeyUnusableException("writer", new IllegalStateException("denied"));
+    holder.fail(failure);
+    var builder = sealer();
+
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
+        .hasCause(failure);
   }
 
   @Test

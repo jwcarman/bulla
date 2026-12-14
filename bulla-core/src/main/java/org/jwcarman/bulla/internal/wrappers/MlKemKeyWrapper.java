@@ -424,13 +424,15 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   /** Decapsulates at startup; a holder's failure there is a configuration error naming it. */
   private byte[] probe(KeyRef key, byte[] kemct) {
+    if (key.settings().optional(PRIVATE_KEY_REF).isEmpty()) {
+      return decapsulate(key, kemct);
+    }
     try {
       return decapsulate(key, kemct);
     } catch (BullaConfigurationException e) {
       throw e;
     } catch (RuntimeException e) {
-      throw new BullaConfigurationException(
-          PRIVATE_KEY_REF + " could not be checked: " + e.getClass().getSimpleName());
+      throw PrivateKeyHolders.uncheckable("", e);
     }
   }
 

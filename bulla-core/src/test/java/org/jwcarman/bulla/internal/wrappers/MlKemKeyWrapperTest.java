@@ -753,8 +753,22 @@ class MlKemKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.validate(key))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("private-key-ref could not be checked: KeyServiceUnavailableException")
-          .hasNoCause();
+          .hasMessage(
+              "private-key-ref could not be checked: the key service was unreachable at startup")
+          .hasCause(failure);
+    }
+
+    @Test
+    void a_holder_refusing_at_startup_is_named_with_its_cause() {
+      var variant = Variant.ML_KEM_768;
+      var failure = new EnvelopeOpenException();
+      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
+      var key = variant.heldKey();
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("private-key-ref could not be checked: EnvelopeOpenException")
+          .hasCause(failure);
     }
 
     @Test

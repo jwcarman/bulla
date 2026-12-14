@@ -305,7 +305,21 @@ class AwsKmsKeyHolderTest {
 
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("private-key-ref could not be checked");
+          .hasMessage(
+              "key 'kem': private-key-ref could not be checked: the key service was unreachable"
+                  + " at startup")
+          .hasCauseInstanceOf(KeyServiceUnavailableException.class);
+    }
+
+    @Test
+    void access_denied_at_startup_is_named_with_its_cause() {
+      kms.fail(KEM_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
+      var builder = reader(heldKem());
+
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key 'kem': private-key-ref could not be checked: EnvelopeOpenException")
+          .hasCauseInstanceOf(EnvelopeOpenException.class);
     }
 
     @Test
@@ -430,8 +444,30 @@ class AwsKmsKeyHolderTest {
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage(
-              "signer 'writer': private-key-ref does not match public-key, or its holder could"
-                  + " not sign");
+              "signer 'writer': private-key-ref could not be checked: the key service was"
+                  + " unreachable at startup")
+          .hasCauseInstanceOf(KeyServiceUnavailableException.class);
+    }
+
+    @Test
+    void access_denied_at_startup_is_named_with_its_cause() {
+      kms.fail(DSA_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
+      var builder = sealer();
+
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
+          .hasCauseInstanceOf(KeyUnusableException.class);
+    }
+
+    @Test
+    void a_kms_key_that_does_not_match_the_public_key_is_refused_at_startup() {
+      kms.mlDsa(DSA_ARN, dsaKey());
+      var builder = sealer();
+
+      assertThatThrownBy(builder::build)
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("signer 'writer': private-key-ref does not match public-key");
     }
 
     @Test

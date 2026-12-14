@@ -91,6 +91,7 @@ class PrivateKeyHoldersTest {
     assertThatThrownBy(() -> holders.holder("secret-arn"))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessageContaining("private-key-ref is not held by any private key holder")
+        .hasMessageContaining("never an alias")
         .hasMessageNotContaining("secret-arn");
   }
 
@@ -100,7 +101,7 @@ class PrivateKeyHoldersTest {
 
     assertThatThrownBy(() -> holders.holder(REF))
         .isInstanceOf(BullaConfigurationException.class)
-        .hasMessageContaining("more than one private key holder");
+        .hasMessageContaining("more than one registered private key holder; register only one");
   }
 
   @Test
