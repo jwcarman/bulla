@@ -281,6 +281,26 @@ class Pkcs11SoftHsmTest {
     }
 
     @Test
+    void a_key_too_short_for_hmac_sha384_is_a_clear_startup_error() {
+      var settings = hsm.config("hsm", SoftHsm.KEY, SoftHsm.PIN).settings();
+      var config =
+          new KeyConfig(
+              "hsm",
+              SoftHsm.ALG_384,
+              "hsm-kid",
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              settings);
+
+      assertThatThrownBy(() -> bulla(config))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessageStartingWith(
+              "key 'hsm': the token refused HMAC-SHA384 with the key-label key: the token must"
+                  + " offer CKM_SHA384_HMAC");
+    }
+
+    @Test
     void a_slot_without_a_token_is_a_clear_startup_error() {
       var settings = new HashMap<>(hsm.settings(SoftHsm.KEY, SoftHsm.PIN));
       settings.put("slot", "4242");

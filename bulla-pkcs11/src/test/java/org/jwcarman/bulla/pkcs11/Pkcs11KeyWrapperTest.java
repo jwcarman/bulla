@@ -223,6 +223,16 @@ class Pkcs11KeyWrapperTest {
     }
 
     @Test
+    void an_hmac_sha256_length_mac_is_refused() {
+      var wrapper = wrapper(_ -> new byte[32]);
+      var fields = salt(SALT);
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(REF_384, fields, BIND_384))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class)
+          .hasRootCauseMessage("the token returned a 32-byte HMAC, not 48 bytes");
+    }
+
+    @Test
     void the_kwk_is_the_leftmost_256_bits_of_the_jdk_hmac_sha384() throws GeneralSecurityException {
       var key = localKey("HmacSHA384", SoftHsm.KAT_KEY_384_BYTES);
 
@@ -353,6 +363,25 @@ class Pkcs11KeyWrapperTest {
 
       assertThat(HexFormat.of().formatHex(kwk.bytes())).isEqualTo(KAT_KWK);
       assertThat(opened).hasValue(1);
+    }
+
+    @Test
+    void a_short_mac_is_unavailable_and_never_padded() {
+      var wrapper = wrapper(_ -> new byte[31]);
+      var fields = salt(SALT);
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(REF, fields, BIND))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class)
+          .hasRootCauseMessage("the token returned a 31-byte HMAC, not 32 bytes");
+    }
+
+    @Test
+    void an_empty_mac_is_unavailable() {
+      var wrapper = wrapper(_ -> new byte[0]);
+
+      assertThatThrownBy(() -> wrapper.newKwk(REF, BIND))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class)
+          .hasRootCauseMessage("the token returned a 0-byte HMAC, not 32 bytes");
     }
 
     @Test

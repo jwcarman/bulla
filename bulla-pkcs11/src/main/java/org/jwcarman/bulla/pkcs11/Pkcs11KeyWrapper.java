@@ -221,6 +221,14 @@ public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper
     } catch (GeneralSecurityException | ProviderException e) {
       throw new KeyServiceUnavailableException(key.name(), e);
     }
+    if (derived.length != hash.length()) {
+      var length = derived.length;
+      Arrays.fill(derived, (byte) 0);
+      throw new KeyServiceUnavailableException(
+          key.name(),
+          new GeneralSecurityException(
+              "the token returned a " + length + "-byte HMAC, not " + hash.length() + " bytes"));
+    }
     // The leftmost 256 bits: all of an HMAC-SHA256 block, the start of an HMAC-SHA384 one.
     var kwk = Arrays.copyOf(derived, Kwk.LENGTH);
     try {
