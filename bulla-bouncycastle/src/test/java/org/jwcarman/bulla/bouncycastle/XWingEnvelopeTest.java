@@ -61,6 +61,10 @@ class XWingEnvelopeTest {
           Schemes.publicKey(SIG_ALG),
           Optional.of(Schemes.privateKey(SIG_ALG)));
   private static final KeyConfig FULL = xwing(true);
+
+  /** The encrypted signature: a 2-byte length, the 17,088-byte signature and a 16-byte tag. */
+  private static final int SIGNATURE_TRAILER = 2 + 17_088 + 16;
+
   private static final KeyConfig WRITER_ONLY = xwing(false);
 
   static {
@@ -177,7 +181,12 @@ class XWingEnvelopeTest {
             "kem-kid",
             encoder.encodeToString(Arrays.copyOfRange(spki, 22, spki.length)),
             encoder.encodeToString(pair.getPrivate().getEncoded()));
-    byte[] original = sealer(kem).seal(PLAINTEXT, CTX);
+    var sealer = sealer(kem);
+    byte[] original = sealer.seal(PLAINTEXT, CTX);
+    // The body (every frame and the signature trailer) is the envelope's tail. Its length is that
+    // of a detached body of the same plaintext and configuration, less the detached body's
+    // six-byte container prefix (spec section 6.1).
+    int bodyLength = sealer.sealDetached(PLAINTEXT, CTX).body().length - 6;
     var migrating = builder(kem, FULL).sealKeys("xwing").sealSigner("writer").build();
 
     byte[] rewrapped = migrating.rewrap(original, CTX);
@@ -185,8 +194,8 @@ class XWingEnvelopeTest {
     assertThat(Envelope.header(rewrapped).slots())
         .extracting(HeaderView.SlotView::alg)
         .containsExactly(XWingKeyWrapper.ALG);
-    // Only the header changes: the body, here its last PLAINTEXT.length bytes, is kept.
-    assertThat(tail(rewrapped, PLAINTEXT.length)).isEqualTo(tail(original, PLAINTEXT.length));
+    assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
+    assertThat(tail(rewrapped, bodyLength)).isEqualTo(tail(original, bodyLength));
     assertThat(sealer(FULL).open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
   }
 

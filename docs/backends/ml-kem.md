@@ -132,6 +132,7 @@ Rewrapping **unsigned** legacy data onto a key that requires signatures is refus
 it would be unopenable; [attest it, then rewrap it](../operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures),
 an operator-run step that vouches for the data's provenance.
 
-## Not in v1
+## Hybrid X-Wing
 
-Hybrid KEMs (X-Wing) are reserved but not in v1.
+The hybrid X-Wing (ML-KEM-768 + X25519), `X-WING-DRAFT-11-SHA256`, is in `bulla-bouncycastle`
+and works like ML-KEM. It is provisional; see [Key Backends](index.md).

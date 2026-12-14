@@ -45,6 +45,10 @@ version they introduce.
   without a private key is writer-only, and signatures are required by default. Each slot
   stores a 1120-byte `kemct`; the KWK is HKDF-SHA256 with ML-KEM's info layout under its own
   label. Test vector `aes256gcm-xwingdraft11-signed-attached`, beside the SLH-DSA one.
+  **Provisional** while X-Wing is a draft: the bytes of `X-WING-DRAFT-11-SHA256` never change,
+  so its envelopes always open. When the RFC is final, a new id is added: an alias if its bytes
+  match, otherwise move with `rewrap`. The draft id keeps opening for a transition period and
+  is removed only with notice.
 
 ### Changed
 

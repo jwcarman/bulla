@@ -8,12 +8,18 @@ key, binds the slot to its envelope, and verifies the header.
 |---|---|---|---|
 | [Local keys](local.md) | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384` | `bulla-core` | `salt` (32 B) |
 | [ML-KEM](ml-kem.md) | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `ML-KEM-1024-SHA384` | `bulla-core` | `kemct` (1088 / 1568 B) |
-| X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
+| X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11; provisional, see below) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
 
 Backends activate by being on the classpath: through Spring Boot auto-configuration, or
 `ServiceLoader` without Spring.
+
+**X-Wing is provisional**: it is still an Internet-Draft. The bytes of
+`X-WING-DRAFT-11-SHA256` never change, so its envelopes always open. When the RFC is final, a
+new id for the final standard is added: if its bytes match, it is an alias and nothing needs
+rewrapping; if not, move with [rewrap](../operations.md#rewrap). The draft id keeps opening for
+a transition period and is removed only with notice.
 
 ## What backends see
 

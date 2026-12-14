@@ -38,6 +38,7 @@ class GenerateVectorsTest {
 
   /**
    * Writes only the vectors missing from the directory: none is reproducible, so none is redone.
+   * Delete a file to regenerate it.
    */
   @Test
   void writes_the_missing_vectors() throws IOException {

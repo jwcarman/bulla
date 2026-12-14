@@ -53,6 +53,12 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * Castle passes; envelopes under it stay readable under that revision's rules. A key stays safe
  * while either ML-KEM-768 or X25519 holds.
  *
+ * <p><b>Provisional.</b> X-Wing is still an Internet-Draft. The bytes of {@code
+ * X-WING-DRAFT-11-SHA256} never change, so its envelopes always open. When the RFC is final, a new
+ * id for the final standard is added: if its bytes match, it is an alias and nothing needs
+ * rewrapping; if not, move with {@code rewrap}. The draft id keeps opening for a transition period
+ * and is removed only with notice.
+ *
  * <p>It works like the ML-KEM wrappers. Settings: {@code public-key}, the base64 1216-byte X-Wing
  * encapsulation key, and optionally {@code private-key}, the base64 32-byte X-Wing decapsulation
  * key (the seed). A key with no {@code private-key} is writer-only: it can seal, but recovering a
@@ -175,7 +181,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
             + key.kid()
             + ", public-key sha256:"
             + hex.substring(0, 8)
-            + "…"
+            + "\u2026"
             + hex.substring(hex.length() - 4);
     return canOpen(key) ? text : text + ", writer-only";
   }

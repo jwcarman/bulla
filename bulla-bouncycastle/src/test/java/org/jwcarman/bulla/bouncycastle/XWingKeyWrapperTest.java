@@ -280,9 +280,9 @@ class XWingKeyWrapperTest {
     @Test
     void are_described_as_writer_only() {
       assertThat(WRAPPER.describe(writerOnlyKey(FIRST)))
-          .matches("kid xwing-kid, public-key sha256:[0-9a-f]{8}…[0-9a-f]{4}, writer-only");
+          .matches("kid xwing-kid, public-key sha256:[0-9a-f]{8}\u2026[0-9a-f]{4}, writer-only");
       assertThat(WRAPPER.describe(fullKey(FIRST)))
-          .matches("kid xwing-kid, public-key sha256:[0-9a-f]{8}…[0-9a-f]{4}");
+          .matches("kid xwing-kid, public-key sha256:[0-9a-f]{8}\u2026[0-9a-f]{4}");
     }
   }
 

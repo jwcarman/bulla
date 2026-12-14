@@ -103,7 +103,8 @@ Planned as add-on modules after the core settles, along with a bulk rewrap job.
 
 Yes, through the `bulla-bouncycastle` add-on module, so the core stays dependency-free. It
 ships the SLH-DSA signatures and the X-Wing (ML-KEM-768 + X25519) key wrapper,
-`X-WING-DRAFT-11-SHA256`, pinned to draft-connolly-cfrg-xwing-kem-11; KEMs such as HQC,
+`X-WING-DRAFT-11-SHA256`, pinned to draft-connolly-cfrg-xwing-kem-11 and provisional until the
+RFC is final (its envelopes always open; see [Key Backends](backends/index.md)); KEMs such as HQC,
 FrodoKEM and Classic McEliece plug in as key wrappers, and FN-DSA as a signature scheme once FIPS 206
 is final. Envelopes record their algorithms, so adding one never changes existing data.
 
