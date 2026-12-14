@@ -52,6 +52,7 @@ import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.bouncycastle.XWingKeyWrapper;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -72,11 +73,14 @@ import org.jwcarman.bulla.spi.KeySettings;
  *       without it). Needs {@code roles/cloudkms.signerVerifier}.
  *   <li>{@code BULLA_GCP_DISABLED_KEY}: an {@code ENCRYPT_DECRYPT} crypto key whose primary version
  *       is disabled (optional). Needs {@code roles/cloudkms.cryptoKeyEncrypter}.
+ *   <li>{@code BULLA_GCP_XWING_KEY_VERSION}: a {@code KEY_ENCAPSULATION} key version, algorithm
+ *       {@code KEM_XWING} (optional; the {@code x_wing} test is skipped without it). Needs {@code
+ *       roles/cloudkms.decapsulator}.
  * </ul>
  *
  * <p>Run: {@code BULLA_GCP_LIVE=true BULLA_GCP_SYMMETRIC_KEY=... BULLA_GCP_MLKEM_KEY_VERSION=...
- * BULLA_GCP_MLDSA_MU_KEY_VERSION=... ./mvnw -B -pl bulla-gcp-kms -am test -Dtest=GcpKmsLiveTest
- * -Dsurefire.failIfNoSpecifiedTests=false}.
+ * BULLA_GCP_MLDSA_MU_KEY_VERSION=... BULLA_GCP_XWING_KEY_VERSION=... ./mvnw -B -pl bulla-gcp-kms
+ * -am test -Dtest=GcpKmsLiveTest -Dsurefire.failIfNoSpecifiedTests=false}.
  */
 @EnabledIfEnvironmentVariable(named = "BULLA_GCP_LIVE", matches = "true")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -103,6 +107,11 @@ class GcpKmsLiveTest {
    * the raw FIPS 203 or 204 key, which is Bulla's {@code public-key} encoding as is.
    */
   private static byte[] rawPublicKey(String version, int length) throws IOException {
+    return rawPublicKey(version, PublicKeyFormat.NIST_PQC, length);
+  }
+
+  private static byte[] rawPublicKey(String version, PublicKeyFormat format, int length)
+      throws IOException {
     byte[] raw;
     try (var client =
         KeyManagementServiceClient.create(
@@ -112,7 +121,7 @@ class GcpKmsLiveTest {
               .getPublicKey(
                   GetPublicKeyRequest.newBuilder()
                       .setName(version)
-                      .setPublicKeyFormat(PublicKeyFormat.NIST_PQC)
+                      .setPublicKeyFormat(format)
                       .build())
               .getPublicKey()
               .getData()
@@ -205,6 +214,43 @@ class GcpKmsLiveTest {
             .build();
 
     assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  /**
+   * The {@code XWING_RAW_BYTES} public key is the 1216-byte X-Wing encapsulation key, Bulla's
+   * {@code public-key} encoding; Bouncy Castle seals to it and Cloud KMS decapsulates.
+   */
+  @Test
+  void x_wing_held_in_kms_opens_what_its_public_key_sealed_without_gcp() throws IOException {
+    var version = optionalEnv("BULLA_GCP_XWING_KEY_VERSION");
+    var publicKey =
+        Base64.getEncoder()
+            .encodeToString(rawPublicKey(version, PublicKeyFormat.XWING_RAW_BYTES, 1216));
+    var writer =
+        Bulla.builder()
+            .key(xWing(Map.of("public-key", publicKey)).withSignatures(SignaturePolicy.OPTIONAL))
+            .build();
+    var envelope = writer.seal(PLAINTEXT, CTX);
+    // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
+    var reader =
+        Bulla.builder()
+            .key(
+                xWing(Map.of("public-key", publicKey, "private-key-ref", version))
+                    .withSignatures(SignaturePolicy.OPTIONAL))
+            .build();
+
+    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  private static KeyConfig xWing(Map<String, String> settings) {
+    return new KeyConfig(
+        "xwing",
+        XWingKeyWrapper.ALG,
+        "xwing-live",
+        KeyState.ACTIVE,
+        Optional.empty(),
+        List.of(),
+        KeySettings.of(settings));
   }
 
   @Test

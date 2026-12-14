@@ -3,8 +3,9 @@
 `alg: GCP-KMS-SHA256` · module: `bulla-gcp-kms`
 
 Wraps key-wrapping keys with a Cloud KMS symmetric key, and holds
-[post-quantum ML-KEM and ML-DSA private keys](#post-quantum-keys-in-cloud-kms) for core's own
-`ML-KEM-*` keys and `ML-DSA-*` signers. The module depends on `bulla-core` and Google's
+[post-quantum ML-KEM, X-Wing and ML-DSA private keys](#post-quantum-keys-in-cloud-kms) for core's
+own `ML-KEM-*` keys and `ML-DSA-*` signers and for [`bulla-bouncycastle`](../bouncycastle.md)'s
+X-Wing keys. The module depends on `bulla-core` and Google's
 `google-cloud-kms` client, used over its HTTP/JSON transport (see
 [Client and TLS](#client-and-tls)).
 
@@ -29,6 +30,10 @@ gcloud kms keys create kwk --keyring=bulla --location=us-east1 --purpose=encrypt
 # A held ML-KEM-768 key (or ml-kem-1024)
 gcloud kms keys create intake-kem --keyring=bulla --location=us-east1 \
   --purpose=key-encapsulation --default-algorithm=ml-kem-768
+
+# A held X-Wing key (X-WING-DRAFT-11-SHA256, with bulla-bouncycastle)
+gcloud kms keys create intake-xwing --keyring=bulla --location=us-east1 \
+  --purpose=key-encapsulation --default-algorithm=kem-xwing
 
 # A held ML-DSA-65 signing key: the external-mu algorithm (or -44-, -87-external-mu)
 gcloud kms keys create orders-api --keyring=bulla --location=us-east1 \
@@ -190,10 +195,12 @@ it a new `kid` or `sid`, as for any key change.
 |---|---|---|
 | `ML_KEM_768` | `KEY_ENCAPSULATION` | `ML-KEM-768-SHA256` |
 | `ML_KEM_1024` | `KEY_ENCAPSULATION` | `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384` |
+| `KEM_XWING` | `KEY_ENCAPSULATION` | `X-WING-DRAFT-11-SHA256`, with `bulla-bouncycastle` |
 | `PQ_SIGN_ML_DSA_44_EXTERNAL_MU`, `PQ_SIGN_ML_DSA_65_EXTERNAL_MU`, `PQ_SIGN_ML_DSA_87_EXTERNAL_MU` | `ASYMMETRIC_SIGN` | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` |
 
-`KEM_XWING` keys aren't supported yet: `bulla-bouncycastle`'s X-Wing wrapper can't consult a
-private key holder.
+An X-Wing key is configured the same way, with `alg: X-WING-DRAFT-11-SHA256` and
+`bulla-bouncycastle` on the class path: Cloud KMS's `KEM_XWING` is the same draft-11 X-Wing, so
+its slots are ordinary X-Wing slots, and writers seal with the public key alone.
 
 ### Exporting the public key
 
@@ -205,6 +212,9 @@ gcloud kms keys versions get-public-key 1 --key=intake-kem --keyring=bulla \
   --location=us-east1 --public-key-format=nist-pqc --output-file=intake-kem.pub
 base64 < intake-kem.pub | tr -d '\n'
 ```
+
+For an X-Wing key, use `--public-key-format=xwing-raw-bytes`: the raw 1216-byte X-Wing
+encapsulation key, again Bulla's `public-key` as is.
 
 ### Why ML-DSA needs an external-mu key
 
@@ -224,12 +234,12 @@ PQ_SIGN_ML_DSA_65_EXTERNAL_MU, ...`. Create a new key with the external-mu algor
 
 ### How it works
 
-Opening an ML-KEM slot calls `Decapsulate(name = version, ciphertext = kemct)`; the 32-byte
+Opening an ML-KEM or X-Wing slot calls `Decapsulate(name = version, ciphertext = kemct)`; the 32-byte
 shared secret goes into the usual KWK derivation. The version Cloud KMS reports must be the
 reference and the secret 32 bytes, or the open fails generically. The version reported on
 `AsymmetricSign` must be the reference, or the seal fails with `KeyUnusableException`.
 
-At startup, each held ML-KEM key decapsulates one test ciphertext and each held signer signs one
+At startup, each held ML-KEM or X-Wing key decapsulates one test ciphertext and each held signer signs one
 test message, which catches a version that doesn't match its `public-key`, a missing role, or a
 key service that can't be reached; the failure is a `BullaConfigurationException` naming the
 entry, with the holder's exception as its cause, as with AWS KMS. Errors
@@ -240,7 +250,7 @@ seal.
 
 | Role | Who needs it |
 |---|---|
-| `roles/cloudkms.decapsulator` | readers of a held ML-KEM key (`Decapsulate`) |
+| `roles/cloudkms.decapsulator` | readers of a held ML-KEM or X-Wing key (`Decapsulate`) |
 | `roles/cloudkms.signerVerifier`, or `roles/cloudkms.signer` with `roles/cloudkms.publicKeyViewer` | services that sign with a held ML-DSA key (`AsymmetricSign`, and `GetPublicKey` at startup) |
 | `roles/cloudkms.publicKeyViewer` | whoever exports a public key, once |
 
@@ -258,16 +268,18 @@ The live tests are opt-in and use Application Default Credentials:
 | `BULLA_GCP_SYMMETRIC_KEY` | a symmetric crypto key's resource name (`roles/cloudkms.cryptoKeyEncrypterDecrypter`) |
 | `BULLA_GCP_MLKEM_KEY_VERSION` | optional: an `ML_KEM_768` key version (`roles/cloudkms.decapsulator`); without it the `ml_kem` test is skipped |
 | `BULLA_GCP_MLDSA_MU_KEY_VERSION` | optional: a `PQ_SIGN_ML_DSA_65_EXTERNAL_MU` key version (`roles/cloudkms.signerVerifier`); without it the `ml_dsa` tests are skipped |
+| `BULLA_GCP_XWING_KEY_VERSION` | optional: a `KEM_XWING` key version (`roles/cloudkms.decapsulator`); without it the `x_wing` test is skipped |
 
 ```bash
 BULLA_GCP_LIVE=true \
 BULLA_GCP_SYMMETRIC_KEY=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/kwk \
 BULLA_GCP_MLKEM_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/intake-kem/cryptoKeyVersions/1 \
 BULLA_GCP_MLDSA_MU_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/orders-api/cryptoKeyVersions/1 \
+BULLA_GCP_XWING_KEY_VERSION=projects/acme-dev/locations/us-east1/keyRings/bulla/cryptoKeys/intake-xwing/cryptoKeyVersions/1 \
 ./mvnw -B -pl bulla-gcp-kms -am test -Dtest=GcpKmsLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-They check a symmetric seal/open round trip; that a held ML-KEM key opens what its exported
-public key sealed without Google Cloud; that a held ML-DSA signature verifies with the JDK's
+They check a symmetric seal/open round trip; that a held ML-KEM key, and a held X-Wing key,
+opens what its exported public key sealed without Google Cloud; that a held ML-DSA signature verifies with the JDK's
 ML-DSA; and that a signed envelope with a signature input over 4096 bytes opens with only the
 public key.

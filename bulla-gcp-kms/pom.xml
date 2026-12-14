@@ -142,6 +142,13 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The X-Wing key wrapper, for the live test of an X-Wing key held in Cloud KMS. -->
+        <dependency>
+            <groupId>org.jwcarman.bulla</groupId>
+            <artifactId>bulla-bouncycastle</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- Lets FakeKms sign an external-mu request as Cloud KMS does: the JDK's ML-DSA has no
              external-mu signing. The signatures are then verified with the JDK's own ML-DSA. -->
         <dependency>

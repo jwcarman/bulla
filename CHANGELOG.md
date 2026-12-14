@@ -58,7 +58,15 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   Credentials, without the gRPC transport's runtime or Conscrypt, so TLS is the JDK's. Spring
   Boot contributes the wrapper and holder beans. In `bulla-bom`. Live tests on
   `BULLA_GCP_SYMMETRIC_KEY`, `BULLA_GCP_MLKEM_KEY_VERSION` and `BULLA_GCP_MLDSA_MU_KEY_VERSION`.
-  `KEM_XWING` keys aren't supported yet.
+- **Held private keys for add-on key wrappers, and X-Wing keys held in Cloud KMS**, with no
+  format change. `KeyRef.privateKeyHolder()` carries the `PrivateKeyHolder` core resolves once
+  at startup for a key's `private-key-ref` (the four-argument constructor stays), and
+  `PrivateKeyHolder.decapsulateHeld` and `checkHeld` give any wrapper the decapsulation and
+  startup check the built-in ML-KEM wrappers use. `bulla-bouncycastle`'s
+  `X-WING-DRAFT-11-SHA256` accepts `private-key-ref`, and `bulla-gcp-kms` holds Cloud KMS
+  `KEM_XWING` key versions (public key in `XWING_RAW_BYTES`). AWS KMS has no X-Wing: its holder
+  refuses a non-ML-KEM ciphertext, so an X-Wing key naming an AWS key ARN fails startup. Live
+  test on `BULLA_GCP_XWING_KEY_VERSION`.
 - **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-GCM-SHA256`, in place of the
   reserved `AZURE-KV-SHA256`: the id names the mechanism, since one Azure key allows several),
   with no format change. An AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by
