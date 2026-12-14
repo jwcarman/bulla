@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
@@ -46,8 +47,10 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyRequest;
 import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
 
 /**
- * The {@code AWS-KMS-SHA256} key wrapper: each slot's key-wrapping key is a 32-byte data key from
- * an AWS KMS symmetric encryption key.
+ * The {@code AWS-KMS-AES-256-GCM-SHA256} and {@code AWS-KMS-AES-256-GCM-SHA384} key wrappers: each
+ * slot's key-wrapping key is a 32-byte data key from an AWS KMS symmetric encryption key, which KMS
+ * encrypts with AES-256-GCM. The two differ only in the slot hash, which the id's suffix names; use
+ * {@link Sha256} or {@link Sha384}.
  *
  * <p><b>Configuration.</b> {@code kid} must be a key ARN ({@code
  * arn:aws:kms:<region>:<account>:key/<id>}), never an alias: an alias can be retargeted, which
@@ -100,16 +103,16 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
  *
  * <p><b>Clients.</b> One {@link KmsClient} per Region is created on first use and kept. Clients the
  * no-arg constructor builds live for the life of the JVM and are never closed. Clients supplied
- * through {@link #AwsKmsKeyWrapper(Function)} belong to the caller, who closes them when the
- * wrapper is no longer used; the wrapper never closes them. A factory that returns {@code null}
- * makes the call fail with {@link KeyServiceUnavailableException} (and {@link #validate} with
- * {@link BullaConfigurationException}), never a {@code NullPointerException}.
+ * through {@link Sha256#Sha256(Function)} or {@link Sha384#Sha384(Function)} belong to the caller,
+ * who closes them when the wrapper is no longer used; the wrapper never closes them. A factory that
+ * returns {@code null} makes the call fail with {@link KeyServiceUnavailableException} (and {@link
+ * #validate} with {@link BullaConfigurationException}), never a {@code NullPointerException}.
  *
  * <p>Instances are thread-safe.
  */
-public final class AwsKmsKeyWrapper implements KeyWrapper {
+public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper
+    permits AwsKmsKeyWrapper.Sha256, AwsKmsKeyWrapper.Sha384 {
 
-  private static final String ALG = "AWS-KMS-SHA256";
   private static final String CALL_AS = "call-as";
   private static final String BLOB = "blob";
   private static final String BIND_CONTEXT_KEY = "bulla:bind";
@@ -117,27 +120,62 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
   static final Duration ATTEMPT_TIMEOUT = Duration.ofSeconds(10);
   static final Duration CALL_TIMEOUT = Duration.ofSeconds(30);
 
+  private final String alg;
+  private final SuiteHash hash;
   private final KmsClients clients;
   private final Map<String, String> resolvedAliases = new ConcurrentHashMap<>();
 
-  /**
-   * Creates a wrapper that builds one client per Region with the SDK's default credentials chain,
-   * the URL-connection HTTP client, and timeouts of 10 seconds per attempt and 30 seconds per call.
-   * The clients live for the life of the JVM. This is the constructor {@code ServiceLoader} uses.
-   */
-  public AwsKmsKeyWrapper() {
-    this(AwsKmsKeyWrapper::defaultClient);
+  private AwsKmsKeyWrapper(String alg, SuiteHash hash, Function<Region, KmsClient> clients) {
+    this.alg = alg;
+    this.hash = hash;
+    this.clients = new KmsClients(clients);
   }
 
-  /**
-   * Creates a wrapper over caller-supplied clients, for custom credentials, HTTP clients or
-   * endpoints. Register it with the builder's {@code keyWrapper(...)}.
-   *
-   * @param clients builds the client for a Region; called at most once per Region. The caller owns
-   *     the clients it returns and closes them; the wrapper never does.
-   */
-  public AwsKmsKeyWrapper(Function<Region, KmsClient> clients) {
-    this.clients = new KmsClients(clients);
+  /** The {@code AWS-KMS-AES-256-GCM-SHA256} key wrapper. */
+  public static final class Sha256 extends AwsKmsKeyWrapper {
+
+    /**
+     * Creates a wrapper that builds one client per Region with the SDK's default credentials chain,
+     * the URL-connection HTTP client, and timeouts of 10 seconds per attempt and 30 seconds per
+     * call. The clients live for the life of the JVM. This is the constructor {@code ServiceLoader}
+     * uses.
+     */
+    public Sha256() {
+      this(AwsKmsKeyWrapper::defaultClient);
+    }
+
+    /**
+     * Creates a wrapper over caller-supplied clients, for custom credentials, HTTP clients or
+     * endpoints. Register it with the builder's {@code keyWrapper(...)}.
+     *
+     * @param clients builds the client for a Region; called at most once per Region. The caller
+     *     owns the clients it returns and closes them; the wrapper never does.
+     */
+    public Sha256(Function<Region, KmsClient> clients) {
+      super(KeyAlgs.AWS_KMS_AES_256_GCM_SHA256, SuiteHash.SHA_256, clients);
+    }
+  }
+
+  /** The {@code AWS-KMS-AES-256-GCM-SHA384} key wrapper, for CNSA 2.0. */
+  public static final class Sha384 extends AwsKmsKeyWrapper {
+
+    /**
+     * Creates a wrapper over the default clients, as {@link Sha256#Sha256()} does. This is the
+     * constructor {@code ServiceLoader} uses.
+     */
+    public Sha384() {
+      this(AwsKmsKeyWrapper::defaultClient);
+    }
+
+    /**
+     * Creates a wrapper over caller-supplied clients, as {@link Sha256#Sha256(Function)} does.
+     *
+     * @param clients builds the client for a Region; called at most once per Region. The caller
+     *     owns the clients it returns and closes them; the wrapper never does.
+     */
+    public Sha384(Function<Region, KmsClient> clients) {
+      super(KeyAlgs.AWS_KMS_AES_256_GCM_SHA384, SuiteHash.SHA_384, clients);
+    }
   }
 
   static KmsClient defaultClient(Region region) {
@@ -151,12 +189,12 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
 
   @Override
   public String alg() {
-    return ALG;
+    return alg;
   }
 
   @Override
   public SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   /**

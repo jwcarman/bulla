@@ -78,8 +78,8 @@ public final class AwsKmsKeyHolder implements PrivateKeyHolder {
   private final KmsClients clients;
 
   /**
-   * Creates a holder that builds one client per Region as {@link
-   * AwsKmsKeyWrapper#AwsKmsKeyWrapper()} does. This is the constructor {@code ServiceLoader} uses.
+   * Creates a holder that builds one client per Region as {@link AwsKmsKeyWrapper.Sha256#Sha256()}
+   * does. This is the constructor {@code ServiceLoader} uses.
    */
   public AwsKmsKeyHolder() {
     this(AwsKmsKeyWrapper::defaultClient);

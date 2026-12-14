@@ -33,6 +33,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.KeyAlgs;
@@ -69,7 +71,7 @@ import software.amazon.awssdk.services.kms.model.GetPublicKeyRequest;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AwsKmsLiveTest {
 
-  private static final String ALG = "AWS-KMS-SHA256";
+  private static final String ALG = "AWS-KMS-AES-256-GCM-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
   private static final int SPKI_PREFIX = 22;
@@ -89,9 +91,19 @@ class AwsKmsLiveTest {
     return Bulla.builder().key(key).build();
   }
 
-  @Test
-  void seal_open_round_trip_against_real_kms() {
-    var bulla = bulla(config("live", env("BULLA_AWS_KEY_ARN"), List.of()));
+  @ParameterizedTest
+  @ValueSource(strings = {ALG, "AWS-KMS-AES-256-GCM-SHA384"})
+  void seal_open_round_trip_against_real_kms(String alg) {
+    var key =
+        new KeyConfig(
+            "live",
+            alg,
+            env("BULLA_AWS_KEY_ARN"),
+            KeyState.ACTIVE,
+            Optional.empty(),
+            List.of(),
+            KeySettings.of(Map.of()));
+    var bulla = bulla(key);
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
     assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);

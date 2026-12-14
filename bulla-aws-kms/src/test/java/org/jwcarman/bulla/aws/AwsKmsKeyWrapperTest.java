@@ -39,7 +39,9 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
@@ -61,7 +63,7 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class AwsKmsKeyWrapperTest {
 
-  private static final String ALG = "AWS-KMS-SHA256";
+  private static final String ALG = "AWS-KMS-AES-256-GCM-SHA256";
   private static final String ACCOUNT = "111122223333";
   private static final String EAST = "arn:aws:kms:us-east-2:" + ACCOUNT + ":key/mrk-1234abcd";
   private static final String WEST = "arn:aws:kms:us-west-2:" + ACCOUNT + ":key/mrk-1234abcd";
@@ -99,7 +101,7 @@ class AwsKmsKeyWrapperTest {
   private final AwsKmsKeyWrapper wrapper = wrapperOver(kms);
 
   private AwsKmsKeyWrapper wrapperOver(KmsClient client) {
-    return new AwsKmsKeyWrapper(region -> {
+    return new AwsKmsKeyWrapper.Sha256(region -> {
       regions.add(region);
       return client;
     });
@@ -183,7 +185,7 @@ class AwsKmsKeyWrapperTest {
       var discovered =
           ServiceLoader.load(KeyWrapper.class).stream().map(ServiceLoader.Provider::type).toList();
 
-      assertThat(discovered).contains(AwsKmsKeyWrapper.class);
+      assertThat(discovered).contains(AwsKmsKeyWrapper.Sha256.class, AwsKmsKeyWrapper.Sha384.class);
     }
 
     @Test
@@ -207,7 +209,7 @@ class AwsKmsKeyWrapperTest {
 
     @Test
     void default_constructor_builds_no_client_until_needed() {
-      var lazy = new AwsKmsKeyWrapper();
+      var lazy = new AwsKmsKeyWrapper.Sha256();
       lazy.validate(key(EAST));
       lazy.validate(key(EAST, WEST));
       var alias = key(ALIAS);
@@ -216,6 +218,43 @@ class AwsKmsKeyWrapperTest {
       assertThatThrownBy(() -> lazy.validate(alias))
           .isInstanceOf(BullaConfigurationException.class);
       assertThat(lazy.clientCount()).isZero();
+    }
+  }
+
+  @Nested
+  class Sha384 {
+
+    private static final String ALG_384 = "AWS-KMS-AES-256-GCM-SHA384";
+
+    @Test
+    void alg_id_ends_in_the_sha384_it_declares() {
+      var sha384 = new AwsKmsKeyWrapper.Sha384();
+
+      assertThat(sha384.alg()).isEqualTo(ALG_384);
+      assertThat(sha384.hash()).isEqualTo(SuiteHash.SHA_384);
+    }
+
+    @Test
+    void seal_open_round_trip_binds_the_sha384_hash() {
+      var bulla =
+          Bulla.builder()
+              .keyWrapper(new AwsKmsKeyWrapper.Sha384(_ -> kms))
+              .key(
+                  new KeyConfig(
+                      "cnsa",
+                      ALG_384,
+                      EAST,
+                      KeyState.ACTIVE,
+                      Optional.empty(),
+                      List.of(),
+                      KeySettings.of(Map.of())))
+              .build();
+      var envelope = bulla.seal(PLAINTEXT, CTX);
+
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.header(envelope).slots())
+          .extracting(HeaderView.SlotView::alg)
+          .containsExactly(ALG_384);
     }
   }
 
@@ -341,7 +380,7 @@ class AwsKmsKeyWrapperTest {
 
     @Test
     void a_client_factory_returning_null_is_a_configuration_error_for_an_alias() {
-      var broken = new AwsKmsKeyWrapper(_ -> null);
+      var broken = new AwsKmsKeyWrapper.Sha256(_ -> null);
       var ref = key(EAST, ALIAS);
 
       assertThatThrownBy(() -> broken.validate(ref))
@@ -489,7 +528,7 @@ class AwsKmsKeyWrapperTest {
 
     @Test
     void a_client_factory_returning_null_is_service_unavailable() {
-      var broken = new AwsKmsKeyWrapper(_ -> null);
+      var broken = new AwsKmsKeyWrapper.Sha256(_ -> null);
       var ref = key(EAST);
 
       assertThatThrownBy(() -> broken.newKwk(ref, BIND))
@@ -637,7 +676,7 @@ class AwsKmsKeyWrapperTest {
 
     @Test
     void a_client_factory_returning_null_is_service_unavailable() {
-      var broken = new AwsKmsKeyWrapper(_ -> null);
+      var broken = new AwsKmsKeyWrapper.Sha256(_ -> null);
       var ref = key(EAST);
       var fields = blob(100);
 
@@ -764,9 +803,9 @@ class AwsKmsKeyWrapperTest {
                 """
                 Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256, \
                 frame-size 65536
-                  key 'prod-aws': role seal, alg AWS-KMS-SHA256, signatures optional, \
+                  key 'prod-aws': role seal, alg AWS-KMS-AES-256-GCM-SHA256, signatures optional, \
                 description 'region us-east-2, key mrk-1234abcd'
-                  key 'single': role open, alg AWS-KMS-SHA256, signatures optional, \
+                  key 'single': role open, alg AWS-KMS-AES-256-GCM-SHA256, signatures optional, \
                 description 'region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab'
                   forbid.keys: 1 (kids not shown)\
                 """)
@@ -788,7 +827,7 @@ class AwsKmsKeyWrapperTest {
   class ThroughBulla {
 
     private Bulla bulla(Function<Region, KmsClient> clients, KeyConfig... keys) {
-      var builder = Bulla.builder().keyWrapper(new AwsKmsKeyWrapper(clients));
+      var builder = Bulla.builder().keyWrapper(new AwsKmsKeyWrapper.Sha256(clients));
       var names = new ArrayList<String>();
       for (KeyConfig key : keys) {
         builder.key(key);

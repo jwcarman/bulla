@@ -1,1 +1,2 @@
-org.jwcarman.bulla.aws.AwsKmsKeyWrapper
+org.jwcarman.bulla.aws.AwsKmsKeyWrapper$Sha256
+org.jwcarman.bulla.aws.AwsKmsKeyWrapper$Sha384
