@@ -50,6 +50,7 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 ## Later / someday
 
 - [ ] Extra data ciphers `AES-256-GCM-SIV-SHA256`, `XChaCha20-Poly1305-SHA256` and `AEGIS-256-SHA256` in `bulla-bouncycastle`, only when someone needs one: Bulla's fresh DEK and counter nonces already rule out nonce reuse. AEGIS also waits for Bouncy Castle or the JDK to ship it; checked 2026-12-13, neither bcprov 1.86 nor 1.87 nor bc-java `main` has an AEGIS engine. The module hint in `Algorithms` would then gain the cipher ids, in the `known()` path of `BullaBuilder`.
+- [ ] Move `bulla-openbao` onto Spring Vault (`spring-vault-core`) instead of its hand-written HTTP client and login flows (`Login`, `AppRoleAuth`, `KubernetesAuth`). Neither OpenBao nor HashiCorp Vault ships an official Java SDK, and Spring Vault is the de facto client, with token, AppRole and Kubernetes auth plus session management. Keep the module name, the `OPENBAO-TRANSIT-SHA256` id and the settings, so users see no change. Check Spring Vault's current OpenBao compatibility first, and keep the Testcontainers OpenBao test as the proof. The cost is a Spring Framework dependency (spring-core, spring-web) for plain-Java users. The docs should then say the module also works with HashiCorp Vault Transit. Deferred by James, 2026-12-14.
 
 Code:
 
