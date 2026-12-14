@@ -1,6 +1,6 @@
 # Bulla: the writer signature covers the body (footer signature)
 
-Status: approved by James, 2026-12-13. This amends `2026-12-12-bulla-design.md`
+Status: approved (2026-12-13). This amends `2026-12-12-bulla-design.md`
 (§6.2, §6.4, §9, inv. 4 and inv. 6, and "Accepted limits") before 0.1.0 freezes the format.
 
 ## Why
@@ -16,7 +16,7 @@ the content. Nobody ships a signature that a recipient can re-body. After 0.1.0 
 need a format version that readers support forever, so the fix goes in now.
 
 The external review rated this P0, and Fable's design review recommended changing it now.
-James approved the change on 2026-12-13.
+The change was approved on 2026-12-13.
 
 ## Goals and non-goals
 
@@ -44,7 +44,7 @@ James approved the change on 2026-12-13.
 | B. Hash only the frame tags | Zero insider security: a DEK holder knows the GHASH and Poly1305 keys, and both MACs are linear, so all but about one block of a frame can be changed while its tag is kept | Rejected (Fable) |
 | C. Body hash signed in the header | Needs two passes or buffering, which breaks single-pass `sealing()` | Rejected |
 | D. Per-frame signatures | Kilobytes of ML-DSA per frame | Rejected |
-| E. Keep it and document it | Leaves "signed" meaning less than every comparable format | Rejected by James |
+| E. Keep it and document it | Leaves "signed" meaning less than every comparable format | Rejected |
 
 ## The construction
 

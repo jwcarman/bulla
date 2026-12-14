@@ -32,7 +32,7 @@ Check a jar's or pom's GPG signature (the output shows the signing key's fingerp
 gpg --verify bulla-core-0.2.0.jar.asc bulla-core-0.2.0.jar
 ```
 
-Releases are signed by James Carman's key, which signs all of his Maven Central artifacts:
+Releases are signed with the maintainer's release key:
 
 ```
 F090 A944 4C52 EE3F 59CF  0410 B0A0 CD5A 0947 944B

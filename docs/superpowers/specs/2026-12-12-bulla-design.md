@@ -9,7 +9,7 @@
 
 ## 1. Intent
 
-A crypto-agility "easy button" for James and the people who use his libraries.
+A crypto-agility "easy button" for Java applications.
 
 Applications encrypt sensitive values (a health record, an access token, a scanned
 document) and store them anywhere: a database column, an object store, a file. Over the
@@ -19,10 +19,10 @@ organizations move between key management services. The library makes each of th
 **configuration change**, never a code change, and makes the cheap ones (anything about
 keys) **never require re-encrypting the data**.
 
-It grows out of the ideas in James's talk demo `callibrity/crypto-agility` ("Crypto you can
-change"): two-layer envelope encryption, a key-wrapping seam, a data-cipher seam, algorithm
-identity stored with the data, rewrap without touching the data. The library is **written
-fresh** (that repo is Callibrity's, Apache 2.0) and is James's own project.
+It grew out of the `callibrity/crypto-agility` demo ("Crypto you can change"): two-layer
+envelope encryption, a key-wrapping seam, a data-cipher seam, algorithm identity stored with
+the data, rewrap without touching the data. The library is **written fresh**; it shares no
+code with that repo (Callibrity's, Apache 2.0).
 
 ### Why a library
 
@@ -1120,7 +1120,7 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
   layout and Maven Central release process.
 - Core has no runtime dependencies; `bulla-aws-kms` depends only on AWS SDK for Java v2;
   `bulla-openbao` depends only on a JSON library (Jackson).
-- James's rules: no warning suppression, no star imports, Spotless formatting.
+- Project rules: no warning suppression, no star imports, Spotless formatting.
 
 ## 14. Verification
 

@@ -63,9 +63,8 @@ running in the same process; nothing in a JVM library can.
 3. **One generic `Algorithm` SPI with a kind discriminator.** Kind-dependent methods blur the
    contracts. Rejected.
 
-James delegated the design ("whatever that means for the SPIs, make it happen") and asked
-for an independent review. Calls marked *(call)* below were made by the author on review
-input and are open to James's correction.
+The design had an independent review. Calls marked *(call)* below were made on review
+input and remain open to correction.
 
 ## 4. The SPIs
 

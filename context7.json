@@ -7,7 +7,6 @@
     "docs"
   ],
   "excludeFolders": [
-    "docs/superpowers/plans",
     "docs/stylesheets",
     "docs/assets"
   ],

@@ -28,7 +28,7 @@ validation:
   links:
     absolute_links: warn
 
-# Process artifacts (specs, plans, the maintainers' backlog) stay out of the site as pages. The
+# Process artifacts (design specs, the maintainers' backlog) stay out of the site as pages. The
 # design spec is published verbatim by format/spec.md, which includes it with pymdownx.snippets.
 exclude_docs: |
   /requirements.*
