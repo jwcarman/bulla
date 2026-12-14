@@ -271,7 +271,7 @@ def main():
              "-c:v", "copy", "-c:a", "aac", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
              str(RUN / "bulla_demo.mp4")])
     (RUN / "settings.txt").write_text(
-        f"TTS={'none' if SILENT else TTS}\nmodel={MODEL}\nSPEED={SPEED}\nSTABILITY={STABILITY}\n"
+        f"TTS={'none' if SILENT else TTS}\nvoice={os.environ.get('ELEVENLABS_VOICE_ID', '')}\nmodel={MODEL}\nSPEED={SPEED}\nSTABILITY={STABILITY}\n"
         f"STYLE={STYLE}\nPAUSE={PAUSE}\nTYPING={TYPING}\nMIN_HOLD={MIN_HOLD}\nTAIL={TAIL}\n")
     print("done:", ", ".join(p.name for p in sorted(RUN.glob("bulla_demo*"))), f"({duration(raw):.0f}s)")
     print("in", RUN)
