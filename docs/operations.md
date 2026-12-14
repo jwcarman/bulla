@@ -408,6 +408,7 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
 - Each signer has a line too: role `seal`, `verify` or `forbidden`, its `sid`, its alg and a
   public-key fingerprint.
 - Last come `allow.ciphers` and the forbid lists, when set. `forbid.keys` is a count only.
+  No `allow.ciphers` line means it is unset: every built-in cipher is allowed.
 
 The same summary, as JSON, is what Spring Boot's read-only
 [`bulla` actuator endpoint](spring-boot.md#actuator-endpoint) shows, and

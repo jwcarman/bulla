@@ -204,7 +204,7 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 | `bulla.seal.signer` | `.sealSigner("app")` |
 | `bulla.seal.cipher` | `.sealCipher(Ciphers.CHACHA20_POLY1305)` |
 | `bulla.allow.ciphers` | `.allowCipher(id)` |
-| `bulla.forbid.keys`, `algs`, `ciphers` | `.forbidKid(kid)`, `.forbidAlg(alg)`, `.forbidCipher(id)` |
+| `bulla.forbid.keys`, `algs` | `.forbidKid(kid)`, `.forbidAlg(alg)` |
 
 Backend settings (`secret`, `public-key`, `call-as`, `address`, …) go into the key's
 `KeySettings` under the same names as in YAML. Signer keys are raw bytes here, not base64.

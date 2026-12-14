@@ -79,7 +79,7 @@ signatures).
 | `seal.signer` | text | Signer name (`signer.N.name`) that signs on seal; absent = unsigned. In an `open` vector it is present exactly when the envelope is signed, by that signer. In a `fail` vector it describes only the configuration, not the envelope: it may be present for an unsigned envelope and absent for a signed one. |
 | `forbid.kids` | list | Forbidden key ids (§8). |
 | `forbid.algs` | list | Forbidden key algorithm ids. |
-| `forbid.ciphers` | list | Forbidden data cipher ids. |
+| `forbid.ciphers` | list | Forbidden data cipher ids: a reader leaves these out of its allowed ciphers (in Bulla, an `allow.ciphers` list of the other built-ins). |
 | `forbid.sids` | list | Forbidden signer ids: a reader leaves these signers out of its configuration (Bulla has no setting for it). |
 
 `seal.keys`, `seal.signer`, `enc` and `frame-size` matter to a decoder only for reproducing a

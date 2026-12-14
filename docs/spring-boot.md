@@ -143,8 +143,10 @@ lists every rule.
 --8<-- "bulla-autoconfigure/src/test/resources/examples/policy.yml"
 ```
 
-- An add-on data cipher (from a module on the classpath) is used only once `allow.ciphers`
-  or `seal.cipher` names it. Allowing an id that no module provides fails startup.
+- `allow.ciphers` is an exact allowlist: once set, only the ciphers it lists seal and open,
+  built-ins included, and `seal.cipher` must be one of them. Unset, every built-in is
+  allowed. An add-on data cipher (from a module on the classpath) is used only once
+  `allow.ciphers` names it. Allowing an id that no module provides fails startup.
 - `forbid` refuses things outright: envelopes that use them don't open. Keys are
   forbidden by `kid`, never by entry name. Forbidding strands data, so retire a key through
   `state: decrypt-only` and a rewrap first. To stop trusting a signer, remove its entry.
@@ -340,8 +342,7 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
   "restrictions": {
     "allowCiphers": [],
     "forbiddenKeys": 0,
-    "forbidAlgs": [],
-    "forbidCiphers": []
+    "forbidAlgs": []
   }
 }
 ```
@@ -355,7 +356,8 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
   failed.
 - `signers`: one entry per signer, with its role (`seal`, `verify` or `forbidden`), `sid`,
   alg and `publicKey` fingerprint.
-- `restrictions`: the allow and forbid lists, sorted; forbidden keys are a count only.
+- `restrictions`: the allow and forbid lists, sorted; forbidden keys are a count only. An
+  empty `allowCiphers` means `allow.ciphers` is unset: every built-in cipher is allowed.
 
 **Keep it internal.** Nothing it shows is secret, but it maps your keys, their backends and
 your policy: reconnaissance for an attacker. In production, keep it on a management port

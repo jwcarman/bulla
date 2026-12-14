@@ -46,11 +46,10 @@ bulla:
       public-key: ${API_SVC_PUBLIC_KEY}     # not secret
       private-key: ${API_SVC_PRIVATE_KEY}   # secret
   allow:
-    ciphers: [ ]                         # add-on data ciphers (built-ins are always allowed)
+    ciphers: [ ]                         # exactly these data ciphers; unset = every built-in
   forbid:
     keys: [ ]
     algs: [ ]
-    ciphers: [ ]
 ```
 
 Only `bulla.keys` is required. Everything else has a default.
@@ -78,7 +77,8 @@ What **new** data uses. None of these may be set on an
 
 `cipher`
 :   The data cipher id: `AES-256-GCM-SHA256` (default), `AES-256-GCM-SHA384` or `ChaCha20-Poly1305-SHA256`, or an add-on
-    cipher's id. Naming an add-on cipher here also allows it.
+    cipher's id. It must be allowed by [`allow.ciphers`](#bullaallow): unset, that is any
+    built-in; set, it must be listed there.
 
 `keys`
 :   The keys every new envelope gets a [slot](concepts/slots.md) for: at least one, at most
@@ -107,8 +107,7 @@ to choose and rename.
     control, format (such as zero-width or bidirectional), separator, lone surrogate,
     unassigned or private-use characters, since it appears in audit records; `=` and other
     printable characters are fine. The same rule applies to `sid`, entry names and the
-    `forbid.keys` list (`forbid.algs` and `forbid.ciphers` entries must
-    have the form of an algorithm id). "Unassigned" depends on the JDK's Unicode version, so an id using a
+    `forbid.keys` list (`forbid.algs` entries must have the form of an algorithm id). "Unassigned" depends on the JDK's Unicode version, so an id using a
     newly assigned character may be refused on an older JDK.
 
 `state`
@@ -191,11 +190,24 @@ call `openOnly()` on the builder.
 
 ## `bulla.allow`
 
+An allowlist names exactly what may be used, and fails closed: anything it doesn't name is
+refused, including whatever a later release adds. A forbid list (`bulla.forbid`, below) is a
+kill switch for what would otherwise be allowed, and it always wins.
+
+| What | Allowed by | Refused by |
+|---|---|---|
+| Data ciphers | `allow.ciphers` | anything `allow.ciphers` leaves out |
+| Keys | `bulla.keys` | `forbid.keys` (by `kid`), `forbid.algs` |
+| Key and signature algorithms | the keys and signers configured | `forbid.algs` |
+
 `ciphers`
-:   Add-on data ciphers (from a module on the classpath, or registered on the builder) that
-    may be used to seal or open. Built-in ciphers are always allowed. An add-on cipher that
-    isn't named here (or as `seal.cipher`) is never used, and naming one that no module
-    provides is a startup error.
+:   The data ciphers that may seal and open: exactly these, built-ins included. Unset (or
+    empty), every built-in cipher is allowed (`AES-256-GCM-SHA256`, `AES-256-GCM-SHA384`,
+    `ChaCha20-Poly1305-SHA256`) and no add-on is. Set, every other cipher is refused,
+    including any built-in a later release adds, and an envelope that uses one doesn't
+    open. `seal.cipher` must be one of the allowed ciphers. An add-on cipher (from a module
+    on the classpath, or registered on the builder) is used only once it is listed here.
+    Naming an id that no module provides, or one in the wrong case, is a startup error.
 
 ## `bulla.forbid`
 
@@ -206,16 +218,13 @@ Refuse things outright: envelopes that use them don't open.
 
 `algs`
 :   Forbidden key-wrapping and signature algorithms (one namespace: algorithm ids are unique
-    across key wrappers, data ciphers and signature schemes).
-
-`ciphers`
-:   Forbidden data ciphers. Forbidding beats allowing; forbidding an unknown id is fine.
+    across key wrappers, data ciphers and signature schemes). To stop using a data cipher,
+    leave it out of `allow.ciphers`.
 
 Ids are case-sensitive. So that a typo can't silently forbid nothing, startup refuses an
-`algs` or `ciphers` entry that is not 1 to 64 characters of `[A-Za-z0-9._+-]` (the form of
-every algorithm id; a pasted ARN or a comma-joined list is not), a data cipher id under
-`algs`, a key or signature algorithm id under `ciphers`, and any `algs` or `ciphers` entry
-that differs from a known id only in case (`aes-256-gcm-sha256`). The refusal never shows the
+`algs` entry that is not 1 to 64 characters of `[A-Za-z0-9._+-]` (the form of every
+algorithm id; a pasted ARN or a comma-joined list is not), a data cipher id, and any entry
+that differs from a known id only in case (`ml-kem-768-sha256`). The refusal never shows the
 entry. Unknown ids are still allowed, for example to forbid an add-on before it is ever
 installed.
 
@@ -233,9 +242,9 @@ Bulla validates the whole configuration at startup and fails fast with a
 `BullaConfigurationException` naming the setting at fault (never its value):
 
 - every algorithm the configuration uses is available from the installed security providers:
-  the format's own (HKDF, HMAC and the hash of each suite in use: SHA-256 or SHA-384, and AES-256-GCM), every enabled cipher
-  that is not forbidden (so a provider without ChaCha20-Poly1305 needs `ChaCha20-Poly1305-SHA256` listed in
-  `forbid.ciphers`), every key's alg and every signer's scheme. Each is
+  the format's own (HKDF, HMAC and the hash of each suite in use: SHA-256 or SHA-384, and AES-256-GCM), every allowed cipher
+  (so a provider without ChaCha20-Poly1305 needs an `allow.ciphers` list that leaves
+  `ChaCha20-Poly1305-SHA256` out), every key's alg and every signer's scheme. Each is
   only looked up, never used with a key, and the error names the missing algorithm,
 - every configured key's backend module is present,
 - ML-KEM key pairs pass a test encapsulate and decapsulate,
@@ -244,6 +253,8 @@ Bulla validates the whole configuration at startup and fails fast with a
 - `seal.signer` is set if a sealing key requires signatures (unless open-only),
 - `deployment` is set when signers are configured,
 - every signer's `alg` is known, its keys decode, and a private key matches its public key,
+- `seal.cipher` is an allowed cipher (unless open-only),
+- every `allow.ciphers` entry is a known cipher id,
 - every allowed add-on cipher passes a self-test,
 - at least one key may seal (not all `decrypt-only`), unless the service is
   [open-only](#open-only-services), whose own checks are listed there.

@@ -57,8 +57,9 @@ body: a public-key holder can't make one, and a reader can't change what was sig
 ## Can I add my own cipher?
 
 Yes, through the `DataCipher` SPI, but it is never used until you allow it: name its id in
-`bulla.allow.ciphers` (or as `bulla.seal.cipher`), and it must pass a self-test at startup.
-The built-ins, `AES-256-GCM-SHA256` and `ChaCha20-Poly1305-SHA256`, can't be replaced, and every cipher id
+`bulla.allow.ciphers`, and it must pass a self-test at startup. Listing it there means only
+the listed ciphers are allowed, so list any built-in you still need too.
+The built-ins, `AES-256-GCM-SHA256`, `AES-256-GCM-SHA384` and `ChaCha20-Poly1305-SHA256`, can't be replaced, and every cipher id
 means one thing forever. Key backends and signature schemes are pluggable too, through the
 `KeyWrapper` and `SignatureScheme` SPIs. See [Key Backends](backends/index.md#the-keywrapper-spi).
 

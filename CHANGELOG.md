@@ -41,6 +41,14 @@ version they introduce.
 
 ### Changed
 
+- **Breaking: `allow.ciphers` is now an exact allowlist; `forbid.ciphers` is removed.** Unset,
+  every built-in cipher is allowed and no add-on is, as before. Set, exactly the listed ciphers
+  seal and open, built-ins included, so a built-in added by a later release can't slip in.
+  `seal.cipher` must be one of them: naming an add-on there no longer allows it.
+  `BullaBuilder.forbidCipher` and `ConfigurationSummary.Restrictions.forbidCiphers` are gone, and
+  a configuration that still sets `bulla.forbid.ciphers` fails startup as an unknown property.
+  Migration: replace `forbid.ciphers: [X]` with an `allow.ciphers` list of every cipher you
+  still need, `seal.cipher` included.
 - A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
   startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
   path, instead of `alg <id> is unknown`.

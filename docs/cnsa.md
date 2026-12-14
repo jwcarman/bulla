@@ -42,7 +42,13 @@ bulla:
       alg: ML-DSA-87
       public-key: ${API_SVC_PUBLIC_KEY}
       private-key: ${API_SVC_PRIVATE_KEY}
+  allow:
+    ciphers: [ AES-256-GCM-SHA384 ]     # exactly this cipher; nothing else opens or seals
 ```
+
+[`allow.ciphers`](configuration.md#bullaallow) pins the profile's data cipher. Every other
+cipher is refused, including any built-in a later release adds, so none can slip in on an
+upgrade.
 
 The same service with the builder:
 
@@ -51,6 +57,7 @@ Base64.Decoder base64 = Base64.getDecoder();
 Bulla bulla =
     Bulla.builder()
         .deployment("prod")
+        .allowCipher(Ciphers.AES_256_GCM_SHA384)
         .sealCipher(Ciphers.AES_256_GCM_SHA384)
         .key(
             KeyConfig.mlKem(
@@ -76,7 +83,10 @@ Generate the keys as in [ML-KEM](backends/ml-kem.md#generating-keys), using `ML-
 
 ## Moving existing data onto the profile
 
-Existing envelopes keep opening. Move them when you choose:
+Existing envelopes keep opening as long as their cipher is allowed. While data still uses
+another cipher, list it too, for example
+`allow.ciphers: [ AES-256-GCM-SHA384, AES-256-GCM-SHA256 ]`, and drop it once `reencrypt` has
+moved everything. Move them when you choose:
 
 - **Slots:** `rewrap` replaces the slots with ones for the current `seal.keys`, so data
   protected by a SHA-256 slot moves onto `ML-KEM-1024-SHA384` without touching the data.
