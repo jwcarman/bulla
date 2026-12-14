@@ -90,7 +90,8 @@ final class AwsErrors {
   private AwsErrors() {}
 
   /**
-   * Maps a failure of {@code GenerateDataKey}.
+   * Maps a failure of a call made to seal: {@code GenerateDataKey}, or {@code Sign} for a held
+   * signing key.
    *
    * @param keyName the configured key name
    * @param e the SDK failure
@@ -104,7 +105,8 @@ final class AwsErrors {
   }
 
   /**
-   * Maps a failure of {@code Decrypt}.
+   * Maps a failure of a call made to open: {@code Decrypt}, or {@code Decapsulate} for a held
+   * ML-KEM key.
    *
    * @param keyName the configured key name
    * @param e the SDK failure

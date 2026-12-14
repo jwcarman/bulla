@@ -19,6 +19,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
+import java.security.KeyPair;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,22 +30,34 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import javax.crypto.Cipher;
+import javax.crypto.KEM;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.bouncycastle.crypto.CryptoException;
+import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.params.ParametersWithRandom;
+import org.bouncycastle.crypto.signers.MLDSASigner;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.kms.KmsClient;
+import software.amazon.awssdk.services.kms.model.DecapsulateRequest;
+import software.amazon.awssdk.services.kms.model.DecapsulateResponse;
 import software.amazon.awssdk.services.kms.model.DecryptRequest;
 import software.amazon.awssdk.services.kms.model.DecryptResponse;
 import software.amazon.awssdk.services.kms.model.DescribeKeyRequest;
 import software.amazon.awssdk.services.kms.model.DescribeKeyResponse;
 import software.amazon.awssdk.services.kms.model.DisabledException;
+import software.amazon.awssdk.services.kms.model.EncapsulationAlgorithmSpec;
 import software.amazon.awssdk.services.kms.model.GenerateDataKeyRequest;
 import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
 import software.amazon.awssdk.services.kms.model.IncorrectKeyException;
 import software.amazon.awssdk.services.kms.model.InvalidCiphertextException;
 import software.amazon.awssdk.services.kms.model.KeyMetadata;
+import software.amazon.awssdk.services.kms.model.MessageType;
 import software.amazon.awssdk.services.kms.model.NotFoundException;
+import software.amazon.awssdk.services.kms.model.SignRequest;
+import software.amazon.awssdk.services.kms.model.SignResponse;
+import software.amazon.awssdk.services.kms.model.SigningAlgorithmSpec;
 
 /**
  * An in-memory {@link KmsClient} for tests. Each key (or multi-Region key family) has its own
@@ -53,6 +66,10 @@ import software.amazon.awssdk.services.kms.model.NotFoundException;
  * fails like KMS. Responses carry the fake's own record of the key's ARN, not the request's text,
  * and can be scripted to report a different {@code KeyId}. Any call on a key can be scripted to
  * throw any SDK exception. Requests are recorded. Thread-safe.
+ *
+ * <p>ML-KEM keys decapsulate with the JDK's ML-KEM. ML-DSA keys sign an {@code EXTERNAL_MU} request
+ * with Bouncy Castle's external-mu signing, since the JDK has none; tests verify the signatures
+ * with the JDK's ML-DSA, which checks the mu Bulla computed.
  */
 final class FakeKmsClient implements KmsClient {
 
@@ -69,6 +86,10 @@ final class FakeKmsClient implements KmsClient {
   private final List<GenerateDataKeyRequest> generateRequests = new ArrayList<>();
   private final List<DecryptRequest> decryptRequests = new ArrayList<>();
   private final List<DescribeKeyRequest> describeRequests = new ArrayList<>();
+  private final Map<String, KeyPair> kemKeys = new HashMap<>();
+  private final Map<String, MLDSAPrivateKeyParameters> dsaKeys = new HashMap<>();
+  private final List<DecapsulateRequest> decapsulateRequests = new ArrayList<>();
+  private final List<SignRequest> signRequests = new ArrayList<>();
 
   /** Adds a key with its own secret. */
   synchronized FakeKmsClient key(String arn) {
@@ -83,6 +104,88 @@ final class FakeKmsClient implements KmsClient {
   synchronized FakeKmsClient replica(String arn, String primaryArn) {
     families.put(arn, families.get(primaryArn));
     return this;
+  }
+
+  /** Adds an ML-KEM key ({@code ENCAPSULATE_DECAPSULATE}) holding a JDK key pair. */
+  synchronized FakeKmsClient mlKem(String arn, KeyPair pair) {
+    kemKeys.put(arn, pair);
+    return this;
+  }
+
+  /** Adds an ML-DSA key ({@code SIGN_VERIFY}) holding a Bouncy Castle private key. */
+  synchronized FakeKmsClient mlDsa(String arn, MLDSAPrivateKeyParameters key) {
+    dsaKeys.put(arn, key);
+    return this;
+  }
+
+  synchronized List<DecapsulateRequest> decapsulateRequests() {
+    return List.copyOf(decapsulateRequests);
+  }
+
+  synchronized List<SignRequest> signRequests() {
+    return List.copyOf(signRequests);
+  }
+
+  @Override
+  public synchronized DecapsulateResponse decapsulate(DecapsulateRequest request) {
+    decapsulateRequests.add(request);
+    var pair = usable(kemKeys, request.keyId());
+    if (request.encapsulationAlgorithm() != EncapsulationAlgorithmSpec.ML_KEM) {
+      throw new IllegalArgumentException("only ML_KEM");
+    }
+    byte[] secret;
+    try {
+      secret =
+          KEM.getInstance("ML-KEM")
+              .newDecapsulator(pair.getPrivate())
+              .decapsulate(request.sharedSecretCiphertextBlob().asByteArray())
+              .getEncoded();
+    } catch (GeneralSecurityException _) {
+      throw invalidCiphertext();
+    }
+    return DecapsulateResponse.builder()
+        .keyId(reportedKeyIds.getOrDefault(request.keyId(), request.keyId()))
+        .sharedSecret(SdkBytes.fromByteArray(secret))
+        .encapsulationAlgorithm(EncapsulationAlgorithmSpec.ML_KEM)
+        .build();
+  }
+
+  @Override
+  public synchronized SignResponse sign(SignRequest request) {
+    signRequests.add(request);
+    var key = usable(dsaKeys, request.keyId());
+    var mu = request.message().asByteArray();
+    if (request.messageType() != MessageType.EXTERNAL_MU
+        || request.signingAlgorithm() != SigningAlgorithmSpec.ML_DSA_SHAKE_256
+        || mu.length != 64) {
+      throw new IllegalArgumentException("only a 64-byte EXTERNAL_MU with ML_DSA_SHAKE_256");
+    }
+    var signer = new MLDSASigner();
+    signer.init(true, new ParametersWithRandom(key, RANDOM));
+    byte[] signature;
+    try {
+      signature = signer.generateMuSignature(mu);
+    } catch (CryptoException e) {
+      throw new IllegalStateException(e);
+    }
+    return SignResponse.builder()
+        .keyId(reportedKeyIds.getOrDefault(request.keyId(), request.keyId()))
+        .signature(SdkBytes.fromByteArray(signature))
+        .signingAlgorithm(SigningAlgorithmSpec.ML_DSA_SHAKE_256)
+        .build();
+  }
+
+  /** The key of an asymmetric kind, or the error KMS gives for a missing or disabled one. */
+  private <T> T usable(Map<String, T> keys, String keyId) {
+    throwScripted(keyId);
+    var key = keys.get(keyId);
+    if (key == null) {
+      throw NotFoundException.builder().message("key not found").build();
+    }
+    if (disabled.contains(keyId)) {
+      throw DisabledException.builder().message("key is disabled").build();
+    }
+    return key;
   }
 
   synchronized FakeKmsClient alias(String aliasArn, String keyArn) {

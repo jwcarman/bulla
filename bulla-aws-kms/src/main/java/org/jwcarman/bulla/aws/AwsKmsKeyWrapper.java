@@ -18,12 +18,10 @@ package org.jwcarman.bulla.aws;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
@@ -116,12 +114,10 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
   private static final String BLOB = "blob";
   private static final String BIND_CONTEXT_KEY = "bulla:bind";
   private static final int MAX_BLOB_LENGTH = 6144;
-  private static final String MULTI_REGION_PREFIX = "mrk-";
   static final Duration ATTEMPT_TIMEOUT = Duration.ofSeconds(10);
   static final Duration CALL_TIMEOUT = Duration.ofSeconds(30);
 
-  private final Function<Region, KmsClient> clientFactory;
-  private final Map<Region, KmsClient> clients = new ConcurrentHashMap<>();
+  private final KmsClients clients;
   private final Map<String, String> resolvedAliases = new ConcurrentHashMap<>();
 
   /**
@@ -141,7 +137,7 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
    *     the clients it returns and closes them; the wrapper never does.
    */
   public AwsKmsKeyWrapper(Function<Region, KmsClient> clients) {
-    this.clientFactory = Objects.requireNonNull(clients, "clients");
+    this.clients = new KmsClients(clients);
   }
 
   static KmsClient defaultClient(Region region) {
@@ -320,17 +316,12 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
   }
 
   private KmsClient client(KmsArn arn, String keyName) {
-    var client = clients.computeIfAbsent(Region.of(arn.region()), clientFactory);
-    if (client == null) {
-      throw new KeyServiceUnavailableException(
-          keyName, new IllegalStateException("the KmsClient factory returned null"));
-    }
-    return client;
+    return clients.client(arn, keyName);
   }
 
   /** The number of Region clients created so far; for tests. */
   int clientCount() {
-    return clients.size();
+    return clients.count();
   }
 
   private static Map<String, String> context(BindHash bind) {
@@ -342,56 +333,7 @@ public final class AwsKmsKeyWrapper implements KeyWrapper {
   }
 
   /** The response's own array, so wiping it also wipes the response; empty if absent. */
-  private static byte[] unsafeBytes(SdkBytes bytes) {
+  static byte[] unsafeBytes(SdkBytes bytes) {
     return bytes == null ? new byte[0] : bytes.asByteArrayUnsafe();
-  }
-
-  /**
-   * A parsed KMS key or alias ARN.
-   *
-   * @param arn the whole ARN
-   * @param partition the partition, such as {@code aws} or {@code aws-cn}
-   * @param region the Region
-   * @param account the 12-digit account id
-   * @param resource the key id, or the alias name
-   * @param isKey whether it names a key (else an alias)
-   */
-  private record KmsArn(
-      String arn, String partition, String region, String account, String resource, boolean isKey) {
-
-    private static final Pattern PATTERN =
-        Pattern.compile(
-            "arn:(aws[a-z-]*):kms:([a-z]{2}(?:-[a-z]++)++-\\d+):(\\d{12}):"
-                + "(?:(key)/([a-z0-9-]+)|alias/([A-Za-z0-9/_-]+))");
-
-    static Optional<KmsArn> parse(String arn) {
-      var matcher = PATTERN.matcher(arn);
-      if (!matcher.matches()) {
-        return Optional.empty();
-      }
-      var isKey = matcher.group(4) != null;
-      return Optional.of(
-          new KmsArn(
-              arn,
-              matcher.group(1),
-              matcher.group(2),
-              matcher.group(3),
-              matcher.group(isKey ? 5 : 6),
-              isKey));
-    }
-
-    /** The Region and the key id or alias name: no partition and no account. */
-    String where() {
-      return "region " + region + ", " + (isKey ? "key " : "alias ") + resource;
-    }
-
-    boolean sameAccount(KmsArn other) {
-      return partition.equals(other.partition) && account.equals(other.account);
-    }
-
-    boolean sameKey(KmsArn other) {
-      return resource.equals(other.resource)
-          && (region.equals(other.region) || resource.startsWith(MULTI_REGION_PREFIX));
-    }
   }
 }
