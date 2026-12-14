@@ -49,6 +49,7 @@ class PublishedBomTest {
       List.of(
           "bulla-core",
           "bulla-aws-kms",
+          "bulla-gcp-kms",
           "bulla-openbao",
           "bulla-pkcs11",
           "bulla-bouncycastle",
