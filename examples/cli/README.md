@@ -11,7 +11,7 @@ the old records forward, retire the old key without stranding anything, and take
 inventory.
 
 It is plain Java with no framework: `bulla-core`, [JLine](https://jline.org) for the prompt,
-and Jackson to write the CBOM. Only Bulla's public API is used.
+and Jackson to parse and extend the library's CBOM. Only Bulla's public API is used.
 
 ## Run it
 
@@ -146,7 +146,7 @@ KMS or a secrets manager and never on disk next to the data; see
 
 - **It starts on a local key, not RSA.** Bulla has no RSA or classical ECDH key wrapping,
   so the story the talk began with RSA starts here at a local symmetric key. That key is
-  256-bit symmetric, which a quantum computer does not break, so `show` and the CBOM call it
+  256-bit symmetric, which a quantum computer does not break, so `show` calls it
   `symmetric`; `classical` is kept for classical asymmetric algorithms, and the CLI uses none.
   Moving to ML-KEM is about who holds a secret, not about quantum safety.
 - **Not every algorithm is here.** The CLI offers core's SHA-256 suites only: not the

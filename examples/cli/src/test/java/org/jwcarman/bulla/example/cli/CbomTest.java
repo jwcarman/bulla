@@ -270,6 +270,26 @@ class CbomTest {
     }
 
     @Test
+    void lists_an_algorithm_only_the_store_has_with_its_count() throws IOException {
+      driver.run(
+          "sign ML-DSA-65",
+          "use " + KEM_768,
+          "write one",
+          "write two",
+          "use LOCAL-HKDF-SHA256",
+          "retire " + KEM_768 + " --force");
+      JsonNode bom = JSON.readTree(cbom());
+
+      JsonNode kem = component(bom, "algorithm:" + KEM_768);
+      assertThat(records(kem)).isEqualTo("2");
+      assertThat(property(kem, "bulla:use")).isEqualTo("stored");
+      assertThat(kem.at("/cryptoProperties/assetType").asString()).isEqualTo("algorithm");
+      List<String> stored = new ArrayList<>();
+      dependency(bom, Cbom.ENVELOPES).get("dependsOn").forEach(ref -> stored.add(ref.asString()));
+      assertThat(stored).contains("algorithm:" + KEM_768);
+    }
+
+    @Test
     void every_dependency_names_components_that_exist() throws IOException {
       driver.run("write one", "sign ML-DSA-65", "use " + KEM_768, "write two");
       JsonNode bom = JSON.readTree(cbom());

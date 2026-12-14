@@ -15,9 +15,12 @@
  */
 package org.jwcarman.bulla.example.cli;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.Set;
+import java.util.stream.Stream;
 import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.KeyConfig;
 import tools.jackson.databind.JsonNode;
@@ -68,20 +71,22 @@ final class Cbom {
   static ObjectNode build(
       String library, ConfigurationSummary summary, Inventory inventory, DemoKeys keys) {
     var bom = (ObjectNode) JSON.readTree(library);
-    Map<String, Integer> signedAndKeyed = new LinkedHashMap<>();
+    Map<String, Integer> recordsByRef = new LinkedHashMap<>();
     summary
         .keys()
-        .forEach(key -> signedAndKeyed.put(KEY + key.name(), inventory.withKey(kid(keys, key))));
+        .forEach(key -> recordsByRef.put(KEY + key.name(), inventory.withKey(kid(keys, key))));
     summary
         .signers()
         .forEach(
-            signer -> signedAndKeyed.put(SIGNER + signer.name(), inventory.signedBy(signer.sid())));
+            signer -> recordsByRef.put(SIGNER + signer.name(), inventory.signedBy(signer.sid())));
 
     var stored = JSON.createArrayNode();
     var components = (ArrayNode) bom.get("components");
+    Set<String> listed = new HashSet<>();
     for (JsonNode component : components) {
       String ref = component.get(BOM_REF).asString();
-      Integer records = signedAndKeyed.get(ref);
+      listed.add(ref);
+      Integer records = recordsByRef.get(ref);
       if (ref.startsWith(ALGORITHM)) {
         records = algorithmRecords(component, ref.substring(ALGORITHM.length()), inventory);
       }
@@ -92,6 +97,12 @@ final class Cbom {
         }
       }
     }
+
+    // Records sealed under an algorithm the configuration no longer lists are still in the store.
+    Stream.of(inventory.keyAlgs(), inventory.ciphers(), inventory.schemes())
+        .flatMap(counts -> counts.entrySet().stream())
+        .filter(entry -> listed.add(ALGORITHM + entry.getKey()))
+        .forEach(entry -> storedOnly(components, entry.getKey(), entry.getValue(), stored));
 
     var envelopes = components.addObject();
     envelopes.put("type", "data");
@@ -104,7 +115,11 @@ final class Cbom {
     var dependencies = (ArrayNode) bom.get("dependencies");
     for (JsonNode dependency : dependencies) {
       if (dependency.get("ref").asString().equals(APPLICATION)) {
-        ((ArrayNode) dependency.get(DEPENDS_ON)).insert(0, ENVELOPES);
+        var dependsOn =
+            dependency.has(DEPENDS_ON)
+                ? (ArrayNode) dependency.get(DEPENDS_ON)
+                : ((ObjectNode) dependency).putArray(DEPENDS_ON);
+        dependsOn.insert(0, ENVELOPES);
       }
     }
     var edges = dependencies.addObject().put("ref", ENVELOPES);
@@ -114,9 +129,21 @@ final class Cbom {
     return bom;
   }
 
+  /** An algorithm only the stored headers name: nothing is known of it but its id and count. */
+  private static void storedOnly(ArrayNode components, String alg, int records, ArrayNode stored) {
+    var component = components.addObject();
+    component.put("type", "cryptographic-asset");
+    component.put(BOM_REF, ALGORITHM + alg);
+    component.put(NAME, alg);
+    component.putObject("cryptoProperties").put("assetType", "algorithm");
+    property(component, "bulla:use", "stored");
+    property(component, RECORDS, String.valueOf(records));
+    stored.add(ALGORITHM + alg);
+  }
+
   /** What the format itself uses is in every readable envelope, whatever its header names. */
   private static int algorithmRecords(JsonNode component, String alg, Inventory inventory) {
-    for (JsonNode property : component.get(PROPERTIES)) {
+    for (JsonNode property : component.path(PROPERTIES)) {
       if (property.get(NAME).asString().equals("bulla:use")
           && property.get(VALUE).asString().equals(FORMAT)) {
         return inventory.readable();
