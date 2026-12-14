@@ -1,0 +1,79 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.spi;
+
+import java.util.ServiceLoader;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyUnusableException;
+
+/**
+ * A place outside the process that holds private keys, such as a key management service. It lets
+ * the built-in ML-KEM key wrappers and signature schemes use a private key that never leaves it.
+ * The algorithm ids stay the same: an ML-KEM key held here still makes ordinary {@code
+ * ML-KEM-768-SHA256} slots, and an ML-DSA key still makes ordinary {@code ML-DSA-65} signatures, so
+ * readers and verifiers holding the public key, or a local copy of the private key, need nothing
+ * from the holder.
+ *
+ * <p>Configuration names a held key by a reference, the setting {@code private-key-ref}, in place
+ * of the private key itself. The holder that {@link #holds} the reference serves it.
+ * Implementations are discovered with {@link ServiceLoader}, only when a reference no registered
+ * holder holds is configured, or registered explicitly; an explicit registration settles a
+ * reference that two discovered holders both claim.
+ *
+ * <p>Implementations are thread-safe, never print secrets and never keep a call's arguments or
+ * results beyond the call.
+ */
+public interface PrivateKeyHolder {
+
+  /**
+   * Whether this holder serves a reference, judged by its form alone: no I/O.
+   *
+   * @param ref the configured {@code private-key-ref}
+   * @return whether it names a key this holder holds
+   */
+  boolean holds(String ref);
+
+  /**
+   * Decapsulates an ML-KEM ciphertext with the held decapsulation key.
+   *
+   * @param keyName the configured key name, for exceptions
+   * @param ref the reference, one this holder {@link #holds}
+   * @param ciphertext the KEM ciphertext, already checked to have the parameter set's length
+   * @return the 32-byte shared secret, a new array the caller wipes
+   * @throws KeyServiceUnavailableException if the holder is unreachable, throttled or otherwise
+   *     temporarily failing; built with {@code keyName}
+   * @throws KeyUnusableException if the key is permanently unusable; built with {@code keyName}
+   * @throws EnvelopeOpenException for any other refusal, such as access denied
+   */
+  byte[] decapsulate(String keyName, String ref, byte[] ciphertext);
+
+  /**
+   * Returns a signer for a held signing key. It signs pure, with the empty context, exactly as
+   * {@link SignatureScheme} requires, so the signature verifies with the scheme's own verifier and
+   * the configured public key; core checks this once at startup by signing and verifying.
+   *
+   * @param signerName the configured signer name, for exceptions
+   * @param ref the reference, one this holder {@link #holds}
+   * @param alg the signature scheme id, such as {@code ML-DSA-65}
+   * @param publicKey the configured public key, in the scheme's encoding
+   * @return the signer; its {@code sign} throws {@link KeyServiceUnavailableException} or {@link
+   *     KeyUnusableException}, built with {@code signerName}, when the holder fails
+   * @throws BullaConfigurationException if this holder cannot sign with {@code alg}
+   */
+  SignatureScheme.Signer signer(String signerName, String ref, String alg, byte[] publicKey);
+}

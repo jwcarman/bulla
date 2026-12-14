@@ -183,8 +183,22 @@ public final class Algorithms {
    *     cannot be loaded, or two discovered add-ons provide a named id
    */
   public static Algorithms load(Catalog explicit, Names named) {
+    return load(explicit, named, PrivateKeyHolders.none());
+  }
+
+  /**
+   * As {@link #load(Catalog, Names)}, with built-in ML-KEM wrappers whose keys may name a held
+   * private key.
+   *
+   * @param explicit add-ons registered on the builder
+   * @param named the ids configuration names
+   * @param held the private key holders
+   * @return the registry
+   * @throws BullaConfigurationException as for {@link #load(Catalog, Names)}
+   */
+  public static Algorithms load(Catalog explicit, Names named, PrivateKeyHolders held) {
     return of(
-        builtins(),
+        builtins(held),
         new Discovery(
             () -> ServiceLoader.load(KeyWrapper.class),
             () -> ServiceLoader.load(DataCipher.class),
@@ -195,13 +209,17 @@ public final class Algorithms {
 
   /** The algorithms core ships. */
   static Catalog builtins() {
+    return builtins(PrivateKeyHolders.none());
+  }
+
+  private static Catalog builtins(PrivateKeyHolders held) {
     return new Catalog(
         List.of(
             new LocalHkdfKeyWrapper(),
             LocalHkdfKeyWrapper.sha384(),
-            new MlKemKeyWrapper.Kem768(),
-            new MlKemKeyWrapper.Kem1024(),
-            new MlKemKeyWrapper.Kem1024Sha384()),
+            new MlKemKeyWrapper.Kem768(held),
+            new MlKemKeyWrapper.Kem1024(held),
+            new MlKemKeyWrapper.Kem1024Sha384(held)),
         List.of(new AesGcm256Cipher(), AesGcm256Cipher.sha384(), new ChaCha20Poly1305Cipher()),
         List.of(MlDsaScheme.mlDsa44(), MlDsaScheme.mlDsa65(), MlDsaScheme.mlDsa87()));
   }

@@ -45,8 +45,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.LocalKeyHolder;
 import org.jwcarman.bulla.internal.crypto.Entropy;
+import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -63,6 +66,7 @@ class MlKemKeyWrapperTest {
   private static final BindHash BIND = BindHash.of(new byte[32]);
   private static final String OPEN_FAILURE = "envelope could not be opened";
   private static final int SPKI_PREFIX = 22;
+  private static final String HELD_REF = "local:kem";
 
   /** The three suites, each with two key pairs generated once. */
   enum Variant {
@@ -140,6 +144,19 @@ class MlKemKeyWrapperTest {
         case ML_KEM_1024 -> new MlKemKeyWrapper.Kem1024(entropy);
         case ML_KEM_1024_SHA384 -> new MlKemKeyWrapper.Kem1024Sha384(entropy);
       };
+    }
+
+    MlKemKeyWrapper held(LocalKeyHolder holder) {
+      var holders = PrivateKeyHolders.load(List.of(holder));
+      return switch (this) {
+        case ML_KEM_768 -> new MlKemKeyWrapper.Kem768(holders);
+        case ML_KEM_1024 -> new MlKemKeyWrapper.Kem1024(holders);
+        case ML_KEM_1024_SHA384 -> new MlKemKeyWrapper.Kem1024Sha384(holders);
+      };
+    }
+
+    KeyRef heldKey() {
+      return ref(Map.of("public-key", rawPublic(), "private-key-ref", HELD_REF));
     }
 
     Variant otherVariant() {
@@ -647,6 +664,110 @@ class MlKemKeyWrapperTest {
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessageContaining("public-key")
           .hasNoCause();
+    }
+  }
+
+  @Nested
+  class HeldKey {
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_held_key_recovers_what_a_writer_only_key_sealed(Variant variant) {
+      var holder = new LocalKeyHolder().hold(HELD_REF, variant.pair);
+      var created = variant.wrapper().newKwk(variant.writerOnlyKey(), BIND);
+
+      var recovered = variant.held(holder).recoverKwk(variant.heldKey(), created.fields(), BIND);
+
+      assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_local_private_key_recovers_what_a_held_key_sealed(Variant variant) {
+      var holder = new LocalKeyHolder().hold(HELD_REF, variant.pair);
+      var created = variant.held(holder).newKwk(variant.heldKey(), BIND);
+
+      var recovered = variant.wrapper().recoverKwk(variant.fullKey(), created.fields(), BIND);
+
+      assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_held_key_can_open_and_validates(Variant variant) {
+      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair));
+      var key = variant.heldKey();
+
+      assertThat(wrapper.canOpen(key)).isTrue();
+      assertThat(wrapper.describe(key)).doesNotContain("writer-only");
+      assertThatCode(() -> wrapper.validate(key)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Variant.class)
+    void a_held_key_of_another_pair_is_refused_naming_the_setting(Variant variant) {
+      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.other));
+      var key = variant.heldKey();
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key setting does not match the public key: private-key-ref");
+    }
+
+    @Test
+    void both_private_key_settings_are_refused() {
+      var variant = Variant.ML_KEM_768;
+      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair));
+      var key =
+          variant.ref(
+              Map.of(
+                  "public-key",
+                  variant.rawPublic(),
+                  "private-key",
+                  variant.privateKey(),
+                  "private-key-ref",
+                  HELD_REF));
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("set private-key or private-key-ref, not both");
+    }
+
+    @Test
+    void a_reference_no_holder_holds_is_refused_at_startup() {
+      var variant = Variant.ML_KEM_768;
+      var wrapper = variant.wrapper();
+      var key = variant.heldKey();
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("private-key-ref is not held by any private key holder");
+    }
+
+    @Test
+    void a_holder_failing_at_startup_is_a_configuration_error_naming_the_failure() {
+      var variant = Variant.ML_KEM_768;
+      var failure = new KeyServiceUnavailableException("main", new IllegalStateException("down"));
+      var wrapper = variant.held(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
+      var key = variant.heldKey();
+
+      assertThatThrownBy(() -> wrapper.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("private-key-ref could not be checked: KeyServiceUnavailableException")
+          .hasNoCause();
+    }
+
+    @Test
+    void a_holder_failing_on_open_reaches_the_caller_unchanged() {
+      var variant = Variant.ML_KEM_768;
+      var failure = new KeyServiceUnavailableException("main", new IllegalStateException("down"));
+      var holder = new LocalKeyHolder().hold(HELD_REF, variant.pair);
+      var wrapper = variant.held(holder);
+      var key = variant.heldKey();
+      var fields = wrapper.newKwk(key, BIND).fields();
+      holder.fail(failure);
+
+      assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND)).isSameAs(failure);
     }
   }
 }

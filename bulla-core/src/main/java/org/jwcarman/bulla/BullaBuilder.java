@@ -38,11 +38,13 @@ import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.CipherSelfTest;
 import org.jwcarman.bulla.internal.engine.Forbidden;
 import org.jwcarman.bulla.internal.engine.Policy;
+import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 import org.jwcarman.bulla.internal.engine.Seal;
 import org.jwcarman.bulla.internal.engine.TrustedSigner;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
@@ -58,6 +60,8 @@ import org.jwcarman.bulla.spi.SignatureScheme;
 public final class BullaBuilder {
 
   private static final String IS_UNKNOWN = " is unknown";
+  private static final String PRIVATE_KEY = "private-key";
+  private static final String PRIVATE_KEY_REF = "private-key-ref";
   private static final int MAX_STR8_BYTES = 255;
   private static final int MAX_KID_BYTES = 2048;
   private static final int MAX_SEAL_KEYS = 8;
@@ -76,6 +80,7 @@ public final class BullaBuilder {
   private final List<KeyWrapper> wrappers = new ArrayList<>();
   private final List<DataCipher> dataCiphers = new ArrayList<>();
   private final List<SignatureScheme> schemes = new ArrayList<>();
+  private final List<PrivateKeyHolder> holders = new ArrayList<>();
   private final Set<String> allowCiphers = new LinkedHashSet<>();
   private final Set<String> forbidKids = new HashSet<>();
   private final Set<String> forbidAlgs = new HashSet<>();
@@ -261,6 +266,19 @@ public final class BullaBuilder {
   }
 
   /**
+   * Registers a private key holder explicitly, for keys and signers that name a {@code
+   * private-key-ref}. It settles a reference that two {@code ServiceLoader}-discovered holders both
+   * claim.
+   *
+   * @param holder the holder
+   * @return this builder
+   */
+  public BullaBuilder privateKeyHolder(PrivateKeyHolder holder) {
+    holders.add(Objects.requireNonNull(holder, "holder"));
+    return this;
+  }
+
+  /**
    * Validates the configuration and builds an instance. On success it logs one {@code INFO} record
    * on the {@code org.jwcarman.bulla.config} logger summarizing what the instance uses (mode,
    * cipher, keys, signers, policy and non-secret backend details, never a secret); raise that
@@ -279,12 +297,13 @@ public final class BullaBuilder {
     }
     checkForbidden(forbidKids, "forbid.keys: a kid ");
     checkForbiddenForm(forbidAlgs, "forbid.algs: an alg ");
+    var held = PrivateKeyHolders.load(holders);
     var algorithms =
-        Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names());
+        Algorithms.load(new Algorithms.Catalog(wrappers, dataCiphers, schemes), names(), held);
     checkFormatAlgorithms();
     checkForbiddenIds(algorithms);
     var warnings = checkKeys(algorithms);
-    var trusted = checkSigners(algorithms);
+    var trusted = checkSigners(algorithms, held);
     checkDeployment();
     var forbidden = new Forbidden(forbidKids, forbidAlgs);
     var policy =
@@ -533,7 +552,7 @@ public final class BullaBuilder {
     }
   }
 
-  private List<TrustedSigner> checkSigners(Algorithms algorithms) {
+  private List<TrustedSigner> checkSigners(Algorithms algorithms, PrivateKeyHolders held) {
     var names = new HashSet<String>();
     var sids = new HashSet<String>();
     var trusted = new ArrayList<TrustedSigner>();
@@ -560,7 +579,7 @@ public final class BullaBuilder {
       if (!sids.add(signer.sid())) {
         throw new BullaConfigurationException(label + "sid is used twice");
       }
-      trusted.add(trust(signer, label, algorithms, checked));
+      trusted.add(trust(signer, label, algorithms, checked, held));
     }
     return trusted;
   }
@@ -569,7 +588,11 @@ public final class BullaBuilder {
   // here rather than on every open. A private key is further checked against the public key by
   // signing a fixed message and verifying it, which catches a pair from two different key pairs.
   private static TrustedSigner trust(
-      SignerConfig signer, String label, Algorithms algorithms, Set<String> checked) {
+      SignerConfig signer,
+      String label,
+      Algorithms algorithms,
+      Set<String> checked,
+      PrivateKeyHolders held) {
     var scheme =
         algorithms
             .scheme(signer.alg())
@@ -591,12 +614,37 @@ public final class BullaBuilder {
     var verifier =
         decode(() -> scheme.verifier(signer.publicKey()), label + "public-key" + invalid);
     var signing =
-        signer
-            .privateKey()
-            .map(key -> decode(() -> scheme.signer(key), label + "private-key" + invalid));
+        signer.privateKeyRef().isEmpty()
+            ? signer
+                .privateKey()
+                .map(key -> decode(() -> scheme.signer(key), label + PRIVATE_KEY + invalid))
+            : Optional.of(held(signer, label, held));
     int maxSignatureLength = algorithms.maxSignatureLength(signer.alg());
-    signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label));
+    var mismatch =
+        signer.privateKeyRef().isEmpty()
+            ? PRIVATE_KEY + " does not match public-key"
+            : PRIVATE_KEY_REF + " does not match public-key, or its holder could not sign";
+    signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label + mismatch));
     return new TrustedSigner(signer, maxSignatureLength, verifier, signing);
+  }
+
+  /** The signer of a held key; the holder's own refusal of the alg is reported without detail. */
+  private static SignatureScheme.Signer held(
+      SignerConfig signer, String label, PrivateKeyHolders held) {
+    if (signer.privateKey().isPresent()) {
+      throw new BullaConfigurationException(
+          label + "set " + PRIVATE_KEY + " or " + PRIVATE_KEY_REF + ", not both");
+    }
+    var ref = signer.privateKeyRef().orElseThrow();
+    PrivateKeyHolder holder;
+    try {
+      holder = held.holder(ref);
+    } catch (BullaConfigurationException e) {
+      throw new BullaConfigurationException(label + e.getMessage());
+    }
+    return decode(
+        () -> holder.signer(signer.name(), ref, signer.alg(), signer.publicKey()),
+        label + PRIVATE_KEY_REF + " cannot sign with " + signer.alg());
   }
 
   private static <T> T decode(Supplier<T> decoder, String failure) {
@@ -612,7 +660,7 @@ public final class BullaBuilder {
       SignatureScheme.Signer signer,
       SignatureScheme.Verifier verifier,
       int maxSignatureLength,
-      String label) {
+      String mismatch) {
     boolean matches;
     try {
       byte[] signature = signer.sign(PROBE.clone());
@@ -625,7 +673,7 @@ public final class BullaBuilder {
       matches = false;
     }
     if (!matches) {
-      throw new BullaConfigurationException(label + "private-key does not match public-key");
+      throw new BullaConfigurationException(mismatch);
     }
   }
 

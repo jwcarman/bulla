@@ -24,10 +24,10 @@ import org.jwcarman.bulla.spi.KeySettings;
 /**
  * One entry of the key allowlist.
  *
- * <p>The factories {@link #local}, {@link #mlKem} and {@link #mlKemWriterOnly} build the common
- * cases with the default signature policy and state {@code ACTIVE}; {@link #withState} and {@link
- * #withSignatures} adjust them. The canonical constructor covers everything else, including add-on
- * key wrappers.
+ * <p>The factories {@link #local}, {@link #mlKem}, {@link #mlKemHeld} and {@link #mlKemWriterOnly}
+ * build the common cases with the default signature policy and state {@code ACTIVE}; {@link
+ * #withState} and {@link #withSignatures} adjust them. The canonical constructor covers everything
+ * else, including add-on key wrappers.
  *
  * @param name the configuration entry name, used in messages and to select sealing keys
  * @param alg the algorithm id of the {@code KeyWrapper} that handles the key
@@ -52,6 +52,7 @@ public record KeyConfig(
   private static final String SECRET = "secret";
   private static final String PUBLIC_KEY = "public-key";
   private static final String PRIVATE_KEY = "private-key";
+  private static final String PRIVATE_KEY_REF = "private-key-ref";
 
   /** Rejects nulls and copies the equivalents. */
   public KeyConfig {
@@ -115,6 +116,34 @@ public record KeyConfig(
             required(name, PUBLIC_KEY, publicKey),
             PRIVATE_KEY,
             required(name, PRIVATE_KEY, privateKey)));
+  }
+
+  /**
+   * An ML-KEM key pair whose private key a {@code PrivateKeyHolder} holds, such as an AWS KMS
+   * ML-KEM key: it seals with the public key, as any ML-KEM key does, and opens by asking the
+   * holder to decapsulate. Its slots are ordinary slots of {@code alg}. {@code ACTIVE}, signatures
+   * {@code REQUIRED} by default.
+   *
+   * @param name the configuration entry name
+   * @param alg {@link KeyAlgs#ML_KEM_768}, {@link KeyAlgs#ML_KEM_1024} or {@link
+   *     KeyAlgs#ML_KEM_1024_SHA384}
+   * @param kid the permanent key id written into slots
+   * @param publicKey the raw FIPS 203 encapsulation key, base64
+   * @param privateKeyRef the held key's reference, such as an AWS KMS key ARN
+   * @return the key
+   * @throws BullaConfigurationException if an argument is null, naming the entry and the setting
+   */
+  public static KeyConfig mlKemHeld(
+      String name, String alg, String kid, String publicKey, String privateKeyRef) {
+    return active(
+        name,
+        alg,
+        kid,
+        Map.of(
+            PUBLIC_KEY,
+            required(name, PUBLIC_KEY, publicKey),
+            PRIVATE_KEY_REF,
+            required(name, PRIVATE_KEY_REF, privateKeyRef)));
   }
 
   /**

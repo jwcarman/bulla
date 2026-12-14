@@ -66,6 +66,40 @@ class SignerConfigTest {
       assertThat(config.privateKey()).isEmpty();
     }
 
+    @Test
+    void the_five_argument_form_has_no_private_key_ref() {
+      assertThat(config().privateKeyRef()).isEmpty();
+    }
+
+    @Test
+    void keeps_a_private_key_ref() {
+      var config =
+          new SignerConfig(
+              "b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("arn:aws:kms:x"));
+
+      assertThat(config.privateKeyRef()).contains("arn:aws:kms:x");
+    }
+
+    @Test
+    void refuses_a_null_private_key_ref() {
+      var empty = Optional.<byte[]>empty();
+
+      assertThatThrownBy(() -> new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, empty, null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("privateKeyRef");
+    }
+
+    @Test
+    void configs_differing_only_in_private_key_ref_are_not_equal() {
+      var one = new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("a"));
+      var two = new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("b"));
+
+      assertThat(one).isNotEqualTo(two);
+      assertThat(one)
+          .isEqualTo(
+              new SignerConfig("b", "s", "ML-DSA-65", PUBLIC, Optional.empty(), Optional.of("a")));
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 2, 3, 4})
     void refuses_a_null_component(int index) {

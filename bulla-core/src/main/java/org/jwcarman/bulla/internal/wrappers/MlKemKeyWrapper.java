@@ -35,6 +35,7 @@ import org.jwcarman.bulla.internal.crypto.Fingerprint;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.MlKem;
+import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.spi.BindHash;
@@ -43,6 +44,7 @@ import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.Kwk;
 import org.jwcarman.bulla.spi.NewKwk;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
@@ -55,8 +57,11 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * 1568 for 1024), and optionally {@code private-key}, the base64 PKCS#8 encoding the JDK produces
  * (the JDK accepts three forms: the default 86-byte seed-only form, the expanded form, and the
  * seed-plus-expanded "both" form; the expanded forms are checked when the key is first used, not on
- * import). A key with no {@code private-key} is writer-only: it can seal but recovering a KWK
- * throws {@link KeyUnusableException}. Any other setting is refused at startup.
+ * import). In place of {@code private-key}, {@code private-key-ref} names a decapsulation key that
+ * a {@link PrivateKeyHolder} holds, such as an AWS KMS ML-KEM key: only decapsulation happens
+ * there, and the slots are the same. A key with neither is writer-only: it can seal but recovering
+ * a KWK throws {@link KeyUnusableException}. Setting both, or any other setting, is refused at
+ * startup, which also checks the private key against the public key by decapsulating once.
  *
  * <p>Each slot stores {@code kemct}, the KEM ciphertext (1088 / 1568 bytes). The KWK is {@code
  * HKDF-SHA256(ikm = sharedSecret, info = label(key1/mlkem) || str8(alg) || SHA-256(ekRaw) ||
@@ -93,6 +98,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   private static final String PUBLIC_KEY = "public-key";
   private static final String PRIVATE_KEY = "private-key";
+  private static final String PRIVATE_KEY_REF = "private-key-ref";
+  private static final Set<String> SETTINGS = Set.of(PUBLIC_KEY, PRIVATE_KEY, PRIVATE_KEY_REF);
   private static final String KEMCT = "kemct";
   private static final byte[] INFO = Labels.label("key1/mlkem");
 
@@ -109,6 +116,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   private final int publicKeyLength;
   private final int ciphertextLength;
   private final Entropy entropy;
+  private final PrivateKeyHolders held;
 
   private MlKemKeyWrapper(
       String alg,
@@ -118,7 +126,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
       String spkiPrefixHex,
       int publicKeyLength,
       int ciphertextLength,
-      Entropy entropy) {
+      Entropy entropy,
+      PrivateKeyHolders held) {
     this.alg = alg;
     this.hash = hash;
     this.kwkKdfHash = kwkKdfHash;
@@ -127,6 +136,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     this.publicKeyLength = publicKeyLength;
     this.ciphertextLength = ciphertextLength;
     this.entropy = entropy;
+    this.held = held;
   }
 
   /** The {@code ML-KEM-768-SHA256} key wrapper. */
@@ -137,7 +147,20 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
       this(Entropy.secure());
     }
 
+    /**
+     * Creates a wrapper whose keys may name a held private key.
+     *
+     * @param held the holders a {@code private-key-ref} is looked up in
+     */
+    public Kem768(PrivateKeyHolders held) {
+      this(Entropy.secure(), held);
+    }
+
     Kem768(Entropy entropy) {
+      this(entropy, PrivateKeyHolders.none());
+    }
+
+    private Kem768(Entropy entropy, PrivateKeyHolders held) {
       super(
           KeyAlgs.ML_KEM_768,
           SuiteHash.SHA_256,
@@ -146,7 +169,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
           "308204b2300b0609608648016503040402038204a100",
           1184,
           1088,
-          entropy);
+          entropy,
+          held);
     }
   }
 
@@ -158,7 +182,20 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
       this(Entropy.secure());
     }
 
+    /**
+     * Creates a wrapper whose keys may name a held private key.
+     *
+     * @param held the holders a {@code private-key-ref} is looked up in
+     */
+    public Kem1024(PrivateKeyHolders held) {
+      this(Entropy.secure(), held);
+    }
+
     Kem1024(Entropy entropy) {
+      this(entropy, PrivateKeyHolders.none());
+    }
+
+    private Kem1024(Entropy entropy, PrivateKeyHolders held) {
       super(
           KeyAlgs.ML_KEM_1024,
           SuiteHash.SHA_256,
@@ -167,7 +204,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
           "30820632300b06096086480165030404030382062100",
           1568,
           1568,
-          entropy);
+          entropy,
+          held);
     }
   }
 
@@ -179,7 +217,20 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
       this(Entropy.secure());
     }
 
+    /**
+     * Creates a wrapper whose keys may name a held private key.
+     *
+     * @param held the holders a {@code private-key-ref} is looked up in
+     */
+    public Kem1024Sha384(PrivateKeyHolders held) {
+      this(Entropy.secure(), held);
+    }
+
     Kem1024Sha384(Entropy entropy) {
+      this(entropy, PrivateKeyHolders.none());
+    }
+
+    private Kem1024Sha384(Entropy entropy, PrivateKeyHolders held) {
       super(
           KeyAlgs.ML_KEM_1024_SHA384,
           SuiteHash.SHA_384,
@@ -188,7 +239,8 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
           "30820632300b06096086480165030404030382062100",
           1568,
           1568,
-          entropy);
+          entropy,
+          held);
     }
   }
 
@@ -242,7 +294,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   @Override
   public final RecoveredKwk recoverKwk(KeyRef key, Fields fields, BindHash bind) {
     validateFields(fields);
-    if (key.settings().optional(PRIVATE_KEY).isEmpty()) {
+    if (!canOpen(key)) {
       throw new KeyUnusableException(
           key.name(), new IllegalStateException("no private key is configured"));
     }
@@ -260,11 +312,12 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   /**
    * {@inheritDoc}
    *
-   * <p>Only with a {@code private-key}: a key with the public key alone is writer-only.
+   * <p>Only with a {@code private-key} or a {@code private-key-ref}: a key with the public key
+   * alone is writer-only.
    */
   @Override
   public final boolean canOpen(KeyRef key) {
-    return key.settings().optional(PRIVATE_KEY).isPresent();
+    return privateSetting(key) != null;
   }
 
   /**
@@ -283,10 +336,14 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   @Override
   public final void validate(KeyRef key) {
     for (var name : key.settings().names()) {
-      if (!PUBLIC_KEY.equals(name) && !PRIVATE_KEY.equals(name)) {
+      if (!SETTINGS.contains(name)) {
         throw new BullaConfigurationException(
             "unknown setting for key " + key.name() + ": " + name);
       }
+    }
+    if (key.settings().names().containsAll(Set.of(PRIVATE_KEY, PRIVATE_KEY_REF))) {
+      throw new BullaConfigurationException(
+          "set " + PRIVATE_KEY + " or " + PRIVATE_KEY_REF + ", not both");
     }
     var ekRaw = key.settings().requireBase64(PUBLIC_KEY);
     var encapsulated = encapsulate(publicKey(ekRaw));
@@ -294,11 +351,12 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     var kemct = encapsulated.encapsulation();
     byte[] decapsulated = null;
     try {
-      if (key.settings().optional(PRIVATE_KEY).isPresent()) {
-        decapsulated = decapsulate(key, kemct);
+      var setting = privateSetting(key);
+      if (setting != null) {
+        decapsulated = probe(key, kemct);
         if (!MessageDigest.isEqual(secret, decapsulated)) {
           throw new BullaConfigurationException(
-              "key setting does not match the public key: " + PRIVATE_KEY);
+              "key setting does not match the public key: " + setting);
         }
       }
     } finally {
@@ -356,7 +414,31 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     }
   }
 
+  /** The setting that names the private key, or null for a writer-only key. */
+  private static String privateSetting(KeyRef key) {
+    if (key.settings().optional(PRIVATE_KEY).isPresent()) {
+      return PRIVATE_KEY;
+    }
+    return key.settings().optional(PRIVATE_KEY_REF).isPresent() ? PRIVATE_KEY_REF : null;
+  }
+
+  /** Decapsulates at startup; a holder's failure there is a configuration error naming it. */
+  private byte[] probe(KeyRef key, byte[] kemct) {
+    try {
+      return decapsulate(key, kemct);
+    } catch (BullaConfigurationException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new BullaConfigurationException(
+          PRIVATE_KEY_REF + " could not be checked: " + e.getClass().getSimpleName());
+    }
+  }
+
   private byte[] decapsulate(KeyRef key, byte[] kemct) {
+    var ref = key.settings().optional(PRIVATE_KEY_REF);
+    if (ref.isPresent()) {
+      return held.holder(ref.get()).decapsulate(key.name(), ref.get(), kemct);
+    }
     var privateKey = privateKey(key);
     try {
       return MlKem.decapsulate(parameterSet, privateKey, kemct);

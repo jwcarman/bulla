@@ -128,6 +128,15 @@ class KeyConfigTest {
     }
 
     @Test
+    void a_held_ml_kem_key_names_its_private_key_by_reference() {
+      var key = KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-1", "cHVi", "arn:x");
+
+      assertThat(key.settings().names()).containsExactly("private-key-ref", "public-key");
+      assertThat(key.settings().require("private-key-ref")).isEqualTo("arn:x");
+      assertThat(key.state()).isEqualTo(KeyState.ACTIVE);
+    }
+
+    @Test
     void a_writer_only_ml_kem_key_has_no_private_key() {
       var key = KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_1024, "kem-1", "cHVi");
 
@@ -150,6 +159,14 @@ class KeyConfigTest {
               "private-key",
               (ThrowingCallable)
                   () -> KeyConfig.mlKem("k", KeyAlgs.ML_KEM_768, "kid", "cHVi", null)),
+          Arguments.of(
+              "public-key",
+              (ThrowingCallable)
+                  () -> KeyConfig.mlKemHeld("k", KeyAlgs.ML_KEM_768, "kid", null, "arn:x")),
+          Arguments.of(
+              "private-key-ref",
+              (ThrowingCallable)
+                  () -> KeyConfig.mlKemHeld("k", KeyAlgs.ML_KEM_768, "kid", "cHVi", null)),
           Arguments.of(
               "public-key",
               (ThrowingCallable)

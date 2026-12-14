@@ -24,17 +24,26 @@ import java.util.Optional;
  * A trusted writer: a name, the signer id stored in envelopes, a signature scheme id and its
  * encoded keys. A verify-only signer has no private key. The key encodings are the scheme's; for
  * the built-in ML-DSA schemes ({@link SignatureSchemes}) the public key is the raw FIPS 204
- * encoding and the private key the 32-byte seed. The builder checks {@code alg} against the
- * available schemes and decodes both keys at startup.
+ * encoding and the private key the 32-byte seed. In place of the private key, a signer may name one
+ * that a {@code PrivateKeyHolder} holds, such as an AWS KMS ML-DSA key, by {@code privateKeyRef}:
+ * its signatures are the same, and verifiers need only the public key. The builder checks {@code
+ * alg} against the available schemes and decodes both keys at startup.
  *
  * @param name a human label for configuration and logs
  * @param sid the signer id written in clear in the envelope header
  * @param alg the signature scheme id, such as {@code ML-DSA-65} (the usual choice)
  * @param publicKey the encoded verification key
  * @param privateKey the encoded signing key, absent for a verify-only signer
+ * @param privateKeyRef the {@code private-key-ref} of a held signing key, in place of {@code
+ *     privateKey}; setting both is refused at startup
  */
 public record SignerConfig(
-    String name, String sid, String alg, byte[] publicKey, Optional<byte[]> privateKey) {
+    String name,
+    String sid,
+    String alg,
+    byte[] publicKey,
+    Optional<byte[]> privateKey,
+    Optional<String> privateKeyRef) {
 
   /**
    * Copies the keys.
@@ -47,6 +56,22 @@ public record SignerConfig(
     Objects.requireNonNull(alg, "alg");
     publicKey = Objects.requireNonNull(publicKey, "publicKey").clone();
     privateKey = Objects.requireNonNull(privateKey, "privateKey").map(byte[]::clone);
+    Objects.requireNonNull(privateKeyRef, "privateKeyRef");
+  }
+
+  /**
+   * A signer whose private key, if any, is local.
+   *
+   * @param name a human label for configuration and logs
+   * @param sid the signer id written in clear in the envelope header
+   * @param alg the signature scheme id
+   * @param publicKey the encoded verification key
+   * @param privateKey the encoded signing key, absent for a verify-only signer
+   * @throws NullPointerException if any argument, or a present private key, is null
+   */
+  public SignerConfig(
+      String name, String sid, String alg, byte[] publicKey, Optional<byte[]> privateKey) {
+    this(name, sid, alg, publicKey, privateKey, Optional.empty());
   }
 
   /**
@@ -79,7 +104,8 @@ public record SignerConfig(
         && sid.equals(that.sid)
         && alg.equals(that.alg)
         && Arrays.equals(publicKey, that.publicKey)
-        && MessageDigest.isEqual(privateKey.orElse(null), that.privateKey.orElse(null));
+        && MessageDigest.isEqual(privateKey.orElse(null), that.privateKey.orElse(null))
+        && privateKeyRef.equals(that.privateKeyRef);
   }
 
   @Override
