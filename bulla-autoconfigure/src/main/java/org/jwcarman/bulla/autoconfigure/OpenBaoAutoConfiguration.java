@@ -103,8 +103,9 @@ public class OpenBaoAutoConfiguration {
    * unset, as an empty variable does). A value the client cannot use doesn't fail here: every call
    * then fails naming it, so only an application that uses OpenBao fails to start.
    *
-   * @throws BullaConfigurationException if the {@code bulla.openbao.auth} settings don't fit
-   *     together, naming the setting, never a value
+   * @throws BullaConfigurationException if a {@code bulla.openbao.*} setting can't be read (not a
+   *     path, an unresolved placeholder) or the {@code bulla.openbao.auth} settings don't fit
+   *     together, naming the setting, never a value; values from the environment never throw
    */
   static OpenBaoClient client(BullaProperties.OpenBao properties, Map<String, String> environment) {
     var builder = OpenBaoClient.builder().settingPrefix(PREFIX).fromEnvironment(environment);

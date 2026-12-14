@@ -71,7 +71,9 @@ empty value (of a variable or a property) counts as unset, as in OpenBao's Go cl
 `token`, `token-file` or `auth.method` replaces the environment's token, so an explicit
 `auth.method: token` needs `token` or `token-file`. `auth` settings that don't fit together
 (an unknown method, a setting of another method, both `token` and `token-file`, a missing
-`role-id`, `role` or secret id) fail startup.
+`role-id`, `role` or secret id) fail startup. In short: settings you write under
+`bulla.openbao` that can't be read (not a path, an unresolved placeholder, an inconsistent
+auth block) fail startup; values from the environment only fail when OpenBao is used.
 
 Nothing needs to be set for the module to load: with no settings and no variables, the
 client uses the default address and no token, building it makes no request, and only a
