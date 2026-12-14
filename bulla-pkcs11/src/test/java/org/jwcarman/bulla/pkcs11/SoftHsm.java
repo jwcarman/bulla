@@ -210,9 +210,17 @@ final class SoftHsm {
 
   private static void delete(Path tokens) {
     try (Stream<Path> paths = Files.walk(tokens)) {
-      paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+      paths.sorted(Comparator.reverseOrder()).forEach(SoftHsm::deleteQuietly);
     } catch (IOException _) {
       // A temporary directory: the OS cleans up what this misses.
+    }
+  }
+
+  private static void deleteQuietly(Path path) {
+    try {
+      Files.deleteIfExists(path);
+    } catch (IOException _) {
+      // As above.
     }
   }
 }
