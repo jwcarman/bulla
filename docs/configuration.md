@@ -98,7 +98,7 @@ to choose and rename.
 
 `alg`
 :   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`,
-    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256`, `GCP-KMS-SHA256`,
+    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256`, `GCP-KMS-SHA256`, `AZURE-KV-AES-GCM-SHA256`,
     `OPENBAO-TRANSIT-SHA256` or `PKCS11-SP800-108-HMAC-SHA256`. The backend module for it must be present.
 
 `kid`

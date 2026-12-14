@@ -12,6 +12,7 @@ key, binds the slot to its envelope, and verifies the header.
 | HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) |
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
 | [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-SHA256` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) |
+| [Azure Key Vault](azure-keyvault.md) | `AZURE-KV-AES-GCM-SHA256` | `bulla-azure-keyvault` | `version` (32 B), `iv` (12 B), `tag` (16 B), `ciphertext` (32 B) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
 | [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256` | `bulla-pkcs11` | `salt` (32 B) |
 
@@ -115,8 +116,8 @@ characters and quotes it.
 
 Register it with `ServiceLoader` (a `META-INF/services/org.jwcarman.bulla.spi.KeyWrapper`
 entry), on the builder with `Bulla.builder().keyWrapper(wrapper)`, or with Spring Boot as a
-`KeyWrapper` bean. Third parties can add key backends this way (GCP KMS and Azure Key Vault
-are planned as add-on modules). The `bulla-bouncycastle` module adds algorithms the JDK
+`KeyWrapper` bean. Third parties can add key backends this way, as the AWS KMS, Google Cloud
+KMS, Azure Key Vault and OpenBao modules do. The `bulla-bouncycastle` module adds algorithms the JDK
 lacks: today, [SLH-DSA signatures](../concepts/signatures.md#slh-dsa).
 
 Data ciphers and signature schemes plug in the same way, through the `DataCipher` and

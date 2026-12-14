@@ -59,6 +59,18 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   Boot contributes the wrapper and holder beans. In `bulla-bom`. Live tests on
   `BULLA_GCP_SYMMETRIC_KEY`, `BULLA_GCP_MLKEM_KEY_VERSION` and `BULLA_GCP_MLDSA_MU_KEY_VERSION`.
   `KEM_XWING` keys aren't supported yet.
+- **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-GCM-SHA256`, in place of the
+  reserved `AZURE-KV-SHA256`: the id names the mechanism, since one Azure key allows several),
+  with no format change. An AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by
+  its URL without a version, encrypts each slot's fresh 32-byte key-wrapping key with `A256GCM`
+  and the envelope's binding hash as AAD; the slot keeps the key version, the HSM's IV, the tag
+  and the ciphertext, so rotation needs no configuration change. Startup seals and opens a probe
+  through the vault. A disabled key (403 `KeyDisabled`) is `KeyUnusableException`, never
+  tampering. Uses `azure-security-keyvault-keys` 4.13.2 and `azure-identity` 1.19.1 with
+  `DefaultAzureCredential`, over the JDK's HTTP client in place of Netty, with the SDK's local
+  cryptography off; needs only `Key Vault Crypto User`. Spring Boot contributes the wrapper bean.
+  In `bulla-bom`. Live tests on `BULLA_AZURE_KEY`, `BULLA_AZURE_OLD_VERSION` and
+  `BULLA_AZURE_DISABLED_KEY`.
 - Test vectors `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
   ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
   data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).

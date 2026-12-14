@@ -95,9 +95,10 @@ Both. The Spring Boot starter auto-configures `Bulla` from `bulla.*` properties,
 switch on by being on the classpath. Without Spring, the core has no dependencies beyond the
 JDK; backends load through `ServiceLoader` and you configure a builder.
 
-## What about JPA, GCP KMS and Azure Key Vault?
+## What about JPA?
 
-Planned as add-on modules after the core settles, along with a bulk rewrap job.
+Planned as an add-on module after the core settles, along with a bulk rewrap job. Google Cloud
+KMS and Azure Key Vault are supported: see [Key Backends](backends/index.md).
 
 ## Will Bulla support more algorithms, such as X-Wing?
 
