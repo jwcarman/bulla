@@ -153,8 +153,9 @@ public record BullaProperties(
    * to it under its dashed name. Settings for an add-on backend go under {@code extra}.
    *
    * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, LOCAL-HKDF-SHA384, ML-KEM-768-SHA256,
-   *     ML-KEM-1024-SHA256, ML-KEM-1024-SHA384, AWS-KMS-SHA256, OPENBAO-TRANSIT-SHA256 or an
-   *     add-on's id. The module that provides it must be present.
+   *     ML-KEM-1024-SHA256, ML-KEM-1024-SHA384, AWS-KMS-SHA256, OPENBAO-TRANSIT-SHA256,
+   *     PKCS11-SP800-108-HMAC-SHA256 or an add-on's id. The module that provides it must be
+   *     present.
    * @param kid The key id stored in every envelope this key seals. Required, explicit and
    *     permanent: never change it.
    * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale in a
@@ -191,6 +192,11 @@ public record BullaProperties(
    *     token file. Defaults to /var/run/secrets/kubernetes.io/serviceaccount/token.
    * @param authMount OPENBAO-TRANSIT-SHA256 approle and kubernetes auth: the auth mount path.
    *     Defaults to approle or kubernetes.
+   * @param library PKCS11-SP800-108-HMAC-SHA256: the HSM vendor's PKCS#11 library file.
+   * @param slot PKCS11-SP800-108-HMAC-SHA256: the PKCS#11 slot id of the token, a decimal number.
+   * @param keyLabel PKCS11-SP800-108-HMAC-SHA256: the label (CKA_LABEL) of the HMAC-SHA256 key on
+   *     the token.
+   * @param pin PKCS11-SP800-108-HMAC-SHA256: the token's user PIN. Never logged or shown.
    * @param extra Settings for an add-on backend, passed to it by name as written. Use the bracket
    *     form for names with dots or capitals, such as extra[my.setting]. A list is passed as one
    *     comma-separated setting, so its elements may not contain commas. A name ending in a dot and
@@ -221,6 +227,10 @@ public record BullaProperties(
       String role,
       String serviceAccountTokenFile,
       String authMount,
+      String library,
+      String slot,
+      String keyLabel,
+      String pin,
       @DefaultValue Map<String, String> extra) {
 
     /** A list element as Spring binds it into a map: the list's name, a dot and the index. */
@@ -334,6 +344,10 @@ public record BullaProperties(
       put(settings, "role", role);
       put(settings, "service-account-token-file", serviceAccountTokenFile);
       put(settings, "auth-mount", authMount);
+      put(settings, "library", library);
+      put(settings, "slot", slot);
+      put(settings, "key-label", keyLabel);
+      put(settings, "pin", pin);
       return settings;
     }
 

@@ -760,6 +760,9 @@ class BullaAutoConfigurationTest {
                   "bulla.keys.bao.kid=bao",
                   "bulla.keys.bao.token=token-secret",
                   "bulla.keys.bao.secret-id=secret-id-secret",
+                  "bulla.keys.hsm.alg=PKCS11-SP800-108-HMAC-SHA256",
+                  "bulla.keys.hsm.kid=hsm",
+                  "bulla.keys.hsm.pin=pin-secret",
                   "bulla.keys.kem.alg=ML-KEM-768-SHA256",
                   "bulla.keys.kem.kid=kem",
                   "bulla.keys.kem.private-key=kem-private-secret",
@@ -776,9 +779,10 @@ class BullaAutoConfigurationTest {
                     "extra-secret",
                     "token-secret",
                     "secret-id-secret",
+                    "pin-secret",
                     "kem-private-secret",
                     seed)
-                .contains("main", "api-2026", "secret", "api-key", "token", "private-key");
+                .contains("main", "api-2026", "secret", "api-key", "token", "private-key", "pin");
           });
     }
 
@@ -805,7 +809,11 @@ class BullaAutoConfigurationTest {
               "bulla.keys.k.role=15",
               "bulla.keys.k.service-account-token-file=16",
               "bulla.keys.k.auth-mount=17",
-              "bulla.keys.k.private-key-ref=18")
+              "bulla.keys.k.private-key-ref=18",
+              "bulla.keys.k.library=19",
+              "bulla.keys.k.slot=20",
+              "bulla.keys.k.key-label=21",
+              "bulla.keys.k.pin=22")
           .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
           .run(context -> {
             var key = context.getBean(BullaProperties.class).keys().get("k").toConfig("k");
@@ -830,7 +838,11 @@ class BullaAutoConfigurationTest {
                             Map.entry("role", "15"),
                             Map.entry("service-account-token-file", "16"),
                             Map.entry("auth-mount", "17"),
-                            Map.entry("private-key-ref", "18"))));
+                            Map.entry("private-key-ref", "18"),
+                            Map.entry("library", "19"),
+                            Map.entry("slot", "20"),
+                            Map.entry("key-label", "21"),
+                            Map.entry("pin", "22"))));
           });
     }
 
@@ -882,6 +894,10 @@ class BullaAutoConfigurationTest {
           KeyState.ACTIVE,
           null,
           equivalents,
+          null,
+          null,
+          null,
+          null,
           null,
           null,
           null,
