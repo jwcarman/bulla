@@ -24,6 +24,7 @@ lays the voice over it and adds the captions as a subtitle track.
     python3 examples/cli/docs/video/make_video.py --silent     # captions only, no audio
     python3 examples/cli/docs/video/make_video.py              # macOS `say` voice
     TTS=elevenlabs ELEVENLABS_API_KEY=... ELEVENLABS_VOICE_ID=... python3 examples/cli/docs/video/make_video.py
+    ELEVENLABS_MODEL=eleven_v4 TTS=elevenlabs ... python3 examples/cli/docs/video/make_video.py  # another model
 
 Each run writes to its own folder, examples/cli/docs/video/out/runs/<date_time>/: bulla_demo.mp4
 (voice + subtitle track), bulla_demo_captions_only.mp4 (no voice), bulla_demo.srt, the generated
@@ -58,7 +59,7 @@ TYPING = 0.07     # seconds per typed character: close to someone typing on stag
 MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to read it
 TAIL = 2.0        # seconds of quiet after each scene's narration
 PAUSE = 0.6       # seconds of silence between sentences: each sentence is voiced on its own
-MODEL = "eleven_multilingual_v2"  # the ElevenLabs model
+MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_multilingual_v2")  # eleven_v4 ignores SPEED
 SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
 STABILITY = 0.5   # ElevenLabs: lower = more emotional range, and more artefacts (its default)
 STYLE = 0.0       # ElevenLabs: exaggerates the voice's own speaking style (its default, off)
