@@ -22,13 +22,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 
 /**
- * Contributes the {@code OPENBAO-TRANSIT-SHA256} key wrapper when {@code bulla-openbao} is on the
- * classpath.
+ * Contributes the {@code OPENBAO-AES-256-GCM-SHA256}, {@code OPENBAO-AES-256-GCM-SHA384} and {@code
+ * OPENBAO-CHACHA20-POLY1305-SHA256} key wrappers when {@code bulla-openbao} is on the classpath.
  *
- * <p>The default wrapper uses the JDK {@code HttpClient} with the JDK's default trust store. To
- * trust a private CA, or for any other HTTP setup, define your own {@link OpenBaoTransitKeyWrapper}
- * bean with {@code new OpenBaoTransitKeyWrapper(HttpTransport.of(client), Clock.systemUTC())}: it
- * replaces this one.
+ * <p>The default wrappers use the JDK {@code HttpClient} with the JDK's default trust store. To
+ * trust a private CA, or for any other HTTP setup, define your own bean of the id's wrapper, such
+ * as {@code new OpenBaoTransitKeyWrapper.Aes256GcmSha256(HttpTransport.of(client),
+ * Clock.systemUTC())}: it replaces that default.
  */
 @AutoConfiguration(before = BullaAutoConfiguration.class)
 @ConditionalOnClass(OpenBaoTransitKeyWrapper.class)
@@ -40,13 +40,35 @@ public class OpenBaoAutoConfiguration {
   }
 
   /**
-   * The default {@code OPENBAO-TRANSIT-SHA256} key wrapper.
+   * The default {@code OPENBAO-AES-256-GCM-SHA256} key wrapper.
    *
    * @return a wrapper over the JDK {@code HttpClient}
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper openBaoTransitKeyWrapper() {
-    return new OpenBaoTransitKeyWrapper();
+  public OpenBaoTransitKeyWrapper.Aes256GcmSha256 openBaoTransitKeyWrapper() {
+    return new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
+  }
+
+  /**
+   * The default {@code OPENBAO-AES-256-GCM-SHA384} key wrapper.
+   *
+   * @return a wrapper over the JDK {@code HttpClient}
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  public OpenBaoTransitKeyWrapper.Aes256GcmSha384 openBaoAes256GcmSha384KeyWrapper() {
+    return new OpenBaoTransitKeyWrapper.Aes256GcmSha384();
+  }
+
+  /**
+   * The default {@code OPENBAO-CHACHA20-POLY1305-SHA256} key wrapper.
+   *
+   * @return a wrapper over the JDK {@code HttpClient}
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  public OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256 openBaoChaCha20Poly1305KeyWrapper() {
+    return new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256();
   }
 }

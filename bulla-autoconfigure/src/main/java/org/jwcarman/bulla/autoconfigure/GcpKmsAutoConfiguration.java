@@ -23,14 +23,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 
 /**
- * Contributes the {@code GCP-KMS-SHA256} key wrapper, and the holder of ML-KEM and ML-DSA private
- * keys in Cloud KMS ({@code private-key-ref}), when {@code bulla-gcp-kms} and the Cloud KMS client
- * are on the classpath.
+ * Contributes the {@code GCP-KMS-AES-256-GCM-SHA256} and {@code GCP-KMS-AES-256-GCM-SHA384} key
+ * wrappers, and the holder of ML-KEM, X-Wing and ML-DSA private keys in Cloud KMS ({@code
+ * private-key-ref}), when {@code bulla-gcp-kms} and the Cloud KMS client are on the classpath.
  *
  * <p>Each default creates one client on first use, with Application Default Credentials. For other
- * credentials, transports or endpoints, define your own {@link GcpKmsKeyWrapper} bean with {@code
- * new GcpKmsKeyWrapper(client)}, or {@link GcpKmsKeyHolder} bean with {@code new
- * GcpKmsKeyHolder(client)}: each replaces its default.
+ * credentials, transports or endpoints, define your own {@link GcpKmsKeyWrapper.Sha256} or {@link
+ * GcpKmsKeyWrapper.Sha384} bean with {@code new GcpKmsKeyWrapper.Sha256(client)}, or {@link
+ * GcpKmsKeyHolder} bean with {@code new GcpKmsKeyHolder(client)}: each replaces its default.
  */
 @AutoConfiguration(before = BullaAutoConfiguration.class)
 @ConditionalOnClass(
@@ -44,18 +44,29 @@ public class GcpKmsAutoConfiguration {
   }
 
   /**
-   * The default {@code GCP-KMS-SHA256} key wrapper.
+   * The default {@code GCP-KMS-AES-256-GCM-SHA256} key wrapper.
    *
    * @return a wrapper over a client created on first use
    */
   @Bean
   @ConditionalOnMissingBean
-  public GcpKmsKeyWrapper gcpKmsKeyWrapper() {
-    return new GcpKmsKeyWrapper();
+  public GcpKmsKeyWrapper.Sha256 gcpKmsKeyWrapper() {
+    return new GcpKmsKeyWrapper.Sha256();
   }
 
   /**
-   * The default holder of ML-KEM and ML-DSA private keys in Cloud KMS.
+   * The default {@code GCP-KMS-AES-256-GCM-SHA384} key wrapper.
+   *
+   * @return a wrapper over a client created on first use
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  public GcpKmsKeyWrapper.Sha384 gcpKmsSha384KeyWrapper() {
+    return new GcpKmsKeyWrapper.Sha384();
+  }
+
+  /**
+   * The default holder of ML-KEM, X-Wing and ML-DSA private keys in Cloud KMS.
    *
    * @return a holder over a client created on first use
    */

@@ -241,7 +241,7 @@ class DocsExamplesTest {
             .isEqualTo(
                 new KeyConfig(
                     "orders",
-                    "AWS-KMS-SHA256",
+                    "AWS-KMS-AES-256-GCM-SHA256",
                     "arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab",
                     KeyState.ACTIVE,
                     Optional.empty(),

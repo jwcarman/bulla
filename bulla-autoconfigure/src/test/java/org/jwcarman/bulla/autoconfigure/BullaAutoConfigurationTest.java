@@ -495,7 +495,8 @@ class BullaAutoConfigurationTest {
     void aws_wrapper_bean_present_only_when_module_on_classpath() {
       var configured = runner.withPropertyValues(localKey());
       configured.run(context -> {
-        assertThat(context).hasSingleBean(AwsKmsKeyWrapper.class);
+        assertThat(context).hasSingleBean(AwsKmsKeyWrapper.Sha256.class);
+        assertThat(context).hasSingleBean(AwsKmsKeyWrapper.Sha384.class);
         assertThat(context).hasSingleBean(AwsKmsKeyHolder.class);
       });
       configured
@@ -514,7 +515,8 @@ class BullaAutoConfigurationTest {
     void gcp_beans_present_only_when_module_on_classpath() {
       var configured = runner.withPropertyValues(localKey());
       configured.run(context -> {
-        assertThat(context).hasSingleBean(GcpKmsKeyWrapper.class);
+        assertThat(context).hasSingleBean(GcpKmsKeyWrapper.Sha256.class);
+        assertThat(context).hasSingleBean(GcpKmsKeyWrapper.Sha384.class);
         assertThat(context).hasSingleBean(GcpKmsKeyHolder.class);
       });
       configured
@@ -533,7 +535,8 @@ class BullaAutoConfigurationTest {
     void a_gcp_key_binds_from_properties_and_uses_the_wrapper_bean() {
       var kid = "projects/acme/locations/us-east1/keyRings/bulla/cryptoKeys/kwk";
       runner
-          .withPropertyValues("bulla.keys.gcp.alg=GCP-KMS-SHA256", "bulla.keys.gcp.kid=" + kid)
+          .withPropertyValues(
+              "bulla.keys.gcp.alg=GCP-KMS-AES-256-GCM-SHA256", "bulla.keys.gcp.kid=" + kid)
           .run(context -> {
             assertThat(context).hasNotFailed();
             var summary = context.getBean(Bulla.class).configurationSummary();
@@ -548,7 +551,10 @@ class BullaAutoConfigurationTest {
     @Test
     void azure_bean_present_only_when_module_on_classpath() {
       var configured = runner.withPropertyValues(localKey());
-      configured.run(context -> assertThat(context).hasSingleBean(AzureKeyVaultKeyWrapper.class));
+      configured.run(context -> {
+        assertThat(context).hasSingleBean(AzureKeyVaultKeyWrapper.Sha256.class);
+        assertThat(context).hasSingleBean(AzureKeyVaultKeyWrapper.Sha384.class);
+      });
       configured
           .withClassLoader(new FilteredClassLoader(AzureKeyVaultKeyWrapper.class))
           .run(context -> {
@@ -568,7 +574,7 @@ class BullaAutoConfigurationTest {
     void an_azure_key_binds_from_properties_and_reaches_the_wrapper_bean() {
       runner
           .withPropertyValues(
-              "bulla.keys.azure.alg=AZURE-KV-AES-GCM-SHA256",
+              "bulla.keys.azure.alg=AZURE-KV-AES-256-GCM-SHA256",
               "bulla.keys.azure.kid=https://acme-kv.vault.azure.net/secrets/kwk")
           .run(context ->
               assertThat(rootCause(context))
@@ -604,7 +610,11 @@ class BullaAutoConfigurationTest {
     @Test
     void openbao_wrapper_bean_present_only_when_module_on_classpath() {
       var configured = runner.withPropertyValues(localKey());
-      configured.run(context -> assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.class));
+      configured.run(context -> {
+        assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha256.class);
+        assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha384.class);
+        assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256.class);
+      });
       configured
           .withClassLoader(new FilteredClassLoader(OpenBaoTransitKeyWrapper.class))
           .run(context -> {
@@ -618,21 +628,21 @@ class BullaAutoConfigurationTest {
       var transport = new FakeTransit();
       runner
           .withBean(
-              OpenBaoTransitKeyWrapper.class,
-              () -> new OpenBaoTransitKeyWrapper(transport, Clock.systemUTC()))
+              OpenBaoTransitKeyWrapper.Aes256GcmSha256.class,
+              () -> new OpenBaoTransitKeyWrapper.Aes256GcmSha256(transport, Clock.systemUTC()))
           .withPropertyValues(
-              "bulla.keys.bao.alg=OPENBAO-TRANSIT-SHA256",
+              "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
               "bulla.keys.bao.kid=bao-2026",
               "bulla.keys.bao.address=http://127.0.0.1:8200",
               "bulla.keys.bao.key=orders",
               "bulla.keys.bao.auth=token",
               "bulla.keys.bao.token=s.dev-token")
           .run(context -> {
-            assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.class);
+            assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha256.class);
             var bulla = context.getBean(Bulla.class);
             byte[] env = bulla.seal(RECORD, CTX);
             assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
-            assertThat(transport.calls).hasValue(2);
+            assertThat(transport.calls).hasValue(3);
           });
     }
   }
@@ -828,7 +838,7 @@ class BullaAutoConfigurationTest {
           .withPropertyValues(
               localKey(
                   "bulla.keys.main.extra.api-key=extra-secret",
-                  "bulla.keys.bao.alg=OPENBAO-TRANSIT-SHA256",
+                  "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
                   "bulla.keys.bao.kid=bao",
                   "bulla.keys.bao.token=token-secret",
                   "bulla.keys.bao.secret-id=secret-id-secret",
@@ -1024,10 +1034,14 @@ class BullaAutoConfigurationTest {
     public Response send(String method, URI uri, Map<String, String> headers, byte[] body) {
       calls.incrementAndGet();
       var path = uri.getPath();
-      var json =
-          path.endsWith("/datakey/plaintext/orders")
-              ? "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\",\"ciphertext\":\"vault:v1:AAAA\"}}"
-              : "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\"}}";
+      String json;
+      if (path.endsWith("/keys/orders")) {
+        json = "{\"data\":{\"type\":\"aes256-gcm96\"}}";
+      } else if (path.endsWith("/datakey/plaintext/orders")) {
+        json = "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\",\"ciphertext\":\"vault:v1:AAAA\"}}";
+      } else {
+        json = "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\"}}";
+      }
       return new Response(200, json.getBytes(UTF_8));
     }
   }

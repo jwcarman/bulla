@@ -22,12 +22,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 
 /**
- * Contributes the {@code AZURE-KV-AES-GCM-SHA256} key wrapper when {@code bulla-azure-keyvault} and
- * the Azure Key Vault client are on the classpath.
+ * Contributes the {@code AZURE-KV-AES-256-GCM-SHA256} and {@code AZURE-KV-AES-256-GCM-SHA384} key
+ * wrappers when {@code bulla-azure-keyvault} and the Azure Key Vault client are on the classpath.
  *
- * <p>The default uses {@code DefaultAzureCredential} and the JDK's HTTP client, created on first
- * use. For another credential or HTTP client, define your own {@link AzureKeyVaultKeyWrapper} bean
- * with {@code new AzureKeyVaultKeyWrapper(credential, httpClient)}: it replaces the default.
+ * <p>The defaults use {@code DefaultAzureCredential} and the JDK's HTTP client, created on first
+ * use. For another credential or HTTP client, define your own {@link
+ * AzureKeyVaultKeyWrapper.Sha256} or {@link AzureKeyVaultKeyWrapper.Sha384} bean with {@code new
+ * AzureKeyVaultKeyWrapper.Sha256(credential, httpClient)}: it replaces that default.
  */
 @AutoConfiguration(before = BullaAutoConfiguration.class)
 @ConditionalOnClass(
@@ -41,13 +42,24 @@ public class AzureKeyVaultAutoConfiguration {
   }
 
   /**
-   * The default {@code AZURE-KV-AES-GCM-SHA256} key wrapper.
+   * The default {@code AZURE-KV-AES-256-GCM-SHA256} key wrapper.
    *
    * @return a wrapper over a credential and HTTP client created on first use
    */
   @Bean
   @ConditionalOnMissingBean
-  public AzureKeyVaultKeyWrapper azureKeyVaultKeyWrapper() {
-    return new AzureKeyVaultKeyWrapper();
+  public AzureKeyVaultKeyWrapper.Sha256 azureKeyVaultKeyWrapper() {
+    return new AzureKeyVaultKeyWrapper.Sha256();
+  }
+
+  /**
+   * The default {@code AZURE-KV-AES-256-GCM-SHA384} key wrapper.
+   *
+   * @return a wrapper over a credential and HTTP client created on first use
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  public AzureKeyVaultKeyWrapper.Sha384 azureKeyVaultSha384KeyWrapper() {
+    return new AzureKeyVaultKeyWrapper.Sha384();
   }
 }

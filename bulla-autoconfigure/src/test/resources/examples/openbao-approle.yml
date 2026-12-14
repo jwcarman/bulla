@@ -1,7 +1,7 @@
 bulla:
   keys:
     bao-main:
-      alg: OPENBAO-TRANSIT-SHA256
+      alg: OPENBAO-AES-256-GCM-SHA256
       kid: bao-main-2026
       address: https://bao.internal:8200
       mount: transit                    # the default
