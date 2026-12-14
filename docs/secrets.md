@@ -2,7 +2,7 @@
 
 Bulla's configuration names keys; it should never hold them. A local master `secret`, an
 ML-KEM `private-key`, a signer's `private-key`, and the credentials Bulla uses to reach a key
-service (an OpenBao `token` or AppRole `secret-id`) belong in a secrets manager or a mounted
+service (an OpenBao `token` or AppRole `secret-id`, an HSM `pin`) belong in a secrets manager or a mounted
 secret. The configuration file, the repository and the container image only say where each
 one comes from.
 

@@ -98,8 +98,8 @@ to choose and rename.
 
 `alg`
 :   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`,
-    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256` or
-    `OPENBAO-TRANSIT-SHA256`. The backend module for it must be present.
+    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256`,
+    `OPENBAO-TRANSIT-SHA256` or `PKCS11-SP800-108-HMAC-SHA256`. The backend module for it must be present.
 
 `kid`
 :   The key id stored in every envelope's header. Required, explicit and **permanent**: it
@@ -129,7 +129,8 @@ Backend settings
     [ML-KEM](backends/ml-kem.md), `call-as` for [AWS KMS](backends/aws-kms.md), and
     `address`, `mount`, `key`, `namespace`, `auth`, `token`, `token-file`, `role-id`,
     `secret-id`, `secret-id-file`, `role`, `service-account-token-file` and `auth-mount` for
-    [OpenBao Transit](backends/openbao.md). A backend refuses settings it doesn't know.
+    [OpenBao Transit](backends/openbao.md), and `library`, `slot`, `key-label` and `pin` for
+    [PKCS#11](backends/pkcs11.md). A backend refuses settings it doesn't know.
 
 `extra`
 :   Settings for an add-on key wrapper, by the names its documentation gives, passed as
