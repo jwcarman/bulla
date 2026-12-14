@@ -70,6 +70,21 @@ public final class Algorithms {
   private static final int MAX_SIGNATURE_LENGTH = 65517;
   private static final Map<String, String> OPTIONAL_MODULES =
       Map.of("AWS-KMS-SHA256", "bulla-aws-kms", "OPENBAO-TRANSIT-SHA256", "bulla-openbao");
+  private static final String BOUNCY_CASTLE_MODULE = "bulla-bouncycastle";
+  private static final Set<String> BOUNCY_CASTLE_SCHEMES =
+      Set.of(
+          "SLH-DSA-SHA2-128s",
+          "SLH-DSA-SHA2-128f",
+          "SLH-DSA-SHA2-192s",
+          "SLH-DSA-SHA2-192f",
+          "SLH-DSA-SHA2-256s",
+          "SLH-DSA-SHA2-256f",
+          "SLH-DSA-SHAKE-128s",
+          "SLH-DSA-SHAKE-128f",
+          "SLH-DSA-SHAKE-192s",
+          "SLH-DSA-SHAKE-192f",
+          "SLH-DSA-SHAKE-256s",
+          "SLH-DSA-SHAKE-256f");
 
   private static final Kind<KeyWrapper> WRAPPER_KIND =
       new Kind<>("key wrapper", "keyWrapper", KeyWrapper::alg);
@@ -493,5 +508,18 @@ public final class Algorithms {
    */
   public static Optional<String> moduleFor(String alg) {
     return Optional.ofNullable(OPTIONAL_MODULES.get(alg));
+  }
+
+  /**
+   * Returns the optional module that provides a signature scheme for {@code alg}, if it is one
+   * Bulla ships outside core.
+   *
+   * @param alg the signature scheme id
+   * @return the module's artifact id
+   */
+  public static Optional<String> schemeModuleFor(String alg) {
+    return BOUNCY_CASTLE_SCHEMES.contains(alg)
+        ? Optional.of(BOUNCY_CASTLE_MODULE)
+        : Optional.empty();
   }
 }

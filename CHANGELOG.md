@@ -29,6 +29,12 @@ version they introduce.
 - The [CNSA 2.0 profile](docs/cnsa.md): `AES-256-GCM-SHA384` + `ML-KEM-1024-SHA384` +
   `ML-DSA-87`, with configuration and migration.
 
+### Changed
+
+- A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
+  startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
+  path, instead of `alg <id> is unknown`.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

@@ -155,6 +155,18 @@ class AlgorithmsTest {
     void core_algs_need_no_module() {
       assertThat(Algorithms.moduleFor("LOCAL-HKDF-SHA256")).isEmpty();
     }
+
+    @Test
+    void slh_dsa_schemes_are_named_for_their_module() {
+      assertThat(Algorithms.schemeModuleFor("SLH-DSA-SHAKE-256f")).contains("bulla-bouncycastle");
+    }
+
+    @Test
+    void scheme_modules_are_kept_apart_from_key_algs() {
+      assertThat(Algorithms.schemeModuleFor("ML-DSA-65")).isEmpty();
+      assertThat(Algorithms.schemeModuleFor("AWS-KMS-SHA256")).isEmpty();
+      assertThat(Algorithms.moduleFor("SLH-DSA-SHA2-128s")).isEmpty();
+    }
   }
 
   @Nested

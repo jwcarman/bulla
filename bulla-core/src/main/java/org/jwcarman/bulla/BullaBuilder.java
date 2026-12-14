@@ -601,8 +601,14 @@ public final class BullaBuilder {
     var scheme =
         algorithms
             .scheme(signer.alg())
-            .orElseThrow(
-                () -> new BullaConfigurationException(label + "alg " + signer.alg() + IS_UNKNOWN));
+            .orElseThrow(() ->
+                new BullaConfigurationException(
+                    label
+                        + "alg "
+                        + signer.alg()
+                        + Algorithms.schemeModuleFor(signer.alg())
+                            .map(module -> " needs the module " + module)
+                            .orElse(IS_UNKNOWN)));
     checkAvailableOnce(
         checked,
         "signature scheme",

@@ -102,6 +102,28 @@ class SignatureSchemeTest {
       assertRefused(builder, "signer 'w': alg NOPE is unknown");
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "SLH-DSA-SHA2-128s",
+          "SLH-DSA-SHA2-128f",
+          "SLH-DSA-SHA2-192s",
+          "SLH-DSA-SHA2-192f",
+          "SLH-DSA-SHA2-256s",
+          "SLH-DSA-SHA2-256f",
+          "SLH-DSA-SHAKE-128s",
+          "SLH-DSA-SHAKE-128f",
+          "SLH-DSA-SHAKE-192s",
+          "SLH-DSA-SHAKE-192f",
+          "SLH-DSA-SHAKE-256s",
+          "SLH-DSA-SHAKE-256f"
+        })
+    void an_slh_dsa_signer_without_its_module_names_the_module(String alg) {
+      var builder = builder().key(LOCAL).signer(toySigner(alg));
+
+      assertRefused(builder, "signer 'w': alg " + alg + " needs the module bulla-bouncycastle");
+    }
+
     @Test
     void forbid_alg_covers_signature_schemes() {
       byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
