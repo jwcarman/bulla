@@ -154,11 +154,14 @@ class AzureKeyVaultKeyWrapperTest {
   class Validate {
 
     @Test
-    void a_key_url_passes_after_a_probe_round_trip_in_the_vault() {
-      wrapper.validate(key(KID));
+    void a_key_url_is_accepted_without_calling_the_vault() {
+      vault.disable("kwk");
 
-      assertThat(vault.requests("encrypt")).hasSize(1);
-      assertThat(vault.requests("decrypt")).hasSize(1);
+      wrapper.validate(key(KID));
+      wrapper.validate(key(url("missing")));
+
+      assertThat(vault.requests("encrypt")).isEmpty();
+      assertThat(vault.requests("decrypt")).isEmpty();
     }
 
     @Test
@@ -198,76 +201,6 @@ class AzureKeyVaultKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessage("unknown setting for key prod-azure: version");
-    }
-
-    @Test
-    void a_disabled_key_is_refused_with_the_vault_refusal_as_its_cause() {
-      vault.disable("kwk");
-      var ref = key(KID);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageStartingWith("Key Vault could not encrypt and decrypt with the key")
-          .hasMessageContaining("KeyDisabled")
-          .hasRootCauseMessage(
-              "Status code 403, \""
-                  + forbidden("Operation encrypt is not allowed on a disabled key.", "KeyDisabled")
-                  + "\"");
-    }
-
-    @Test
-    void a_key_that_is_not_256_bits_is_refused() {
-      vault.bits("kwk", 128);
-      var ref = key(KID);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("for the given key size: 128");
-    }
-
-    @Test
-    void a_key_that_allows_encrypt_but_not_decrypt_is_refused() {
-      vault.ops("kwk", "encrypt");
-      var ref = key(KID);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("KeyOperationForbidden")
-          .cause()
-          .isExactlyInstanceOf(KeyUnusableException.class);
-    }
-
-    @Test
-    void a_missing_key_is_refused() {
-      var ref = key(url("missing"));
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("KeyNotFound");
-    }
-
-    @Test
-    void an_unreachable_vault_is_refused_with_its_cause() {
-      vault.unreachable();
-      var ref = key(KID);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .cause()
-          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
-    }
-
-    @Test
-    void a_response_for_another_key_is_refused() {
-      vault.reply(
-          "encrypt",
-          "{\"kid\":\"%s/%s\",\"iv\":\"%s\",\"tag\":\"%s\",\"value\":\"%s\"}"
-              .formatted(OTHER, VERSION, b64(new byte[12]), b64(new byte[16]), b64(new byte[32])));
-      var ref = key(KID);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageEndingWith("an unexpected response");
     }
   }
 
@@ -670,14 +603,20 @@ class AzureKeyVaultKeyWrapperTest {
     }
 
     @Test
-    void startup_is_refused_for_a_disabled_key_naming_it() {
-      vault.disable("kwk");
-      var builder = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID));
+    void enabled_by_configuration_without_registration_or_credentials() {
+      var builder = Bulla.builder().key(config("prod-azure", KID));
 
-      assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageStartingWith("key 'prod-azure': Key Vault could not encrypt and decrypt")
-          .hasCauseInstanceOf(KeyUnusableException.class);
+      assertThat(builder.build()).isNotNull();
+    }
+
+    @Test
+    void a_disabled_key_starts_and_fails_on_first_use_as_key_unusable() {
+      vault.disable("kwk");
+      var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID)).build();
+
+      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasMessage("key 'prod-azure' is unusable");
     }
 
     @Test

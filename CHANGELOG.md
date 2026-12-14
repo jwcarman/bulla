@@ -64,8 +64,8 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   with no format change. An AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by
   its URL without a version, encrypts each slot's fresh 32-byte key-wrapping key with `A256GCM`
   and the envelope's binding hash as AAD; the slot keeps the key version, the HSM's IV, the tag
-  and the ciphertext, so rotation needs no configuration change. Startup seals and opens a probe
-  through the vault. A disabled key (403 `KeyDisabled`) is `KeyUnusableException`, never
+  and the ciphertext, so rotation needs no configuration change. Startup checks only the URL and
+  never calls Key Vault. A disabled key (403 `KeyDisabled`) is `KeyUnusableException`, never
   tampering. Uses `azure-security-keyvault-keys` 4.13.2 and `azure-identity` 1.19.1 with
   `DefaultAzureCredential`, over the JDK's HTTP client in place of Netty, with the SDK's local
   cryptography off; needs only `Key Vault Crypto User`. Spring Boot contributes the wrapper bean.

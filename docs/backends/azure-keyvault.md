@@ -78,18 +78,15 @@ Azure key allows several.
 Every operation runs in the vault: the SDK's local cryptography, which would first read the key,
 is turned off.
 
-At **startup**, the wrapper checks the URL, then seals and opens one probe through the vault.
-A missing or disabled key, one that isn't AES-256 or doesn't allow both operations, a missing
-role or an unreachable vault refuses startup with Key Vault's answer in the message and its
-exception as the cause, for example:
+At **startup**, the wrapper checks only the URL and the settings; it never calls Key Vault, so a
+service starts without reaching the vault, and an open-only one needs only `decrypt`. A missing,
+disabled or expired key, one that isn't AES-256 or doesn't allow the operation, or a missing role
+shows on first use as `KeyUnusableException`, with Key Vault's answer as the cause, for example:
 
 ```
-key 'orders': Key Vault could not encrypt and decrypt with the key (A256GCM): Status code 403,
-"{"error":{"code":"Forbidden","message":"Operation encrypt is not allowed on a disabled
-key.","innererror":{"code":"KeyDisabled"}}}"
+Status code 403, "{"error":{"code":"Forbidden","message":"Operation encrypt is not allowed on a
+disabled key.","innererror":{"code":"KeyDisabled"}}}"
 ```
-
-So every service with an Azure key needs Key Vault at startup, an open-only one included.
 
 ## Permissions
 
@@ -97,7 +94,7 @@ With RBAC, grant on the key (or the vault) to the identity Bulla runs as:
 
 | Role | Needed for |
 |---|---|
-| `Key Vault Crypto User` | sealing and opening, and the startup probe |
+| `Key Vault Crypto User` | sealing and opening |
 
 ```bash
 az role assignment create --role "Key Vault Crypto User" \
@@ -177,6 +174,6 @@ BULLA_AZURE_DISABLED_KEY=https://acme-kv.vault.azure.net/keys/kwk-disabled \
 ./mvnw -B -pl bulla-azure-keyvault -am test -Dtest=AzureKeyVaultLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-They check a seal/open round trip through `Bulla` (with the startup probe); that a slot moved to
-another envelope is refused generically; that a slot sealed by an older version still opens; and
-that a disabled key is `KeyUnusableException` on seal and open, and refuses startup.
+They check a seal/open round trip through `Bulla`; that a slot moved to another envelope is
+refused generically; that a slot sealed by an older version still opens; and that a disabled key
+is `KeyUnusableException` on seal and open.

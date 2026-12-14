@@ -35,7 +35,6 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
@@ -112,7 +111,7 @@ class AzureKeyVaultLiveTest {
             Optional.empty(),
             List.of(),
             KeySettings.of(Map.of()));
-    // Found with ServiceLoader; startup seals and opens a probe through the vault.
+    // Found with ServiceLoader.
     var bulla = Bulla.builder().key(key).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
@@ -158,7 +157,7 @@ class AzureKeyVaultLiveTest {
   }
 
   @Test
-  void a_disabled_key_is_key_unusable_on_seal_and_open_and_refused_at_startup() {
+  void a_disabled_key_is_key_unusable_on_seal_and_open() {
     var kid = optionalEnv("BULLA_AZURE_DISABLED_KEY");
     var ref = ref(kid);
     var bind = bind(1);
@@ -180,9 +179,6 @@ class AzureKeyVaultLiveTest {
     assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
         .isExactlyInstanceOf(KeyUnusableException.class)
         .cause()
-        .hasMessageContaining("KeyDisabled");
-    assertThatThrownBy(() -> wrapper.validate(ref))
-        .isExactlyInstanceOf(BullaConfigurationException.class)
         .hasMessageContaining("KeyDisabled");
   }
 }

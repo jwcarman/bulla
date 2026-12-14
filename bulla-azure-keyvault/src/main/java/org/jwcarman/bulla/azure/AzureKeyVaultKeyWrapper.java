@@ -75,11 +75,11 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * Errors map per {@link AzureErrors}. Every operation runs in the vault: the SDK's local
  * cryptography (which would first read the key) is turned off.
  *
- * <p><b>Startup.</b> {@link #validate} checks the URL, then seals and opens a probe through the
- * vault, so a missing, disabled or expired key, a key that is not AES-256, one that does not allow
- * encrypt and decrypt, a missing role or an unreachable vault refuses startup with Key Vault's
- * answer in the message and the cause chained. It needs only the encrypt and decrypt permissions
- * ({@code Key Vault Crypto User}).
+ * <p><b>Startup.</b> {@link #validate} checks the URL and the settings and never calls Key Vault,
+ * so an open-only service needs only the decrypt permission and needn't reach the vault to start. A
+ * missing, disabled or expired key, one that is not AES-256 or doesn't allow the operation, or a
+ * missing role shows on first use as {@link KeyUnusableException}, with Key Vault's answer as the
+ * cause.
  *
  * <p><b>Client.</b> The no-arg constructor uses {@code DefaultAzureCredential} and the JDK's HTTP
  * client, both created on first use and kept for the life of the JVM. Each vault host gets one
@@ -225,16 +225,6 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
       throw new BullaConfigurationException(
           "kid must be a Key Vault or Managed HSM key URL without a version"
               + " (https://<vault>.vault.azure.net/keys/<name>)");
-    }
-    var probe = BindHash.of(new byte[32]);
-    try {
-      var created = newKwk(key, probe);
-      created.kwk().close();
-      recoverKwk(key, created.fields(), probe).kwk().close();
-    } catch (KeyServiceUnavailableException | KeyUnusableException | EnvelopeOpenException e) {
-      var detail = e.getCause() == null ? "an unexpected response" : e.getCause().getMessage();
-      throw new BullaConfigurationException(
-          "Key Vault could not encrypt and decrypt with the key (A256GCM): " + detail, e);
     }
   }
 
