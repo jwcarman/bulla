@@ -75,7 +75,7 @@ final class Kems {
             + key.kid()
             + ", public-key sha256:"
             + hex.substring(0, 8)
-            + "…"
+            + "\u2026"
             + hex.substring(hex.length() - 4);
     return canOpen ? text : text + ", writer-only";
   }

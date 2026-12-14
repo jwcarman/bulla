@@ -57,10 +57,11 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * <p>They work like the ML-KEM wrappers. Settings: {@code public-key}, the base64 HQC encapsulation
  * key as Bouncy Castle encodes it ({@code ek_KEM}: 2241, 4514 or 7237 bytes), and optionally {@code
  * private-key}, the base64 32-byte decapsulation key, which is the seed {@code seed_KEM} (the only
- * form of the specification; the expanded key is derived from it on each open). A key with no
- * {@code private-key} is writer-only: it can seal, but recovering a KWK throws {@link
- * KeyUnusableException}. Anyone with the public key can seal, so the keys require signatures by
- * default. Any other setting is refused at startup.
+ * form of the specification; the expanded key is derived from it on each open, as the v5.1.0
+ * reference code and its known-answer tests fix it, which differs from the specification's text by
+ * one byte absorbed during seed expansion). A key with no {@code private-key} is writer-only: it
+ * can seal, but recovering a KWK throws {@link KeyUnusableException}. Anyone with the public key
+ * can seal, so the keys require signatures by default. Any other setting is refused at startup.
  *
  * <p>Each slot stores {@code kemct}, the HQC ciphertext (4433, 8978 or 14421 bytes). The KWK is
  * {@code HKDF-SHA256(ikm = sharedSecret, info = label(key1/hqc) || str8(alg) || SHA-256(pk) ||
