@@ -90,7 +90,7 @@ class OpenBaoAutoConfigurationTest {
     @Test
     void spring_boots_instance_reads_the_process_environment_and_never_fails() {
       var properties =
-          new BullaProperties(null, false, null, Map.of(), Map.of(), null, null, UNSET);
+          new BullaProperties(null, false, null, Map.of(), Map.of(), null, null, UNSET, null);
 
       assertThat(new OpenBaoAutoConfiguration().openBaoClient(properties)).isNotNull();
     }

@@ -17,8 +17,10 @@ package org.jwcarman.bulla.autoconfigure;
 
 import org.jwcarman.bulla.Bulla;
 import org.springframework.boot.actuate.autoconfigure.endpoint.condition.ConditionalOnAvailableEndpoint;
+import org.springframework.boot.actuate.autoconfigure.endpoint.expose.EndpointExposure;
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
@@ -53,5 +55,21 @@ public class BullaEndpointAutoConfiguration {
   @ConditionalOnAvailableEndpoint
   public BullaEndpoint bullaEndpoint(Bulla bulla) {
     return new BullaEndpoint(bulla);
+  }
+
+  /**
+   * The {@code cbom} selector of the {@code bulla} endpoint, on the web only.
+   *
+   * @param bulla the application's instance
+   * @param properties the {@code bulla.*} properties
+   * @return the web extension
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  @ConditionalOnBean(BullaEndpoint.class)
+  @ConditionalOnAvailableEndpoint(exposure = EndpointExposure.WEB)
+  public BullaEndpointWebExtension bullaEndpointWebExtension(
+      Bulla bulla, BullaProperties properties) {
+    return new BullaEndpointWebExtension(bulla, properties.cbom().includeKeyRefs());
   }
 }

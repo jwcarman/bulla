@@ -19,6 +19,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -49,6 +51,7 @@ import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.actuate.endpoint.annotation.ReadOperation;
 import org.springframework.boot.actuate.endpoint.annotation.WriteOperation;
 import org.springframework.boot.actuate.endpoint.jackson.EndpointJsonMapper;
+import org.springframework.boot.actuate.endpoint.web.annotation.EndpointWebExtension;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.test.context.FilteredClassLoader;
@@ -56,6 +59,8 @@ import org.springframework.boot.test.context.assertj.AssertableApplicationContex
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.util.MimeType;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The read-only {@code bulla} actuator endpoint: off unless both opt-ins are set, and showing the
@@ -224,6 +229,77 @@ class BullaEndpointTest {
                 .extracting(Key::name)
                 .containsExactly("x");
           });
+    }
+  }
+
+  @Nested
+  class The_cbom {
+
+    private static final String KID = "main-2026";
+
+    private String served(AssertableApplicationContext context) {
+      var response = context.getBean(BullaEndpointWebExtension.class).cbom("cbom");
+      try {
+        return response.getBody().getContentAsString(UTF_8);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    @Test
+    void cbom_is_served_as_cyclonedx_json() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE))
+          .run(context -> {
+            var response = context.getBean(BullaEndpointWebExtension.class).cbom("cbom");
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.getContentType())
+                .isEqualTo(MimeType.valueOf("application/vnd.cyclonedx+json"));
+            var document = new JsonMapper().readTree(served(context));
+            assertThat(document.get("bomFormat").asString()).isEqualTo("CycloneDX");
+            assertThat(document.get("specVersion").asString()).isEqualTo("1.6");
+          });
+    }
+
+    @Test
+    void cbom_leaves_key_refs_out_by_default() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE))
+          .run(context -> assertThat(served(context)).doesNotContain(KID));
+    }
+
+    @Test
+    void cbom_includes_key_refs_when_configured() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE, "bulla.cbom.include-key-refs=true"))
+          .run(context -> assertThat(served(context)).contains(KID));
+    }
+
+    @Test
+    void an_unknown_selector_is_not_found() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE))
+          .run(context -> {
+            var response = context.getBean(BullaEndpointWebExtension.class).cbom("other");
+
+            assertThat(response.getStatus()).isEqualTo(404);
+            assertThat(response.getBody()).isNull();
+          });
+    }
+
+    @Test
+    void is_absent_when_the_endpoint_is_not_exposed_on_the_web() {
+      runner
+          .withPropertyValues(with(LOCAL_KEY, ACCESS))
+          .run(context -> assertThat(context).doesNotHaveBean(BullaEndpointWebExtension.class));
+    }
+
+    @Test
+    void is_the_bulla_endpoints_web_extension() {
+      var extension = BullaEndpointWebExtension.class.getAnnotation(EndpointWebExtension.class);
+
+      assertThat(extension.endpoint()).isEqualTo(BullaEndpoint.class);
     }
   }
 

@@ -451,3 +451,29 @@ Spring Boot:
 With JUL in plain Java, set `org.jwcarman.bulla.config.level = WARNING` in your
 `logging.properties`. A key backend add-on supplies its part of the line through
 `KeyWrapper.describe` (see [Key backends](backends/index.md#the-keywrapper-spi)).
+
+## Crypto inventory (CBOM)
+
+`Bulla.cbom()` returns a [CycloneDX](https://cyclonedx.org/) 1.6 cryptographic bill of materials
+(CBOM) as a JSON `String`: what this instance's configuration uses, for an auditor or a
+crypto-agility inventory. It is built from the same configuration as the startup summary and
+holds:
+
+- the algorithms in use (the seal cipher, each key's algorithm, each signer's scheme and what the
+  format itself uses), each with its primitive, parameter set, security levels and, where a
+  standard assigns one, its OID;
+- one entry per usable key, with its state and custody (`local`, `aws-kms`, `gcp-kms`,
+  `azure-key-vault`, `openbao`, `pkcs11` or `unknown`). A forbidden key is left out;
+- each signer, with its public key's fingerprint;
+- the dependencies between them.
+
+It never contains key material, and leaves out each key's `kid` and `private-key-ref` unless you
+pass `CbomOption.INCLUDE_KEY_REFS`:
+
+```java
+String cbom = bulla.cbom();
+String withRefs = bulla.cbom(CbomOption.INCLUDE_KEY_REFS);
+```
+
+An open-only instance works too and lists only what opens. A Spring Boot application can serve
+the document at [`/actuator/bulla/cbom`](spring-boot.md#crypto-inventory-cbom).

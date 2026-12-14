@@ -376,6 +376,25 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
 - `restrictions`: the allow and forbid lists, sorted; forbidden keys are a count only. An
   empty `allowCiphers` means `allow.ciphers` is unset: every built-in cipher is allowed.
 
+### Crypto inventory (CBOM)
+
+`GET /actuator/bulla/cbom` is a selector on the same endpoint, not a new one. It serves
+[`Bulla.cbom()`](operations.md#crypto-inventory-cbom), a CycloneDX 1.6 cryptographic bill of
+materials, as `application/vnd.cyclonedx+json`, the way Spring Boot's own `sbom` endpoint serves
+an SBOM. It has the endpoint's access and exposure and needs no opt-in of its own; any other
+selector is a 404. It is served over HTTP only. The document never contains key material.
+
+It leaves each key's `kid` and any `private-key-ref` out. To list them, set
+`bulla.cbom.include-key-refs` (default `false`). The setting is read once from configuration; a
+request cannot ask for it. A `kid` or a ref can name a key in its key service (an AWS KMS key
+ARN, for example), so turn it on only where the endpoint's readers may know that.
+
+```yaml
+bulla:
+  cbom:
+    include-key-refs: true
+```
+
 **Keep it internal.** Nothing it shows is secret, but it maps your keys, their backends and
 your policy: reconnaissance for an attacker. In production, keep it on a management port
 that only your network reaches (`management.server.port`), or behind Spring Security with

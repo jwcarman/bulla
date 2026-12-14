@@ -57,6 +57,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param allow Add-on algorithms to enable.
  * @param forbid Ids that are refused whatever else is configured. Forbidding strands data.
  * @param openbao The OpenBao server, with bulla-openbao.
+ * @param cbom The crypto inventory the {@code bulla} actuator endpoint serves.
  */
 @ConfigurationProperties(prefix = "bulla", ignoreUnknownFields = false)
 public record BullaProperties(
@@ -67,7 +68,8 @@ public record BullaProperties(
     @DefaultValue Map<String, Signer> signers,
     @DefaultValue Allow allow,
     @DefaultValue Forbid forbid,
-    @DefaultValue OpenBao openbao) {
+    @DefaultValue OpenBao openbao,
+    @DefaultValue Cbom cbom) {
 
   private static final String PUBLIC_KEY = "public-key";
   private static final String PRIVATE_KEY = "private-key";
@@ -450,6 +452,15 @@ public record BullaProperties(
       algs.forEach(builder::forbidAlg);
     }
   }
+
+  /**
+   * The crypto inventory (CBOM) that {@code /actuator/bulla/cbom} serves.
+   *
+   * @param includeKeyRefs Whether it lists each key's kid and any private-key-ref. These can
+   *     identify a key in its key service, so turn it on only where they may be shared. Defaults to
+   *     false.
+   */
+  public record Cbom(boolean includeKeyRefs) {}
 
   /**
    * The one OpenBao server that every OPENBAO-* key and every openbao: private-key-ref uses, and
