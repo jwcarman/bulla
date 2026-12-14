@@ -21,10 +21,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -288,33 +284,20 @@ class OpenBaoLiveTest {
   }
 
   /**
-   * OpenBao's key read lists every version the key can still decrypt with, so a key rotated
-   * thousands of times (hourly for about five months) has metadata over 64 KiB.
+   * OpenBao's key read lists every version the key can still decrypt with. A rotated key proves the
+   * real response, {@code keys} map included, parses; the size limit is tested on the fake.
    */
   @Test
-  void a_key_rotated_thousands_of_times_is_accepted() throws IOException, InterruptedException {
+  void a_rotated_key_is_accepted() throws IOException, InterruptedException {
     assumeThat(container).as("the container, to rotate a key of its own").isNotNull();
     bao("write", "-f", "transit/keys/rotated", "type=aes256-gcm96");
-    try (var http = HttpClient.newHttpClient()) {
-      var rotate =
-          HttpRequest.newBuilder(URI.create(server.address() + "/v1/transit/keys/rotated/rotate"))
-              .header("X-Vault-Token", ROOT_TOKEN)
-              .POST(HttpRequest.BodyPublishers.noBody())
-              .build();
-      for (int i = 0; i < 4_000; i++) {
-        assertThat(http.send(rotate, HttpResponse.BodyHandlers.discarding()).statusCode())
-            .isEqualTo(200);
-      }
-      var read =
-          HttpRequest.newBuilder(URI.create(server.address() + "/v1/transit/keys/rotated"))
-              .header("X-Vault-Token", ROOT_TOKEN)
-              .build();
-      assertThat(http.send(read, HttpResponse.BodyHandlers.ofByteArray()).body().length)
-          .isGreaterThan(Json.MAX_DOCUMENT_BYTES);
+    for (int i = 0; i < 5; i++) {
+      bao("write", "-f", "transit/keys/rotated/rotate");
     }
     var bulla = Bulla.builder().key(config("live", tokenSettings("rotated"))).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
     assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(envelope, CTX).keyVersion()).contains("6");
   }
 }
