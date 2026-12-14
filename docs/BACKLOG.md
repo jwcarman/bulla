@@ -23,9 +23,10 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 - [x] SPI defaults approved by James 2026-12-13: `canOpen` true and `checkAvailable` no-op stay; `describe` defaults to empty (Task 30).
 - [ ] Scorecard process alerts CodeReview, Maintained and BranchProtection are still open. Task 23 ledger
 - [x] Docker (Testcontainers) stays required for builds: James, 2026-12-13.
-- [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams, in 0.2.0. The approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
+- [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams. Planned for 0.2.0 but not in it: the approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
-- [ ] Roadmap: a PKCS#11 HSM backend. Conversation
+- [x] Roadmap: a PKCS#11 HSM backend: `bulla-pkcs11` in 0.2.0.
+- [ ] Spring Boot property binding for `OpenBaoKeyHolder`, as an option: today an application defines it as a `@Bean` with the server's settings. Binding (say, `bulla.private-key-holders.openbao.*`) would mean a new property tree; is it worth it? Docs audit, 2026-12-14
 
 ## After 0.1.0
 
@@ -41,7 +42,8 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 - Data ciphers AES-256-GCM-SIV-SHA256, XChaCha20-Poly1305-SHA256 and AEGIS-256-SHA256: **dropped from 0.2.0** (James, 2026-12-13). Every envelope has a fresh DEK and counter nonces, so a nonce never repeats and they would add no security. The ids stay reserved; see "Later / someday".
 - [x] X-Wing key wrapper on BC's X-Wing, `X-WING-DRAFT-11-SHA256`: bcprov 1.87 passes draft-connolly-cfrg-xwing-kem-11's test vectors (the latest revision; -06 to -11 share the same vectors). Design §2
 - [x] HQC key wrappers (HQC-128/192/256) on BC's HQC, `HQC-<level>-20261012-SHA256`: bcprov 1.87 passes the HQC team's v5.1.0 KATs for the specification of 2026-10-12 (no FIPS 207 draft exists yet). Provisional. Added by James, 2026-12-13
-- [ ] AWS KMS-held ML-KEM and ML-DSA keys. Design §3; Task 24 ledger
+- [x] AWS KMS-held ML-KEM and ML-DSA keys. Design §3; also held keys in Cloud KMS (ML-KEM, X-Wing, ML-DSA, SLH-DSA-SHA2-128s) and OpenBao (ML-DSA).
+- [x] Google Cloud KMS, Azure Key Vault and PKCS#11 modules, with `-SHA384` ids for every key service.
 - [x] Python decoder interop for the new algorithms: `cryptography` 51 has no SLH-DSA, X-Wing or HQC, so the decoder skips the module's vectors and `tools/bulla-py/README.md` lists the gaps. Design, "Also required"
 - [x] A backends docs page, `docs/bouncycastle.md`, saying when to choose each. Design, "Also required"
 - [ ] CLI example CBOM: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists (`Cbom.java`, `InventoryCommands.java`). Hash-suite review M6
@@ -50,7 +52,9 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 ## Later / someday
 
 - [ ] Extra data ciphers `AES-256-GCM-SIV-SHA256`, `XChaCha20-Poly1305-SHA256` and `AEGIS-256-SHA256` in `bulla-bouncycastle`, only when someone needs one: Bulla's fresh DEK and counter nonces already rule out nonce reuse. AEGIS also waits for Bouncy Castle or the JDK to ship it; checked 2026-12-13, neither bcprov 1.86 nor 1.87 nor bc-java `main` has an AEGIS engine. The module hint in `Algorithms` would then gain the cipher ids, in the `known()` path of `BullaBuilder`.
-- [ ] Move `bulla-openbao` onto Spring Vault (`spring-vault-core`) instead of its hand-written HTTP client and login flows (`Login`, `AppRoleAuth`, `KubernetesAuth`). Neither OpenBao nor HashiCorp Vault ships an official Java SDK, and Spring Vault is the de facto client, with token, AppRole and Kubernetes auth plus session management. Keep the module name, the `OPENBAO-AES-256-GCM-SHA256` id and the settings, so users see no change. Check Spring Vault's current OpenBao compatibility first, and keep the Testcontainers OpenBao test as the proof. The cost is a Spring Framework dependency (spring-core, spring-web) for plain-Java users. The docs should then say the module also works with HashiCorp Vault Transit. Deferred by James, 2026-12-14.
+- [ ] Move `bulla-openbao` onto Spring Vault (`spring-vault-core`) instead of its hand-written HTTP client and login flows (`Login`, `AppRoleAuth`, `KubernetesAuth`). Neither OpenBao nor HashiCorp Vault ships an official Java SDK, and Spring Vault is the de facto client, with token, AppRole and Kubernetes auth plus session management. Keep the module name, the `OPENBAO-*` ids, the settings and `OpenBaoKeyHolder`, so users see no change. Check Spring Vault's current OpenBao compatibility first, and keep the Testcontainers OpenBao test as the proof. The cost is a Spring Framework dependency (spring-core, spring-web) for plain-Java users. The docs should then say the module also works with HashiCorp Vault Transit. Deferred by James, 2026-12-14.
+
+- [ ] OpenBao-held ML-KEM keys, waiting on OpenBao Transit ML-KEM (RFC openbao/openbao#4174, merged 2026-10-03, not yet implemented). `OpenBaoKeyHolder.decapsulate` would then call Transit, as the AWS and Cloud KMS holders do.
 
 Code:
 
@@ -75,6 +79,9 @@ Code:
 - [ ] OpenBao Kubernetes login is tested only against a fake. Task 20 concerns
 - [ ] OpenBao addresses with a path prefix (reverse proxy) are refused; support them? Task 20 concerns
 - [ ] OpenBao: missing-key detection on decrypt depends on OpenBao's error text, and a rewording degrades it to the generic failure. Task 20 concerns
+- [ ] `KeyAlgs` says it holds "the ids of the key-wrapping algorithms Bulla ships" but has no constants for `GCP-KMS-AES-256-GCM-*` or `AZURE-KV-AES-256-GCM-*` (it does for AWS, OpenBao and PKCS#11). Add them, or narrow the Javadoc. Docs audit, 2026-12-14
+- [ ] `BullaProperties.Key.privateKey` Javadoc says "the PKCS#8 private key the JDK produces" for ML-KEM only; X-Wing and HQC take a 32-byte seed under the same setting. Docs audit, 2026-12-14
+- [ ] `AlgorithmFacts.Kind.CLASSICAL` Javadoc in `examples/cli` still says "Bulla 0.1.0 has none". Docs audit, 2026-12-14
 
 Tests:
 
