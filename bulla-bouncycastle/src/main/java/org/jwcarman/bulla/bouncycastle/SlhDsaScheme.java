@@ -140,11 +140,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class Sha2Small128 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHA2-128s";
+    public static final String ALG_ID = "SLH-DSA-SHA2-128s";
 
     /** Creates the scheme. */
     public Sha2Small128() {
-      super(ALG, SLHDSAParameters.sha2_128s, 7856);
+      super(ALG_ID, SLHDSAParameters.sha2_128s, 7856);
     }
   }
 
@@ -152,11 +152,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class Sha2Fast128 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHA2-128f";
+    public static final String ALG_ID = "SLH-DSA-SHA2-128f";
 
     /** Creates the scheme. */
     public Sha2Fast128() {
-      super(ALG, SLHDSAParameters.sha2_128f, 17088);
+      super(ALG_ID, SLHDSAParameters.sha2_128f, 17088);
     }
   }
 
@@ -164,11 +164,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class Sha2Small192 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHA2-192s";
+    public static final String ALG_ID = "SLH-DSA-SHA2-192s";
 
     /** Creates the scheme. */
     public Sha2Small192() {
-      super(ALG, SLHDSAParameters.sha2_192s, 16224);
+      super(ALG_ID, SLHDSAParameters.sha2_192s, 16224);
     }
   }
 
@@ -176,11 +176,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class Sha2Fast192 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHA2-192f";
+    public static final String ALG_ID = "SLH-DSA-SHA2-192f";
 
     /** Creates the scheme. */
     public Sha2Fast192() {
-      super(ALG, SLHDSAParameters.sha2_192f, 35664);
+      super(ALG_ID, SLHDSAParameters.sha2_192f, 35664);
     }
   }
 
@@ -188,11 +188,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class Sha2Small256 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHA2-256s";
+    public static final String ALG_ID = "SLH-DSA-SHA2-256s";
 
     /** Creates the scheme. */
     public Sha2Small256() {
-      super(ALG, SLHDSAParameters.sha2_256s, 29792);
+      super(ALG_ID, SLHDSAParameters.sha2_256s, 29792);
     }
   }
 
@@ -200,11 +200,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class Sha2Fast256 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHA2-256f";
+    public static final String ALG_ID = "SLH-DSA-SHA2-256f";
 
     /** Creates the scheme. */
     public Sha2Fast256() {
-      super(ALG, SLHDSAParameters.sha2_256f, 49856);
+      super(ALG_ID, SLHDSAParameters.sha2_256f, 49856);
     }
   }
 
@@ -212,11 +212,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class ShakeSmall128 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHAKE-128s";
+    public static final String ALG_ID = "SLH-DSA-SHAKE-128s";
 
     /** Creates the scheme. */
     public ShakeSmall128() {
-      super(ALG, SLHDSAParameters.shake_128s, 7856);
+      super(ALG_ID, SLHDSAParameters.shake_128s, 7856);
     }
   }
 
@@ -224,11 +224,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class ShakeFast128 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHAKE-128f";
+    public static final String ALG_ID = "SLH-DSA-SHAKE-128f";
 
     /** Creates the scheme. */
     public ShakeFast128() {
-      super(ALG, SLHDSAParameters.shake_128f, 17088);
+      super(ALG_ID, SLHDSAParameters.shake_128f, 17088);
     }
   }
 
@@ -236,11 +236,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class ShakeSmall192 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHAKE-192s";
+    public static final String ALG_ID = "SLH-DSA-SHAKE-192s";
 
     /** Creates the scheme. */
     public ShakeSmall192() {
-      super(ALG, SLHDSAParameters.shake_192s, 16224);
+      super(ALG_ID, SLHDSAParameters.shake_192s, 16224);
     }
   }
 
@@ -248,11 +248,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class ShakeFast192 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHAKE-192f";
+    public static final String ALG_ID = "SLH-DSA-SHAKE-192f";
 
     /** Creates the scheme. */
     public ShakeFast192() {
-      super(ALG, SLHDSAParameters.shake_192f, 35664);
+      super(ALG_ID, SLHDSAParameters.shake_192f, 35664);
     }
   }
 
@@ -260,11 +260,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class ShakeSmall256 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHAKE-256s";
+    public static final String ALG_ID = "SLH-DSA-SHAKE-256s";
 
     /** Creates the scheme. */
     public ShakeSmall256() {
-      super(ALG, SLHDSAParameters.shake_256s, 29792);
+      super(ALG_ID, SLHDSAParameters.shake_256s, 29792);
     }
   }
 
@@ -272,11 +272,11 @@ public class SlhDsaScheme implements SignatureScheme {
   public static final class ShakeFast256 extends SlhDsaScheme {
 
     /** The id. */
-    public static final String ALG = "SLH-DSA-SHAKE-256f";
+    public static final String ALG_ID = "SLH-DSA-SHAKE-256f";
 
     /** Creates the scheme. */
     public ShakeFast256() {
-      super(ALG, SLHDSAParameters.shake_256f, 49856);
+      super(ALG_ID, SLHDSAParameters.shake_256f, 49856);
     }
   }
 }

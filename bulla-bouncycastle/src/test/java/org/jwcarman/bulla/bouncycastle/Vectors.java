@@ -41,7 +41,7 @@ final class Vectors {
   static final String HQC = "aes256gcm-hqc192-20261012-signed-attached";
   static final List<String> NAMES = List.of(SLH_DSA, X_WING, HQC);
 
-  private static final String SIG_ALG = SlhDsaScheme.Sha2Small128.ALG;
+  private static final String SIG_ALG = SlhDsaScheme.Sha2Small128.ALG_ID;
   private static final List<String> KEY_SETTINGS = List.of("secret", "public-key", "private-key");
   private static final int FRAME_SIZE = 65_536;
   private static final int SIZE = 5000;
@@ -93,12 +93,12 @@ final class Vectors {
       fields.put("key.1.secret", HEX.formatHex(secret()));
     } else if (HQC.equals(name)) {
       var kat = HqcKeyWrapperTest.HQC_192.first();
-      key(fields, "hqc", HqcKeyWrapper.Hqc192.ALG, "hqc-kid");
+      key(fields, "hqc", HqcKeyWrapper.Hqc192.ALG_ID, "hqc-kid");
       fields.put("key.1.public-key", kat.get("pk"));
       fields.put("key.1.private-key", kat.get("sk"));
     } else {
       var draft = Records.read(XWingKeyWrapperTest.VECTORS).getFirst();
-      key(fields, "xwing", XWingKeyWrapper.ALG, "xwing-kid");
+      key(fields, "xwing", XWingKeyWrapper.ALG_ID, "xwing-kid");
       fields.put("key.1.public-key", draft.get("pk"));
       fields.put("key.1.private-key", draft.get("seed"));
     }

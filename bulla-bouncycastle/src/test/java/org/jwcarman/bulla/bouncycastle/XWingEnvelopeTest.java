@@ -50,7 +50,7 @@ class XWingEnvelopeTest {
 
   private static final Map<String, String> VECTOR =
       Records.read(XWingKeyWrapperTest.VECTORS).getFirst();
-  private static final String SIG_ALG = SlhDsaScheme.Sha2Fast128.ALG;
+  private static final String SIG_ALG = SlhDsaScheme.Sha2Fast128.ALG_ID;
   private static final byte[] PLAINTEXT = new byte[10_000];
   private static final Context CTX = Context.of("table", "patients", "id", "42");
   private static final SignerConfig SIGNER =
@@ -82,7 +82,7 @@ class XWingEnvelopeTest {
             : Map.of("public-key", encoder.encodeToString(Records.hex(VECTOR.get("pk"))));
     return new KeyConfig(
         "xwing",
-        XWingKeyWrapper.ALG,
+        XWingKeyWrapper.ALG_ID,
         "xwing-kid",
         KeyState.ACTIVE,
         Optional.empty(),
@@ -125,7 +125,7 @@ class XWingEnvelopeTest {
     var held =
         new KeyConfig(
             "xwing",
-            XWingKeyWrapper.ALG,
+            XWingKeyWrapper.ALG_ID,
             "xwing-kid",
             KeyState.ACTIVE,
             Optional.empty(),
@@ -218,7 +218,7 @@ class XWingEnvelopeTest {
 
     assertThat(Envelope.header(rewrapped).slots())
         .extracting(HeaderView.SlotView::alg)
-        .containsExactly(XWingKeyWrapper.ALG);
+        .containsExactly(XWingKeyWrapper.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped, bodyLength)).isEqualTo(tail(original, bodyLength));
     assertThat(sealer(FULL).open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);

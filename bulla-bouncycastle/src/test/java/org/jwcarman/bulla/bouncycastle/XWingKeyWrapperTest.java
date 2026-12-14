@@ -76,7 +76,7 @@ class XWingKeyWrapperTest {
   }
 
   private static KeyRef key(Map<String, String> settings) {
-    return new KeyRef("xwing", XWingKeyWrapper.ALG, "xwing-kid", KeySettings.of(settings));
+    return new KeyRef("xwing", XWingKeyWrapper.ALG_ID, "xwing-kid", KeySettings.of(settings));
   }
 
   /** A key pair from a draft vector: both settings, base64. */
@@ -103,7 +103,7 @@ class XWingKeyWrapperTest {
     byte[] label = "bulla/key1/xwing".getBytes(US_ASCII);
     info.write(label.length);
     info.writeBytes(label);
-    byte[] alg = XWingKeyWrapper.ALG.getBytes(US_ASCII);
+    byte[] alg = XWingKeyWrapper.ALG_ID.getBytes(US_ASCII);
     info.write(alg.length);
     info.writeBytes(alg);
     info.writeBytes(MessageDigest.getInstance("SHA-256").digest(pk));
@@ -134,7 +134,7 @@ class XWingKeyWrapperTest {
       assertThat(discovered)
           .singleElement()
           .extracting(KeyWrapper::alg)
-          .isEqualTo(XWingKeyWrapper.ALG);
+          .isEqualTo(XWingKeyWrapper.ALG_ID);
     }
 
     @Test
@@ -298,7 +298,7 @@ class XWingKeyWrapperTest {
       var settings =
           KeySettings.of(Map.of("public-key", base64(vector.get("pk")), "private-key-ref", REF));
       return new KeyRef(
-          "xwing", XWingKeyWrapper.ALG, "xwing-kid", settings, Optional.ofNullable(holder));
+          "xwing", XWingKeyWrapper.ALG_ID, "xwing-kid", settings, Optional.ofNullable(holder));
     }
 
     private static XWingKeyHolder holding(Map<String, String> vector) {

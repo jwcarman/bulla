@@ -215,11 +215,11 @@ public class HqcKeyWrapper implements KeyWrapper {
   public static final class Hqc128 extends HqcKeyWrapper {
 
     /** The id. */
-    public static final String ALG = "HQC-128-20261012-SHA256";
+    public static final String ALG_ID = "HQC-128-20261012-SHA256";
 
     /** Creates the wrapper. */
     public Hqc128() {
-      super(ALG, HQCParameters.hqc128);
+      super(ALG_ID, HQCParameters.hqc128);
     }
   }
 
@@ -227,11 +227,11 @@ public class HqcKeyWrapper implements KeyWrapper {
   public static final class Hqc192 extends HqcKeyWrapper {
 
     /** The id. */
-    public static final String ALG = "HQC-192-20261012-SHA256";
+    public static final String ALG_ID = "HQC-192-20261012-SHA256";
 
     /** Creates the wrapper. */
     public Hqc192() {
-      super(ALG, HQCParameters.hqc192);
+      super(ALG_ID, HQCParameters.hqc192);
     }
   }
 
@@ -239,11 +239,11 @@ public class HqcKeyWrapper implements KeyWrapper {
   public static final class Hqc256 extends HqcKeyWrapper {
 
     /** The id. */
-    public static final String ALG = "HQC-256-20261012-SHA256";
+    public static final String ALG_ID = "HQC-256-20261012-SHA256";
 
     /** Creates the wrapper. */
     public Hqc256() {
-      super(ALG, HQCParameters.hqc256);
+      super(ALG_ID, HQCParameters.hqc256);
     }
   }
 }

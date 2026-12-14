@@ -48,7 +48,7 @@ import org.jwcarman.bulla.spi.KeySettings;
 class HqcEnvelopeTest {
 
   private static final Map<String, String> VECTOR = HqcKeyWrapperTest.HQC_192.first();
-  private static final String SIG_ALG = SlhDsaScheme.Sha2Fast128.ALG;
+  private static final String SIG_ALG = SlhDsaScheme.Sha2Fast128.ALG_ID;
   private static final byte[] PLAINTEXT = new byte[10_000];
   private static final Context CTX = Context.of("table", "patients", "id", "42");
   private static final SignerConfig SIGNER =
@@ -80,7 +80,7 @@ class HqcEnvelopeTest {
             : Map.of("public-key", encoder.encodeToString(Records.hex(VECTOR.get("pk"))));
     return new KeyConfig(
         "hqc",
-        HqcKeyWrapper.Hqc192.ALG,
+        HqcKeyWrapper.Hqc192.ALG_ID,
         "hqc-kid",
         KeyState.ACTIVE,
         Optional.empty(),
@@ -195,7 +195,7 @@ class HqcEnvelopeTest {
 
     assertThat(Envelope.header(rewrapped).slots())
         .extracting(HeaderView.SlotView::alg)
-        .containsExactly(HqcKeyWrapper.Hqc192.ALG);
+        .containsExactly(HqcKeyWrapper.Hqc192.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped, bodyLength)).isEqualTo(tail(original, bodyLength));
     assertThat(sealer(FULL).open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);

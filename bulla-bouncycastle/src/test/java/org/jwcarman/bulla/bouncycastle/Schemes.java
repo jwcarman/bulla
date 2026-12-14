@@ -30,7 +30,7 @@ final class Schemes {
 
   private static final Map<String, Map<String, String>> SIGGEN_BY_ALG =
       Records.read(SIGGEN).stream()
-          .collect(Collectors.toMap(record -> record.get("alg"), Function.identity()));
+          .collect(Collectors.toMap(rec -> rec.get("alg"), Function.identity()));
 
   private Schemes() {}
 

@@ -172,9 +172,9 @@ class HqcKeyWrapperTest {
 
     @Test
     void the_ids_name_the_specification_date_and_end_in_their_hash() {
-      assertThat(HqcKeyWrapper.Hqc128.ALG).isEqualTo("HQC-128-20261012-SHA256");
-      assertThat(HqcKeyWrapper.Hqc192.ALG).isEqualTo("HQC-192-20261012-SHA256");
-      assertThat(HqcKeyWrapper.Hqc256.ALG).isEqualTo("HQC-256-20261012-SHA256");
+      assertThat(HqcKeyWrapper.Hqc128.ALG_ID).isEqualTo("HQC-128-20261012-SHA256");
+      assertThat(HqcKeyWrapper.Hqc192.ALG_ID).isEqualTo("HQC-192-20261012-SHA256");
+      assertThat(HqcKeyWrapper.Hqc256.ALG_ID).isEqualTo("HQC-256-20261012-SHA256");
     }
 
     @ParameterizedTest

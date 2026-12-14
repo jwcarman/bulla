@@ -145,7 +145,7 @@ The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renam
 - Test vector `aes256gcm-local-signed-slhdsa-sha2-128s-attached`, in
   `bulla-bouncycastle/src/test/resources/vectors/` (not reproducible: signing is hedged).
 - **X-Wing hybrid key wrapper** in `bulla-bouncycastle`: `X-WING-DRAFT-11-SHA256`
-  (`XWingKeyWrapper.ALG`), ML-KEM-768 + X25519 on Bouncy Castle's X-Wing, pinned to
+  (`XWingKeyWrapper.ALG_ID`), ML-KEM-768 + X25519 on Bouncy Castle's X-Wing, pinned to
   draft-connolly-cfrg-xwing-kem-11, whose test vectors it passes. It works like ML-KEM: keys
   are the base64 1216-byte `public-key` and optional 32-byte `private-key` (the seed), a key
   without a private key is writer-only, and signatures are required by default. Each slot
@@ -156,7 +156,7 @@ The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renam
   match, otherwise move with `rewrap`. The draft id keeps opening for a transition period and
   is removed only with notice.
 - **HQC key wrappers** in `bulla-bouncycastle`: `HQC-128-20261012-SHA256`,
-  `HQC-192-20261012-SHA256` and `HQC-256-20261012-SHA256` (`HqcKeyWrapper.Hqc128.ALG` ...),
+  `HQC-192-20261012-SHA256` and `HQC-256-20261012-SHA256` (`HqcKeyWrapper.Hqc128.ALG_ID` ...),
   NIST's code-based backup KEM on Bouncy Castle's HQC, pinned to the HQC team's specification of
   2026-10-12, whose known-answer tests it passes. They work like ML-KEM: keys are the base64
   `public-key` (2241 / 4514 / 7237 bytes) and optional 32-byte `private-key` (the seed), a key

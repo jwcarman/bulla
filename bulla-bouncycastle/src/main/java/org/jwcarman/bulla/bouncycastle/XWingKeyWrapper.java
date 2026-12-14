@@ -76,7 +76,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
 public final class XWingKeyWrapper implements KeyWrapper {
 
   /** The id. */
-  public static final String ALG = "X-WING-DRAFT-11-SHA256";
+  public static final String ALG_ID = "X-WING-DRAFT-11-SHA256";
 
   private static final String PUBLIC_KEY = Kems.PUBLIC_KEY;
   private static final String PRIVATE_KEY = Kems.PRIVATE_KEY;
@@ -105,7 +105,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
 
   @Override
   public String alg() {
-    return ALG;
+    return ALG_ID;
   }
 
   @Override
@@ -132,7 +132,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
     var kemct = encapsulated.getEncapsulation();
     try {
       return new NewKwk(
-          Kems.deriveKwk(KWK_KDF_HASH, LABEL, ALG, secret, pk, kemct),
+          Kems.deriveKwk(KWK_KDF_HASH, LABEL, ALG_ID, secret, pk, kemct),
           Fields.of(Map.of(KEMCT, kemct)),
           Optional.empty());
     } finally {
@@ -152,7 +152,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
     var secret = decapsulate(key, kemct);
     try {
       return new RecoveredKwk(
-          Kems.deriveKwk(KWK_KDF_HASH, LABEL, ALG, secret, pk, kemct), Optional.empty());
+          Kems.deriveKwk(KWK_KDF_HASH, LABEL, ALG_ID, secret, pk, kemct), Optional.empty());
     } finally {
       Arrays.fill(secret, (byte) 0);
     }

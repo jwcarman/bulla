@@ -256,7 +256,7 @@ class GcpKmsLiveTest {
   private static KeyConfig xWing(Map<String, String> settings) {
     return new KeyConfig(
         "xwing",
-        XWingKeyWrapper.ALG,
+        XWingKeyWrapper.ALG_ID,
         "xwing-live",
         KeyState.ACTIVE,
         Optional.empty(),

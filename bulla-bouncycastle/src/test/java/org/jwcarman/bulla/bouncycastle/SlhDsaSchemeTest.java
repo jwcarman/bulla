@@ -43,13 +43,12 @@ class SlhDsaSchemeTest {
   private static final byte[] MESSAGE = "bulla".getBytes(StandardCharsets.US_ASCII);
 
   static Stream<Arguments> sigGen() {
-    return Records.read(Schemes.SIGGEN).stream()
-        .map(record -> Arguments.of(record.get("alg"), record));
+    return Records.read(Schemes.SIGGEN).stream().map(rec -> Arguments.of(rec.get("alg"), rec));
   }
 
   static Stream<Arguments> sigVer() {
     return Records.read(Schemes.SIGVER).stream()
-        .map(record -> Arguments.of(record.get("alg"), record.get("tcId"), record));
+        .map(rec -> Arguments.of(rec.get("alg"), rec.get("tcId"), rec));
   }
 
   static Stream<String> algs() {
@@ -107,8 +106,8 @@ class SlhDsaSchemeTest {
 
     @Test
     void the_ids_are_constants_of_the_nested_classes() {
-      assertThat(new SlhDsaScheme.Sha2Small128().alg()).isEqualTo(SlhDsaScheme.Sha2Small128.ALG);
-      assertThat(new SlhDsaScheme.ShakeFast256().alg()).isEqualTo(SlhDsaScheme.ShakeFast256.ALG);
+      assertThat(new SlhDsaScheme.Sha2Small128().alg()).isEqualTo(SlhDsaScheme.Sha2Small128.ALG_ID);
+      assertThat(new SlhDsaScheme.ShakeFast256().alg()).isEqualTo(SlhDsaScheme.ShakeFast256.ALG_ID);
     }
 
     @ParameterizedTest
@@ -149,34 +148,34 @@ class SlhDsaSchemeTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.jwcarman.bulla.bouncycastle.SlhDsaSchemeTest#sigGen")
-    void deterministic_signing_matches_acvp(String alg, Map<String, String> record) {
+    void deterministic_signing_matches_acvp(String alg, Map<String, String> rec) {
       var scheme = Schemes.byAlg(alg).deterministic();
-      byte[] message = Records.hex(record.get("message"));
-      byte[] expected = Records.hex(record.get("signature"));
+      byte[] message = Records.hex(rec.get("message"));
+      byte[] expected = Records.hex(rec.get("signature"));
 
-      byte[] signature = scheme.signer(Records.hex(record.get("sk"))).sign(message);
+      byte[] signature = scheme.signer(Records.hex(rec.get("sk"))).sign(message);
 
       assertThat(signature).isEqualTo(expected).hasSize(scheme.maxSignatureLength());
-      assertThat(scheme.verifier(Records.hex(record.get("pk"))).verify(message, expected)).isTrue();
+      assertThat(scheme.verifier(Records.hex(rec.get("pk"))).verify(message, expected)).isTrue();
     }
 
     @ParameterizedTest(name = "{0} tcId {1}")
     @MethodSource("org.jwcarman.bulla.bouncycastle.SlhDsaSchemeTest#sigVer")
-    void verification_matches_acvp(String alg, String tcId, Map<String, String> record) {
-      var verifier = Schemes.byAlg(alg).verifier(Records.hex(record.get("pk")));
+    void verification_matches_acvp(String alg, String tcId, Map<String, String> rec) {
+      var verifier = Schemes.byAlg(alg).verifier(Records.hex(rec.get("pk")));
 
       boolean valid =
-          verifier.verify(Records.hex(record.get("message")), Records.hex(record.get("signature")));
+          verifier.verify(Records.hex(rec.get("message")), Records.hex(rec.get("signature")));
 
       assertThat(valid)
-          .as(record.get("reason"))
-          .isEqualTo(Boolean.parseBoolean(record.get("testPassed")));
+          .as(rec.get("reason"))
+          .isEqualTo(Boolean.parseBoolean(rec.get("testPassed")));
     }
 
     @Test
     void the_sigver_cases_include_both_outcomes() {
       assertThat(Records.read(Schemes.SIGVER))
-          .extracting(record -> record.get("testPassed"))
+          .extracting(rec -> rec.get("testPassed"))
           .contains("true", "false");
     }
   }

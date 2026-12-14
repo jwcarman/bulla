@@ -46,7 +46,7 @@ import org.jwcarman.bulla.spi.SignatureScheme;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SlhDsaEnvelopeTest {
 
-  private static final String ALG = SlhDsaScheme.Sha2Fast256.ALG;
+  private static final String ALG = SlhDsaScheme.Sha2Fast256.ALG_ID;
   private static final int FRAME_SIZE = 65_536;
   private static final int FINAL_FRAME = 100;
   private static final byte[] PLAINTEXT = plaintext(3 * FRAME_SIZE + FINAL_FRAME);
@@ -99,7 +99,7 @@ class SlhDsaEnvelopeTest {
    */
   @Test
   void a_held_key_signs_envelopes_its_public_key_verifies() {
-    var alg = SlhDsaScheme.Sha2Small128.ALG;
+    var alg = SlhDsaScheme.Sha2Small128.ALG_ID;
     var holder =
         new PrivateKeyHolder() {
           @Override
