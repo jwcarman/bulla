@@ -51,9 +51,11 @@ SILENT = "--silent" in sys.argv
 TTS = os.environ.get("TTS", "say")
 
 WIDTH, HEIGHT, FONT_SIZE = 1920, 1080, 22
-TYPING = 0.045    # seconds per typed character
-MIN_HOLD = 1.6    # seconds each command's output stays on screen at least
-TAIL = 0.8        # seconds of quiet after each scene's narration
+TYPING = 0.07     # seconds per typed character: close to someone typing on stage
+MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to read it
+TAIL = 2.0        # seconds of quiet after each scene's narration
+PAUSE = "0.6s"    # ElevenLabs pause between sentences inside a scene (a <break> tag)
+SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
 
 # (narration, commands). An empty command list holds the screen while the narration plays.
 SCENES = [
@@ -105,15 +107,21 @@ def duration(path):
     return float(out.decode())
 
 
+def spoken(text):
+    """The narration as ElevenLabs reads it: a short pause after each sentence."""
+    return re.sub(r"(?<=[.!?])\s+", f' <break time="{PAUSE}" /> ', text)
+
+
 def synth(text):
     voice = os.environ.get("ELEVENLABS_VOICE_ID", "")
-    key = hashlib.sha1(f"{TTS}|{voice}|{text}".encode()).hexdigest()[:12]
+    key = hashlib.sha1(f"{TTS}|{voice}|{SPEED}|{spoken(text)}".encode()).hexdigest()[:12]
     if TTS == "elevenlabs":
         clip = AUDIO / f"{key}.mp3"
         if not clip.exists():
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
-                data=json.dumps({"text": text, "model_id": "eleven_multilingual_v2"}).encode(),
+                data=json.dumps({"text": spoken(text), "model_id": "eleven_multilingual_v2",
+                            "voice_settings": {"speed": SPEED}}).encode(),
                 headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"],
                          "Content-Type": "application/json", "Accept": "audio/mpeg"})
             try:
