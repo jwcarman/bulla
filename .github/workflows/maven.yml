@@ -57,6 +57,11 @@ jobs:
     - name: Build with Maven
       run: mvn -Pci -B verify
 
+    # The agility example's image (the example and Bulla, built inside it, plus SoftHSM). Built
+    # only, to catch a broken Dockerfile; its walk-through is run by hand.
+    - name: Build the agility example's image
+      run: docker build -f examples/agility/Dockerfile .
+
     # Secretless: GitHub's OIDC token is exchanged for a short-lived token scoped to this project,
     # so there is no SONAR_TOKEN to expire. Fork and Dependabot PRs get no id-token, so they skip
     # the login and the analysis rather than fail.

@@ -1,0 +1,91 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# The crypto-agility walk-through: OpenBao in dev mode and the app, with a SoftHSM token inside
+# its image. From examples/agility:
+#   docker compose up --build -d --wait
+# .env picks the stage (the app's Spring profile); see README.md.
+
+services:
+  # Holds the network namespace the others share, and publishes the app's port. Bulla's OpenBao
+  # client accepts plain http only to a loopback address, so the app must reach the dev server at
+  # http://127.0.0.1:8200: sharing one namespace makes that OpenBao's own loopback. It is a service
+  # of its own so that openbao can be stopped while the app keeps running.
+  net:
+    image: busybox:stable@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+    command: [ "sleep", "infinity" ]
+    init: true
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  # Dev mode keeps everything in memory: a restart loses the Transit key and every record sealed
+  # under it that hasn't been migrated.
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    network_mode: service:net
+    command: server -dev -dev-listen-address=127.0.0.1:8200
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: agility-dev-root   # DEV ONLY
+    cap_add: [ IPC_LOCK ]
+    healthcheck:
+      test: [ "CMD", "bao", "status", "-address=http://127.0.0.1:8200" ]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # Enables Transit and creates the agility key, then exits. The key never leaves OpenBao.
+  openbao-init:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    network_mode: service:net
+    depends_on:
+      openbao:
+        condition: service_healthy
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+      BAO_TOKEN: agility-dev-root               # DEV ONLY
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        bao secrets list | grep -q '^transit/' || bao secrets enable transit
+        bao write -f transit/keys/agility type=aes256-gcm96 > /dev/null
+        echo "Transit key agility is ready"
+
+  app:
+    build:
+      context: ../..                            # the repository root: it builds Bulla too
+      dockerfile: examples/agility/Dockerfile
+    network_mode: service:net
+    depends_on:
+      openbao-init:
+        condition: service_completed_successfully
+    environment:
+      SPRING_PROFILES_ACTIVE: ${STAGE}          # openbao, moving or hsm, from .env
+      BAO_TOKEN: agility-dev-root               # DEV ONLY: the dev server's root token
+      BULLA_PKCS11_PIN: agility-dev-pin         # DEV ONLY: the token's user PIN
+      SOFTHSM_SO_PIN: agility-dev-so-pin        # DEV ONLY: the token's security officer PIN
+    volumes:
+      - tokens:/var/lib/softhsm/tokens          # the SoftHSM token and its key, kept across restarts
+      - records:/app/data                       # the sealed records
+    healthcheck:
+      test: [ "CMD", "curl", "-fs", "http://127.0.0.1:8080/actuator/health" ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  tokens:
+  records:

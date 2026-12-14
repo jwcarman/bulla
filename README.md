@@ -189,6 +189,15 @@ CycloneDX CBOM; it plays back as a scripted walkthrough too:
 ./mvnw -q -pl examples/cli exec:java
 ```
 
+To watch a service move its keys from OpenBao Transit to an HSM by configuration alone,
+rewrapping its records without re-encrypting any data and then stopping OpenBao, the
+[agility example](examples/agility/README.md) needs only Docker:
+
+```bash
+cd examples/agility
+docker compose up --build -d --wait
+```
+
 ## Modules
 
 | Module | What it is |

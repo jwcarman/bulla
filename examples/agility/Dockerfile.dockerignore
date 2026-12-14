@@ -1,0 +1,11 @@
+# The build context is the repository root; only the sources the Maven build needs go in.
+**/target/
+.git/
+.idea/
+.superpowers/
+site/
+tools/
+docs/
+examples/cli/docs/video/
+**/.venv/
+**/node_modules/

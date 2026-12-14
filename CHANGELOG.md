@@ -18,6 +18,10 @@ version they introduce.
 - A CycloneDX SBOM for each published module, `<module>-<version>-cyclonedx.json` (test scope
   excluded), signed and published to Maven Central next to the jar and attached to the GitHub
   release.
+- `examples/agility`: a service moves its records from an OpenBao Transit key to an HSM key (a
+  SoftHSM token) by configuration alone, in three stages: add the new key and make the old one
+  `decrypt-only`, rewrap every stale record, then forbid the old key and stop OpenBao. It runs
+  with Docker alone (`docker compose up`), and its CBOM shows the custody change.
 
 ## [0.2.0] - 2026-12-14
 

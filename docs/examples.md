@@ -126,3 +126,30 @@ a git-ignored `examples/cli/data/`, marked DEV ONLY, and never printed; a real d
 starts at a local key; the CLI doesn't offer `bulla-bouncycastle`'s X-Wing and HQC, or the
 SHA-384 suites. Like the Spring Boot example, it
 is built and tested with Bulla but never published.
+
+## Agility: from OpenBao to an HSM
+
+[`examples/agility`](https://github.com/jwcarman/bulla/tree/main/examples/agility) is a Spring
+Boot service that moves its records from an [OpenBao Transit](backends/openbao.md) key to a key
+in an HSM ([PKCS#11](backends/pkcs11.md), a SoftHSM token inside its image) by configuration
+alone. It needs only Docker:
+
+```bash
+cd examples/agility
+docker compose up --build -d --wait
+```
+
+Each stage is a Spring profile, picked by `STAGE` in `.env`, so each step is a file to diff:
+
+- **`openbao`:** the Transit key seals and opens every record.
+- **`moving`:** the HSM key is added and seals everything new; the OpenBao key becomes
+  `decrypt-only`, so old records still open and are reported stale. `POST /migrate` rewraps
+  each stale record onto the HSM, proving it opens in full first, without re-encrypting any
+  data, and reports what it moved.
+- **`hsm`:** the OpenBao key is forbidden, and with OpenBao stopped every record still opens.
+
+`/actuator/bulla/cbom` shows the custody move, from `openbao` to `pkcs11`. Both keys are
+generated where they live, and the OpenBao root token and the token's PINs are fixed DEV ONLY
+values. The README has every command with its output, and the same three stages with AWS KMS
+and Google Cloud KMS keys. Its tests run the migration end to end against a real OpenBao and
+SoftHSM; CI builds the image. Like the other examples, it is never published.

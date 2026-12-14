@@ -6,6 +6,8 @@ target/
 *.swp
 *.swo
 .env
+# The agility example's stage, which its walk-through edits
+!examples/agility/.env
 .flattened-pom.xml
 .project
 .settings/
