@@ -54,8 +54,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *   <li>The scheme must not register JCE providers globally.
  * </ul>
  *
- * <p><b>Provisional until 0.2.0.</b> This SPI has no add-on implementation yet and may change when
- * the first one is written; the {@code KeyWrapper} SPI is the stable one.
+ * <p>{@code bulla-bouncycastle} implements this SPI for SLH-DSA (FIPS 205).
  */
 public interface SignatureScheme {
 

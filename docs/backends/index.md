@@ -92,8 +92,8 @@ characters and quotes it.
 Register it with `ServiceLoader` (a `META-INF/services/org.jwcarman.bulla.spi.KeyWrapper`
 entry), on the builder with `Bulla.builder().keyWrapper(wrapper)`, or with Spring Boot as a
 `KeyWrapper` bean. Third parties can add key backends this way (GCP KMS and Azure Key Vault
-are planned as add-on modules), and a future `bulla-bouncycastle` module would add KEMs
-the JDK lacks, such as X-Wing.
+are planned as add-on modules). The `bulla-bouncycastle` module adds algorithms the JDK
+lacks: today, [SLH-DSA signatures](../concepts/signatures.md#slh-dsa).
 
 Data ciphers and signature schemes plug in the same way, through the `DataCipher` and
 `SignatureScheme` SPIs in the same package. The built-in ids (`AES-256-GCM-SHA256`,
@@ -101,6 +101,7 @@ Data ciphers and signature schemes plug in the same way, through the `DataCipher
 cipher is never used until configuration allows its id: adding a jar never widens what a
 service accepts. See [`bulla.allow`](../configuration.md#bullaallow).
 
-!!! note "Provisional until 0.2.0"
-    The `DataCipher` and `SignatureScheme` SPIs have no add-on implementation yet and may
-    change in 0.2.0, when the first ones are written. `KeyWrapper` is the stable SPI.
+!!! note "`DataCipher` is provisional"
+    No add-on data cipher ships yet, so the `DataCipher` SPI may change when the first one is
+    written. `SignatureScheme` has an add-on implementation, SLH-DSA in `bulla-bouncycastle`,
+    and `KeyWrapper` has the backend modules.
