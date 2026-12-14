@@ -17,11 +17,15 @@ Spring Cloud 2026.0.0's brings 1.86. Pin it in your own `dependencyManagement`, 
 imported BOM:
 
 ```xml
-<dependency>
-  <groupId>org.bouncycastle</groupId>
-  <artifactId>bcprov-jdk18on</artifactId>
-  <version>1.87</version>
-</dependency>
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcprov-jdk18on</artifactId>
+      <version>1.87</version>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
 ```
 
 It registers no JCE provider and never calls
