@@ -23,8 +23,9 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * The OpenBao module's only I/O seam: one HTTP request, one response. The wrapper sends {@code
- * POST} requests with a JSON body to the Transit and login endpoints and never follows redirects.
+ * The OpenBao module's only I/O seam: one HTTP request, one response. The wrapper sends one {@code
+ * GET} with no body for the Transit key's metadata, and {@code POST} requests with a JSON body to
+ * the other Transit and login endpoints, and never follows redirects.
  *
  * <p>{@link #jdk()} is the default: the JDK {@link HttpClient} with a 10-second connect timeout, a
  * 30-second deadline per request (up to the last byte of the body), redirects off and the JDK's
