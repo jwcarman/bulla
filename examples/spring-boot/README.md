@@ -498,7 +498,7 @@ them can't be opened again (the application's database is in memory, so they are
   :8200` shows it, perhaps an OpenBao or Vault of your own), run step 5's `down -v`, and
   start again at step 1.
 - **`VAULT_TOKEN` is not set** in the terminal running the application. With `openbao`
-  startup fails with `Bulla's configuration is invalid: key 'bao': token still contains an
+  startup fails with `Bulla's configuration is invalid: bulla.openbao.token still contains an
   unresolved ${...} placeholder: check that the environment variable or property it names is
   set`. With `vault` it fails with `VaultClientResponseException: Status 403 Forbidden
   [secret/bulla-example]: permission denied`. Run step 2 in the same terminal as step 3.
@@ -527,8 +527,10 @@ them can't be opened again (the application's database is in memory, so they are
 
 ### The `openbao` profile (Transit)
 
-`application-openbao.yml` names a Transit key, `bulla-example`, which the init step
-creates; Bulla asks OpenBao to wrap and unwrap each data key with it. Stop the server
+`application-openbao.yml` names the server under `bulla.openbao` and a Transit key,
+`transit/keys/bulla-example`, which the init step creates; Bulla asks OpenBao to wrap and
+unwrap each data key with it. Any `bulla.openbao` setting left out falls back to the
+variable the `bao` CLI reads (`BAO_ADDR`, `BAO_TOKEN`, or their `VAULT_*` names). Stop the server
 (`docker compose -f examples/spring-boot/compose.yaml stop openbao`) and opening a token
 fails with `KeyServiceUnavailableException`. See
 [OpenBao Transit](../../docs/backends/openbao.md) for AppRole and Kubernetes auth, which a

@@ -17,11 +17,11 @@
 # The openbao profile: OpenBao as a key service. The key stays in OpenBao Transit, which wraps
 # and unwraps data keys for Bulla; served by the dev server in compose.yaml.
 bulla:
+  openbao:                              # the one server every OpenBao key uses
+    address: http://127.0.0.1:8200      # else BAO_ADDR; plain http is allowed for loopback only
+    token: ${VAULT_TOKEN}               # else BAO_TOKEN or VAULT_TOKEN; production uses AppRole or Kubernetes
   keys:
     bao:
       alg: OPENBAO-AES-256-GCM-SHA256
       kid: bao-example-2026
-      address: http://127.0.0.1:8200    # plain http is allowed for loopback only
-      key: bulla-example                # the Transit key's name, created by openbao-init.sh
-      auth: token
-      token: ${VAULT_TOKEN}             # from the environment; production uses AppRole or Kubernetes
+      key: transit/keys/bulla-example   # <mount>/keys/<name>; openbao-init.sh creates it

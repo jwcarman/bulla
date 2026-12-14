@@ -71,7 +71,7 @@ class OpenBaoProfileTest {
 
   @DynamicPropertySource
   static void openBao(DynamicPropertyRegistry registry) {
-    registry.add("bulla.keys.bao.address", OPENBAO::address);
+    registry.add("bulla.openbao.address", OPENBAO::address);
     registry.add("VAULT_TOKEN", () -> OpenBaoContainer.ROOT_TOKEN);
   }
 
@@ -158,7 +158,7 @@ class OpenBaoProfileTest {
             "openbao-unreachable",
             "--spring.profiles.active=openbao",
             "--VAULT_TOKEN=" + OpenBaoContainer.ROOT_TOKEN,
-            "--bulla.keys.bao.address=http://127.0.0.1:" + closedPort)) {
+            "--bulla.openbao.address=http://127.0.0.1:" + closedPort)) {
       var connections = app.getBean(ConnectionService.class);
 
       assertThatThrownBy(() -> connections.create("github", TOKEN))
