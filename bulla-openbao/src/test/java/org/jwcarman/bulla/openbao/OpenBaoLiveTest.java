@@ -23,8 +23,16 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.KeyPairGenerator;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +52,8 @@ import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -91,6 +101,13 @@ class OpenBaoLiveTest {
       path "transit/decrypt/bulla"           { capabilities = ["update"] }
       """;
 
+  /** What a held signing key needs, as docs/backends/openbao.md documents it. */
+  private static final String SIGN_POLICY =
+      """
+      path "transit/keys/mldsa-*" { capabilities = ["read"] }
+      path "transit/sign/mldsa-*" { capabilities = ["update"] }
+      """;
+
   private static final String ALG = "OPENBAO-AES-256-GCM-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
@@ -99,6 +116,7 @@ class OpenBaoLiveTest {
 
   private static GenericContainer<?> container;
   private static Server server;
+  private static String signToken;
 
   /** The server under test and what the tests need from it. */
   private record Server(String address, String token, String key, String roleId, String secretId) {}
@@ -133,6 +151,12 @@ class OpenBaoLiveTest {
     bao("write", "-f", "transit/keys/xchacha", "type=xchacha20-poly1305");
     bao("write", "-f", "transit/keys/derived", "type=aes256-gcm96", "derived=true");
     bao("policy", "write", "bulla", "/tmp/bulla.hcl");
+    for (var set : List.of("44", "65", "87")) {
+      bao("write", "-f", "transit/keys/mldsa-" + set, "type=mldsa-" + set);
+    }
+    container.copyFileToContainer(Transferable.of(SIGN_POLICY), "/tmp/bulla-sign.hcl");
+    bao("policy", "write", "bulla-sign", "/tmp/bulla-sign.hcl");
+    signToken = bao("token", "create", "-policy=bulla-sign", "-field=token");
     bao("auth", "enable", "approle");
     bao("write", "auth/approle/role/bulla", "token_policies=bulla", "token_ttl=20m");
     server =
@@ -299,5 +323,112 @@ class OpenBaoLiveTest {
 
     assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
     assertThat(bulla.open(envelope, CTX).keyVersion()).contains("6");
+  }
+
+  private static OpenBaoKeyHolder signingHolder() {
+    return new OpenBaoKeyHolder(
+        Map.of("address", server.address(), "auth", "token", "token", signToken));
+  }
+
+  private static String signingRef(String key) {
+    return "openbao:" + server.address() + "/transit/keys/" + key + "/versions/1";
+  }
+
+  /** The raw FIPS 204 public key of a Transit key's version 1, as the key read reports it. */
+  private static byte[] publicKey(String key) throws IOException, InterruptedException {
+    var json = bao("read", "-format=json", "transit/keys/" + key).getBytes(UTF_8);
+    var encoded =
+        Json.parseKeyInfo(json)
+            .flatMap(root -> root.object("data"))
+            .flatMap(data -> data.object("keys"))
+            .flatMap(keys -> keys.object("1"))
+            .flatMap(version -> version.string("public_key"))
+            .orElseThrow();
+    return Base64.getDecoder().decode(encoded);
+  }
+
+  /** The JDK's X.509 encoding of a raw ML-DSA key: the parameter set's fixed prefix, then it. */
+  private static PublicKey jdkKey(String alg, byte[] raw) throws GeneralSecurityException {
+    var sample = KeyPairGenerator.getInstance(alg).generateKeyPair().getPublic().getEncoded();
+    var spki = Arrays.copyOf(sample, sample.length);
+    System.arraycopy(raw, 0, spki, sample.length - raw.length, raw.length);
+    return KeyFactory.getInstance(alg).generatePublic(new X509EncodedKeySpec(spki));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"44", "65", "87"})
+  void ml_dsa_held_in_transit_signs_what_the_jdk_verifies(String set)
+      throws IOException, InterruptedException, GeneralSecurityException {
+    assumeThat(container).as("the container's ML-DSA keys").isNotNull();
+    var alg = "ML-DSA-" + set;
+    var raw = publicKey("mldsa-" + set);
+    var message = new byte[70_000];
+    new SecureRandom().nextBytes(message);
+
+    var signature =
+        signingHolder().signer("live", signingRef("mldsa-" + set), alg, raw).sign(message);
+
+    var verifier = Signature.getInstance(alg);
+    verifier.initVerify(jdkKey(alg, raw));
+    verifier.update(message);
+    assertThat(verifier.verify(signature)).isTrue();
+  }
+
+  @Test
+  void ml_dsa_held_in_transit_signs_envelopes_a_public_key_verifies()
+      throws IOException, InterruptedException {
+    assumeThat(container).as("the container's ML-DSA keys").isNotNull();
+    var raw = publicKey("mldsa-65");
+    var key = config("local", tokenSettings(server.key()));
+    var writer =
+        Bulla.builder()
+            .deployment("live")
+            .key(key)
+            .privateKeyHolder(signingHolder())
+            .signer(
+                new SignerConfig(
+                    "bao",
+                    "bao-sid",
+                    "ML-DSA-65",
+                    raw,
+                    Optional.empty(),
+                    Optional.of(signingRef("mldsa-65"))))
+            .sealSigner("bao")
+            .build();
+    var envelope = writer.seal(PLAINTEXT, CTX);
+    var reader =
+        Bulla.builder()
+            .deployment("live")
+            .openOnly()
+            .key(key.withSignatures(SignaturePolicy.REQUIRED))
+            .signer(new SignerConfig("bao", "bao-sid", "ML-DSA-65", raw, Optional.empty()))
+            .build();
+
+    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @Test
+  void startup_refuses_a_transit_key_of_another_parameter_set()
+      throws IOException, InterruptedException {
+    assumeThat(container).as("the container's ML-DSA keys").isNotNull();
+    var builder =
+        Bulla.builder()
+            .deployment("live")
+            .key(config("local", tokenSettings(server.key())))
+            .privateKeyHolder(signingHolder())
+            .signer(
+                new SignerConfig(
+                    "bao",
+                    "bao-sid",
+                    "ML-DSA-65",
+                    publicKey("mldsa-65"),
+                    Optional.empty(),
+                    Optional.of(signingRef("mldsa-44"))));
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(BullaConfigurationException.class)
+        .hasMessage("signer 'bao': private-key-ref cannot sign with ML-DSA-65")
+        .cause()
+        .hasMessage("the Transit key is mldsa-44; ML-DSA-65 needs mldsa-65");
   }
 }

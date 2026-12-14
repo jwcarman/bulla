@@ -99,6 +99,14 @@ The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renam
   `KEM_XWING` key versions (public key in `XWING_RAW_BYTES`). AWS KMS has no X-Wing: its holder
   refuses a non-ML-KEM ciphertext, so an X-Wing key naming an AWS key ARN fails startup. Live
   test on `BULLA_GCP_XWING_KEY_VERSION`.
+- **ML-DSA signing keys held in OpenBao Transit** (`bulla-openbao`), with no format change. An
+  `ML-DSA-*` signer with `private-key-ref: openbao:<address>/<mount>/keys/<key>/versions/<n>`
+  signs with Transit `sign` on an `mldsa-*` key (OpenBao 2.7), pinned to that key version; the
+  signatures are ordinary pure ML-DSA. OpenBao has no ambient credentials, so `OpenBaoKeyHolder`
+  is created with the server's settings (`address`, `namespace`, `auth` and its settings) and
+  registered with `privateKeyHolder(...)` or as a Spring bean; it isn't discovered through
+  `ServiceLoader`. Startup refuses a Transit key of another type. Tested against Testcontainers
+  OpenBao 2.7.3 for all three parameter sets.
 - **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-256-GCM-SHA256`, in place of the
   reserved `AZURE-KV-SHA256`: the id names the mechanism, since one Azure key allows several),
   with no format change. An AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by

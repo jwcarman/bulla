@@ -29,7 +29,7 @@
 
     <artifactId>bulla-openbao</artifactId>
     <name>Bulla OpenBao</name>
-    <description>The OPENBAO-AES-256-GCM-SHA256, -SHA384 and OPENBAO-CHACHA20-POLY1305-SHA256 key wrappers for Bulla: data keys from OpenBao Transit keys</description>
+    <description>The OPENBAO-AES-256-GCM-SHA256, -SHA384 and OPENBAO-CHACHA20-POLY1305-SHA256 key wrappers for Bulla, data keys from OpenBao Transit keys, and OpenBao-held ML-DSA signing keys</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.openbao</module.name>

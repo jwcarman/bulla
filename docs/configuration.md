@@ -164,7 +164,8 @@ Backend settings
 `private-key-ref`
 :   In place of `private-key`: a signing key held outside the process, such as the ARN of an
     [AWS KMS ML-DSA key](backends/aws-kms.md#post-quantum-keys-in-kms) or the key version of a
-    [Cloud KMS one](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms). The signatures are
+    [Cloud KMS one](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms), or an
+    [OpenBao Transit key](backends/openbao.md#held-ml-dsa-signing-keys). The signatures are
     the same, so verifiers configure only the public key.
 
 ## Open-only services

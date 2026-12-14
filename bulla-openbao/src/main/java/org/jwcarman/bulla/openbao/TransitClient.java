@@ -31,12 +31,12 @@ import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Kwk;
 
 /**
- * The Transit calls Bulla makes, with their response checks: reading the key's metadata, and the
- * two calls that make and open data keys. Each of those carries the envelope's binding hash as
- * {@code associated_data}, so Transit itself refuses a ciphertext moved to another envelope.
- * Success bodies (those of the data key calls hold the key-wrapping key) are wiped after parsing,
- * as are the decoded key bytes; the copy that survives is the returned {@link Kwk}. (Jackson's
- * parser and the JSON {@link String} of the base64 key cannot be wiped.)
+ * The Transit calls Bulla makes, with their response checks: reading the key's metadata, the two
+ * calls that make and open data keys, and signing with a held ML-DSA key. Each of those carries the
+ * envelope's binding hash as {@code associated_data}, so Transit itself refuses a ciphertext moved
+ * to another envelope. Success bodies (those of the data key calls hold the key-wrapping key) are
+ * wiped after parsing, as are the decoded key bytes; the copy that survives is the returned {@link
+ * Kwk}. (Jackson's parser and the JSON {@link String} of the base64 key cannot be wiped.)
  */
 final class TransitClient {
 
@@ -176,6 +176,41 @@ final class TransitClient {
       Arrays.fill(body, (byte) 0);
       Arrays.fill(plaintext, (byte) 0);
     }
+  }
+
+  /**
+   * {@code POST {address}/v1/{mount}/sign/{key}} with {@code {"input": base64(message),
+   * "key_version": version}}: a pure ML-DSA signature with the empty context, which is what Transit
+   * makes for an {@code mldsa-*} key when no {@code hash_algorithm} or {@code prehashed} is sent.
+   *
+   * @param keyName the configured signer name, for exceptions
+   * @param connection the key's connection
+   * @param version the key version to sign with
+   * @param message the message
+   * @return the raw signature
+   * @throws KeyUnusableException if the signature is not {@code vault:v<version>:} then non-empty
+   *     canonical base64, or a {@code key_version} in the response is another version
+   */
+  byte[] sign(String keyName, Connection connection, int version, byte[] message) {
+    var fields = new LinkedHashMap<String, Object>();
+    fields.put("input", Base64.getEncoder().encodeToString(message));
+    fields.put("key_version", version);
+    var body =
+        call(keyName, connection, POST, connection.uri("sign"), fields, OpenBaoErrors::onSign)
+            .body();
+    var prefix = PREFIX + version + ":";
+    var data = Json.parse(body).flatMap(root -> root.object("data")).orElse(EMPTY);
+    var signature =
+        data.string("signature")
+            .filter(text -> text.startsWith(prefix))
+            .map(text -> decodeKey(text.substring(prefix.length())))
+            .orElse(NONE);
+    var reported = data.integer("key_version");
+    if (signature.length == 0 || (reported.isPresent() && reported.getAsLong() != version)) {
+      throw new KeyUnusableException(
+          keyName, new IOException("OpenBao returned a signature Bulla cannot use"));
+    }
+    return signature;
   }
 
   /**

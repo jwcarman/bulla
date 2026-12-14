@@ -39,7 +39,8 @@ import org.jwcarman.bulla.KeyUnusableException;
  *       ciphertext (see {@link #KEY_LEVEL}): {@link KeyUnusableException}. Every other 4xx,
  *       including 400 invalid ciphertext or authentication failure and 403: the generic {@link
  *       EnvelopeOpenException}, with no cause and no detail.
- *   <li>On reading the key's metadata: every 4xx: {@link KeyUnusableException}.
+ *   <li>On reading the key's metadata, and on signing with a held key: every 4xx: {@link
+ *       KeyUnusableException}.
  *   <li>On login: every 4xx (400 or 403 from the auth method, 404 missing auth mount): {@link
  *       KeyUnusableException}. Login failures that are not 4xx are retryable, as above. Credential
  *       failures cannot be caused by editing an envelope, so reporting them distinctly is safe.
@@ -127,6 +128,19 @@ final class OpenBaoErrors {
             "OpenBao refused to read the Transit key: it may be missing, or the token may lack"
                 + " read on <mount>/keys/<key>",
             cause(status, errors)));
+  }
+
+  /**
+   * Maps a failed {@code sign} response, as for a data key: a signing request carries nothing from
+   * an envelope being opened.
+   *
+   * @param keyName the configured signer name
+   * @param status the HTTP status, not 2xx
+   * @param errors OpenBao's error messages, possibly empty
+   * @return the exception to throw
+   */
+  static RuntimeException onSign(String keyName, int status, List<String> errors) {
+    return onDataKey(keyName, status, errors);
   }
 
   /**

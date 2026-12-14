@@ -2,6 +2,8 @@
 
 `alg: OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384` or `OPENBAO-CHACHA20-POLY1305-SHA256` · module: `bulla-openbao`
 
+Also holds ML-DSA signing keys: see [Held ML-DSA signing keys](#held-ml-dsa-signing-keys).
+
 Wraps data keys with an [OpenBao](https://openbao.org) Transit key. OpenBao is the
 open-source fork of HashiCorp Vault. Its Transit API is shared with Vault, so the module may
 also work against Vault, but OpenBao is the supported and tested target (tested against
@@ -206,6 +208,81 @@ path "transit/decrypt/bulla"           { capabilities = ["update"] }
 
 (with your own mount and key name). A writer-only service needs the first two; a read-only
 service the first and last. Bulla never calls `transit/encrypt`, `rewrap` or `datakey/wrapped`.
+
+## Held ML-DSA signing keys
+
+OpenBao 2.7 Transit has ML-DSA keys (`mldsa-44`, `mldsa-65`, `mldsa-87`). A signer whose
+private key stays in OpenBao is configured as core's own `ML-DSA-44` / `ML-DSA-65` /
+`ML-DSA-87` signer, with `private-key-ref` in place of `private-key`. The signature is
+ordinary pure ML-DSA with the empty context, so readers verify it with the public key alone,
+**with no OpenBao access**. OpenBao has no ML-KEM, so it holds no KEM keys.
+
+The reference names the server, mount, key and key version:
+
+```text
+openbao:<address>/<mount>/keys/<key>/versions/<n>
+openbao:https://bao.internal:8200/transit/keys/orders-signing/versions/1
+```
+
+The version is required. Transit signs with the version named, so rotating the Transit key
+never changes which public key verifies this signer; to move to a new version, configure a
+new signer with its public key.
+
+OpenBao has no ambient credentials, so the holder isn't discovered through `ServiceLoader`:
+create an `OpenBaoKeyHolder` with the server's settings and register it. The settings are
+those of [a key](#settings) without `mount` and `key`: `address` (exactly as the references
+spell it), optional `namespace`, and `auth` with its settings. One holder serves one server.
+
+```java
+var holder = new OpenBaoKeyHolder(Map.of(
+    "address", "https://bao.internal:8200",
+    "auth", "kubernetes",
+    "role", "orders-service"));
+
+Bulla bulla = Bulla.builder()
+    .deployment("prod")
+    .privateKeyHolder(holder)
+    .signer(new SignerConfig("orders-api", "orders-api-2026", "ML-DSA-65",
+        publicKey, Optional.empty(),
+        Optional.of("openbao:https://bao.internal:8200/transit/keys/orders-signing/versions/1")))
+    .sealSigner("orders-api")
+    // keys ...
+    .build();
+```
+
+In Spring Boot, define the holder as a `@Bean`; every `PrivateKeyHolder` bean is registered
+with the builder, and the signer is the usual YAML:
+
+```yaml
+bulla:
+  signers:
+    orders-api:
+      sid: orders-api-2026
+      alg: ML-DSA-65
+      public-key: ${BULLA_SIGNER_PUBLIC_KEY}  # raw FIPS 204 key, base64; not secret
+      private-key-ref: openbao:https://bao.internal:8200/transit/keys/orders-signing/versions/1
+```
+
+At startup the holder reads the Transit key and refuses one whose type isn't the alg's
+(`mldsa-65` for `ML-DSA-65`), then core signs once and verifies with the configured
+`public-key`. The token's policy needs:
+
+```hcl
+path "transit/keys/orders-signing" { capabilities = ["read"] }
+path "transit/sign/orders-signing" { capabilities = ["update"] }
+```
+
+Signing calls `POST /v1/<mount>/sign/<key>` with the message and `key_version`, and takes the
+raw signature from the `vault:v<n>:` response. Its errors map as a data key's do (below).
+
+### Exporting the public key
+
+The key read reports each version's raw FIPS 204 public key in base64, Bulla's `public-key`
+as is:
+
+```bash
+bao read -format=json transit/keys/orders-signing | jq -r '.data.keys["1"].public_key'
+```
 
 ## Errors
 

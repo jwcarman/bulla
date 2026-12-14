@@ -63,6 +63,8 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
 
   private static final Set<String> COMMON =
       Set.of(ADDRESS_SETTING, MOUNT_SETTING, KEY_SETTING, NAMESPACE_SETTING, AUTH_SETTING);
+  private static final Set<String> SERVER =
+      Set.of(ADDRESS_SETTING, NAMESPACE_SETTING, AUTH_SETTING);
   private static final Set<String> TOKEN_SETTINGS = Set.of(TOKEN, TOKEN_FILE);
   private static final Set<String> APPROLE_SETTINGS =
       Set.of(ROLE_ID, SECRET_ID, SECRET_ID_FILE, AUTH_MOUNT);
@@ -79,8 +81,8 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
    */
   private static final String SEGMENTS = SEGMENT + "(?:/" + SEGMENT + ")*+";
 
-  private static final Pattern NAME = Pattern.compile(SEGMENT);
-  private static final Pattern PATH = Pattern.compile(SEGMENTS);
+  static final Pattern NAME = Pattern.compile(SEGMENT);
+  static final Pattern PATH = Pattern.compile(SEGMENTS);
   private static final Pattern NAMESPACE_PATH = Pattern.compile(SEGMENTS + "/?");
 
   /**
@@ -91,7 +93,36 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
    * @throws BullaConfigurationException naming the first bad setting, never its value
    */
   static Connection parse(KeyRef key) {
-    var settings = key.settings();
+    return parse(key.name(), "key " + key.name(), key.settings(), COMMON);
+  }
+
+  /**
+   * Parses and validates the settings of an OpenBao server, with no Transit mount or key: those of
+   * an {@link OpenBaoKeyHolder}, whose references name the mount and key. Use {@link #at} for a
+   * key.
+   *
+   * @param name the name its exceptions use in place of a key name
+   * @param settings {@code address}, optional {@code namespace}, and {@code auth} with its settings
+   * @return the connection, with an empty mount and key
+   * @throws BullaConfigurationException naming the first bad setting, never its value
+   */
+  static Connection server(String name, KeySettings settings) {
+    return parse(name, "the OpenBao key holder", settings, SERVER);
+  }
+
+  /**
+   * This server's Transit key.
+   *
+   * @param mount the Transit mount path, already validated
+   * @param key the Transit key name, already validated
+   * @return the connection, sharing this one's auth
+   */
+  Connection at(String mount, String key) {
+    return new Connection(address, mount, key, namespace, auth);
+  }
+
+  private static Connection parse(
+      String name, String label, KeySettings settings, Set<String> common) {
     var kind = settings.require(AUTH_SETTING);
     var allowed =
         switch (kind) {
@@ -101,15 +132,19 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
           default ->
               throw new BullaConfigurationException("auth must be token, approle or kubernetes");
         };
-    for (var name : settings.names()) {
-      if (!COMMON.contains(name) && !allowed.contains(name)) {
+    for (var setting : settings.names()) {
+      if (!common.contains(setting) && !allowed.contains(setting)) {
         throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + " (auth " + kind + "): " + name);
+            "unknown setting for " + label + " (auth " + kind + "): " + setting);
       }
     }
     var address = address(settings.require(ADDRESS_SETTING));
-    var mount = checked(MOUNT_SETTING, settings.optional(MOUNT_SETTING).orElse("transit"), PATH);
-    var transitKey = checked(KEY_SETTING, settings.require(KEY_SETTING), NAME);
+    var forKey = common.contains(KEY_SETTING);
+    var mount =
+        forKey
+            ? checked(MOUNT_SETTING, settings.optional(MOUNT_SETTING).orElse("transit"), PATH)
+            : "";
+    var transitKey = forKey ? checked(KEY_SETTING, settings.require(KEY_SETTING), NAME) : "";
     var namespace =
         settings
             .optional(NAMESPACE_SETTING)
@@ -117,15 +152,15 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
             .orElse("");
     var auth =
         switch (kind) {
-          case TOKEN -> new TokenAuth(key.name(), credential(settings, TOKEN, TOKEN_FILE));
+          case TOKEN -> new TokenAuth(name, credential(settings, TOKEN, TOKEN_FILE));
           case APPROLE ->
               new AppRoleAuth(
-                  login(key.name(), address, namespace, settings, APPROLE),
+                  login(name, address, namespace, settings, APPROLE),
                   settings.require(ROLE_ID),
                   credential(settings, SECRET_ID, SECRET_ID_FILE));
           default ->
               new KubernetesAuth(
-                  login(key.name(), address, namespace, settings, KUBERNETES),
+                  login(name, address, namespace, settings, KUBERNETES),
                   settings.require(ROLE),
                   settings
                       .optional(SERVICE_ACCOUNT_TOKEN_FILE)
@@ -138,7 +173,7 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
   /**
    * The URI of a Transit operation on this key.
    *
-   * @param operation {@code keys}, {@code datakey/plaintext} or {@code decrypt}
+   * @param operation {@code keys}, {@code datakey/plaintext}, {@code decrypt} or {@code sign}
    * @return {@code {address}/v1/{mount}/{operation}/{key}}
    */
   URI uri(String operation) {
