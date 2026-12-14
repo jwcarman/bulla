@@ -13,8 +13,8 @@ version they introduce.
 
 - A CycloneDX 1.6 CBOM of the configuration, `Bulla.cbom()`, served at `/actuator/bulla/cbom` as
   `application/vnd.cyclonedx+json`: a selector on the existing `bulla` endpoint with its access and
-  exposure. `bulla.cbom.include-key-refs` (default `false`) adds each key's `kid` and
-  `private-key-ref`.
+  exposure. `bulla.cbom.include-key-refs` (default `false`), or `CbomOption.INCLUDE_KEY_REFS` in plain Java,
+  adds each key's `kid` and `private-key-ref`.
 - A CycloneDX SBOM for each published module, `<module>-<version>-cyclonedx.json` (test scope
   excluded), signed and published to Maven Central next to the jar and attached to the GitHub
   release.

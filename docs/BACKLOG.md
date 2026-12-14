@@ -15,16 +15,6 @@ correct when written; search for the name if the code has moved.
 - [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams. Planned for 0.2.0 but not in it: the approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
 
-## 0.3.0
-
-- [ ] `examples/agility`, the rotation and crypto-agility walk-through, ending with a KMS-to-KMS migration step. **Planned for 0.3.0.** Moved past 0.1.0 (2026-12-13) because the CLI example already demonstrates agility; four key-service backends (AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao) now exist to migrate between.
-- [ ] A library CBOM. **Planned for 0.3.0.** Move the CycloneDX 1.6 CBOM generation out of `examples/cli` (`Cbom.java`, `InventoryCommands.java`) into the library, as a runtime inventory of a configured `Bulla`. CNSA 2.0 migration audits ask for exactly this inventory.
-  - Contents: what is configured and in use: data ciphers, suite hashes, key-wrapping algorithms, signature schemes, and each key's custody (local, AWS, GCP, Azure, OpenBao, HSM). Optionally a summary of what stored envelopes use, as the CLI's `cbom` command does.
-  - Plain Java: `Bulla.cbom()` provides the data. Core has no JSON dependency, so the design decides where the JSON writing lives (hand-written in core, or in autoconfigure).
-  - Actuator: a `cbom` selector on the existing `bulla` endpoint (`/actuator/bulla/cbom`), not a new endpoint, mirroring Spring Boot's own `sbom` endpoint. It serves `Bulla.cbom()` as `application/vnd.cyclonedx+json`, CycloneDX 1.6.
-  - Safe by default: exposed only under the normal actuator rules; never key material; key references (ARNs, Key Vault URLs, OpenBao paths) left out unless the user opts in.
-  - Folds in the old CLI CBOM fix: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists. Hash-suite review M6
-
 ## Later / someday
 
 - [ ] Extra data ciphers `AES-256-GCM-SIV-SHA256`, `XChaCha20-Poly1305-SHA256` and `AEGIS-256-SHA256` in `bulla-bouncycastle`, only when someone needs one: Bulla's fresh DEK and counter nonces already rule out nonce reuse. AEGIS also waits for Bouncy Castle or the JDK to ship it; checked 2026-12-13, neither bcprov 1.86 nor 1.87 nor bc-java `main` has an AEGIS engine. The module hint in `Algorithms` would then gain the cipher ids, in the `known()` path of `BullaBuilder`.
