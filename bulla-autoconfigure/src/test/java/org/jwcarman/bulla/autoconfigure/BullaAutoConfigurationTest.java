@@ -178,7 +178,9 @@ class BullaAutoConfigurationTest {
         "bulla.signers.api.private-key=" + dsaSeed
       };
       return Stream.of(
-          Arguments.of(new String[] {"bulla.deployment=prod"}, "at least one key"),
+          Arguments.of(
+              new String[] {"bulla.deployment=prod"},
+              "bulla.keys: no key is configured; add one as bulla.keys.<name> with alg, kid"),
           Arguments.of(
               new String[] {"bulla.keys.main.kid=k", "bulla.keys.main.secret=" + SECRET},
               "key 'main': alg is required"),

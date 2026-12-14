@@ -23,6 +23,12 @@ version they introduce.
   `decrypt-only`, rewrap every stale record, then forbid the old key and stop OpenBao. It runs
   with Docker alone (`docker compose up`), and its CBOM shows the custody change.
 
+### Changed
+
+- With no key configured, the starter now names what to add (`bulla.keys.<name>` with `alg`,
+  `kid` and its material) instead of only saying that a key is required; `BullaBuilder.build()`
+  points to `key(KeyConfig)`.
+
 ## [0.2.0] - 2026-12-14
 
 The byte format is unchanged (`headerVersion` 1 / `dataVersion` 1): every new

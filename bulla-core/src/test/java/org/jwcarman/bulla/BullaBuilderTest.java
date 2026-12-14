@@ -288,7 +288,7 @@ class BullaBuilderTest {
 
     @Test
     void no_keys_refused() {
-      assertRefused(Bulla.builder(), "at least one key");
+      assertRefused(Bulla.builder(), "no key is configured", "key(KeyConfig)");
     }
 
     @ParameterizedTest

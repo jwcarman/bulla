@@ -291,7 +291,8 @@ public final class BullaBuilder {
    */
   public Bulla build() {
     if (keys.isEmpty()) {
-      throw new BullaConfigurationException("at least one key must be configured");
+      throw new BullaConfigurationException(
+          "no key is configured: add at least one with key(KeyConfig)");
     }
     if (openOnly) {
       refuseSealSettings();
