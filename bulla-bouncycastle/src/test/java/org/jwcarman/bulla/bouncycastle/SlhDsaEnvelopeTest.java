@@ -1,0 +1,179 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.bouncycastle;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.Writer;
+
+/**
+ * Envelopes signed with {@code SLH-DSA-SHA2-256f}, whose 49,856-byte signatures are the largest of
+ * any parameter set (Review Focus 4). The scheme is found through {@code ServiceLoader}, as in an
+ * application with this module on the class path.
+ */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class SlhDsaEnvelopeTest {
+
+  private static final String ALG = SlhDsaScheme.Sha2Fast256.ALG;
+  private static final int FRAME_SIZE = 65_536;
+  private static final int FINAL_FRAME = 100;
+  private static final byte[] PLAINTEXT = plaintext(3 * FRAME_SIZE + FINAL_FRAME);
+  private static final Context CTX = Context.of("table", "patients", "id", "42");
+
+  private static final Bulla BULLA =
+      Bulla.builder()
+          .deployment("test")
+          .key(KeyConfig.local("local", "local-kid", secret()))
+          .signer(
+              new SignerConfig(
+                  "writer",
+                  "writer-sid",
+                  ALG,
+                  Schemes.publicKey(ALG),
+                  Optional.of(Schemes.privateKey(ALG))))
+          .sealSigner("writer")
+          .build();
+
+  private static byte[] plaintext(int size) {
+    byte[] bytes = new byte[size];
+    for (int i = 0; i < size; i++) {
+      bytes[i] = (byte) (i * 31 + 7);
+    }
+    return bytes;
+  }
+
+  private static String secret() {
+    byte[] bytes = new byte[32];
+    Arrays.fill(bytes, (byte) 7);
+    return Base64.getEncoder().encodeToString(bytes);
+  }
+
+  private static final Writer SIGNED = new Writer.Signed("writer-sid", ALG);
+
+  @Test
+  void an_attached_envelope_opens_and_names_its_signer() {
+    byte[] envelope = BULLA.seal(PLAINTEXT, CTX);
+
+    var opened = BULLA.open(envelope, CTX);
+
+    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.writer()).isEqualTo(SIGNED);
+  }
+
+  @Test
+  void the_signature_trailer_is_padded_to_the_maximum_length() {
+    var unsigned =
+        Bulla.builder()
+            .deployment("test")
+            .key(KeyConfig.local("local", "local-kid", secret()))
+            .build();
+
+    int signed = BULLA.sealDetached(new byte[0], CTX).body().length;
+    int plain = unsigned.sealDetached(new byte[0], CTX).body().length;
+
+    // The encrypted signature: a 2-byte length, the signature padded to 49,856 bytes, a 16-byte
+    // tag.
+    assertThat(signed - plain).isEqualTo(2 + 49_856 + 16);
+  }
+
+  @Test
+  void a_detached_envelope_opens() {
+    var detached = BULLA.sealDetached(PLAINTEXT, CTX);
+
+    var opened = BULLA.openDetached(detached.header(), detached.body(), CTX);
+
+    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.writer()).isEqualTo(SIGNED);
+  }
+
+  @Test
+  void a_streamed_envelope_opens_as_a_stream() throws IOException {
+    var target = new ByteArrayOutputStream();
+    try (var sealing = BULLA.sealing(target, CTX)) {
+      sealing.write(PLAINTEXT);
+      sealing.finish();
+    }
+
+    try (InputStream in = BULLA.opening(new ByteArrayInputStream(target.toByteArray()), CTX)) {
+      assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
+    }
+  }
+
+  @Test
+  void a_detached_stream_opens_as_a_stream() throws IOException {
+    var body = new ByteArrayOutputStream();
+    byte[] header;
+    try (var sealing = BULLA.sealingDetached(body, CTX)) {
+      header = sealing.header();
+      sealing.body().write(PLAINTEXT);
+      sealing.body().finish();
+    }
+
+    try (InputStream in =
+        BULLA.openingDetached(header, new ByteArrayInputStream(body.toByteArray()), CTX)) {
+      assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
+    }
+  }
+
+  @Test
+  void a_streaming_open_holds_back_the_final_frame_until_the_signature_verifies()
+      throws IOException {
+    byte[] envelope = BULLA.seal(PLAINTEXT, CTX);
+    envelope[envelope.length - 1] ^= 1;
+    var delivered = new ByteArrayOutputStream();
+
+    try (InputStream in = BULLA.opening(new ByteArrayInputStream(envelope), CTX)) {
+      assertThatThrownBy(() -> drain(in, delivered))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasMessage("envelope could not be opened");
+    }
+    assertThat(delivered.size()).isLessThanOrEqualTo(PLAINTEXT.length - FINAL_FRAME);
+  }
+
+  @Test
+  void a_tampered_signature_fails_to_open() {
+    byte[] envelope = BULLA.seal(PLAINTEXT, CTX);
+    envelope[envelope.length - 1000] ^= 1;
+
+    assertThatThrownBy(() -> BULLA.open(envelope, CTX))
+        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .hasMessage("envelope could not be opened")
+        .hasNoCause();
+  }
+
+  private static void drain(InputStream in, ByteArrayOutputStream out) throws IOException {
+    byte[] buffer = new byte[4096];
+    for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+      out.write(buffer, 0, n);
+    }
+  }
+}

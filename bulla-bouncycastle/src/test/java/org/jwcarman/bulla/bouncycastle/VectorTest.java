@@ -1,0 +1,55 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.bouncycastle;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.HexFormat;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Writer;
+
+/** The committed SLH-DSA vector opens, and so does a freshly generated one. */
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class VectorTest {
+
+  private static final HexFormat HEX = HexFormat.of();
+
+  @Test
+  void the_committed_vector_opens_to_its_plaintext() {
+    assertOpens(Records.read(SlhDsaVector.RESOURCE).getFirst());
+  }
+
+  @Test
+  void a_regenerated_vector_opens_to_its_plaintext() {
+    assertOpens(Records.parse(SlhDsaVector.generate()).getFirst());
+  }
+
+  private static void assertOpens(Map<String, String> fields) {
+    assertThat(fields).containsEntry("expect", "open").containsEntry("reproduce", "false");
+    var ctx = Context.of("table", "patients", "id", "42");
+    assertThat(HEX.formatHex(ctx.encoded())).isEqualTo(fields.get("context"));
+
+    var opened = SlhDsaVector.opener(fields).open(HEX.parseHex(fields.get("envelope")), ctx);
+
+    assertThat(opened.bytes()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
+    assertThat(opened.writer())
+        .isEqualTo(new Writer.Signed(fields.get("signer.1.sid"), fields.get("signer.1.alg")));
+  }
+}

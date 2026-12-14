@@ -28,6 +28,16 @@ version they introduce.
   suites and their vectors.
 - The [CNSA 2.0 profile](docs/cnsa.md): `AES-256-GCM-SHA384` + `ML-KEM-1024-SHA384` +
   `ML-DSA-87`, with configuration and migration.
+- **`bulla-bouncycastle`**, a new module for algorithms the JDK lacks, on Bouncy Castle's
+  lightweight API (`bcprov-jdk18on` 1.87). It never registers a JCE provider, and it is in
+  `bulla-bom`.
+- **SLH-DSA signatures (FIPS 205)** in `bulla-bouncycastle`: all 12 parameter sets,
+  `SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`, pure with the empty context and hedged signing,
+  found through `ServiceLoader`. Keys are base64 in FIPS 205's raw encodings. Tested against
+  NIST ACVP sigGen and sigVer vectors, with signatures of up to 49,856 bytes (`-256f`)
+  streaming and detached.
+- Test vector `aes256gcm-local-signed-slhdsa-sha2-128s-attached`, in
+  `bulla-bouncycastle/src/test/resources/vectors/` (not reproducible: signing is hedged).
 
 ### Changed
 

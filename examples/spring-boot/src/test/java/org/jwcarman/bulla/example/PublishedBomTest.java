@@ -50,6 +50,7 @@ class PublishedBomTest {
           "bulla-core",
           "bulla-aws-kms",
           "bulla-openbao",
+          "bulla-bouncycastle",
           "bulla-autoconfigure",
           "bulla-spring-boot-starter");
 

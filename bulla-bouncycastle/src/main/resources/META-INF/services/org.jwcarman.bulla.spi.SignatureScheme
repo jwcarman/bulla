@@ -1,0 +1,12 @@
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$Sha2Small128
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$Sha2Fast128
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$Sha2Small192
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$Sha2Fast192
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$Sha2Small256
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$Sha2Fast256
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$ShakeSmall128
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$ShakeFast128
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$ShakeSmall192
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$ShakeFast192
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$ShakeSmall256
+org.jwcarman.bulla.bouncycastle.SlhDsaScheme$ShakeFast256
