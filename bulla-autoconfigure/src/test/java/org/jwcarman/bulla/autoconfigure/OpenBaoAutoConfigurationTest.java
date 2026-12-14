@@ -18,6 +18,7 @@ package org.jwcarman.bulla.autoconfigure;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -67,6 +68,12 @@ class OpenBaoAutoConfigurationTest {
     return new BullaProperties.Login(method, null, null, null, null, null, null);
   }
 
+  /** What the first call of {@code client} fails with; none is sent. */
+  private static String firstCall(OpenBaoClient client) {
+    var transit = client.transit("transit");
+    return catchThrowable(() -> transit.readKey("orders")).getMessage();
+  }
+
   private static final BullaProperties.OpenBao UNSET = openbao(null, null, null, login(null));
 
   private static final Map<String, String> ENVIRONMENT =
@@ -78,6 +85,15 @@ class OpenBaoAutoConfigurationTest {
   /** {@link OpenBaoAutoConfiguration#client} over an injected environment, never the real one. */
   @Nested
   class The_client {
+
+    /** Whatever the process environment holds, the client builds and sends nothing. */
+    @Test
+    void spring_boots_instance_reads_the_process_environment_and_never_fails() {
+      var properties =
+          new BullaProperties(null, false, null, Map.of(), Map.of(), null, null, UNSET);
+
+      assertThat(new OpenBaoAutoConfiguration().openBaoClient(properties)).isNotNull();
+    }
 
     @Test
     void with_no_properties_set_the_environment_configures_it() {
@@ -218,25 +234,76 @@ class OpenBaoAutoConfigurationTest {
     }
 
     @Test
-    void a_value_the_client_refuses_names_where_it_may_have_come_from() {
+    void a_value_the_client_refuses_fails_its_first_call_naming_the_property() {
       var properties = openbao("http://bao.internal:8200", null, null, login(null));
+      var client = OpenBaoAutoConfiguration.client(properties, ENVIRONMENT);
 
-      assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, Map.of()))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageStartingWith(
-              "the OpenBao client (bulla.openbao.* or the BAO_* environment variables): address"
-                  + " must be an https URL")
-          .hasMessageNotContaining("bao.internal");
+      assertThat(firstCall(client))
+          .isEqualTo(
+              "OpenBao at an unusable address (from bulla.openbao.address): bulla.openbao.address"
+                  + " must be an https URL with no credentials, path, query or fragment (plain"
+                  + " http only for a loopback host)");
     }
 
     @Test
-    void a_ca_certificate_property_is_read() {
+    void a_value_from_the_environment_is_named_by_its_variable() {
+      var client =
+          OpenBaoAutoConfiguration.client(UNSET, Map.of("VAULT_ADDR", "http://vault:8200"));
+
+      assertThat(firstCall(client))
+          .startsWith("OpenBao at an unusable address (from VAULT_ADDR): address from VAULT_ADDR")
+          .doesNotContain("vault:8200");
+    }
+
+    @Test
+    void a_ca_certificate_property_is_read_and_named() {
       var properties =
           new BullaProperties.OpenBao(null, null, "/no/such/ca.pem", null, null, login(null));
+      var client = OpenBaoAutoConfiguration.client(properties, Map.of());
+
+      assertThat(firstCall(client))
+          .isEqualTo(
+              "OpenBao at https://127.0.0.1:8200 (the default; set bulla.openbao.address or"
+                  + " BAO_ADDR): bulla.openbao.ca-cert must be a readable PEM file of"
+                  + " certificates: /no/such/ca.pem");
+    }
+
+    @Test
+    void an_empty_property_counts_as_unset() {
+      var properties = openbao("", "", "", login(""));
+
+      var client = OpenBaoAutoConfiguration.client(properties, ENVIRONMENT);
+
+      assertThat(client.address()).hasToString("https://env.example.com:8200");
+      assertThat(client.namespace()).isEqualTo("env-ns");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ca-cert", "token-file", "auth.secret-id-file", "auth.service-account-token-file"})
+    void a_path_that_is_no_path_is_refused_by_name(String setting) {
+      var bad = "bad\0path";
+      var properties =
+          switch (setting) {
+            case "ca-cert" -> new BullaProperties.OpenBao(null, null, bad, null, null, login(null));
+            case "token-file" ->
+                new BullaProperties.OpenBao(null, null, null, null, bad, login(null));
+            case "auth.secret-id-file" ->
+                openbao(
+                    null,
+                    null,
+                    null,
+                    new BullaProperties.Login("approle", null, "r", null, bad, null, null));
+            default ->
+                openbao(
+                    null,
+                    null,
+                    null,
+                    new BullaProperties.Login("kubernetes", null, null, null, null, "r", bad));
+          };
 
       assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, Map.of()))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageEndingWith("caCertificate must be a readable PEM file: /no/such/ca.pem");
+          .hasMessage("bulla.openbao." + setting + " is not a file path");
     }
 
     @Test
@@ -353,6 +420,66 @@ class OpenBaoAutoConfigurationTest {
             assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha256.class);
             assertThat(tokens).isEmpty();
           });
+    }
+
+    /**
+     * An ambient variable another tool owns never stops an application that uses no OpenBao key.
+     */
+    @Test
+    void an_unusable_environment_does_not_stop_an_app_without_openbao_keys() {
+      new ApplicationContextRunner()
+          .withBean(
+              OpenBaoAutoConfiguration.class,
+              () -> new OpenBaoAutoConfiguration(Map.of("VAULT_ADDR", "http://vault:8200")))
+          .withConfiguration(AutoConfigurations.of(BullaAutoConfiguration.class))
+          .withPropertyValues(
+              "bulla.keys.main.alg=LOCAL-HKDF-SHA256",
+              "bulla.keys.main.kid=main-2026",
+              "bulla.keys.main.secret=" + TestKeys.localSecret())
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            var bulla = context.getBean(Bulla.class);
+            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);
+          });
+    }
+
+    @Test
+    void the_same_environment_stops_an_app_with_an_openbao_key_naming_the_variable() {
+      new ApplicationContextRunner()
+          .withBean(
+              OpenBaoAutoConfiguration.class,
+              () -> new OpenBaoAutoConfiguration(Map.of("VAULT_ADDR", "http://vault:8200")))
+          .withConfiguration(AutoConfigurations.of(BullaAutoConfiguration.class))
+          .withPropertyValues(
+              "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
+              "bulla.keys.bao.kid=bao-2026",
+              "bulla.keys.bao.key=transit/keys/orders")
+          .run(context ->
+              assertThat(Analyzers.analyze(context.getStartupFailure()).analysis().getDescription())
+                  .isEqualTo(
+                      "Bulla's configuration is invalid: key 'bao': OpenBao at an unusable address (from"
+                          + " VAULT_ADDR): address from VAULT_ADDR"
+                          + " must be an https URL with no credentials, path, query or fragment"
+                          + " (plain http only for a loopback host)"));
+    }
+
+    @Test
+    void a_refused_key_read_at_startup_names_the_server() {
+      runner
+          .withPropertyValues(
+              "bulla.openbao.address=" + address,
+              "bulla.openbao.token=" + PROPERTY_TOKEN,
+              "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
+              "bulla.keys.bao.kid=bao-2026",
+              "bulla.keys.bao.key=transit/keys/missing")
+          .run(context ->
+              assertThat(Analyzers.analyze(context.getStartupFailure()).analysis().getDescription())
+                  .isEqualTo(
+                      "Bulla's configuration is invalid: key 'bao': OpenBao at "
+                          + address
+                          + " (from bulla.openbao.address): OpenBao returned HTTP 404; the Transit"
+                          + " key may be missing, or the token may lack read on"
+                          + " <mount>/keys/<name>"));
     }
 
     @Test

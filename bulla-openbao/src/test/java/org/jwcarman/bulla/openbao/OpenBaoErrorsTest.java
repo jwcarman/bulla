@@ -220,8 +220,10 @@ class OpenBaoErrorsTest {
           .hasMessageContaining("'" + KEY + "'")
           .cause()
           .hasMessage(
-              "OpenBao refused to read the Transit key: it may be missing, or the token may lack"
-                  + " read on <mount>/keys/<key>")
+              "OpenBao returned HTTP "
+                  + status
+                  + ": [permission denied]; the Transit key may be missing, or the token may lack"
+                  + " read on <mount>/keys/<name>")
           .cause()
           .hasMessage("OpenBao returned HTTP " + status + ": [permission denied]");
     }

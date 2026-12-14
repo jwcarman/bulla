@@ -20,12 +20,14 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -92,32 +94,74 @@ public final class OpenBaoClient {
    */
   private static final String SEGMENTS = SEGMENT + "(?:/" + SEGMENT + ")*+";
 
+  /** The rule for a mount, key or namespace path. */
+  static final String PLAIN_PATH =
+      "must be a plain OpenBao path ([A-Za-z0-9._-] segments, none starting with a dot)";
+
+  private static final String ADDRESS_RULE =
+      "must be an https URL with no credentials, path, query or fragment (plain http only for a"
+          + " loopback host)";
+
   static final Pattern NAME = Pattern.compile(SEGMENT);
   static final Pattern PATH = Pattern.compile(SEGMENTS);
   private static final Pattern NAMESPACE_PATH = Pattern.compile(SEGMENTS + "/?");
 
   private final URI address;
   private final String where;
+  private final String problem;
   private final String namespace;
   private final String authMethod;
   private final TokenSource tokens;
   private final HttpTransport transport;
   private final Clock clock;
 
+  /**
+   * Never throws for configuration: a setting it cannot use is kept as {@link #problem}, and every
+   * call then fails with it, so a client nobody calls never stops an application.
+   */
   private OpenBaoClient(Builder builder) {
+    var problems = new ArrayList<String>();
     this.address = address(builder.address == null ? DEFAULT_ADDRESS : builder.address);
-    this.where = "OpenBao at " + address + " (" + builder.origin() + ")";
-    this.namespace =
-        builder.namespace == null ? "" : checked("namespace", builder.namespace, NAMESPACE_PATH);
+    if (address == null) {
+      problems.add(builder.label(Builder.ADDRESS) + " " + ADDRESS_RULE);
+    }
+    this.where =
+        "OpenBao at "
+            + (address == null ? "an unusable address" : address)
+            + " ("
+            + builder.origin()
+            + ")";
+    var ns = builder.namespace == null ? "" : builder.namespace;
+    if (!ns.isEmpty() && !NAMESPACE_PATH.matcher(ns).matches()) {
+      problems.add(builder.label(Builder.NAMESPACE) + " " + PLAIN_PATH);
+      ns = "";
+    }
+    this.namespace = ns;
     var auth = builder.auth == null ? Auth.none() : builder.auth;
+    if (auth.problem() != null) {
+      problems.add(
+          (builder.tokenVariable == null ? "" : builder.tokenVariable + ": ") + auth.problem());
+      auth = Auth.none();
+    }
     this.authMethod = auth.method();
-    this.tokens = auth.source(address, headers(null));
+    this.tokens =
+        auth.source(address == null ? URI.create(DEFAULT_ADDRESS) : address, headers(null));
+    SSLContext tls = null;
+    if (builder.transport == null && builder.caCertificate != null) {
+      tls = trusting(builder.caCertificate);
+      if (tls == null) {
+        problems.add(
+            builder.label(Builder.CA_CERTIFICATE)
+                + " must be a readable PEM file of certificates: "
+                + builder.caCertificate);
+      }
+    }
+    problems.addAll(builder.problems);
+    this.problem = problems.isEmpty() ? null : String.join("; ", problems);
     var base =
         builder.transport != null
             ? builder.transport
-            : new JdkHttpTransport(
-                JdkHttpTransport.REQUEST_TIMEOUT,
-                builder.caCertificate == null ? null : trusting(builder.caCertificate));
+            : new JdkHttpTransport(JdkHttpTransport.REQUEST_TIMEOUT, tls);
     this.transport = new RetryingTransport(base, builder.retryDelay);
     this.clock = builder.clock;
   }
@@ -134,9 +178,8 @@ public final class OpenBaoClient {
   /**
    * A client configured from the environment alone: {@code builder().fromEnvironment().build()}.
    *
-   * @return the client
-   * @throws IllegalArgumentException if a variable holds a value the client cannot use; the message
-   *     names the setting, never a credential
+   * @return the client; as {@link Builder#build} says, it fails on use, not here, for a value it
+   *     cannot use
    */
   public static OpenBaoClient fromEnvironment() {
     return builder().fromEnvironment().build();
@@ -197,6 +240,9 @@ public final class OpenBaoClient {
       Map<String, Object> fields,
       Function<byte[], Optional<Json.JsonObject>> parser,
       String what) {
+    if (problem != null) {
+      throw OpenBaoException.configuration(where + ": " + problem);
+    }
     try {
       return exchange(method, path, fields, parser, what);
     } catch (OpenBaoException e) {
@@ -258,10 +304,7 @@ public final class OpenBaoClient {
 
   static String checked(String setting, String value, Pattern pattern) {
     if (!pattern.matcher(value).matches()) {
-      throw new IllegalArgumentException(
-          setting
-              + " must be a plain OpenBao path ([A-Za-z0-9._-] segments, none starting"
-              + " with a dot)");
+      throw new IllegalArgumentException(setting + " " + PLAIN_PATH);
     }
     return value;
   }
@@ -275,7 +318,7 @@ public final class OpenBaoClient {
     try {
       uri = new URI(value);
     } catch (URISyntaxException _) {
-      throw badAddress();
+      return null;
     }
     var scheme = String.valueOf(uri.getScheme()).toLowerCase(Locale.ROOT);
     var host = uri.getHost();
@@ -285,7 +328,7 @@ public final class OpenBaoClient {
         || uri.getRawFragment() != null
         || !(uri.getRawPath().isEmpty() || "/".equals(uri.getRawPath()))
         || !("https".equals(scheme) || ("http".equals(scheme) && loopback(host)))) {
-      throw badAddress();
+      return null;
     }
     return URI.create(scheme + "://" + host + (uri.getPort() < 0 ? "" : ":" + uri.getPort()));
   }
@@ -302,13 +345,10 @@ public final class OpenBaoClient {
     }
   }
 
-  private static IllegalArgumentException badAddress() {
-    return new IllegalArgumentException(
-        "address must be an https URL with no credentials, path, query or fragment (plain http"
-            + " only for a loopback host)");
-  }
-
-  /** A TLS context trusting only the PEM file's certificates, as the Go client's CA file does. */
+  /**
+   * A TLS context trusting only the PEM file's certificates, as the Go client's CA file does; null
+   * if the file cannot be read or holds no certificate.
+   */
   private static SSLContext trusting(Path pem) {
     try (var in = Files.newInputStream(pem)) {
       var certificates = CertificateFactory.getInstance("X.509").generateCertificates(in);
@@ -326,8 +366,8 @@ public final class OpenBaoClient {
       var context = SSLContext.getInstance("TLSv1.3");
       context.init(null, trust.getTrustManagers(), null);
       return context;
-    } catch (IOException | GeneralSecurityException e) {
-      throw new IllegalArgumentException("caCertificate must be a readable PEM file: " + pem, e);
+    } catch (IOException | GeneralSecurityException _) {
+      return null;
     }
   }
 
@@ -335,7 +375,7 @@ public final class OpenBaoClient {
   @Override
   public String toString() {
     return "OpenBaoClient["
-        + address
+        + (address == null ? "unusable address" : address)
         + (namespace.isEmpty() ? "" : ", namespace " + namespace)
         + ", auth "
         + authMethod
@@ -348,10 +388,18 @@ public final class OpenBaoClient {
    */
   public static final class Builder {
 
+    static final String ADDRESS = "address";
+    static final String NAMESPACE = "namespace";
+    static final String CA_CERTIFICATE = "caCertificate";
+
     private String address;
     private String addressVariable;
-    private String addressSetting = "the builder's address";
     private String namespace;
+    private String namespaceVariable;
+    private String tokenVariable;
+    private String caVariable;
+    private String settingPrefix;
+    private final List<String> problems = new ArrayList<>();
     private Auth auth;
     private Path caCertificate;
     private HttpTransport transport;
@@ -374,24 +422,44 @@ public final class OpenBaoClient {
     }
 
     /**
-     * What error messages call the address setting, such as {@code bulla.openbao.address}: a
-     * failure names the server and where its address came from, that setting, an environment
-     * variable or the default. Unset: "the builder's address".
+     * The prefix of the settings that configure this builder, such as {@code bulla.openbao.}, for
+     * error messages: a failure names the setting or environment variable that gave the value at
+     * fault ({@code bulla.openbao.address}, {@code bulla.openbao.namespace}, {@code
+     * bulla.openbao.ca-cert}). Unset, messages name the builder's own methods.
      *
-     * @param name the setting's name
+     * @param prefix the prefix, ending in a dot
      * @return this builder
      */
-    public Builder addressSetting(String name) {
-      this.addressSetting = Objects.requireNonNull(name, "name");
+    public Builder settingPrefix(String prefix) {
+      this.settingPrefix = Objects.requireNonNull(prefix, "prefix");
       return this;
+    }
+
+    /** The name of {@code setting} as the user set it. */
+    private String setting(String setting) {
+      if (settingPrefix == null) {
+        return "the builder's " + setting;
+      }
+      return settingPrefix + (CA_CERTIFICATE.equals(setting) ? "ca-cert" : setting);
+    }
+
+    /** {@code setting} and where its value came from, for a message about that value. */
+    private String label(String setting) {
+      var variable =
+          switch (setting) {
+            case ADDRESS -> addressVariable;
+            case NAMESPACE -> namespaceVariable;
+            default -> caVariable;
+          };
+      return variable == null ? setting(setting) : setting + " from " + variable;
     }
 
     /** Where the address came from, for error messages. */
     private String origin() {
       if (address == null) {
-        return "the default; set " + addressSetting + " or BAO_ADDR";
+        return "the default; set " + setting(ADDRESS) + " or BAO_ADDR";
       }
-      return "from " + (addressVariable == null ? addressSetting : addressVariable);
+      return "from " + (addressVariable == null ? setting(ADDRESS) : addressVariable);
     }
 
     /**
@@ -402,6 +470,7 @@ public final class OpenBaoClient {
      */
     public Builder namespace(String namespace) {
       this.namespace = namespace;
+      this.namespaceVariable = null;
       return this;
     }
 
@@ -413,6 +482,7 @@ public final class OpenBaoClient {
      */
     public Builder auth(Auth auth) {
       this.auth = auth;
+      this.tokenVariable = null;
       return this;
     }
 
@@ -425,6 +495,7 @@ public final class OpenBaoClient {
      */
     public Builder caCertificate(Path pemFile) {
       this.caCertificate = pemFile;
+      this.caVariable = null;
       return this;
     }
 
@@ -477,22 +548,31 @@ public final class OpenBaoClient {
       }
       if (namespace == null) {
         namespace = env.get("BAO_NAMESPACE");
+        namespaceVariable = namespace == null ? null : env.name("BAO_NAMESPACE");
       }
       if (auth == null) {
         auth = Optional.ofNullable(env.get("BAO_TOKEN")).map(Auth::token).orElse(null);
+        tokenVariable = auth == null ? null : env.name("BAO_TOKEN");
       }
-      if (caCertificate == null) {
-        caCertificate = Optional.ofNullable(env.get("BAO_CACERT")).map(Path::of).orElse(null);
+      var ca = env.get("BAO_CACERT");
+      if (caCertificate == null && ca != null) {
+        caVariable = env.name("BAO_CACERT");
+        try {
+          caCertificate = Path.of(ca);
+        } catch (InvalidPathException _) {
+          problems.add(CA_CERTIFICATE + " from " + caVariable + " is not a file path");
+        }
       }
       return this;
     }
 
     /**
-     * Builds the client. Reads the CA certificate file, if any; makes no request.
+     * Builds the client. Reads the CA certificate file, if any; makes no request, and never fails
+     * for configuration: a value the client cannot use (an address, namespace, credential or CA
+     * file) makes every call fail with an {@link OpenBaoException} naming the setting or
+     * environment variable at fault, never a credential.
      *
      * @return the client
-     * @throws IllegalArgumentException if the address, namespace or CA certificate file is not
-     *     usable; the message names the setting, never a credential
      */
     public OpenBaoClient build() {
       return new OpenBaoClient(this);

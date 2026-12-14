@@ -28,6 +28,9 @@ import java.util.Objects;
  * <p>A token file is re-read whenever its modification time changes. An AppRole secret-id file and
  * the Kubernetes service-account JWT file are read at each login. Login tokens are cached until 30
  * seconds before their lease ends, then renewed by logging in again.
+ *
+ * <p>A value the client cannot use (an empty role, a token with spaces, a mount that is not a plain
+ * path) is not refused here: a client built with it fails every call, naming the setting.
  */
 public final class Auth {
 
@@ -49,12 +52,23 @@ public final class Auth {
   private final String mount;
   private final String role;
   private final Credential credential;
+  private final String problem;
 
-  private Auth(String method, String mount, String role, Credential credential) {
+  private Auth(String method, String mount, String role, Credential credential, String problem) {
     this.method = method;
     this.mount = mount;
     this.role = role;
     this.credential = credential;
+    this.problem = problem;
+  }
+
+  private static Auth of(String method, String mount, String role, Credential credential) {
+    return new Auth(method, mount, role, credential, null);
+  }
+
+  /** An auth whose settings can't be used: a client with it fails every call with the problem. */
+  private static Auth invalid(String method, String problem) {
+    return new Auth(method, "", "", null, problem);
   }
 
   /**
@@ -62,10 +76,10 @@ public final class Auth {
    *
    * @param token the token
    * @return the auth
-   * @throws IllegalArgumentException if the token is not printable ASCII without spaces
    */
   public static Auth token(String token) {
-    return new Auth(TOKEN, "", "", printable("token", token));
+    var problem = printable("token", token);
+    return problem != null ? invalid(TOKEN, problem) : of(TOKEN, "", "", Credential.inline(token));
   }
 
   /**
@@ -75,7 +89,7 @@ public final class Auth {
    * @return the auth
    */
   public static Auth tokenFile(Path file) {
-    return new Auth(TOKEN, "", "", Credential.fromFile(Objects.requireNonNull(file, "file")));
+    return of(TOKEN, "", "", Credential.fromFile(Objects.requireNonNull(file, "file")));
   }
 
   /**
@@ -85,12 +99,12 @@ public final class Auth {
    * @param roleId the role id
    * @param secretId the secret id
    * @return the auth
-   * @throws IllegalArgumentException if the mount is not a plain path, the role id is empty, or the
-   *     secret id is not printable ASCII without spaces
    */
   public static Auth appRole(String mount, String roleId, String secretId) {
-    return new Auth(
-        APPROLE, path(mount), required("roleId", roleId), printable("secretId", secretId));
+    var problem = first(path(mount), required("roleId", roleId), printable("secretId", secretId));
+    return problem != null
+        ? invalid(APPROLE, problem)
+        : of(APPROLE, mount, roleId, Credential.inline(secretId));
   }
 
   /**
@@ -100,14 +114,11 @@ public final class Auth {
    * @param roleId the role id
    * @param secretIdFile the file holding the secret id
    * @return the auth
-   * @throws IllegalArgumentException if the mount is not a plain path or the role id is empty
    */
   public static Auth appRoleSecretIdFile(String mount, String roleId, Path secretIdFile) {
-    return new Auth(
-        APPROLE,
-        path(mount),
-        required("roleId", roleId),
-        Credential.fromFile(Objects.requireNonNull(secretIdFile, "secretIdFile")));
+    var credential = Credential.fromFile(Objects.requireNonNull(secretIdFile, "secretIdFile"));
+    var problem = first(path(mount), required("roleId", roleId), null);
+    return problem != null ? invalid(APPROLE, problem) : of(APPROLE, mount, roleId, credential);
   }
 
   /**
@@ -117,19 +128,21 @@ public final class Auth {
    * @param role the role
    * @param jwtFile the service-account token file, usually {@link #KUBERNETES_JWT_FILE}
    * @return the auth
-   * @throws IllegalArgumentException if the mount is not a plain path or the role is empty
    */
   public static Auth kubernetes(String mount, String role, Path jwtFile) {
-    return new Auth(
-        KUBERNETES,
-        path(mount),
-        required("role", role),
-        Credential.fromFile(Objects.requireNonNull(jwtFile, "jwtFile")));
+    var credential = Credential.fromFile(Objects.requireNonNull(jwtFile, "jwtFile"));
+    var problem = first(path(mount), required("role", role), null);
+    return problem != null ? invalid(KUBERNETES, problem) : of(KUBERNETES, mount, role, credential);
   }
 
   /** No token at all: every call fails with "no OpenBao token". */
   static Auth none() {
-    return new Auth(TOKEN, "", "", null);
+    return of(TOKEN, "", "", null);
+  }
+
+  /** What makes this auth unusable, naming the setting; null if it is usable. */
+  String problem() {
+    return problem;
   }
 
   /**
@@ -154,23 +167,25 @@ public final class Auth {
     return new Login(URI.create(address + "/v1/auth/" + mount + "/login"), headers);
   }
 
+  /** The first problem, or null for none. */
+  private static String first(String mount, String id, String secret) {
+    return mount != null ? mount : id != null ? id : secret;
+  }
+
   private static String path(String mount) {
-    return OpenBaoClient.checked(
-        "mount", Objects.requireNonNull(mount, "mount"), OpenBaoClient.PATH);
+    return OpenBaoClient.PATH.matcher(Objects.requireNonNull(mount, "mount")).matches()
+        ? null
+        : "mount " + OpenBaoClient.PLAIN_PATH;
   }
 
   private static String required(String name, String value) {
-    if (Objects.requireNonNull(value, name).isEmpty()) {
-      throw new IllegalArgumentException(name + " must not be empty");
-    }
-    return value;
+    return Objects.requireNonNull(value, name).isEmpty() ? name + " must not be empty" : null;
   }
 
-  private static Credential printable(String name, String value) {
-    if (!Credential.printable(Objects.requireNonNull(value, name))) {
-      throw new IllegalArgumentException(name + " must be printable ASCII with no spaces");
-    }
-    return Credential.inline(value);
+  private static String printable(String name, String value) {
+    return Credential.printable(Objects.requireNonNull(value, name))
+        ? null
+        : name + " must be printable ASCII with no spaces";
   }
 
   /** The method and mount; never a credential, role or file. */

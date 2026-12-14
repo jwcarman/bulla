@@ -330,8 +330,8 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
 
   /**
    * The key's parsed path, cached per configured key, once its Transit key has passed {@link
-   * #check}. Settings that never passed {@link #validate}, or a client that cannot be made, make
-   * the call fail with {@link KeyUnusableException}, before any request.
+   * #check}. Settings that never passed {@link #validate} make the call fail with {@link
+   * KeyUnusableException}, before any request.
    */
   private TransitKeyPath checkedPath(KeyRef key) {
     TransitKeyPath path;
@@ -353,7 +353,6 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
    * @throws KeyUnusableException if OpenBao refuses the read, or the key is unsuitable; the cause's
    *     message says which
    * @throws KeyServiceUnavailableException if OpenBao is unreachable, sealed or throttled
-   * @throws BullaConfigurationException if the shared client cannot be made
    */
   private void check(KeyRef key, TransitKeyPath path) {
     Transit.KeyInfo info;

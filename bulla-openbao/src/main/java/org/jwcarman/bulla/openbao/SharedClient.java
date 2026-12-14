@@ -17,14 +17,12 @@ package org.jwcarman.bulla.openbao;
 
 import java.util.Objects;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 
 /**
  * An {@link OpenBaoClient} made on first use and then kept: {@link #ENVIRONMENT} is the one that
  * the wrappers' and the holder's no-argument constructors share, made with {@link
- * OpenBaoClient#fromEnvironment()}. A failed attempt keeps nothing, so the next use tries again.
- * Thread-safe.
+ * OpenBaoClient#fromEnvironment()}, which never fails for configuration. Thread-safe.
  */
 final class SharedClient {
 
@@ -49,20 +47,10 @@ final class SharedClient {
    * The client, made now if it was not yet.
    *
    * @return the client
-   * @throws BullaConfigurationException if the environment holds a value the client cannot use; the
-   *     message names the setting, never a credential
    */
   synchronized OpenBaoClient get() {
     if (client == null) {
-      try {
-        client = factory.get();
-      } catch (IllegalArgumentException e) {
-        throw new BullaConfigurationException(
-            "the OpenBao client from the environment (BAO_ADDR, BAO_TOKEN, BAO_NAMESPACE,"
-                + " BAO_CACERT): "
-                + e.getMessage(),
-            e);
-      }
+      client = factory.get();
     }
     return client;
   }

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.autoconfigure;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
@@ -97,21 +98,32 @@ public class OpenBaoAutoConfiguration {
     return client(properties.openbao(), environment);
   }
 
-  /** The client from {@code environment}, then every property that is set. */
+  /**
+   * The client from {@code environment}, then every property that is set (an empty one counts as
+   * unset, as an empty variable does). A value the client cannot use doesn't fail here: every call
+   * then fails naming it, so only an application that uses OpenBao fails to start.
+   *
+   * @throws BullaConfigurationException if the {@code bulla.openbao.auth} settings don't fit
+   *     together, naming the setting, never a value
+   */
   static OpenBaoClient client(BullaProperties.OpenBao properties, Map<String, String> environment) {
+    var builder = OpenBaoClient.builder().settingPrefix(PREFIX).fromEnvironment(environment);
+    var map = PropertyMapper.get();
+    map.from(setting("address", properties.address())).to(builder::address);
+    map.from(setting("namespace", properties.namespace())).to(builder::namespace);
+    map.from(setting("ca-cert", properties.caCert()))
+        .as(value -> path("ca-cert", value))
+        .to(builder::caCertificate);
+    auth(properties).ifPresent(builder::auth);
+    return builder.build();
+  }
+
+  /** {@code value} as a path; refused naming the setting, never the value. */
+  private static Path path(String setting, String value) {
     try {
-      var builder =
-          OpenBaoClient.builder().addressSetting(PREFIX + "address").fromEnvironment(environment);
-      var map = PropertyMapper.get();
-      map.from(setting("address", properties.address())).to(builder::address);
-      map.from(setting("namespace", properties.namespace())).to(builder::namespace);
-      map.from(setting("ca-cert", properties.caCert())).as(Path::of).to(builder::caCertificate);
-      auth(properties).ifPresent(builder::auth);
-      return builder.build();
-    } catch (IllegalArgumentException e) {
-      throw new BullaConfigurationException(
-          "the OpenBao client (bulla.openbao.* or the BAO_* environment variables): "
-              + e.getMessage());
+      return Path.of(value);
+    } catch (InvalidPathException _) {
+      throw new BullaConfigurationException(PREFIX + setting + " is not a file path");
     }
   }
 
@@ -156,7 +168,7 @@ public class OpenBaoAutoConfiguration {
     var file = settings.get(TOKEN_FILE);
     return file == null
         ? Auth.token(one(settings, TOKEN, TOKEN_FILE))
-        : Auth.tokenFile(Path.of(one(settings, TOKEN_FILE, TOKEN)));
+        : Auth.tokenFile(path(TOKEN_FILE, one(settings, TOKEN_FILE, TOKEN)));
   }
 
   private static Auth appRole(Map<String, String> settings) {
@@ -166,14 +178,16 @@ public class OpenBaoAutoConfiguration {
     return file == null
         ? Auth.appRole(mount, roleId, one(settings, SECRET_ID, SECRET_ID_FILE))
         : Auth.appRoleSecretIdFile(
-            mount, roleId, Path.of(one(settings, SECRET_ID_FILE, SECRET_ID)));
+            mount, roleId, path(SECRET_ID_FILE, one(settings, SECRET_ID_FILE, SECRET_ID)));
   }
 
   private static Auth kubernetes(Map<String, String> settings) {
     return Auth.kubernetes(
         settings.getOrDefault(MOUNT, Auth.KUBERNETES_MOUNT),
         required(settings, ROLE),
-        Optional.ofNullable(settings.get(JWT_FILE)).map(Path::of).orElse(Auth.KUBERNETES_JWT_FILE));
+        Optional.ofNullable(settings.get(JWT_FILE))
+            .map(file -> path(JWT_FILE, file))
+            .orElse(Auth.KUBERNETES_JWT_FILE));
   }
 
   /** {@code setting}, which must be set when {@code other} is not, and must not be when it is. */
@@ -201,9 +215,9 @@ public class OpenBaoAutoConfiguration {
     Optional.ofNullable(setting(name, value)).ifPresent(set -> settings.put(name, set));
   }
 
-  /** {@code value} after the unresolved-placeholder check; null if unset. */
+  /** {@code value} after the unresolved-placeholder check; null if unset or empty. */
   private static String setting(String name, String value) {
-    return value == null ? null : BullaProperties.resolved(PREFIX, name, value);
+    return value == null || value.isEmpty() ? null : BullaProperties.resolved(PREFIX, name, value);
   }
 
   /**

@@ -27,6 +27,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -82,10 +83,11 @@ class BullaEndpointTest {
               AutoConfigurations.of(
                   BullaAutoConfiguration.class,
                   AwsKmsAutoConfiguration.class,
-                  OpenBaoAutoConfiguration.class,
                   BullaEndpointAutoConfiguration.class,
                   EndpointAutoConfiguration.class,
-                  JacksonEndpointAutoConfiguration.class));
+                  JacksonEndpointAutoConfiguration.class))
+          // Never the real environment: the OpenBao client reads an empty one.
+          .withBean(OpenBaoAutoConfiguration.class, () -> new OpenBaoAutoConfiguration(Map.of()));
 
   private static final String[] LOCAL_KEY = {
     "bulla.deployment=prod",

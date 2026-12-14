@@ -78,6 +78,11 @@ public class OpenBaoException extends RuntimeException {
     return new OpenBaoException("no response", NO_RESPONSE, List.of(), true, cause);
   }
 
+  /** A client that cannot be used as configured; {@code message} names the setting at fault. */
+  static OpenBaoException configuration(String message) {
+    return new OpenBaoException(message, NO_RESPONSE, List.of(), false, null);
+  }
+
   /**
    * This failure, its message prefixed with the server it came from, such as {@code OpenBao at
    * https://127.0.0.1:8200 (the default; set BAO_ADDR)}.

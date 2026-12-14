@@ -119,8 +119,7 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
    * <p>Reads the Transit key's metadata.
    *
    * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65}
-   *     or {@code ML-DSA-87}, the Transit key is not of that parameter set's type, or the shared
-   *     client cannot be made from the environment
+   *     or {@code ML-DSA-87}, or the Transit key is not of that parameter set's type
    * @throws KeyServiceUnavailableException if OpenBao is unreachable, sealed or throttled
    * @throws KeyUnusableException if OpenBao refused the read
    */

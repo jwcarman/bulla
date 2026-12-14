@@ -24,6 +24,7 @@ import java.net.ConnectException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Map;
 import java.util.ServiceLoader;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -130,17 +131,17 @@ class OpenBaoKeyHolderTest {
   }
 
   @Test
-  void a_client_from_an_unusable_environment_fails_the_signer_check() {
+  void a_client_from_an_unusable_environment_fails_the_signer_check_naming_the_variable() {
     var broken =
         new OpenBaoKeyHolder(
-            new SharedClient(() -> {
-              throw new IllegalArgumentException("address must be an https URL");
-            }));
+            TestClients.fromEnvironment(Map.of("VAULT_ADDR", "http://vault:8200")));
     var publicKey = new byte[1952];
 
     assertThatThrownBy(() -> broken.signer("w", REF, "ML-DSA-65", publicKey))
-        .isExactlyInstanceOf(BullaConfigurationException.class)
-        .hasMessageContaining("BAO_ADDR");
+        .isExactlyInstanceOf(KeyUnusableException.class)
+        .cause()
+        .hasMessageContaining("address from VAULT_ADDR must be an https URL")
+        .hasMessageNotContaining("vault:8200");
   }
 
   @Test

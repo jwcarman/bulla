@@ -119,8 +119,9 @@ final class OpenBaoErrors {
     return new KeyUnusableException(
         keyName,
         new IOException(
-            "OpenBao refused to read the Transit key: it may be missing, or the token may lack"
-                + " read on <mount>/keys/<key>",
+            failure.getMessage()
+                + "; the Transit key may be missing, or the token may lack read on"
+                + " <mount>/keys/<name>",
             failure));
   }
 

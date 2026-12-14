@@ -16,13 +16,11 @@
 package org.jwcarman.bulla.openbao;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -42,25 +40,6 @@ class SharedClientTest {
     assertThat(before).isZero();
     assertThat(shared.get()).isSameAs(first);
     assertThat(made).hasValue(1);
-  }
-
-  @Test
-  void a_failure_keeps_nothing_so_the_next_use_tries_again() {
-    var attempts = new AtomicInteger();
-    var shared =
-        new SharedClient(() -> {
-          if (attempts.incrementAndGet() == 1) {
-            throw new IllegalArgumentException("address must be an https URL");
-          }
-          return OpenBaoClient.builder().build();
-        });
-
-    assertThatThrownBy(shared::get)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
-        .hasMessage(
-            "the OpenBao client from the environment (BAO_ADDR, BAO_TOKEN, BAO_NAMESPACE,"
-                + " BAO_CACERT): address must be an https URL");
-    assertThat(shared.get()).isNotNull();
   }
 
   @Test

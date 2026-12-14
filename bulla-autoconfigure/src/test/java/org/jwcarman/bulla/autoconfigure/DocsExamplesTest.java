@@ -70,6 +70,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.support.GenericApplicationContext;
 
 /**
  * Runs each YAML example the documentation shows through a real Spring Boot application: the files
@@ -163,9 +164,23 @@ class DocsExamplesTest {
         .collect(Collectors.joining("\n", "", "\n"));
   }
 
+  /**
+   * An application of {@code sources} whose OpenBao client reads an empty environment, never the
+   * real one: the auto-configuration is excluded and registered again over an empty map.
+   */
+  private static SpringApplicationBuilder application(Class<?>... sources) {
+    return new SpringApplicationBuilder(sources)
+        .properties(
+            Map.of("spring.autoconfigure.exclude", OpenBaoAutoConfiguration.class.getName()))
+        .initializers(context ->
+            ((GenericApplicationContext) context)
+                .registerBean(
+                    OpenBaoAutoConfiguration.class, () -> new OpenBaoAutoConfiguration(Map.of())));
+  }
+
   private static ConfigurableApplicationContext start(
       String example, Map<String, Object> environment, Class<?>... sources) {
-    return new SpringApplicationBuilder(sources)
+    return application(sources)
         .web(WebApplicationType.NONE)
         .bannerMode(Banner.Mode.OFF)
         .logStartupInfo(false)
@@ -178,7 +193,7 @@ class DocsExamplesTest {
   }
 
   private static ConfigurableApplicationContext startFile(Path config, Class<?>... sources) {
-    return new SpringApplicationBuilder(sources)
+    return application(sources)
         .web(WebApplicationType.NONE)
         .bannerMode(Banner.Mode.OFF)
         .logStartupInfo(false)

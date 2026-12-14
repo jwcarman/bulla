@@ -335,7 +335,10 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("read on <mount>/keys/<key>")
+          .hasMessage(
+              FakeTransit.AT
+                  + "OpenBao returned HTTP 403: [permission denied]; the Transit key may be"
+                  + " missing, or the token may lack read on <mount>/keys/<name>")
           .hasRootCauseMessage(FakeTransit.AT + "OpenBao returned HTTP 403: [permission denied]");
     }
 
@@ -547,17 +550,18 @@ class OpenBaoTransitKeyWrapperTest {
     }
 
     @Test
-    void a_client_from_an_unusable_environment_is_a_startup_error() {
+    void a_client_from_an_unusable_environment_is_a_startup_error_naming_the_variable() {
       var broken =
           new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
-              new SharedClient(() -> {
-                throw new IllegalArgumentException("address must be an https URL");
-              }));
+              TestClients.fromEnvironment(Map.of("VAULT_ADDR", "http://vault:8200")));
       var ref = key();
 
       assertThatThrownBy(() -> broken.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("BAO_ADDR");
+          .hasMessage(
+              "OpenBao at an unusable address (from VAULT_ADDR): address from VAULT_ADDR must be"
+                  + " an https URL with no credentials, path, query or fragment (plain http only"
+                  + " for a loopback host)");
     }
   }
 
@@ -705,7 +709,7 @@ class OpenBaoTransitKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
           .isInstanceOf(KeyUnusableException.class)
           .cause()
-          .hasMessageStartingWith("OpenBao refused to read the Transit key: it may be missing")
+          .hasMessageStartingWith(FakeTransit.AT + "OpenBao returned HTTP 404; the Transit key may")
           .hasRootCauseMessage(FakeTransit.AT + "OpenBao returned HTTP 404");
     }
 

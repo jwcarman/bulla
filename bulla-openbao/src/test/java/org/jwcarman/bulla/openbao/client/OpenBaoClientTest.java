@@ -60,6 +60,14 @@ class OpenBaoClientTest {
           .build()
           .transit("transit");
 
+  /** What the first call of a client from {@code builder} fails with; it sends nothing. */
+  private static OpenBaoException firstCall(OpenBaoClient.Builder builder) {
+    var client = builder.build().transit("transit");
+    var thrown = catchThrowable(() -> client.readKey("bulla"));
+    assertThat(thrown).isInstanceOf(OpenBaoException.class);
+    return (OpenBaoException) thrown;
+  }
+
   private static OpenBaoClient fromEnvironment(Map<String, String> environment) {
     return OpenBaoClient.builder().fromEnvironment(environment).build();
   }
@@ -166,13 +174,28 @@ class OpenBaoClientTest {
     }
 
     @Test
-    void bao_cacert_is_read_when_the_client_is_built() {
-      var environment = Map.of("BAO_CACERT", dir.resolve("missing.pem").toString());
-      var builder = OpenBaoClient.builder().fromEnvironment(environment);
+    void an_unusable_bao_cacert_fails_each_call_naming_the_variable_not_the_build() {
+      var missing = dir.resolve("missing.pem");
+      var builder =
+          OpenBaoClient.builder().fromEnvironment(Map.of("BAO_CACERT", missing.toString()));
 
-      assertThatThrownBy(builder::build)
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageStartingWith("caCertificate must be a readable PEM file");
+      var failure = firstCall(builder);
+
+      assertThat(failure.retryable()).isFalse();
+      assertThat(failure)
+          .hasMessage(
+              "OpenBao at https://127.0.0.1:8200 (the default; set the builder's address or"
+                  + " BAO_ADDR): caCertificate from BAO_CACERT must be a readable PEM file of"
+                  + " certificates: "
+                  + missing);
+    }
+
+    @Test
+    void a_cacert_variable_that_is_no_path_is_named() {
+      var builder = OpenBaoClient.builder().fromEnvironment(Map.of("VAULT_CACERT", "bad\0path"));
+
+      assertThat(firstCall(builder))
+          .hasMessageEndingWith("caCertificate from VAULT_CACERT is not a file path");
     }
 
     @Test
@@ -191,24 +214,25 @@ class OpenBaoClientTest {
     }
 
     @Test
-    void a_token_variable_the_client_cannot_send_is_refused_without_its_value() {
-      var environment = Map.of("BAO_TOKEN", "s.has space");
-      var builder = OpenBaoClient.builder();
+    void a_token_variable_the_client_cannot_send_fails_each_call_without_its_value() {
+      var builder =
+          OpenBaoClient.builder()
+              .transport(bao)
+              .fromEnvironment(Map.of("BAO_TOKEN", "s.has space", "BAO_ADDR", FakeTransit.ADDRESS));
 
-      assertThatThrownBy(() -> builder.fromEnvironment(environment))
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessage("token must be printable ASCII with no spaces");
+      assertThat(firstCall(builder))
+          .hasMessage(
+              "OpenBao at "
+                  + FakeTransit.ADDRESS
+                  + " (from BAO_ADDR): BAO_TOKEN: token must be printable ASCII with no spaces")
+          .hasMessageNotContaining("has space");
+      assertThat(bao.requests()).isEmpty();
     }
 
-    /** Whatever the process environment holds, the client builds or names what is unusable. */
+    /** Whatever the process environment holds, building never fails and sends nothing. */
     @Test
     void the_no_argument_forms_read_the_process_environment() {
-      var thrown = catchThrowable(OpenBaoClient::fromEnvironment);
-
-      assertThat(thrown)
-          .satisfiesAnyOf(
-              t -> assertThat(t).isNull(),
-              t -> assertThat(t).isInstanceOf(IllegalArgumentException.class));
+      assertThatCode(OpenBaoClient::fromEnvironment).doesNotThrowAnyException();
     }
   }
 
@@ -241,10 +265,10 @@ class OpenBaoClientTest {
 
     @Test
     void a_named_setting_is_used_in_place_of_the_builders_address() {
-      var named = OpenBaoClient.builder().addressSetting("bulla.openbao.address");
+      var named = OpenBaoClient.builder().settingPrefix("bulla.openbao.");
       var set =
           OpenBaoClient.builder()
-              .addressSetting("bulla.openbao.address")
+              .settingPrefix("bulla.openbao.")
               .fromEnvironment(Map.of("BAO_ADDR", "https://env.example.com"))
               .address(FakeTransit.ADDRESS);
 
@@ -360,46 +384,73 @@ class OpenBaoClientTest {
           "https://bao internal",
           "https://[::1"
         })
-    void other_addresses_are_refused_without_their_value(String address) {
+    void other_addresses_fail_each_call_without_their_value(String address) {
       var builder = OpenBaoClient.builder().address(address);
 
-      assertThatThrownBy(builder::build)
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageStartingWith("address must be an https URL")
-          .hasMessageNotContaining(address);
+      assertThat(firstCall(builder))
+          .hasMessage(
+              "OpenBao at an unusable address (from the builder's address): the builder's address"
+                  + " must be an https URL with no credentials, path, query or fragment (plain"
+                  + " http only for a loopback host)");
+      assertThat(builder.build()).hasToString("OpenBaoClient[unusable address, auth token]");
+    }
+
+    @Test
+    void an_address_from_the_environment_is_named_by_its_variable_and_setting() {
+      var builder =
+          OpenBaoClient.builder()
+              .settingPrefix("bulla.openbao.")
+              .fromEnvironment(Map.of("VAULT_ADDR", "http://vault:8200"));
+
+      assertThat(firstCall(builder))
+          .hasMessage(
+              "OpenBao at an unusable address (from VAULT_ADDR): address from VAULT_ADDR must be"
+                  + " an https URL with no credentials, path, query or fragment (plain http only"
+                  + " for a loopback host)")
+          .hasMessageNotContaining("vault:8200");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"ns1", "ns1/ns2/", "n.s/_x-"})
     void plain_namespaces_are_accepted(String namespace) {
-      var builder = OpenBaoClient.builder().namespace(namespace);
+      assertThat(OpenBaoClient.builder().namespace(namespace).build().namespace())
+          .isEqualTo(namespace);
+    }
 
-      assertThatCode(builder::build).doesNotThrowAnyException();
+    @Test
+    void an_empty_namespace_is_none() {
+      assertThat(OpenBaoClient.builder().namespace("").build().namespace()).isEmpty();
     }
 
     @Test
     void a_very_long_namespace_is_accepted() {
-      var builder = OpenBaoClient.builder().namespace("n" + "/n".repeat(100_000) + "/");
+      var namespace = "n" + "/n".repeat(100_000) + "/";
 
-      assertThatCode(builder::build).doesNotThrowAnyException();
+      assertThat(OpenBaoClient.builder().namespace(namespace).build().namespace())
+          .isEqualTo(namespace);
     }
 
     @ParameterizedTest
     @ValueSource(
-        strings = {"ns1//", "../x", "/", "ns\n1", "", "ns1/..", "a/.b", "ns%2f", "ns?x", "ns#x"})
-    void other_namespaces_are_refused(String namespace) {
-      var builder = OpenBaoClient.builder().namespace(namespace);
+        strings = {"ns1//", "../x", "/", "ns\n1", "ns1/..", "a/.b", "ns%2f", "ns?x", "ns#x"})
+    void other_namespaces_fail_each_call(String namespace) {
+      var builder = OpenBaoClient.builder().address(FakeTransit.ADDRESS).namespace(namespace);
 
-      assertThatThrownBy(builder::build)
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageStartingWith("namespace must be a plain OpenBao path");
+      assertThat(firstCall(builder))
+          .hasMessage(
+              FakeTransit.AT
+                  + "the builder's namespace must be a plain OpenBao path ([A-Za-z0-9._-]"
+                  + " segments, none starting with a dot)");
     }
 
     @Test
-    void a_very_long_namespace_with_a_doubled_trailing_slash_is_refused() {
-      var builder = OpenBaoClient.builder().namespace("n" + "/n".repeat(100_000) + "//");
+    void a_namespace_variable_is_named() {
+      var builder =
+          OpenBaoClient.builder()
+              .address(FakeTransit.ADDRESS)
+              .fromEnvironment(Map.of("BAO_NAMESPACE", "n" + "/n".repeat(100_000) + "//"));
 
-      assertThatThrownBy(builder::build).isInstanceOf(IllegalArgumentException.class);
+      assertThat(firstCall(builder)).hasMessageContaining("namespace from BAO_NAMESPACE must be");
     }
 
     @ParameterizedTest
@@ -430,13 +481,35 @@ class OpenBaoClientTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "not a certificate"})
-    void a_file_with_no_certificate_is_refused(String content) throws IOException {
+    void a_file_with_no_certificate_fails_each_call(String content) throws IOException {
       var file = Files.writeString(dir.resolve("ca.pem"), content, UTF_8);
-      var builder = OpenBaoClient.builder().caCertificate(file);
+      var builder =
+          OpenBaoClient.builder()
+              .settingPrefix("bulla.openbao.")
+              .address(FakeTransit.ADDRESS)
+              .caCertificate(file);
 
-      assertThatThrownBy(builder::build)
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessage("caCertificate must be a readable PEM file: " + file);
+      assertThat(firstCall(builder))
+          .hasMessage(
+              "OpenBao at "
+                  + FakeTransit.ADDRESS
+                  + " (from bulla.openbao.address): bulla.openbao.ca-cert must be a readable PEM"
+                  + " file of certificates: "
+                  + file);
+    }
+
+    @Test
+    void every_problem_is_named() {
+      var builder =
+          OpenBaoClient.builder()
+              .address("ftp://bao")
+              .namespace("..")
+              .auth(Auth.token("s s"))
+              .caCertificate(dir.resolve("missing.pem"));
+
+      assertThat(firstCall(builder).getMessage())
+          .contains("address must", "namespace must", "token must", "caCertificate must")
+          .doesNotContain("s s");
     }
 
     @Test
@@ -660,26 +733,27 @@ class OpenBaoClientTest {
 
     static Stream<Arguments> refused() {
       return Stream.of(
-          Arguments.of("token", (Runnable) () -> Auth.token("s.has space")),
-          Arguments.of("token", (Runnable) () -> Auth.token("")),
-          Arguments.of("secretId", (Runnable) () -> Auth.appRole("approle", "r", "s s")),
-          Arguments.of("roleId", (Runnable) () -> Auth.appRole("approle", "", "s")),
-          Arguments.of(
-              "roleId", (Runnable) () -> Auth.appRoleSecretIdFile("approle", "", Path.of("/s"))),
-          Arguments.of("role", (Runnable) () -> Auth.kubernetes("kubernetes", "", Path.of("/j"))),
-          Arguments.of("mount", (Runnable) () -> Auth.appRole("../token", "r", "s")),
-          Arguments.of(
-              "mount", (Runnable) () -> Auth.kubernetes("a//b", "r", Auth.KUBERNETES_JWT_FILE)));
+          Arguments.of("token", Auth.token("s.has space")),
+          Arguments.of("token", Auth.token("")),
+          Arguments.of("secretId", Auth.appRole("approle", "r", "s s")),
+          Arguments.of("roleId", Auth.appRole("approle", "", "s")),
+          Arguments.of("roleId", Auth.appRoleSecretIdFile("approle", "", Path.of("/s"))),
+          Arguments.of("role", Auth.kubernetes("kubernetes", "", Path.of("/j"))),
+          Arguments.of("mount", Auth.appRole("../token", "r", "s")),
+          Arguments.of("mount", Auth.appRoleSecretIdFile("a//b", "r", Path.of("/s"))),
+          Arguments.of("mount", Auth.kubernetes("a//b", "r", Auth.KUBERNETES_JWT_FILE)));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("refused")
-    void unusable_values_are_refused_by_name_only(String name, Runnable create) {
-      assertThatThrownBy(create::run)
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageStartingWith(name + " must")
+    void unusable_values_fail_each_call_by_name_only(String name, Auth auth) {
+      var builder = OpenBaoClient.builder().address(FakeTransit.ADDRESS).transport(bao).auth(auth);
+
+      assertThat(firstCall(builder))
+          .hasMessageStartingWith(FakeTransit.AT + name + " must")
           .hasMessageNotContaining("has space")
           .hasMessageNotContaining("s s");
+      assertThat(bao.requests()).isEmpty();
     }
 
     @Test

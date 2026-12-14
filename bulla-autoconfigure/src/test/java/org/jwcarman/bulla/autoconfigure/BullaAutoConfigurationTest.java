@@ -79,8 +79,9 @@ class BullaAutoConfigurationTest {
                   BullaAutoConfiguration.class,
                   AwsKmsAutoConfiguration.class,
                   GcpKmsAutoConfiguration.class,
-                  AzureKeyVaultAutoConfiguration.class,
-                  OpenBaoAutoConfiguration.class));
+                  AzureKeyVaultAutoConfiguration.class))
+          // Never the real environment: the OpenBao client reads an empty one.
+          .withBean(OpenBaoAutoConfiguration.class, () -> new OpenBaoAutoConfiguration(Map.of()));
 
   /** An environment variable no test sets. */
   private static final String UNSET = "BULLA_TEST_UNSET_VARIABLE";
@@ -611,7 +612,10 @@ class BullaAutoConfigurationTest {
         assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha384.class);
         assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256.class);
       });
-      configured
+      new ApplicationContextRunner()
+          .withConfiguration(
+              AutoConfigurations.of(BullaAutoConfiguration.class, OpenBaoAutoConfiguration.class))
+          .withPropertyValues(localKey())
           .withClassLoader(new FilteredClassLoader(OpenBaoTransitKeyWrapper.class))
           .run(context -> {
             assertThat(context).hasNotFailed();
