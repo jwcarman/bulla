@@ -23,13 +23,13 @@ Check a jar's provenance with the [GitHub CLI](https://cli.github.com/manual/gh_
 which looks the attestation up in GitHub's attestation store:
 
 ```bash
-gh attestation verify bulla-core-0.1.0.jar --repo jwcarman/bulla
+gh attestation verify bulla-core-0.2.0.jar --repo jwcarman/bulla
 ```
 
 Check a jar's or pom's GPG signature (the output shows the signing key's fingerprint):
 
 ```bash
-gpg --verify bulla-core-0.1.0.jar.asc bulla-core-0.1.0.jar
+gpg --verify bulla-core-0.2.0.jar.asc bulla-core-0.2.0.jar
 ```
 
 Releases are signed by James Carman's key, which signs all of his Maven Central artifacts:
