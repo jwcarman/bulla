@@ -81,6 +81,8 @@ public final class OpenBaoClient {
   /** The default address, as in OpenBao's Go client. */
   public static final String DEFAULT_ADDRESS = "https://127.0.0.1:8200";
 
+  private static final URI DEFAULT_URI = URI.create(DEFAULT_ADDRESS);
+
   static final String TOKEN_HEADER = "X-Vault-Token";
   static final String NAMESPACE_HEADER = "X-Vault-Namespace";
 
@@ -108,7 +110,10 @@ public final class OpenBaoClient {
 
   private final URI address;
   private final String where;
+
+  /** Every setting the client cannot use, joined; empty if none. */
   private final String problem;
+
   private final String namespace;
   private final String authMethod;
   private final TokenSource tokens;
@@ -121,39 +126,42 @@ public final class OpenBaoClient {
    */
   private OpenBaoClient(Builder builder) {
     var problems = new ArrayList<String>();
-    this.address = address(builder.address == null ? DEFAULT_ADDRESS : builder.address);
-    if (address == null) {
-      problems.add(builder.label(Builder.ADDRESS_SETTING) + " " + ADDRESS_RULE);
-    }
-    this.where =
-        "OpenBao at "
-            + (address == null ? "an unusable address" : address)
-            + " ("
-            + builder.origin()
-            + ")";
-    this.namespace = namespace(builder, problems);
-    var auth = builder.auth == null ? Auth.none() : builder.auth;
-    if (auth.problem() != null) {
-      problems.add(
-          (builder.tokenVariable == null ? "" : builder.tokenVariable + ": ") + auth.problem());
-      auth = Auth.none();
-    }
+    this.address = resolveAddress(builder, problems);
+    this.where = where(address, builder);
+    this.namespace = resolveNamespace(builder, problems);
+    var auth = resolveAuth(builder, problems);
     this.authMethod = auth.method();
-    this.tokens =
-        auth.source(address == null ? URI.create(DEFAULT_ADDRESS) : address, headers(null));
-    var tls = builder.transport == null ? tls(builder, problems) : null;
+    this.tokens = auth.source(Objects.requireNonNullElse(address, DEFAULT_URI), headers(null));
+    var tls = resolveTls(builder, problems);
     problems.addAll(builder.problems);
-    this.problem = problems.isEmpty() ? null : String.join("; ", problems);
+    this.problem = String.join("; ", problems);
     var base =
-        builder.transport != null
-            ? builder.transport
-            : new JdkHttpTransport(JdkHttpTransport.REQUEST_TIMEOUT, tls);
+        Objects.requireNonNullElseGet(
+            builder.transport, () -> new JdkHttpTransport(JdkHttpTransport.REQUEST_TIMEOUT, tls));
     this.transport = new RetryingTransport(base, builder.retryDelay);
     this.clock = builder.clock;
   }
 
+  /** The builder's address, or the default; null (with a problem) if the client cannot use it. */
+  private static URI resolveAddress(Builder builder, List<String> problems) {
+    var address = address(builder.address == null ? DEFAULT_ADDRESS : builder.address);
+    if (address == null) {
+      problems.add(builder.label(Builder.ADDRESS_SETTING) + " " + ADDRESS_RULE);
+    }
+    return address;
+  }
+
+  /** How failures name the server: its address and where that came from. */
+  private static String where(URI address, Builder builder) {
+    return "OpenBao at "
+        + (address == null ? "an unusable address" : address)
+        + " ("
+        + builder.origin()
+        + ")";
+  }
+
   /** The builder's namespace, or none (with a problem) if the client cannot send it. */
-  private static String namespace(Builder builder, List<String> problems) {
+  private static String resolveNamespace(Builder builder, List<String> problems) {
     var namespace = builder.namespace == null ? "" : builder.namespace;
     if (namespace.isEmpty() || NAMESPACE_PATH.matcher(namespace).matches()) {
       return namespace;
@@ -162,9 +170,23 @@ public final class OpenBaoClient {
     return "";
   }
 
-  /** TLS trusting the builder's CA certificates; null for the JDK's default, or if unreadable. */
-  private static SSLContext tls(Builder builder, List<String> problems) {
-    if (builder.caCertificate == null) {
+  /** The builder's login, or none; none (with a problem) if a value can't be sent. */
+  private static Auth resolveAuth(Builder builder, List<String> problems) {
+    var auth = builder.auth == null ? Auth.none() : builder.auth;
+    if (auth.problem() == null) {
+      return auth;
+    }
+    problems.add(
+        (builder.tokenVariable == null ? "" : builder.tokenVariable + ": ") + auth.problem());
+    return Auth.none();
+  }
+
+  /**
+   * TLS trusting the builder's CA certificates, when it has some and no transport of its own;
+   * otherwise null for the JDK's default. Null (with a problem) if the file is unreadable.
+   */
+  private static SSLContext resolveTls(Builder builder, List<String> problems) {
+    if (builder.transport != null || builder.caCertificate == null) {
       return null;
     }
     var tls = trusting(builder.caCertificate);
@@ -251,7 +273,7 @@ public final class OpenBaoClient {
       Map<String, Object> fields,
       Function<byte[], Optional<Json.JsonObject>> parser,
       String what) {
-    if (problem != null) {
+    if (!problem.isEmpty()) {
       throw OpenBaoException.configuration(where + ": " + problem);
     }
     try {
