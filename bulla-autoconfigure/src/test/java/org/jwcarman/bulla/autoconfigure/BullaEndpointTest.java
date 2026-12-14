@@ -301,6 +301,19 @@ class BullaEndpointTest {
 
       assertThat(extension.endpoint()).isEqualTo(BullaEndpoint.class);
     }
+
+    /**
+     * Actuator binds the selector by its parameter name, read from the bytecode: without the
+     * compiler's -parameters, every web application that exposes the endpoint fails to start.
+     */
+    @Test
+    void keeps_the_selector_parameter_name_for_actuator() throws NoSuchMethodException {
+      var selector =
+          BullaEndpointWebExtension.class.getMethod("cbom", String.class).getParameters()[0];
+
+      assertThat(selector.isNamePresent()).isTrue();
+      assertThat(selector.getName()).isEqualTo("name");
+    }
   }
 
   @Nested
