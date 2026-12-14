@@ -49,7 +49,7 @@ import org.jwcarman.bulla.KeyUnusableException;
  * key, not as the generic refusal: Key Vault gives both the same answer, and reporting a deleted
  * key as tampering would hide it from operators. It reveals nothing and opens nothing.
  *
- * <p>The SDK has retried a retryable failure (up to 3 times) before it gets here.
+ * <p>The SDK has retried a retryable failure (once) before it gets here.
  */
 final class AzureErrors {
 

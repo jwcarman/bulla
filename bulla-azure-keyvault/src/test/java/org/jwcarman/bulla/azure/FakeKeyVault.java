@@ -75,8 +75,9 @@ import reactor.core.publisher.Mono;
  * Every base64 value is base64url without padding. Keys can be rotated (a new current version),
  * disabled, restricted to some operations or given another size; any key can be scripted to fail
  * with a status and body, the next encrypt or decrypt to answer with another body, and the
- * connection to be refused, as for an unreachable host. Request bodies are recorded. Close it to
- * stop the server. Thread-safe.
+ * connection to be refused, as for an unreachable host. Every error answer carries {@code
+ * retry-after-ms: 1}, so the SDK retries without its real backoff. Request bodies are recorded.
+ * Close it to stop the server. Thread-safe.
  */
 final class FakeKeyVault implements HttpClient, AutoCloseable {
 
@@ -247,6 +248,10 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
     }
     var bytes = reply.body().getBytes(UTF_8);
     exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+    if (reply.status() != 200) {
+      // The SDK honours it over its own backoff, so a retried failure costs no real wait.
+      exchange.getResponseHeaders().set("retry-after-ms", "1");
+    }
     if (reply.status() == 401 && reply.challenge()) {
       // The resource is the host's service domain, as Key Vault and Managed HSM name it.
       var host = exchange.getRequestHeaders().getFirst(HOST);

@@ -141,16 +141,15 @@ missing key; it reveals nothing and opens nothing.
 Each call builds the SDK's `CryptographyClient` the standard way, from the credential and the
 HTTP client; that is cheap and does no I/O. The SDK finds the tenant and the token's scope from
 Key Vault's own authentication challenge, so a vault in another tenant needs no setting. It
-retries throttling, server errors and network failures up to 3 times, waiting about 0.8, 1.6
-and 3.2 seconds (or as long as Key Vault's `Retry-After` asks), before Bulla reports
+retries throttling, server errors and network failures **once**, after about 0.8 seconds (or
+as long as Key Vault's `Retry-After` asks), before Bulla reports
 `KeyServiceUnavailableException`.
 
 The default wrapper uses [`DefaultAzureCredential`](https://learn.microsoft.com/azure/developer/java/sdk/authentication/credential-chains)
 (environment variables, workload or managed identity, `az login`, and so on) and the JDK's HTTP
 client with a 10-second response timeout (10 seconds to connect), both created on first use and
-kept for the life of the JVM. So a vault that accepts connections and never answers fails a call
-after about 46 seconds (4 tries of 10 seconds, plus the waits), and an open then falls through
-to the envelope's next usable slot. Each call asks the credential for a token: managed, workload
+kept for the life of the JVM. So a hung service fails a call within about 30 seconds (two
+tries of 10 seconds, plus the wait); Bulla then tries the next slot. Each call asks the credential for a token: managed, workload
 and environment credentials answer from their own cache, but walking the whole chain, or the
 Azure CLI, can take seconds. In production, pass the one credential you use, such as a
 `ManagedIdentityCredential`.

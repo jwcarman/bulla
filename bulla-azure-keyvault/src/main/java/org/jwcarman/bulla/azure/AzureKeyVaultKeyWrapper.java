@@ -20,6 +20,8 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.http.HttpClient;
 import com.azure.core.http.jdk.httpclient.JdkHttpClientBuilder;
+import com.azure.core.http.policy.ExponentialBackoffOptions;
+import com.azure.core.http.policy.RetryOptions;
 import com.azure.core.util.Context;
 import com.azure.identity.DefaultAzureCredentialBuilder;
 import com.azure.security.keyvault.keys.cryptography.CryptographyClient;
@@ -82,10 +84,10 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * <p><b>Client.</b> Each call builds a {@link CryptographyClient} the SDK's standard way, with the
  * credential and HTTP client, which is cheap and does no I/O, so a slot's version is never kept.
  * The SDK's pipeline finds the tenant and scope from Key Vault's challenge and retries throttling,
- * server errors and network failures up to 3 times with backoff (0.8, 1.6 and 3.2 seconds, or the
- * service's {@code Retry-After}). The no-arg constructor uses {@code DefaultAzureCredential} and
- * the JDK's HTTP client with a 10-second response timeout, both created on first use and kept for
- * the life of the JVM; a vault that never answers fails a call in about 46 seconds, as {@link
+ * server errors and network failures once, after its backoff (about 0.8 seconds) or the service's
+ * {@code Retry-After}. The no-arg constructor uses {@code DefaultAzureCredential} and the JDK's
+ * HTTP client with a 10-second response timeout, both created on first use and kept for the life of
+ * the JVM; a vault that never answers fails a call in about 21 seconds, well within 30, as {@link
  * KeyServiceUnavailableException}, and an open falls through to the next slot.
  *
  * <p>Instances are thread-safe.
@@ -107,6 +109,12 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper
   private static final int IV_LENGTH = 12;
   private static final int TAG_LENGTH = 16;
   private static final SecureRandom RANDOM = new SecureRandom();
+
+  /**
+   * One retry, after the SDK's backoff (about 0.8 seconds) or the service's {@code Retry-After}.
+   */
+  private static final RetryOptions RETRY =
+      new RetryOptions(new ExponentialBackoffOptions().setMaxRetries(1));
 
   private final String alg;
   private final SuiteHash hash;
@@ -313,6 +321,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper
     return new CryptographyClientBuilder()
         .credential(credential.get())
         .httpClient(httpClient.get())
+        .retryOptions(RETRY)
         .keyIdentifier(keyId)
         .disableKeyCaching()
         .buildClient();

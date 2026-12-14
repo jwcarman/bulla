@@ -308,6 +308,17 @@ class AzureKeyVaultKeyWrapperTest {
     }
 
     @Test
+    void a_failing_call_is_retried_once() {
+      vault.fail("kwk", 503, error("ServiceUnavailable", "fake"));
+      var ref = key(KID);
+      var bind = bind(1);
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+      assertThat(vault.requests("encrypt")).hasSize(2);
+    }
+
+    @Test
     void an_unreachable_vault_is_service_unavailable_with_its_cause() {
       vault.unreachable();
       var ref = key(KID);
