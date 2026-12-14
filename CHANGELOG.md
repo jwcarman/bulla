@@ -21,8 +21,9 @@ version they introduce.
     HKDF-SHA384, with SHA-384 as the slot hash.
 - `KeyConfig.local(name, alg, kid, secret)`, which takes the suite; `local(name, kid, secret)`
   still means `LOCAL-HKDF-SHA256`.
-- Test vectors `open-cnsa-aes384` (all SHA-384, signed by ML-DSA-87) and
-  `open-mlkem1024-sha384-slot` (a SHA-384 slot under a SHA-256 data suite).
+- Test vectors `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
+  ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
+  data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).
 
 ## [0.1.0] - 2026-12-13
 

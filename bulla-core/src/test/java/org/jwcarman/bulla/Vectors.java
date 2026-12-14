@@ -40,6 +40,7 @@ import org.jwcarman.bulla.spi.KeySettings;
 final class Vectors {
 
   static final String LOCAL = "LOCAL-HKDF-SHA256";
+  static final String LOCAL_SHA384 = "LOCAL-HKDF-SHA384";
   static final String KEM_768 = "ML-KEM-768-SHA256";
   static final String KEM_1024 = "ML-KEM-1024-SHA256";
   static final String KEM_1024_SHA384 = "ML-KEM-1024-SHA384";
@@ -152,7 +153,7 @@ final class Vectors {
   private static KeyConfig key(VectorFile v, String prefix) {
     String alg = v.get(prefix + "alg");
     var settings = new LinkedHashMap<String, String>();
-    if (alg.equals(LOCAL)) {
+    if (isLocal(alg)) {
       settings.put("secret", base64(v.hex(prefix + "secret")));
     } else {
       settings.put("public-key", base64(v.hex(prefix + "public-key")));
@@ -190,6 +191,11 @@ final class Vectors {
     byte[] pkcs8 = Arrays.copyOf(prefix, prefix.length + seed.length);
     System.arraycopy(seed, 0, pkcs8, prefix.length, seed.length);
     return pkcs8;
+  }
+
+  /** Whether a key algorithm is a LOCAL suite, whose key is a secret and whose slot has a salt. */
+  static boolean isLocal(String alg) {
+    return alg.equals(LOCAL) || alg.equals(LOCAL_SHA384);
   }
 
   private static String base64(byte[] bytes) {
@@ -230,7 +236,7 @@ final class Vectors {
       }
       var wrapperValues = new ArrayList<byte[]>();
       for (int slot = 1; slot <= sealKeys.size(); slot++) {
-        String field = sealKeys.get(slot - 1).alg().equals(LOCAL) ? "salt." : "kem-m.";
+        String field = isLocal(sealKeys.get(slot - 1).alg()) ? "salt." : "kem-m.";
         wrapperValues.add(v.hex(field + slot));
       }
       engineEntropy = new ScriptedEntropy(engineValues);

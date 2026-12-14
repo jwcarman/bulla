@@ -53,6 +53,7 @@ final class VectorCatalog {
 
   static final String LOCAL_KEY = "local";
   static final String SPARE_KEY = "spare";
+  static final String LOCAL_SHA384_KEY = "local-sha384";
   static final String KEM_768_KEY = "kem768";
   static final String KEM_1024_KEY = "kem1024";
   static final String KEM_1024_SHA384_KEY = "kem1024-sha384";
@@ -158,7 +159,7 @@ final class VectorCatalog {
             .seal());
     vectors.add(
         new Spec(
-                "open-cnsa-aes384",
+                "aes256gcmsha384-mlkem1024sha384-signed-attached",
                 "The CNSA 2.0 profile, all SHA-384: AES-256-GCM-SHA384, one ML-KEM-1024-SHA384"
                     + " slot, signed by ML-DSA-87.")
             .enc(Ciphers.AES_256_GCM_SHA384)
@@ -167,10 +168,18 @@ final class VectorCatalog {
             .seal());
     vectors.add(
         new Spec(
-                "open-mlkem1024-sha384-slot",
+                "aes256gcm-mlkem1024sha384-unsigned-attached",
                 "A SHA-384 slot under a SHA-256 data suite: AES-256-GCM-SHA256, one"
                     + " ML-KEM-1024-SHA384 slot; unsigned.")
             .keys(KEM_1024_SHA384_KEY)
+            .seal());
+    vectors.add(
+        new Spec(
+                "aes256gcmsha384-localsha384-unsigned-attached",
+                "All SHA-384 with a local key: AES-256-GCM-SHA384, one LOCAL-HKDF-SHA384 slot;"
+                    + " unsigned.")
+            .enc(Ciphers.AES_256_GCM_SHA384)
+            .keys(LOCAL_SHA384_KEY)
             .seal());
     return vectors;
   }
@@ -217,6 +226,7 @@ final class VectorCatalog {
       case KEM_768_KEY -> Vectors.KEM_768;
       case KEM_1024_KEY -> Vectors.KEM_1024;
       case KEM_1024_SHA384_KEY -> Vectors.KEM_1024_SHA384;
+      case LOCAL_SHA384_KEY -> Vectors.LOCAL_SHA384;
       default -> Vectors.LOCAL;
     };
   }
@@ -238,7 +248,7 @@ final class VectorCatalog {
         .put(prefix + "kid", key + "-kid")
         .put(prefix + "state", "active")
         .put(prefix + "signatures", signatures);
-    if (alg.equals(Vectors.LOCAL)) {
+    if (Vectors.isLocal(alg)) {
       v.putHex(prefix + "secret", derive(key + "/secret", RANDOM_LENGTH));
     } else {
       KeyPair pair = key.equals(KEM_768_KEY) ? KEM_768 : KEM_1024;
@@ -390,7 +400,7 @@ final class VectorCatalog {
           v.putHex("sig-salt", derive(name + "/sig-salt", RANDOM_LENGTH))
               .putHex("sig-rnd", new byte[RANDOM_LENGTH]));
       for (int slot = 1; slot <= keys.size(); slot++) {
-        boolean local = algOf(keys.get(slot - 1)).equals(Vectors.LOCAL);
+        boolean local = Vectors.isLocal(algOf(keys.get(slot - 1)));
         String field = (local ? "salt." : "kem-m.") + slot;
         v.putHex(field, derive(name + "/" + field, RANDOM_LENGTH));
       }

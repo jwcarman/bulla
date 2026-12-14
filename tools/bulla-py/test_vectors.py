@@ -123,7 +123,13 @@ FAIL = [v for v in VECTORS if v.text("expect") == "fail"]
 REPRODUCE = [v for v in VECTORS if v.text("reproduce") == "true"]
 
 # The 0.2.0 SHA-384 suites' vectors: this decoder does not open them yet (0.2.0 Task 2).
-PENDING_SHA384 = frozenset({"open-cnsa-aes384", "open-mlkem1024-sha384-slot"})
+PENDING_SHA384 = frozenset(
+    {
+        "aes256gcmsha384-mlkem1024sha384-signed-attached",
+        "aes256gcm-mlkem1024sha384-unsigned-attached",
+        "aes256gcmsha384-localsha384-unsigned-attached",
+    }
+)
 
 
 def params(vectors: list[Vector]) -> list[object]:

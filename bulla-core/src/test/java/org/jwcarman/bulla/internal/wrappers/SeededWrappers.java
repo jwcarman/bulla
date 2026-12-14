@@ -27,6 +27,10 @@ public final class SeededWrappers {
     return new LocalHkdfKeyWrapper(entropy);
   }
 
+  public static KeyWrapper localSha384(Entropy entropy) {
+    return LocalHkdfKeyWrapper.sha384(entropy);
+  }
+
   /**
    * {@code ML-KEM-768-SHA256}, drawing each encapsulation's 32 random bytes from {@code entropy}.
    */

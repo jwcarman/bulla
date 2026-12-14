@@ -69,6 +69,7 @@ public final class SeededEngines {
         new Algorithms.Catalog(
             List.of(
                 SeededWrappers.local(seeds.wrappers()),
+                SeededWrappers.localSha384(seeds.wrappers()),
                 SeededWrappers.kem768(seeds.wrappers()),
                 SeededWrappers.kem1024(seeds.wrappers()),
                 SeededWrappers.kem1024Sha384(seeds.wrappers())),

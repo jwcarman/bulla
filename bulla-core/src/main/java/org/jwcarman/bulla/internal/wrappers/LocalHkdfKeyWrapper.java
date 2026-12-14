@@ -89,8 +89,12 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
    * @return the wrapper
    */
   public static LocalHkdfKeyWrapper sha384() {
+    return sha384(Entropy.secure());
+  }
+
+  static LocalHkdfKeyWrapper sha384(Entropy entropy) {
     return new LocalHkdfKeyWrapper(
-        KeyAlgs.LOCAL_HKDF_SHA384, SuiteHash.SHA_384, JcaHash.SHA_384, Entropy.secure());
+        KeyAlgs.LOCAL_HKDF_SHA384, SuiteHash.SHA_384, JcaHash.SHA_384, entropy);
   }
 
   @Override

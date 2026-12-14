@@ -121,7 +121,8 @@ public record BullaProperties(
    * What new envelopes use.
    *
    * @param cipher The data cipher for new envelopes: AES-256-GCM-SHA256 (the default),
-   *     ChaCha20-Poly1305-SHA256, or an add-on cipher's id, which naming here also allows.
+   *     AES-256-GCM-SHA384, ChaCha20-Poly1305-SHA256, or an add-on cipher's id, which naming here
+   *     also allows.
    * @param keys The entry names of the keys every new envelope gets a slot for, at most 8, all
    *     active; the first is the primary. Defaults to the only active key when there is exactly
    *     one. An empty list is the same as leaving it unset; use open-only for a service that never
@@ -150,9 +151,9 @@ public record BullaProperties(
    * {@code equivalents} are Bulla's; every other setting belongs to the key's backend and is passed
    * to it under its dashed name. Settings for an add-on backend go under {@code extra}.
    *
-   * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, ML-KEM-768-SHA256,
-   *     ML-KEM-1024-SHA256, AWS-KMS-SHA256, OPENBAO-TRANSIT-SHA256 or an add-on's id. The module
-   *     that provides it must be present.
+   * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, LOCAL-HKDF-SHA384, ML-KEM-768-SHA256,
+   *     ML-KEM-1024-SHA256, ML-KEM-1024-SHA384, AWS-KMS-SHA256, OPENBAO-TRANSIT-SHA256 or an
+   *     add-on's id. The module that provides it must be present.
    * @param kid The key id stored in every envelope this key seals. Required, explicit and
    *     permanent: never change it.
    * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale in a
@@ -162,8 +163,8 @@ public record BullaProperties(
    *     optional for the rest.
    * @param equivalents AWS-KMS-SHA256 only: other key ARNs of the same multi-Region key whose slots
    *     this entry also opens.
-   * @param secret LOCAL-HKDF-SHA256: the 32-byte master key, base64. Held as a String, which cannot
-   *     be wiped from memory.
+   * @param secret LOCAL-HKDF-SHA256 and LOCAL-HKDF-SHA384: the 32-byte master key, base64. Held as
+   *     a String, which cannot be wiped from memory.
    * @param publicKey ML-KEM: the raw FIPS 203 encapsulation key, base64.
    * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. Omit on writer-only
    *     services.
