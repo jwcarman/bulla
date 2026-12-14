@@ -67,6 +67,9 @@
         <spring-boot.version>4.2.0</spring-boot.version>
         <bcprov.version>1.87</bcprov.version>
 
+        <!-- Test-scope CBOM validation and JSON parsing; used by bulla-core and the CLI example. -->
+        <cyclonedx-core-java.version>13.5.0</cyclonedx-core-java.version>
+
         <!-- Build plugin versions -->
         <compiler.plugin.version>3.16.0</compiler.plugin.version>
         <surefire.plugin.version>3.5.6</surefire.plugin.version>
@@ -131,6 +134,11 @@
                 <groupId>org.bouncycastle</groupId>
                 <artifactId>bcprov-jdk18on</artifactId>
                 <version>${bcprov.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.cyclonedx</groupId>
+                <artifactId>cyclonedx-core-java</artifactId>
+                <version>${cyclonedx-core-java.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
