@@ -27,6 +27,15 @@ ids refuses startup with `alg <id> needs the module bulla-bouncycastle`.
 sizes and settings for each algorithm are in the [backends table](backends/index.md) and the
 [SLH-DSA reference](concepts/signatures.md#slh-dsa).
 
+## X-Wing keys held in a key service
+
+An X-Wing key may name its private key with `private-key-ref` in place of `private-key`, as an
+[ML-KEM key](backends/ml-kem.md) does: only decapsulation happens in the key service, sealing
+still needs only the `public-key`, and the slots are ordinary X-Wing slots. Setting both is
+refused, and startup decapsulates once to check the held key against the public key. Today that
+means a [Cloud KMS `KEM_XWING` key version](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms),
+with `bulla-gcp-kms`; AWS KMS has no X-Wing, and an AWS key ARN is refused at startup.
+
 ## Provisional algorithms
 
 X-Wing is still an Internet-Draft and HQC is not yet FIPS 207, so both are provisional, and

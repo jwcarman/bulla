@@ -29,6 +29,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.stream.Stream;
 import javax.crypto.KDF;
@@ -46,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -283,6 +285,110 @@ class XWingKeyWrapperTest {
           .matches("kid xwing-kid, public-key sha256:[0-9a-f]{8}\u2026[0-9a-f]{4}, writer-only");
       assertThat(WRAPPER.describe(fullKey(FIRST)))
           .matches("kid xwing-kid, public-key sha256:[0-9a-f]{8}\u2026[0-9a-f]{4}");
+    }
+  }
+
+  @Nested
+  class Held_keys {
+
+    private static final String REF = "xwing:main";
+
+    /** The vector's key held under {@link #REF}, with the holder core would resolve for it. */
+    private static KeyRef heldKey(Map<String, String> vector, XWingKeyHolder holder) {
+      var settings =
+          KeySettings.of(Map.of("public-key", base64(vector.get("pk")), "private-key-ref", REF));
+      return new KeyRef(
+          "xwing", XWingKeyWrapper.ALG, "xwing-kid", settings, Optional.ofNullable(holder));
+    }
+
+    private static XWingKeyHolder holding(Map<String, String> vector) {
+      return new XWingKeyHolder().hold(REF, Records.hex(vector.get("seed")));
+    }
+
+    @Test
+    void a_held_key_recovers_what_a_writer_only_key_sealed() {
+      var created = WRAPPER.newKwk(writerOnlyKey(FIRST), BIND);
+      var key = heldKey(FIRST, holding(FIRST));
+
+      var recovered = WRAPPER.recoverKwk(key, created.fields(), BIND);
+
+      assertThat(bytes(recovered.kwk())).isEqualTo(bytes(created.kwk()));
+    }
+
+    @Test
+    void a_held_key_validates_and_can_open() {
+      var key = heldKey(FIRST, holding(FIRST));
+
+      WRAPPER.validate(key);
+
+      assertThat(WRAPPER.canOpen(key)).isTrue();
+      assertThat(WRAPPER.describe(key)).doesNotContain("writer-only");
+    }
+
+    @Test
+    void a_held_key_of_another_pair_is_refused_naming_the_setting() {
+      var key = heldKey(FIRST, holding(RECORDS.get(1)));
+
+      assertThatThrownBy(() -> WRAPPER.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("key setting does not match the public key: private-key-ref");
+    }
+
+    @Test
+    void both_private_key_settings_are_refused() {
+      var key =
+          key(
+              Map.of(
+                  "public-key",
+                  base64(FIRST.get("pk")),
+                  "private-key",
+                  base64(FIRST.get("seed")),
+                  "private-key-ref",
+                  REF));
+
+      assertThatThrownBy(() -> WRAPPER.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("set private-key or private-key-ref, not both");
+    }
+
+    @Test
+    void a_reference_with_no_holder_is_refused() {
+      var key = heldKey(FIRST, null);
+
+      assertThatThrownBy(() -> WRAPPER.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("private-key-ref is not held by any private key holder");
+    }
+
+    @Test
+    void a_holder_failing_at_startup_is_a_configuration_error_naming_the_failure() {
+      var failure = new KeyServiceUnavailableException("xwing", new IllegalStateException("down"));
+      var key = heldKey(FIRST, holding(FIRST).fail(failure));
+
+      assertThatThrownBy(() -> WRAPPER.validate(key))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "private-key-ref could not be checked: the key service was unreachable at startup")
+          .hasCause(failure);
+    }
+
+    @Test
+    void a_holder_that_cannot_decapsulate_x_wing_is_refused_with_its_own_message() {
+      var refusal = new BullaConfigurationException("this holder holds only ML-KEM keys");
+      var key = heldKey(FIRST, holding(FIRST).fail(refusal));
+
+      assertThatThrownBy(() -> WRAPPER.validate(key)).isSameAs(refusal);
+    }
+
+    @Test
+    void a_holder_failing_on_open_reaches_the_caller_unchanged() {
+      var failure = new KeyServiceUnavailableException("xwing", new IllegalStateException("down"));
+      var holder = holding(FIRST);
+      var key = heldKey(FIRST, holder);
+      var fields = WRAPPER.newKwk(key, BIND).fields();
+      holder.fail(failure);
+
+      assertThatThrownBy(() -> WRAPPER.recoverKwk(key, fields, BIND)).isSameAs(failure);
     }
   }
 

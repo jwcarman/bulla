@@ -113,6 +113,31 @@ class XWingEnvelopeTest {
   }
 
   @Test
+  void a_key_held_by_a_private_key_holder_opens_what_its_public_key_sealed() {
+    var envelope = sealer(WRITER_ONLY).seal(PLAINTEXT, CTX);
+    var settings =
+        KeySettings.of(
+            Map.of(
+                "public-key",
+                Base64.getEncoder().encodeToString(Records.hex(VECTOR.get("pk"))),
+                "private-key-ref",
+                "xwing:held"));
+    var held =
+        new KeyConfig(
+            "xwing",
+            XWingKeyWrapper.ALG,
+            "xwing-kid",
+            KeyState.ACTIVE,
+            Optional.empty(),
+            List.of(),
+            settings);
+    var holder = new XWingKeyHolder().hold("xwing:held", Records.hex(VECTOR.get("seed")));
+    var reader = builder(held).sealSigner("writer").privateKeyHolder(holder).build();
+
+    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @Test
   void the_slot_holds_one_1120_byte_kemct() {
     byte[] envelope = sealer(FULL).seal(PLAINTEXT, CTX);
 

@@ -43,12 +43,15 @@ final class Kems {
   static final String PRIVATE_KEY = "private-key";
   static final String KEMCT = "kemct";
 
+  /** The settings every key of this module's KEM key wrappers may have. */
+  static final Set<String> SETTINGS = Set.of(PUBLIC_KEY, PRIVATE_KEY);
+
   private Kems() {}
 
-  /** Refuses any setting other than {@code public-key} and {@code private-key}. */
-  static void refuseUnknownSettings(KeyRef key) {
+  /** Refuses any setting not in {@code known}. */
+  static void refuseUnknownSettings(KeyRef key, Set<String> known) {
     for (var name : key.settings().names()) {
-      if (!PUBLIC_KEY.equals(name) && !PRIVATE_KEY.equals(name)) {
+      if (!known.contains(name)) {
         throw new BullaConfigurationException(
             "unknown setting for key " + key.name() + ": " + name);
       }

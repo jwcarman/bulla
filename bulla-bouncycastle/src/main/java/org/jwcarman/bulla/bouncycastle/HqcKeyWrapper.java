@@ -183,7 +183,7 @@ public class HqcKeyWrapper implements KeyWrapper {
    */
   @Override
   public final void validate(KeyRef key) {
-    Kems.refuseUnknownSettings(key);
+    Kems.refuseUnknownSettings(key, Kems.SETTINGS);
     var pk = publicKey(key);
     if (canOpen(key)
         && !MessageDigest.isEqual(pk, privateKey(key).getPublicKeyParameters().getEncoded())) {
