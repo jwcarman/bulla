@@ -359,7 +359,10 @@ startup needs KMS. Each failure is a `BullaConfigurationException` naming the en
 - `private-key-ref could not be checked: <exception>`: KMS refused the call, for example
   without `kms:Sign` or `kms:Decapsulate`, or a disabled key.
 
-The exception from the holder is the cause, with the AWS request details.
+For a signer, the exception from the holder is the cause, with the AWS request details. For an
+ML-KEM key, a refused `Decapsulate` is the generic open failure, as it is on open: the message
+ends `EnvelopeOpenException` and the cause carries no AWS detail. Look for the `Decapsulate`
+event in CloudTrail to see why KMS refused it.
 
 ### Permissions
 

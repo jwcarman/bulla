@@ -206,6 +206,12 @@ recovers without a restart, and nothing accumulates however often it happens.
   failing with `KeyServiceUnavailableException` ("the token refused the pin; fix it and
   restart") until the application restarts with the right PIN.
 
+- **No time bound.** Bulla sets no deadline on a PKCS#11 call, unlike the network key
+  services: a call to an HSM that stops answering lasts as long as the vendor's PKCS#11
+  library lets it, and an open waiting on it doesn't fall through to the next slot until
+  it returns. A re-login holds the key's lock, so other calls on that key wait too. Set the
+  vendor library's own timeouts.
+
 !!! note "Login state belongs to the process"
     PKCS#11 login is per process per token, not per session or provider. While one
     configured key is logged in to a token, `SunPKCS11` doesn't log in again for another key

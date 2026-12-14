@@ -98,9 +98,11 @@ under an unconfigured key.
 
 Each KMS backend's page lists exactly how its errors map onto these.
 
-Each key-service backend bounds a service call at about 30 seconds, retries included. The
-bound is per call, so the first use of a key after startup may make two (a login or key
-check, then the operation).
+The network key services (AWS KMS, Google Cloud KMS, Azure Key Vault and OpenBao) bound a
+service call at about 30 seconds, retries included. The bound is per service call, so the first
+use of a key after startup can take longer: OpenBao's may log in and make the key check that
+startup deferred before the operation, three calls in all. PKCS#11 has no such bound: a call to a hung
+HSM lasts as long as the vendor's PKCS#11 library lets it.
 
 ## The `KeyWrapper` SPI
 

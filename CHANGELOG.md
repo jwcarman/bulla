@@ -102,7 +102,10 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   key logs in again on the same provider, at most once every 30 seconds, and a PIN the token
   refuses is never retried. Tested against SoftHSM2, which CI installs.
 - **`bulla-bouncycastle`**, a module for algorithms the JDK lacks, on Bouncy Castle's
-  lightweight API (`bcprov-jdk18on` 1.87). It never registers a JCE provider. It adds no data
+  lightweight API. It needs `bcprov-jdk18on` 1.87 or later, and refuses startup on an older one
+  (`needs bcprov-jdk18on 1.87 or later`), since HQC's bytes changed in 1.87: an application
+  whose BOM manages an older Bouncy Castle (Spring Cloud 2026.0.0 manages 1.86) must pin
+  `bcprov-jdk18on` 1.87 in its own `dependencyManagement`. It never registers a JCE provider. It adds no data
   ciphers: Bulla never reuses a nonce under a key, so they would add no security. The
   [Bouncy Castle page](docs/bouncycastle.md) says when to choose each algorithm.
   - **SLH-DSA signatures (FIPS 205)**: all 12 parameter sets, `SLH-DSA-SHA2-128s` ...
@@ -154,7 +157,8 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
     `SignerConfig.privateKeyRef()` (the five-argument constructor stays), and
     `KeyRef.privateKeyHolder()` (the four-argument constructor stays), with
     `PrivateKeyHolder.decapsulateHeld` and `checkHeld`, so an add-on KEM wrapper accepts
-    `private-key-ref` as ML-KEM and X-Wing do.
+    `private-key-ref` as ML-KEM and X-Wing do. `PrivateKeyHolder` is provisional: it may change
+    in a later release.
 - **Spring Boot**: auto-configurations for Google Cloud KMS (both wrappers and the holder) and
   Azure Key Vault (both wrappers), one default bean per id for every key service, each replaced
   by a bean of its own nested type; `private-key-ref` bound on keys and signers, and every
@@ -174,9 +178,11 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
 
 ### Changed
 
-- **One time budget for every key service**: 10 seconds per attempt and about 30 seconds per
-  call, retries included, so a hung service fails a call within about 30 seconds and an open
-  falls through to the next slot. OpenBao now retries a request once, after 250 milliseconds,
+- **One time budget for the network key services** (AWS KMS, Google Cloud KMS, Azure Key Vault
+  and OpenBao): 10 seconds per attempt and about 30 seconds per call, retries included, so a
+  hung service fails a call within about 30 seconds and an open falls through to the next
+  slot. PKCS#11 has no such bound: a call to a hung HSM lasts as long as the vendor's PKCS#11
+  library lets it. OpenBao now retries a request once, after 250 milliseconds,
   on 429, 5xx and network or timeout errors (logins too), with a 10-second deadline per request
   instead of 30. AWS KMS already had these bounds; Google Cloud KMS and Azure Key Vault (one
   retry) are built to them.
