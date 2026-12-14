@@ -37,7 +37,8 @@ a secrets manager or the environment ([Where secrets live](../secrets.md)).
 
 `private-key-ref`
 :   In place of `private-key`: a decapsulation key held outside the process, such as the
-    ARN of an [AWS KMS ML-KEM key](aws-kms.md#post-quantum-keys-in-kms). Only decapsulation
+    ARN of an [AWS KMS ML-KEM key](aws-kms.md#post-quantum-keys-in-kms) or the key version of
+    a [Cloud KMS one](gcp-kms.md#post-quantum-keys-in-cloud-kms). Only decapsulation
     happens there; the slots are the same, so writers seal with the public key alone, and a
     local private key of the same pair opens them too.
 

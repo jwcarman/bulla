@@ -95,7 +95,7 @@ plugins:
       full_output: llms-full.txt
       markdown_description: |
         Bulla is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs and
-        key management services (AWS KMS, OpenBao Transit) change by configuration, and key changes
+        key management services (AWS KMS, Google Cloud KMS, OpenBao Transit) change by configuration, and key changes
         never re-encrypt data. Maven coordinates: `org.jwcarman.bulla`. Bulla is pre-1.0: the byte
         format is frozen for headerVersion 1 / dataVersion 1, and the Java API may still change.
       sections:
@@ -116,6 +116,7 @@ plugins:
           - secrets.md: where secrets and private keys live (Spring Cloud Vault/OpenBao KV, Spring Cloud AWS, configtree, env vars), never in config
           - backends/index.md: key backends and the KeyWrapper SPI
           - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, IAM permissions and errors
+          - backends/gcp-kms.md: Google Cloud KMS keys, ML-KEM and external-mu ML-DSA keys held in Cloud KMS, IAM roles and errors
           - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, policy and errors
           - backends/pkcs11.md: HSM keys through PKCS#11 (SunPKCS11), the SP 800-108 HMAC-SHA256 derivation, settings, creating the key, errors
           - bouncycastle.md: the bulla-bouncycastle module, SLH-DSA, X-Wing and HQC, when to choose each, the provisional policy, no JCE provider
@@ -145,6 +146,7 @@ nav:
       - Local Keys: backends/local.md
       - ML-KEM: backends/ml-kem.md
       - AWS KMS: backends/aws-kms.md
+      - Google Cloud KMS: backends/gcp-kms.md
       - OpenBao Transit: backends/openbao.md
       - PKCS#11 (HSMs): backends/pkcs11.md
       - Bouncy Castle: bouncycastle.md

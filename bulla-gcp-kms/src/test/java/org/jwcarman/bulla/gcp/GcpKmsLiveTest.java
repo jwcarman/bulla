@@ -59,7 +59,7 @@ import org.jwcarman.bulla.spi.KeySettings;
  *       (required). Needs {@code roles/cloudkms.cryptoKeyEncrypterDecrypter}.
  *   <li>{@code BULLA_GCP_MLKEM_KEY_VERSION}: a {@code KEY_ENCAPSULATION} key version, algorithm
  *       {@code ML_KEM_768} (optional; the {@code ml_kem} test is skipped without it). Needs {@code
- *       roles/cloudkms.publicKeyViewer} and {@code roles/cloudkms.decapsulator}.
+ *       roles/cloudkms.decapsulator}, which includes reading the public key.
  *   <li>{@code BULLA_GCP_MLDSA_MU_KEY_VERSION}: an {@code ASYMMETRIC_SIGN} key version, algorithm
  *       {@code PQ_SIGN_ML_DSA_65_EXTERNAL_MU} (optional; the {@code ml_dsa} tests are skipped
  *       without it). Needs {@code roles/cloudkms.signerVerifier}.

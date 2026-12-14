@@ -47,6 +47,18 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   `private-key-ref` lives. `BullaBuilder.privateKeyHolder(...)`, `KeyConfig.mlKemHeld(...)`, and
   `SignerConfig.privateKeyRef()` (the five-argument constructor stays). Spring Boot binds
   `private-key-ref` on keys and signers and registers `PrivateKeyHolder` beans.
+- **`bulla-gcp-kms`: Google Cloud KMS** (`GCP-KMS-SHA256`), with no format change. A Cloud KMS
+  symmetric key, named by its crypto key resource name, encrypts each slot's fresh 32-byte
+  key-wrapping key with the envelope's binding hash as associated data; `Decrypt` finds the key
+  version in the ciphertext, so rotation needs no configuration change. The module also holds
+  ML-KEM-768/1024 keys (`Decapsulate`) and ML-DSA signing keys (`AsymmetricSign` with an
+  externally computed mu) as `private-key-ref: <crypto key version name>`; a signing key must be
+  a `PQ_SIGN_ML_DSA_*_EXTERNAL_MU` version, and a pure one is refused at startup naming the
+  algorithm needed. Uses `google-cloud-kms` 2.108.0 over HTTP/JSON with Application Default
+  Credentials, without the gRPC transport's runtime or Conscrypt, so TLS is the JDK's. Spring
+  Boot contributes the wrapper and holder beans. In `bulla-bom`. Live tests on
+  `BULLA_GCP_SYMMETRIC_KEY`, `BULLA_GCP_MLKEM_KEY_VERSION` and `BULLA_GCP_MLDSA_MU_KEY_VERSION`.
+  `KEM_XWING` keys aren't supported yet.
 - Test vectors `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
   ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
   data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).
@@ -102,6 +114,9 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
 
 ### Changed
 
+- A signer whose private key holder refuses it (`private-key-ref cannot sign with <alg>`) now
+  carries the holder's reason as the cause, and a holder that can't reach its key service while
+  the signer is made is reported as `private-key-ref could not be checked`.
 - A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
   startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
   path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256`

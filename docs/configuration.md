@@ -98,7 +98,7 @@ to choose and rename.
 
 `alg`
 :   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`,
-    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256`,
+    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256`, `GCP-KMS-SHA256`,
     `OPENBAO-TRANSIT-SHA256` or `PKCS11-SP800-108-HMAC-SHA256`. The backend module for it must be present.
 
 `kid`
@@ -159,7 +159,8 @@ Backend settings
 
 `private-key-ref`
 :   In place of `private-key`: a signing key held outside the process, such as the ARN of an
-    [AWS KMS ML-DSA key](backends/aws-kms.md#post-quantum-keys-in-kms). The signatures are
+    [AWS KMS ML-DSA key](backends/aws-kms.md#post-quantum-keys-in-kms) or the key version of a
+    [Cloud KMS one](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms). The signatures are
     the same, so verifiers configure only the public key.
 
 ## Open-only services

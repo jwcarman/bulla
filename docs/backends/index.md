@@ -11,6 +11,7 @@ key, binds the slot to its envelope, and verifies the header.
 | X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11; provisional, see below) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
 | HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) |
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
+| [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-SHA256` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
 | [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256` | `bulla-pkcs11` | `salt` (32 B) |
 
