@@ -49,5 +49,6 @@
         <module>spring-boot</module>
         <module>cli</module>
         <module>pq-intake</module>
+        <module>agility</module>
     </modules>
 </project>

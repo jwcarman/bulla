@@ -1,0 +1,28 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Stage 1: OpenBao Transit holds the only key. Every record is sealed through it.
+bulla:
+  openbao:
+    address: ${BAO_ADDR:http://127.0.0.1:8200}  # plain http is allowed for loopback only
+    token: ${BAO_TOKEN}                         # DEV ONLY: the dev server's root token
+  seal:
+    keys: [ openbao ]
+  keys:
+    openbao:
+      alg: OPENBAO-AES-256-GCM-SHA256
+      kid: openbao                              # stored in every slot; never change it
+      key: transit/keys/agility                 # <mount>/keys/<name>
