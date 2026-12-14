@@ -92,8 +92,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper
-    permits AzureKeyVaultKeyWrapper.Sha256, AzureKeyVaultKeyWrapper.Sha384 {
+public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
 
   /** A key's URL without a version; groups: vault, service (vault or managedhsm), key. */
   static final Pattern KEY_URL =

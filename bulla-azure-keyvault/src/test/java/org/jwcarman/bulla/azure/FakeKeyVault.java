@@ -353,7 +353,7 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
       var plaintext =
           gcm(Cipher.DECRYPT_MODE, secret, unb64(body.get("iv")), body.get("aad"), joined);
       return new Reply(200, "{\"kid\":\"%s\",\"value\":\"%s\"}".formatted(kid, b64(plaintext)));
-    } catch (GeneralSecurityException | IllegalArgumentException e) {
+    } catch (GeneralSecurityException | IllegalArgumentException _) {
       return new Reply(
           400, error("BadParameter", "Unable to decrypt specified value with this key."));
     }

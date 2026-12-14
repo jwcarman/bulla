@@ -425,7 +425,7 @@ final class FakeKms extends KeyManagementServiceStub {
 
   @Override
   public synchronized boolean isTerminated() {
-    return shutdown;
+    return isShutdown();
   }
 
   @Override

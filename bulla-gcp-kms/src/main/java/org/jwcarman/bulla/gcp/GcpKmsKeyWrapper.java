@@ -72,8 +72,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper
-    permits GcpKmsKeyWrapper.Sha256, GcpKmsKeyWrapper.Sha384 {
+public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper {
 
   /** A crypto key's resource name; groups: project, location, key ring, key. */
   static final Pattern CRYPTO_KEY =

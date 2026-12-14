@@ -110,8 +110,7 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
  *
  * <p>Instances are thread-safe.
  */
-public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper
-    permits AwsKmsKeyWrapper.Sha256, AwsKmsKeyWrapper.Sha384 {
+public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper {
 
   private static final String CALL_AS = "call-as";
   private static final String BLOB = "blob";
