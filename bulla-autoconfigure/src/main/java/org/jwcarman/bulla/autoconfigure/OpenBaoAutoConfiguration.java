@@ -23,7 +23,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.openbao.OpenBaoKeyHolder;
-import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
+import org.jwcarman.bulla.openbao.OpenBaoKeyWrapper;
 import org.jwcarman.bulla.openbao.client.Auth;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -51,7 +51,7 @@ import org.springframework.context.annotation.Bean;
  * server, where its address came from and the missing token.
  */
 @AutoConfiguration(before = BullaAutoConfiguration.class)
-@ConditionalOnClass(OpenBaoTransitKeyWrapper.class)
+@ConditionalOnClass(OpenBaoKeyWrapper.class)
 @EnableConfigurationProperties(BullaProperties.class)
 public class OpenBaoAutoConfiguration {
 
@@ -232,8 +232,8 @@ public class OpenBaoAutoConfiguration {
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper.Aes256GcmSha256 openBaoTransitKeyWrapper(OpenBaoClient client) {
-    return new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client);
+  public OpenBaoKeyWrapper.Aes256GcmSha256 openBaoAes256GcmSha256KeyWrapper(OpenBaoClient client) {
+    return new OpenBaoKeyWrapper.Aes256GcmSha256(client);
   }
 
   /**
@@ -244,9 +244,8 @@ public class OpenBaoAutoConfiguration {
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper.Aes256GcmSha384 openBaoAes256GcmSha384KeyWrapper(
-      OpenBaoClient client) {
-    return new OpenBaoTransitKeyWrapper.Aes256GcmSha384(client);
+  public OpenBaoKeyWrapper.Aes256GcmSha384 openBaoAes256GcmSha384KeyWrapper(OpenBaoClient client) {
+    return new OpenBaoKeyWrapper.Aes256GcmSha384(client);
   }
 
   /**
@@ -257,9 +256,9 @@ public class OpenBaoAutoConfiguration {
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256 openBaoChaCha20Poly1305KeyWrapper(
+  public OpenBaoKeyWrapper.ChaCha20Poly1305Sha256 openBaoChaCha20Poly1305KeyWrapper(
       OpenBaoClient client) {
-    return new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(client);
+    return new OpenBaoKeyWrapper.ChaCha20Poly1305Sha256(client);
   }
 
   /**

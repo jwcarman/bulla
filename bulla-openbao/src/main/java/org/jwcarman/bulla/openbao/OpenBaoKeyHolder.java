@@ -33,8 +33,8 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  *
  * <p><b>The server</b> is an {@link OpenBaoClient}. The no-argument constructor, the one {@code
  * ServiceLoader} uses, shares the process's client from the environment with the OpenBao key
- * wrappers, as {@link OpenBaoTransitKeyWrapper} describes, so a held key needs no code. To use
- * another client, register {@code new OpenBaoKeyHolder(client)} with the builder's {@code
+ * wrappers, as {@link OpenBaoKeyWrapper} describes, so a held key needs no code. To use another
+ * client, register {@code new OpenBaoKeyHolder(client)} with the builder's {@code
  * privateKeyHolder(...)}.
  *
  * <p><b>Reference.</b> A {@code private-key-ref} it {@link #holds} is {@code

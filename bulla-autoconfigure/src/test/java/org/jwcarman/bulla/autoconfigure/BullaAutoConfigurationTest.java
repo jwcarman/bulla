@@ -53,7 +53,7 @@ import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
 import org.jwcarman.bulla.azure.AzureKeyVaultKeyWrapper;
 import org.jwcarman.bulla.gcp.GcpKmsKeyHolder;
 import org.jwcarman.bulla.gcp.GcpKmsKeyWrapper;
-import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
+import org.jwcarman.bulla.openbao.OpenBaoKeyWrapper;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.jwcarman.bulla.spi.KeyWrapper;
@@ -608,18 +608,18 @@ class BullaAutoConfigurationTest {
     void openbao_wrapper_bean_present_only_when_module_on_classpath() {
       var configured = runner.withPropertyValues(localKey());
       configured.run(context -> {
-        assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha256.class);
-        assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha384.class);
-        assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256.class);
+        assertThat(context).hasSingleBean(OpenBaoKeyWrapper.Aes256GcmSha256.class);
+        assertThat(context).hasSingleBean(OpenBaoKeyWrapper.Aes256GcmSha384.class);
+        assertThat(context).hasSingleBean(OpenBaoKeyWrapper.ChaCha20Poly1305Sha256.class);
       });
       new ApplicationContextRunner()
           .withConfiguration(
               AutoConfigurations.of(BullaAutoConfiguration.class, OpenBaoAutoConfiguration.class))
           .withPropertyValues(localKey())
-          .withClassLoader(new FilteredClassLoader(OpenBaoTransitKeyWrapper.class))
+          .withClassLoader(new FilteredClassLoader(OpenBaoKeyWrapper.class))
           .run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context).doesNotHaveBean(OpenBaoTransitKeyWrapper.class);
+            assertThat(context).doesNotHaveBean(OpenBaoKeyWrapper.class);
           });
     }
   }

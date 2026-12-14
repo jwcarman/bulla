@@ -209,9 +209,9 @@ class OpenBaoLiveTest {
   /** A builder with the three OpenBao wrappers over {@code client}. */
   private static BullaBuilder builder(OpenBaoClient client) {
     return Bulla.builder()
-        .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client))
-        .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(client))
-        .keyWrapper(new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(client));
+        .keyWrapper(new OpenBaoKeyWrapper.Aes256GcmSha256(client))
+        .keyWrapper(new OpenBaoKeyWrapper.Aes256GcmSha384(client))
+        .keyWrapper(new OpenBaoKeyWrapper.ChaCha20Poly1305Sha256(client));
   }
 
   private static KeyConfig config(String name, Map<String, String> settings) {
@@ -268,7 +268,7 @@ class OpenBaoLiveTest {
 
   @Test
   void transit_refuses_a_slot_moved_to_another_envelope() {
-    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(rootClient());
+    var wrapper = new OpenBaoKeyWrapper.Aes256GcmSha256(rootClient());
     var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(tokenSettings(server.key())));
     var fields = wrapper.newKwk(ref, bind(1)).fields();
     var otherBind = bind(2);
@@ -279,7 +279,7 @@ class OpenBaoLiveTest {
 
   @Test
   void a_missing_transit_key_is_key_unusable() {
-    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(rootClient());
+    var wrapper = new OpenBaoKeyWrapper.Aes256GcmSha256(rootClient());
     var settings = tokenSettings("bulla-live-test-no-such-key");
     var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(settings));
     var bind = bind(1);
@@ -469,7 +469,7 @@ class OpenBaoLiveTest {
     var bulla =
         Bulla.builder()
             .deployment("live")
-            .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client))
+            .keyWrapper(new OpenBaoKeyWrapper.Aes256GcmSha256(client))
             .privateKeyHolder(new OpenBaoKeyHolder(client))
             .key(config("bao", tokenSettings(server.key())))
             .signer(

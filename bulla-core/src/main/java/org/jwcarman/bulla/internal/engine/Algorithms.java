@@ -34,7 +34,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.internal.crypto.AesGcm256Cipher;
+import org.jwcarman.bulla.internal.crypto.Aes256GcmCipher;
 import org.jwcarman.bulla.internal.crypto.ChaCha20Poly1305Cipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
@@ -206,7 +206,7 @@ public final class Algorithms {
             new MlKemKeyWrapper.Kem768(),
             new MlKemKeyWrapper.Kem1024(),
             new MlKemKeyWrapper.Kem1024Sha384()),
-        List.of(new AesGcm256Cipher(), AesGcm256Cipher.sha384(), new ChaCha20Poly1305Cipher()),
+        List.of(new Aes256GcmCipher(), Aes256GcmCipher.sha384(), new ChaCha20Poly1305Cipher()),
         List.of(MlDsaScheme.mlDsa44(), MlDsaScheme.mlDsa65(), MlDsaScheme.mlDsa87()));
   }
 

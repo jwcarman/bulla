@@ -242,7 +242,7 @@ expected to configure a key, or to define its own `Bulla` bean.
   `private-key-ref` is used before any found through `ServiceLoader`; two registered holders
   that both hold one are refused.
 - **Declare a replacement backend wrapper with its concrete type**, the nested class of its
-  id, such as `AwsKmsKeyWrapper.Sha256` or `OpenBaoTransitKeyWrapper.Aes256GcmSha256`, and a
+  id, such as `AwsKmsKeyWrapper.Sha256` or `OpenBaoKeyWrapper.Aes256GcmSha256`, and a
   replacement holder as `AwsKmsKeyHolder` or `GcpKmsKeyHolder`. The default is skipped only
   when a bean of that type exists. A bean declared as `KeyWrapper` (or as a wrapper class of your own
   that handles `AWS-KMS-AES-256-GCM-SHA256`) leaves the default in place, and the two then clash as two beans

@@ -113,7 +113,7 @@ var openBao = OpenBaoClient.builder()
     .build();
 
 Bulla bulla = Bulla.builder()
-    .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(openBao))
+    .keyWrapper(new OpenBaoKeyWrapper.Aes256GcmSha256(openBao))
     .privateKeyHolder(new OpenBaoKeyHolder(openBao))
     .key(...)
     .build();

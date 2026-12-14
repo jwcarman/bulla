@@ -67,7 +67,7 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class OpenBaoTransitKeyWrapperTest {
+class OpenBaoKeyWrapperTest {
 
   private static final String ALG = "OPENBAO-AES-256-GCM-SHA256";
   private static final String NAME = "bao-main";
@@ -84,17 +84,16 @@ class OpenBaoTransitKeyWrapperTest {
   private final MutableClock clock = new MutableClock(Instant.parse("2026-12-13T00:00:00Z"));
   private final FakeTransit bao =
       new FakeTransit(clock).key("bulla").key("other").appRole(ROLE_ID, SECRET_ID);
-  private final OpenBaoTransitKeyWrapper wrapper =
-      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client(bao));
+  private final OpenBaoKeyWrapper wrapper = new OpenBaoKeyWrapper.Aes256GcmSha256(client(bao));
 
   /** A wrapper that logs in with AppRole. */
-  private final OpenBaoTransitKeyWrapper appRole =
-      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+  private final OpenBaoKeyWrapper appRole =
+      new OpenBaoKeyWrapper.Aes256GcmSha256(
           builder(bao).auth(Auth.appRole(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID)).build());
 
   /** A wrapper whose OpenBao never answers, so startup checks the settings alone. */
-  private final OpenBaoTransitKeyWrapper offline =
-      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+  private final OpenBaoKeyWrapper offline =
+      new OpenBaoKeyWrapper.Aes256GcmSha256(
           client((method, uri, headers, body) -> {
             throw new ConnectException("offline");
           }));
@@ -201,18 +200,18 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThat(discovered)
           .contains(
-              OpenBaoTransitKeyWrapper.Aes256GcmSha256.class,
-              OpenBaoTransitKeyWrapper.Aes256GcmSha384.class,
-              OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256.class);
+              OpenBaoKeyWrapper.Aes256GcmSha256.class,
+              OpenBaoKeyWrapper.Aes256GcmSha384.class,
+              OpenBaoKeyWrapper.ChaCha20Poly1305Sha256.class);
     }
 
     @Test
     void the_no_arg_constructors_share_one_client_made_on_first_use() {
       var wrappers =
           List.of(
-              new OpenBaoTransitKeyWrapper.Aes256GcmSha256(),
-              new OpenBaoTransitKeyWrapper.Aes256GcmSha384(),
-              new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256());
+              new OpenBaoKeyWrapper.Aes256GcmSha256(),
+              new OpenBaoKeyWrapper.Aes256GcmSha384(),
+              new OpenBaoKeyWrapper.ChaCha20Poly1305Sha256());
 
       assertThat(wrappers).extracting(w -> w.client).containsOnly(SharedClient.ENVIRONMENT);
     }
@@ -223,8 +222,8 @@ class OpenBaoTransitKeyWrapperTest {
 
     private static final String KEYS = "/v1/transit/keys/bulla";
 
-    private final OpenBaoTransitKeyWrapper chacha =
-        new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(client(bao));
+    private final OpenBaoKeyWrapper chacha =
+        new OpenBaoKeyWrapper.ChaCha20Poly1305Sha256(client(bao));
 
     private KeyRef keyOfType(String type) {
       bao.key("transit", type, type);
@@ -356,7 +355,7 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void no_token_at_all_is_a_startup_error() {
-      var tokenless = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(builder(bao).build());
+      var tokenless = new OpenBaoKeyWrapper.Aes256GcmSha256(builder(bao).build());
       var ref = key();
 
       assertThatThrownBy(() -> tokenless.validate(ref))
@@ -410,7 +409,7 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void names_its_alg_and_hash() {
-      var sha384 = new OpenBaoTransitKeyWrapper.Aes256GcmSha384();
+      var sha384 = new OpenBaoKeyWrapper.Aes256GcmSha384();
 
       assertThat(sha384.alg()).isEqualTo("OPENBAO-AES-256-GCM-SHA384");
       assertThat(sha384.hash()).isEqualTo(SuiteHash.SHA_384);
@@ -418,7 +417,7 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void the_chacha20_id_is_sha256_only() {
-      var chacha = new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256();
+      var chacha = new OpenBaoKeyWrapper.ChaCha20Poly1305Sha256();
 
       assertThat(chacha.alg()).isEqualTo("OPENBAO-CHACHA20-POLY1305-SHA256");
       assertThat(chacha.hash()).isEqualTo(SuiteHash.SHA_256);
@@ -428,7 +427,7 @@ class OpenBaoTransitKeyWrapperTest {
     void seal_open_round_trip_binds_the_sha384_hash() {
       var bulla =
           Bulla.builder()
-              .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(client(bao)))
+              .keyWrapper(new OpenBaoKeyWrapper.Aes256GcmSha384(client(bao)))
               .key(
                   new KeyConfig(
                       NAME,
@@ -552,7 +551,7 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void a_client_from_an_unusable_environment_is_a_startup_error_naming_the_variable() {
       var broken =
-          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          new OpenBaoKeyWrapper.Aes256GcmSha256(
               TestClients.fromEnvironment(Map.of("VAULT_ADDR", "http://vault:8200")));
       var ref = key();
 
@@ -572,7 +571,7 @@ class OpenBaoTransitKeyWrapperTest {
     void request_paths_and_bodies_are_exact() {
       bao.key("team/transit", "orders", "aes256-gcm96").namespace("ns1/");
       var namespaced =
-          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          new OpenBaoKeyWrapper.Aes256GcmSha256(
               builder(bao).namespace("ns1/").auth(Auth.token(FakeTransit.ROOT_TOKEN)).build());
       var ref = path("team/transit/keys/orders");
       var created = namespaced.newKwk(ref, BIND);
@@ -732,7 +731,7 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void permission_denied_is_key_unusable() {
       var denied =
-          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          new OpenBaoKeyWrapper.Aes256GcmSha256(
               builder(bao).auth(Auth.token("s.not-a-token")).build());
       var ref = key();
 
@@ -1149,7 +1148,7 @@ class OpenBaoTransitKeyWrapperTest {
     private static final Path SA_TOKEN_FILE = Path.of("/var/run/sa-token-file-path");
 
     private String described(OpenBaoClient client, String path) {
-      var described = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client);
+      var described = new OpenBaoKeyWrapper.Aes256GcmSha256(client);
       var key = path(path);
       described.validate(key);
       return described.describe(key);
@@ -1241,7 +1240,7 @@ class OpenBaoTransitKeyWrapperTest {
         try (var capture = SummaryCapture.start()) {
           var bulla =
               Bulla.builder()
-                  .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client))
+                  .keyWrapper(new OpenBaoKeyWrapper.Aes256GcmSha256(client))
                   .key(config(NAME, tokenSettings("bulla")))
                   .build();
 
@@ -1281,8 +1280,8 @@ class OpenBaoTransitKeyWrapperTest {
           return response;
         };
 
-    private final OpenBaoTransitKeyWrapper recording =
-        new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client(recordingTransport));
+    private final OpenBaoKeyWrapper recording =
+        new OpenBaoKeyWrapper.Aes256GcmSha256(client(recordingTransport));
 
     private static boolean wiped(HttpTransport.Response response) {
       for (byte b : response.body()) {
@@ -1296,7 +1295,7 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void response_bodies_holding_keys_or_tokens_are_wiped() {
       var loggingIn =
-          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          new OpenBaoKeyWrapper.Aes256GcmSha256(
               builder(recordingTransport)
                   .auth(Auth.appRole(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID))
                   .build());
@@ -1327,11 +1326,10 @@ class OpenBaoTransitKeyWrapperTest {
     void secrets_never_in_exception_messages_or_toString() {
       bao.appRole("r2", "s3cr3t-value");
       var approle =
-          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          new OpenBaoKeyWrapper.Aes256GcmSha256(
               builder(bao).auth(Auth.appRole(Auth.APPROLE_MOUNT, "r2", "s3cr3t-value")).build());
       var tokened =
-          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
-              builder(bao).auth(Auth.token(TOKEN)).build());
+          new OpenBaoKeyWrapper.Aes256GcmSha256(builder(bao).auth(Auth.token(TOKEN)).build());
       var ref = key();
       var plaintext = new byte[32];
       Arrays.fill(plaintext, (byte) 3);
@@ -1381,7 +1379,7 @@ class OpenBaoTransitKeyWrapperTest {
                   .doesNotContain(issued.toArray(String[]::new)));
     }
 
-    private Throwable catchFailure(OpenBaoTransitKeyWrapper target, KeyRef ref, Fields fields) {
+    private Throwable catchFailure(OpenBaoKeyWrapper target, KeyRef ref, Fields fields) {
       try {
         target.recoverKwk(ref, fields, BIND);
         return null;
@@ -1390,7 +1388,7 @@ class OpenBaoTransitKeyWrapperTest {
       }
     }
 
-    private Throwable catchNewKwk(OpenBaoTransitKeyWrapper target, KeyRef ref) {
+    private Throwable catchNewKwk(OpenBaoKeyWrapper target, KeyRef ref) {
       try {
         target.newKwk(ref, BIND);
         return null;

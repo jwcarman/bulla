@@ -46,7 +46,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.OpenBaoKeyHolder;
-import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
+import org.jwcarman.bulla.openbao.OpenBaoKeyWrapper;
 import org.jwcarman.bulla.openbao.client.Auth;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -417,7 +417,7 @@ class OpenBaoAutoConfigurationTest {
             var client = context.getBean(OpenBaoClient.class);
             assertThat(client.address()).hasToString(OpenBaoClient.DEFAULT_ADDRESS);
             assertThat(context.getBean(OpenBaoKeyHolder.class).holds(SIGNING_REF)).isTrue();
-            assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha256.class);
+            assertThat(context).hasSingleBean(OpenBaoKeyWrapper.Aes256GcmSha256.class);
             assertThat(tokens).isEmpty();
           });
     }
@@ -509,9 +509,8 @@ class OpenBaoAutoConfigurationTest {
           .withPropertyValues(properties("bulla.openbao.token=" + PROPERTY_TOKEN))
           .run(context -> {
             assertThat(context.getBean(OpenBaoClient.class)).isSameAs(user);
-            assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha384.class);
-            assertThat(context)
-                .hasSingleBean(OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256.class);
+            assertThat(context).hasSingleBean(OpenBaoKeyWrapper.Aes256GcmSha384.class);
+            assertThat(context).hasSingleBean(OpenBaoKeyWrapper.ChaCha20Poly1305Sha256.class);
             var bulla = context.getBean(Bulla.class);
 
             assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);

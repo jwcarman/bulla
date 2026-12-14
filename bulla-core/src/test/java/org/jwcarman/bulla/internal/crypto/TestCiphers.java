@@ -18,8 +18,8 @@ package org.jwcarman.bulla.internal.crypto;
 /** The built-in data ciphers inside core's guard, for tests of the layers above. */
 public final class TestCiphers {
 
-  public static final CheckedCipher AES = new CheckedCipher(new AesGcm256Cipher());
-  public static final CheckedCipher AES_SHA384 = new CheckedCipher(AesGcm256Cipher.sha384());
+  public static final CheckedCipher AES = new CheckedCipher(new Aes256GcmCipher());
+  public static final CheckedCipher AES_SHA384 = new CheckedCipher(Aes256GcmCipher.sha384());
   public static final CheckedCipher CHACHA = new CheckedCipher(new ChaCha20Poly1305Cipher());
 
   private TestCiphers() {}

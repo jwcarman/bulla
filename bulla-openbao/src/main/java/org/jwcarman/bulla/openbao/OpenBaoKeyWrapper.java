@@ -101,7 +101,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
+public abstract sealed class OpenBaoKeyWrapper implements KeyWrapper {
 
   /** The longest Transit ciphertext a slot may hold, in bytes (spec section 7.3). */
   static final int MAX_CIPHERTEXT_BYTES = 6144;
@@ -118,8 +118,7 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
   private final Map<KeyRef, TransitKeyPath> paths = new ConcurrentHashMap<>();
   private final Set<KeyRef> checked = ConcurrentHashMap.newKeySet();
 
-  private OpenBaoTransitKeyWrapper(
-      String alg, SuiteHash hash, String keyType, SharedClient client) {
+  private OpenBaoKeyWrapper(String alg, SuiteHash hash, String keyType, SharedClient client) {
     this.alg = alg;
     this.hash = hash;
     this.keyType = keyType;
@@ -127,7 +126,7 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
   }
 
   /** The {@code OPENBAO-AES-256-GCM-SHA256} key wrapper, over an {@code aes256-gcm96} key. */
-  public static final class Aes256GcmSha256 extends OpenBaoTransitKeyWrapper {
+  public static final class Aes256GcmSha256 extends OpenBaoKeyWrapper {
 
     /**
      * Creates a wrapper over the process's shared client from the environment, made on first use.
@@ -155,7 +154,7 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
    * The {@code OPENBAO-AES-256-GCM-SHA384} key wrapper, over an {@code aes256-gcm96} key, for CNSA
    * 2.0.
    */
-  public static final class Aes256GcmSha384 extends OpenBaoTransitKeyWrapper {
+  public static final class Aes256GcmSha384 extends OpenBaoKeyWrapper {
 
     /**
      * Creates a wrapper over the process's shared client from the environment, as {@link
@@ -182,7 +181,7 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
   /**
    * The {@code OPENBAO-CHACHA20-POLY1305-SHA256} key wrapper, over a {@code chacha20-poly1305} key.
    */
-  public static final class ChaCha20Poly1305Sha256 extends OpenBaoTransitKeyWrapper {
+  public static final class ChaCha20Poly1305Sha256 extends OpenBaoKeyWrapper {
 
     /**
      * Creates a wrapper over the process's shared client from the environment, as {@link
@@ -266,7 +265,7 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
 
   @Override
   public void validate(KeyRef key) {
-    var path = paths.computeIfAbsent(key, OpenBaoTransitKeyWrapper::parse);
+    var path = paths.computeIfAbsent(key, OpenBaoKeyWrapper::parse);
     try {
       check(key, path);
     } catch (KeyServiceUnavailableException _) {
@@ -336,7 +335,7 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
   private TransitKeyPath checkedPath(KeyRef key) {
     TransitKeyPath path;
     try {
-      path = paths.computeIfAbsent(key, OpenBaoTransitKeyWrapper::parse);
+      path = paths.computeIfAbsent(key, OpenBaoKeyWrapper::parse);
       if (!checked.contains(key)) {
         check(key, path);
       }
@@ -378,6 +377,6 @@ public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
 
   @Override
   public String toString() {
-    return "OpenBaoTransitKeyWrapper[" + paths.size() + " keys]";
+    return "OpenBaoKeyWrapper[" + paths.size() + " keys]";
   }
 }

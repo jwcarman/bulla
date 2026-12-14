@@ -29,7 +29,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * hash, using a fresh JCE {@link Cipher} per call.
  */
 abstract sealed class JdkAeadCipher implements DataCipher
-    permits AesGcm256Cipher, ChaCha20Poly1305Cipher {
+    permits Aes256GcmCipher, ChaCha20Poly1305Cipher {
 
   static final int KEY_LENGTH = 32;
   static final int NONCE_LENGTH = 12;

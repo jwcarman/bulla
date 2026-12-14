@@ -26,7 +26,7 @@ import org.jwcarman.bulla.spi.AuthenticationException;
  */
 public final class KeyLayerAead {
 
-  private static final AesGcm256Cipher AES = new AesGcm256Cipher();
+  private static final Aes256GcmCipher AES = new Aes256GcmCipher();
 
   private KeyLayerAead() {}
 

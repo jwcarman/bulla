@@ -30,8 +30,8 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   upgrading, change `alg` in configuration to the new id and rewrap them back onto the KMS or
   Transit key.
 - **Key-wrapper classes have one nested class per id.** `new AwsKmsKeyWrapper(...)` is now
-  `new AwsKmsKeyWrapper.Sha256(...)` or `.Sha384(...)`, and `new OpenBaoTransitKeyWrapper(...)`
-  is `new OpenBaoTransitKeyWrapper.Aes256GcmSha256(...)`, `.Aes256GcmSha384(...)` or
+  `new AwsKmsKeyWrapper.Sha256(...)` or `.Sha384(...)`, and the OpenBao wrapper (renamed, see
+  below) is `new OpenBaoKeyWrapper.Aes256GcmSha256(...)`, `.Aes256GcmSha384(...)` or
   `.ChaCha20Poly1305Sha256(...)`, with the same constructor arguments. The new GCP, Azure and
   PKCS#11 wrappers follow the same pattern. Migration: construct the nested class of each id
   you use; a Spring bean that replaces a default must be declared with that nested type, or the
@@ -54,7 +54,8 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   answer delays it by up to the call's time budget per key; the check then runs before the
   key's first call. A custom `HttpTransport` now also receives this `GET`, with an empty body.
   Migration: add `path "<mount>/keys/<key>" { capabilities = ["read"] }` to the policy.
-- **OpenBao is configured once, per application, not per key.** The server, namespace and login
+- **OpenBao is configured once, per application, not per key.** `OpenBaoTransitKeyWrapper` is
+  renamed `OpenBaoKeyWrapper`, pairing with `OpenBaoKeyHolder`. The server, namespace and login
   move from each key's settings to `bulla.openbao` (`address`, `namespace`, `ca-cert`, `token`,
   `token-file`, and `auth.method`, `auth.mount`, `auth.role-id`, `auth.secret-id`,
   `auth.secret-id-file`, `auth.role`, `auth.service-account-token-file`). Each unset setting falls

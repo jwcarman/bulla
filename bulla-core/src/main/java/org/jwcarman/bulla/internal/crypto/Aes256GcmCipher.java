@@ -24,16 +24,16 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * The built-in {@code AES-256-GCM-SHA256} and {@code AES-256-GCM-SHA384} data ciphers (12-byte
  * nonce, 128-bit tag): the same AEAD, differing only in the suite's hash.
  */
-public final class AesGcm256Cipher extends JdkAeadCipher {
+public final class Aes256GcmCipher extends JdkAeadCipher {
 
   private static final int TAG_BITS = 128;
 
   /** The {@code AES-256-GCM-SHA256} cipher. */
-  public AesGcm256Cipher() {
+  public Aes256GcmCipher() {
     this(Ciphers.AES_256_GCM, SuiteHash.SHA_256);
   }
 
-  private AesGcm256Cipher(String id, SuiteHash hash) {
+  private Aes256GcmCipher(String id, SuiteHash hash) {
     super(id, hash, "AES/GCM/NoPadding", "AES");
   }
 
@@ -42,8 +42,8 @@ public final class AesGcm256Cipher extends JdkAeadCipher {
    *
    * @return the cipher
    */
-  public static AesGcm256Cipher sha384() {
-    return new AesGcm256Cipher(Ciphers.AES_256_GCM_SHA384, SuiteHash.SHA_384);
+  public static Aes256GcmCipher sha384() {
+    return new Aes256GcmCipher(Ciphers.AES_256_GCM_SHA384, SuiteHash.SHA_384);
   }
 
   @Override

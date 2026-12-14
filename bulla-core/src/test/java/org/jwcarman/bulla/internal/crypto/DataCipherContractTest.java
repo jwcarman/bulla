@@ -42,7 +42,7 @@ class DataCipherContractTest {
   private static final byte[] AAD = {9, 9};
 
   private static Stream<DataCipher> ciphers() {
-    return Stream.of(new AesGcm256Cipher(), AesGcm256Cipher.sha384(), new ChaCha20Poly1305Cipher());
+    return Stream.of(new Aes256GcmCipher(), Aes256GcmCipher.sha384(), new ChaCha20Poly1305Cipher());
   }
 
   private static byte[] flip(byte[] bytes, int index) {
@@ -172,7 +172,7 @@ class DataCipherContractTest {
     void is_aes_256_gcm() throws AuthenticationException {
       byte[] sealed = KeyLayerAead.seal(KEY, NONCE, PLAIN, AAD);
 
-      assertThat(new AesGcm256Cipher().open(KEY, NONCE, sealed, AAD)).isEqualTo(PLAIN);
+      assertThat(new Aes256GcmCipher().open(KEY, NONCE, sealed, AAD)).isEqualTo(PLAIN);
       assertThat(KeyLayerAead.open(KEY, NONCE, sealed, AAD)).isEqualTo(PLAIN);
     }
 

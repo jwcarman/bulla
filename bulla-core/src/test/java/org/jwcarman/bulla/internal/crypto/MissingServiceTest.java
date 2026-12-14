@@ -60,7 +60,7 @@ class MissingServiceTest {
   private static final String ML_KEM_768 = "ML-KEM-768";
 
   private static final ChaCha20Poly1305Cipher CHACHA20 = new ChaCha20Poly1305Cipher();
-  private static final AesGcm256Cipher AES = new AesGcm256Cipher();
+  private static final Aes256GcmCipher AES = new Aes256GcmCipher();
   private static final byte[] CHACHA_SEALED = CHACHA20.seal(KEY, NONCE, PLAIN, AAD);
   private static final byte[] AES_SEALED = AES.seal(KEY, NONCE, PLAIN, AAD);
   private static final PublicKey KEM_PUBLIC = kemPublicKey();
