@@ -13,7 +13,7 @@ key, binds the slot to its envelope, and verifies the header.
 | [AWS KMS](aws-kms.md) | `AWS-KMS-AES-256-GCM-SHA256`, `AWS-KMS-AES-256-GCM-SHA384` | `bulla-aws-kms` | `blob` (KMS ciphertext) | holds ML-KEM keys and ML-DSA signers |
 | [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-AES-256-GCM-SHA256`, `GCP-KMS-AES-256-GCM-SHA384` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) | holds ML-KEM and X-Wing keys, ML-DSA and `SLH-DSA-SHA2-128s` signers |
 | [Azure Key Vault](azure-keyvault.md) | `AZURE-KV-AES-256-GCM-SHA256`, `AZURE-KV-AES-256-GCM-SHA384` | `bulla-azure-keyvault` | `version` (32 B), `iv` (12 B), `tag` (16 B), `ciphertext` (32 B) | none (Azure has no post-quantum keys) |
-| [OpenBao Transit](openbao.md) | `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`, `OPENBAO-CHACHA20-POLY1305-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) | holds ML-DSA signers (`OpenBaoKeyHolder`, registered by you) |
+| [OpenBao Transit](openbao.md) | `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`, `OPENBAO-CHACHA20-POLY1305-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) | holds ML-DSA signers (`OpenBaoKeyHolder`) |
 | [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256`, `PKCS11-SP800-108-HMAC-SHA384` | `bulla-pkcs11` | `salt` (32 B) | none (the HMAC key itself stays in the HSM) |
 
 The `bulla-bouncycastle` rows are covered by [Bouncy Castle Algorithms](../bouncycastle.md),
@@ -21,8 +21,8 @@ which says when to choose each. The last column says, for a key algorithm, wheth
 accept `private-key-ref` and where they can be held, and for a key service, which private keys
 its module holds. Signers take `private-key-ref` too: ML-DSA signers held in AWS KMS, Cloud KMS
 or OpenBao, and `SLH-DSA-SHA2-128s` signers held in Cloud KMS (see
-[Writer signatures](../concepts/signatures.md)). The holders of AWS KMS and Cloud KMS are found
-through `ServiceLoader`; OpenBao's needs the server's settings, so you create and register it.
+[Writer signatures](../concepts/signatures.md)). The holders are found
+through `ServiceLoader`; OpenBao's uses the [one configured server](openbao.md#the-server).
 
 ## How an id is named
 

@@ -26,7 +26,6 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 - [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams. Planned for 0.2.0 but not in it: the approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
 - [x] Roadmap: a PKCS#11 HSM backend: `bulla-pkcs11` in 0.2.0.
-- [ ] Spring Boot property binding for `OpenBaoKeyHolder`, as an option: today an application defines it as a `@Bean` with the server's settings. Binding (say, `bulla.private-key-holders.openbao.*`) would mean a new property tree; is it worth it? Docs audit, 2026-12-14
 
 ## After 0.1.0
 
@@ -52,7 +51,7 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 ## Later / someday
 
 - [ ] Extra data ciphers `AES-256-GCM-SIV-SHA256`, `XChaCha20-Poly1305-SHA256` and `AEGIS-256-SHA256` in `bulla-bouncycastle`, only when someone needs one: Bulla's fresh DEK and counter nonces already rule out nonce reuse. AEGIS also waits for Bouncy Castle or the JDK to ship it; checked 2026-12-13, neither bcprov 1.86 nor 1.87 nor bc-java `main` has an AEGIS engine. The module hint in `Algorithms` would then gain the cipher ids, in the `known()` path of `BullaBuilder`.
-- [ ] Move `bulla-openbao` onto Spring Vault (`spring-vault-core`) instead of its hand-written HTTP client and login flows (`Login`, `AppRoleAuth`, `KubernetesAuth`). Neither OpenBao nor HashiCorp Vault ships an official Java SDK, and Spring Vault is the de facto client, with token, AppRole and Kubernetes auth plus session management. Keep the module name, the `OPENBAO-*` ids, the settings and `OpenBaoKeyHolder`, so users see no change. Check Spring Vault's current OpenBao compatibility first, and keep the Testcontainers OpenBao test as the proof. The cost is a Spring Framework dependency (spring-core, spring-web) for plain-Java users. The docs should then say the module also works with HashiCorp Vault Transit. Deferred by James, 2026-12-14.
+- [ ] Move `bulla-openbao` onto Spring Vault (`spring-vault-core`) instead of its in-tree client. The package `org.jwcarman.bulla.openbao.client` (`OpenBaoClient`, `Auth`, `Transit`) is the seam: it depends on nothing else in Bulla, so Spring Vault would replace it behind `OpenBaoClient` or become a second implementation of it. Neither OpenBao nor HashiCorp Vault ships an official Java SDK, and Spring Vault is the de facto client, with token, AppRole and Kubernetes auth plus session management. Keep the module name, the `OPENBAO-*` ids, the `bulla.openbao` settings with their `BAO_*` fallbacks and `OpenBaoKeyHolder`, so users see no change. Check Spring Vault's current OpenBao compatibility first, and keep the Testcontainers OpenBao test as the proof. The cost is a Spring Framework dependency (spring-core, spring-web) for plain-Java users. The docs should then say the module also works with HashiCorp Vault Transit. Deferred by James, 2026-12-14.
 
 - [ ] OpenBao-held ML-KEM keys, waiting on OpenBao Transit ML-KEM (RFC openbao/openbao#4174, merged 2026-10-03, not yet implemented). `OpenBaoKeyHolder.decapsulate` would then call Transit, as the AWS and Cloud KMS holders do.
 

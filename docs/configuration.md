@@ -132,10 +132,9 @@ Backend settings
 :   Everything else under a key belongs to its backend: `secret` for
     [local keys](backends/local.md); `public-key` and `private-key` (or `private-key-ref`) for
     [ML-KEM](backends/ml-kem.md) and [X-Wing](bouncycastle.md), and `public-key` and
-    `private-key` for HQC; `call-as` for [AWS KMS](backends/aws-kms.md); `address`, `mount`,
-    `key`, `namespace`, `auth`, `token`, `token-file`, `role-id`, `secret-id`,
-    `secret-id-file`, `role`, `service-account-token-file` and `auth-mount` for
-    [OpenBao Transit](backends/openbao.md); and `library`, `slot`, `key-label` and `pin` for
+    `private-key` for HQC; `call-as` for [AWS KMS](backends/aws-kms.md); `key` (`<mount>/keys/<name>`) for
+    [OpenBao Transit](backends/openbao.md), whose server is set once under
+    [`bulla.openbao`](#bullaopenbao); and `library`, `slot`, `key-label` and `pin` for
     [PKCS#11](backends/pkcs11.md). [Google Cloud KMS](backends/gcp-kms.md) and
     [Azure Key Vault](backends/azure-keyvault.md) keys have none: the `kid` names the key. A
     backend refuses settings it doesn't know.
@@ -247,6 +246,21 @@ installed.
 
 Forbidding strands data. Retire a key through `decrypt-only` and rewrap first. To stop
 trusting a signer, remove its entry from `bulla.signers`: its envelopes no longer open.
+
+## `bulla.openbao`
+
+The one [OpenBao](backends/openbao.md#the-server) server that every `OPENBAO-*` key and every
+`openbao:` `private-key-ref` uses, with `bulla-openbao`. Every setting is optional and falls
+back to the variable OpenBao's `bao` CLI reads:
+
+| Setting | Falls back to | Default |
+|---|---|---|
+| `address` | `BAO_ADDR` (or `VAULT_ADDR`) | `https://127.0.0.1:8200` |
+| `namespace` | `BAO_NAMESPACE` (or `VAULT_NAMESPACE`) | none |
+| `ca-cert` | `BAO_CACERT` (or `VAULT_CACERT`) | the JDK's trust store |
+| `token`, `token-file` | `BAO_TOKEN` (or `VAULT_TOKEN`) | none |
+| `auth.method` | | `token`; or `approle`, `kubernetes` |
+| `auth.mount`, `auth.role-id`, `auth.secret-id`, `auth.secret-id-file`, `auth.role`, `auth.service-account-token-file` | | see [Authentication](backends/openbao.md#authentication) |
 
 ## What you can't configure
 

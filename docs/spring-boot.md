@@ -109,8 +109,11 @@ each listed key; any listed key opens it.
 --8<-- "bulla-autoconfigure/src/test/resources/examples/openbao-approle.yml"
 ```
 
-Token and Kubernetes auth use the same shape with `auth: token` or `auth: kubernetes`;
-[OpenBao Transit](backends/openbao.md) lists every setting.
+The server and its login are set once, under `bulla.openbao`, for every OpenBao key; a key
+names only its Transit key. Token and Kubernetes auth use `auth.method: token` (or just
+`bulla.openbao.token`) or `auth.method: kubernetes`. Anything left unset falls back to
+`BAO_ADDR`, `BAO_TOKEN` and the other variables the `bao` CLI reads;
+[OpenBao Transit](backends/openbao.md#the-server) lists every setting.
 
 ## Signing
 
@@ -162,9 +165,9 @@ lists every rule.
 ## Property names
 
 - Bulla's own settings and every backend setting it knows (`secret`, `public-key`,
-  `call-as`, `role-id`, `service-account-token-file` and the rest) are typed properties, so
+  `call-as`, `key-label`, `bulla.openbao.*` and the rest) are typed properties, so
   they get IDE completion with descriptions, and Spring Boot's relaxed binding applies:
-  `secret-id-file`, `secretIdFile` and `secret_id_file` are the same setting, and an
+  `private-key-ref`, `privateKeyRef` and `private_key_ref` are the same setting, and an
   environment variable follows Spring Boot's usual mapping (`BULLA_KEYS_MAIN_SECRET` for
   `bulla.keys.main.secret`).
 - An entry name is a map key, so it is used as written. Use lowercase names with dashes
@@ -259,22 +262,21 @@ expected to configure a key, or to define its own `Bulla` bean.
   ```
 
   The wrapper never closes clients you give it.
-- **A private CA for OpenBao**: define your own `OpenBaoTransitKeyWrapper.Aes256GcmSha256` bean
-  (or the class of your id) over
-  `HttpTransport.of(httpClient)`, with an `HttpClient` whose `SSLContext` trusts the CA
-  and which never follows redirects:
+- **OpenBao** is configured once, under `bulla.openbao` (each setting falling back to
+  `BAO_ADDR`, `BAO_TOKEN` and the other `bao` CLI variables), and one `OpenBaoClient` bean
+  serves every OpenBao key and the held-signing-key holder. For a private CA set
+  `bulla.openbao.ca-cert`; for client certificates or any other HTTP setup, define your own
+  `OpenBaoClient` bean, which the wrappers and the holder then use:
 
   ```java
   @Bean
-  OpenBaoTransitKeyWrapper.Aes256GcmSha256 openBaoTransitKeyWrapper(SSLContext internalCa) {
-    var client = HttpClient.newBuilder().sslContext(internalCa).build();
-    return new OpenBaoTransitKeyWrapper.Aes256GcmSha256(HttpTransport.of(client), Clock.systemUTC());
+  OpenBaoClient openBaoClient(SSLContext internalCa) {
+    var http = HttpClient.newBuilder().sslContext(internalCa).build();
+    return OpenBaoClient.builder().transport(HttpTransport.of(http)).fromEnvironment().build();
   }
   ```
 
-- **An OpenBao-held signing key**: OpenBao has no default holder, because it needs the
-  server's settings. Define an `OpenBaoKeyHolder` bean; see
-  [Held ML-DSA signing keys](backends/openbao.md#held-ml-dsa-signing-keys).
+  See [OpenBao Transit](backends/openbao.md#the-server).
 
 ## The audit logger
 

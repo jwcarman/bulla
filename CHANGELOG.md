@@ -54,9 +54,39 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   answer delays it by up to the call's time budget per key; the check then runs before the
   key's first call. A custom `HttpTransport` now also receives this `GET`, with an empty body.
   Migration: add `path "<mount>/keys/<key>" { capabilities = ["read"] }` to the policy.
+- **OpenBao is configured once, per application, not per key.** The server, namespace and login
+  move from each key's settings to `bulla.openbao` (`address`, `namespace`, `ca-cert`, `token`,
+  `token-file`, and `auth.method`, `auth.mount`, `auth.role-id`, `auth.secret-id`,
+  `auth.secret-id-file`, `auth.role`, `auth.service-account-token-file`). Each unset setting falls
+  back to the variable OpenBao's `bao` CLI and Go client read (`BAO_ADDR`, `BAO_TOKEN`,
+  `BAO_NAMESPACE`, `BAO_CACERT`, or their `VAULT_*` names), then to the Go client's default
+  (`https://127.0.0.1:8200`). A key's only setting is `key`, now the Transit key's path
+  `<mount>/keys/<name>`; the old per-key `address`, `mount`, `namespace`, `auth`, `token`,
+  `token-file`, `role-id`, `secret-id`, `secret-id-file`, `role`, `service-account-token-file`
+  and `auth-mount` fail startup as unknown. An OpenBao `private-key-ref` drops the address:
+  `openbao:<mount>/keys/<name>/versions/<n>`. The wrapper constructors take an `OpenBaoClient`
+  in place of `(HttpTransport, Clock)`; their no-argument forms, and `OpenBaoKeyHolder`'s, share
+  one client from the environment. `OpenBaoKeyHolder(Map)` is gone, and the holder is now found
+  through `ServiceLoader` (Spring Boot registers one over its `OpenBaoClient` bean).
+  `HttpTransport` moved to `org.jwcarman.bulla.openbao.client`. The format is unchanged: a
+  slot's `kid` and Transit ciphertext are as before, so stored envelopes open as they did.
+  Migration: move the server and login settings of your OpenBao keys (they must now be the same
+  for all of them) to `bulla.openbao`, with `auth:` becoming `auth.method:` and `auth-mount:`
+  `auth.mount:`; set each key's `key` to `<mount>/keys/<name>` (`transit/keys/<name>` for the
+  default mount); change `openbao:https://host:8200/transit/keys/k/versions/1` references to
+  `openbao:transit/keys/k/versions/1`; and replace an `OpenBaoKeyHolder` bean or a custom-
+  transport wrapper bean with an `OpenBaoClient` bean (or `bulla.openbao.ca-cert` for a private
+  CA). In plain Java, build an `OpenBaoClient` and pass it to each wrapper and holder.
 
 ### Added
 
+- **An OpenBao client in `bulla-openbao`**, `org.jwcarman.bulla.openbao.client`:
+  `OpenBaoClient` (immutable, thread-safe, configured with `builder()` or `fromEnvironment()`
+  from `BAO_ADDR`, `BAO_TOKEN`, `BAO_NAMESPACE` and `BAO_CACERT` with `VAULT_*` fallbacks, as
+  OpenBao's Go client reads them), `Auth` (token, token file, AppRole, Kubernetes), `Transit`
+  (data keys, decrypt, sign, key metadata) and `OpenBaoException`. It depends on nothing else in
+  Bulla and adds no dependency. Spring Boot builds one `OpenBaoClient` bean from
+  `bulla.openbao.*` and the environment; a bean of your own replaces it.
 - **CNSA 2.0 suites in `bulla-core`**, on the JDK alone:
   - `AES-256-GCM-SHA384` (`Ciphers.AES_256_GCM_SHA384`): AES-256-GCM with every data-layer
     derivation, the header MAC, the key commitment and the signature body hash on SHA-384, so
@@ -149,11 +179,10 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
     signers on a pure `PQ_SIGN_SLH_DSA_SHA2_128S` version (an envelope whose encoded context is
     over about 64 KB can't be signed this way).
   - OpenBao Transit (`bulla-openbao`, `OpenBaoKeyHolder`, reference:
-    `openbao:<address>/<mount>/keys/<key>/versions/<n>`): ML-DSA signers on `mldsa-*` keys
+    `openbao:<mount>/keys/<name>/versions/<n>`): ML-DSA signers on `mldsa-*` keys
     (OpenBao 2.7), pinned to the key version; startup refuses a Transit key of another type.
-    OpenBao has no ambient credentials, so the holder isn't found through `ServiceLoader`:
-    create it with the server's settings and register it with `privateKeyHolder(...)` or as a
-    Spring bean. OpenBao has no ML-KEM.
+    The holder uses the application's one OpenBao client (`bulla.openbao`, or `BAO_ADDR` and
+    `BAO_TOKEN`). OpenBao has no ML-KEM.
   - PKCS#11 holds no private keys: its HMAC key never leaves the HSM, and there is no
     `private-key-ref`.
   - The `PrivateKeyHolder` SPI behind them, in `bulla-core`: `BullaBuilder.privateKeyHolder`,
