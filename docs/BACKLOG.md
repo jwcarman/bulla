@@ -27,10 +27,6 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
 - [x] Roadmap: a PKCS#11 HSM backend: `bulla-pkcs11` in 0.2.0.
 
-## After 0.1.0
-
-- [ ] Task 27: `examples/agility`, the rotation and crypto-agility walk-through, with a KMS-to-KMS migration step. Moved past 0.1.0 (2026-12-13): the CLI example already demonstrates agility.
-
 ## 0.2.0
 
 From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (approved).
@@ -45,8 +41,17 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 - [x] Google Cloud KMS, Azure Key Vault and PKCS#11 modules, with `-SHA384` ids for every key service.
 - [x] Python decoder interop for the new algorithms: `cryptography` 51 has no SLH-DSA, X-Wing or HQC, so the decoder skips the module's vectors and `tools/bulla-py/README.md` lists the gaps. Design, "Also required"
 - [x] A backends docs page, `docs/bouncycastle.md`, saying when to choose each. Design, "Also required"
-- [ ] CLI example CBOM: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists (`Cbom.java`, `InventoryCommands.java`). Hash-suite review M6
 - [x] SHA-384 test vectors and Python decoder entries with the first SHA-384 slot and data suites. Hash-suite review M7
+
+## 0.3.0
+
+- [ ] `examples/agility`, the rotation and crypto-agility walk-through, ending with a KMS-to-KMS migration step. **Planned for 0.3.0.** Moved past 0.1.0 (2026-12-13) because the CLI example already demonstrates agility; four key-service backends (AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao) now exist to migrate between.
+- [ ] A library CBOM. **Planned for 0.3.0.** Move the CycloneDX 1.6 CBOM generation out of `examples/cli` (`Cbom.java`, `InventoryCommands.java`) into the library, as a runtime inventory of a configured `Bulla`. CNSA 2.0 migration audits ask for exactly this inventory.
+  - Contents: what is configured and in use: data ciphers, suite hashes, key-wrapping algorithms, signature schemes, and each key's custody (local, AWS, GCP, Azure, OpenBao, HSM). Optionally a summary of what stored envelopes use, as the CLI's `cbom` command does.
+  - Plain Java: `Bulla.cbom()` provides the data. Core has no JSON dependency, so the design decides where the JSON writing lives (hand-written in core, or in autoconfigure).
+  - Actuator: a `cbom` selector on the existing `bulla` endpoint (`/actuator/bulla/cbom`), not a new endpoint, mirroring Spring Boot's own `sbom` endpoint. It serves `Bulla.cbom()` as `application/vnd.cyclonedx+json`, CycloneDX 1.6.
+  - Safe by default: exposed only under the normal actuator rules; never key material; key references (ARNs, Key Vault URLs, OpenBao paths) left out unless the user opts in.
+  - Folds in the old CLI CBOM fix: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists. Hash-suite review M6
 
 ## Later / someday
 
