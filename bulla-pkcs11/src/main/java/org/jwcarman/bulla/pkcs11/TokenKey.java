@@ -55,7 +55,6 @@ final class TokenKey implements HsmKey {
   static final Duration RETRY_AFTER = Duration.ofSeconds(30);
 
   private static final String SUN_PKCS11 = "SunPKCS11";
-  private static final String MAC = "HmacSHA256";
   private static final Pattern SLOT_ID = Pattern.compile("\\d{1,10}");
 
   /** Control characters, and what SunPKCS11's config syntax would read as more than a path. */
@@ -75,6 +74,7 @@ final class TokenKey implements HsmKey {
   }
 
   private final Provider provider;
+  private final Prf prf;
   private final Finder finder;
   private final LongSupplier nanoTime;
 
@@ -85,11 +85,13 @@ final class TokenKey implements HsmKey {
 
   /**
    * @param provider computes the HMACs
+   * @param prf the HMAC it computes
    * @param finder logs in and finds the key, now and after every failure
    * @param nanoTime the clock for {@link #RETRY_AFTER}
    */
-  TokenKey(Provider provider, Finder finder, LongSupplier nanoTime) {
+  TokenKey(Provider provider, Prf prf, Finder finder, LongSupplier nanoTime) {
     this.provider = provider;
+    this.prf = prf;
     this.finder = finder;
     this.nanoTime = nanoTime;
     this.key = finder.find();
@@ -100,15 +102,16 @@ final class TokenKey implements HsmKey {
    * HMAC with it.
    *
    * @param ref the configured key
+   * @param prf the HMAC the key computes
    * @return the key
    * @throws BullaConfigurationException naming the setting or step at fault, never the pin
    */
-  static TokenKey open(KeyRef ref) {
-    return open(ref, SUN_PKCS11);
+  static TokenKey open(KeyRef ref, Prf prf) {
+    return open(ref, prf, SUN_PKCS11);
   }
 
-  /** {@link #open(KeyRef)} with the name of the provider to configure; for tests. */
-  static TokenKey open(KeyRef ref, String template) {
+  /** {@link #open(KeyRef, Prf)} with the name of the provider to configure; for tests. */
+  static TokenKey open(KeyRef ref, Prf prf, String template) {
     var settings = ref.settings();
     var library = settings.require(LIBRARY);
     var slot = settings.require(SLOT);
@@ -134,14 +137,18 @@ final class TokenKey implements HsmKey {
       throw new BullaConfigurationException(
           "the PKCS#11 library could not be loaded, or its slot " + slot + " opened", e);
     }
-    var tokenKey = new TokenKey(provider, () -> find(provider, label, pin), System::nanoTime);
+    var tokenKey = new TokenKey(provider, prf, () -> find(provider, label, pin), System::nanoTime);
     try {
-      tokenKey.hmacSha256(new byte[0]);
+      tokenKey.hmac(new byte[0]);
     } catch (GeneralSecurityException | ProviderException e) {
       throw new BullaConfigurationException(
-          "the token refused HMAC-SHA256 with the key-label key: the token must offer"
-              + " CKM_SHA256_HMAC, and the key must be an HMAC-SHA256 or generic secret key with"
-              + " CKA_SIGN",
+          "the token refused "
+              + prf.label
+              + " with the key-label key: the token must offer "
+              + prf.mechanism
+              + ", and the key must be an "
+              + prf.label
+              + " or generic secret key with CKA_SIGN",
           e);
     }
     return tokenKey;
@@ -169,10 +176,10 @@ final class TokenKey implements HsmKey {
   }
 
   @Override
-  public byte[] hmacSha256(byte[] message) throws GeneralSecurityException {
+  public byte[] hmac(byte[] message) throws GeneralSecurityException {
     var current = current();
     try {
-      var mac = Mac.getInstance(MAC, provider);
+      var mac = Mac.getInstance(prf.jca, provider);
       mac.init(current);
       return mac.doFinal(message);
     } catch (GeneralSecurityException | ProviderException e) {

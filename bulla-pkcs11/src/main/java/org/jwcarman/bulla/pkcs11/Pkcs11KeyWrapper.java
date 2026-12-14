@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
@@ -46,16 +47,21 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The {@code PKCS11-SP800-108-HMAC-SHA256} key wrapper: an HMAC-SHA256 key held in an HSM, reached
- * through PKCS#11, derives each slot's key-wrapping key. The key never leaves the token.
+ * The {@code PKCS11-SP800-108-HMAC-SHA256} and {@code PKCS11-SP800-108-HMAC-SHA384} key wrappers:
+ * an HMAC key held in an HSM, reached through PKCS#11, derives each slot's key-wrapping key. The
+ * key never leaves the token. Use {@link Sha256} or {@link Sha384}.
  *
  * <p><b>Derivation.</b> Each slot stores one field, {@code salt}: 32 random bytes. The KWK is the
- * NIST SP 800-108 KDF in counter mode with HMAC-SHA256 as the PRF and one block ({@code L = 256}),
- * computed by the token as a single {@code CKM_SHA256_HMAC} over exactly
+ * NIST SP 800-108 KDF in counter mode with one block ({@code L = 256}), computed by the token as a
+ * single HMAC over exactly
  *
  * <pre>{@code [1]_32 || Label || 0x00 || Context || [256]_32}</pre>
  *
- * where {@code [i]_32} is a 32-bit big-endian integer, {@code Label} the ASCII {@code
+ * The PRF is HMAC-SHA256 ({@code CKM_SHA256_HMAC}) for the SHA-256 id, whose slot hash is SHA-256.
+ * For the SHA-384 id, for CNSA 2.0, it is HMAC-SHA384 ({@code CKM_SHA384_HMAC}) and the KWK is the
+ * leftmost 256 bits of the block; the slot hash is SHA-384 too.
+ *
+ * <p>where {@code [i]_32} is a 32-bit big-endian integer, {@code Label} the ASCII {@code
  * bulla/key1/pkcs11-sp800-108}, and {@code Context = str8(alg) || salt || bindHash} ({@code str8}:
  * a one-byte length, then the ASCII id). The binding hash is an input to the token's operation, so
  * a slot moved to another envelope derives another KWK and the open is refused generically. Core
@@ -83,47 +89,82 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public final class Pkcs11KeyWrapper implements KeyWrapper {
+public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper
+    permits Pkcs11KeyWrapper.Sha256, Pkcs11KeyWrapper.Sha384 {
 
-  private static final String ALG = "PKCS11-SP800-108-HMAC-SHA256";
   private static final String SALT = "salt";
   private static final int SALT_LENGTH = 32;
   private static final int COUNTER = 1;
   private static final int OUTPUT_BITS = 256;
   private static final Set<String> SETTINGS = Set.of(LIBRARY, SLOT, KEY_LABEL, PIN);
 
+  private final String alg;
+  private final SuiteHash hash;
+
   /** {@code [1]_32 || Label || 0x00 || str8(alg)}: the fixed start of every KDF input. */
-  private static final byte[] PREFIX = prefix();
+  private final byte[] prefix;
 
   private final Function<KeyRef, HsmKey> opener;
   private final SecureRandom random;
   private final Map<KeyRef, HsmKey> keys = new ConcurrentHashMap<>();
 
-  /** Creates the wrapper over SunPKCS11. This is the constructor {@code ServiceLoader} uses. */
-  public Pkcs11KeyWrapper() {
-    this(TokenKey::open, new SecureRandom());
-  }
-
-  /**
-   * Creates a wrapper over another way to reach the token, and another salt source; for tests.
-   *
-   * @param opener opens a configured key at startup, throwing {@link BullaConfigurationException}
-   *     if it can't; called once per key
-   * @param random draws the salts
-   */
-  Pkcs11KeyWrapper(Function<KeyRef, HsmKey> opener, SecureRandom random) {
+  private Pkcs11KeyWrapper(
+      String alg, SuiteHash hash, Function<KeyRef, HsmKey> opener, SecureRandom random) {
+    this.alg = alg;
+    this.hash = hash;
+    this.prefix = prefix(alg);
     this.opener = Objects.requireNonNull(opener, "opener");
     this.random = Objects.requireNonNull(random, "random");
   }
 
+  /** The {@code PKCS11-SP800-108-HMAC-SHA256} key wrapper. */
+  public static final class Sha256 extends Pkcs11KeyWrapper {
+
+    /** Creates the wrapper over SunPKCS11. This is the constructor {@code ServiceLoader} uses. */
+    public Sha256() {
+      this(ref -> TokenKey.open(ref, Prf.HMAC_SHA256), new SecureRandom());
+    }
+
+    /**
+     * Creates a wrapper over another way to reach the token, and another salt source; for tests.
+     *
+     * @param opener opens a configured key at startup, throwing {@link BullaConfigurationException}
+     *     if it can't; called once per key
+     * @param random draws the salts
+     */
+    Sha256(Function<KeyRef, HsmKey> opener, SecureRandom random) {
+      super(KeyAlgs.PKCS11_SP800_108_HMAC_SHA256, SuiteHash.SHA_256, opener, random);
+    }
+  }
+
+  /** The {@code PKCS11-SP800-108-HMAC-SHA384} key wrapper, for CNSA 2.0. */
+  public static final class Sha384 extends Pkcs11KeyWrapper {
+
+    /** Creates the wrapper over SunPKCS11. This is the constructor {@code ServiceLoader} uses. */
+    public Sha384() {
+      this(ref -> TokenKey.open(ref, Prf.HMAC_SHA384), new SecureRandom());
+    }
+
+    /**
+     * Creates a wrapper over another way to reach the token, and another salt source; for tests.
+     *
+     * @param opener opens a configured key at startup, throwing {@link BullaConfigurationException}
+     *     if it can't; called once per key
+     * @param random draws the salts
+     */
+    Sha384(Function<KeyRef, HsmKey> opener, SecureRandom random) {
+      super(KeyAlgs.PKCS11_SP800_108_HMAC_SHA384, SuiteHash.SHA_384, opener, random);
+    }
+  }
+
   @Override
   public String alg() {
-    return ALG;
+    return alg;
   }
 
   @Override
   public SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   @Override
@@ -176,36 +217,39 @@ public final class Pkcs11KeyWrapper implements KeyWrapper {
     }
     byte[] derived;
     try {
-      derived = hsm.hmacSha256(kdfInput(salt, bind));
+      derived = hsm.hmac(kdfInput(salt, bind));
     } catch (GeneralSecurityException | ProviderException e) {
       throw new KeyServiceUnavailableException(key.name(), e);
     }
+    // The leftmost 256 bits: all of an HMAC-SHA256 block, the start of an HMAC-SHA384 one.
+    var kwk = Arrays.copyOf(derived, Kwk.LENGTH);
     try {
-      return Kwk.of(derived);
+      return Kwk.of(kwk);
     } finally {
       Arrays.fill(derived, (byte) 0);
+      Arrays.fill(kwk, (byte) 0);
     }
   }
 
-  private static byte[] kdfInput(byte[] salt, BindHash bind) {
+  private byte[] kdfInput(byte[] salt, BindHash bind) {
     var hash = bind.bytes();
-    return ByteBuffer.allocate(PREFIX.length + salt.length + hash.length + Integer.BYTES)
-        .put(PREFIX)
+    return ByteBuffer.allocate(prefix.length + salt.length + hash.length + Integer.BYTES)
+        .put(prefix)
         .put(salt)
         .put(hash)
         .putInt(OUTPUT_BITS)
         .array();
   }
 
-  private static byte[] prefix() {
+  private static byte[] prefix(String alg) {
     var label = "bulla/key1/pkcs11-sp800-108".getBytes(US_ASCII);
-    var alg = ALG.getBytes(US_ASCII);
-    return ByteBuffer.allocate(Integer.BYTES + label.length + 2 + alg.length)
+    var id = alg.getBytes(US_ASCII);
+    return ByteBuffer.allocate(Integer.BYTES + label.length + 2 + id.length)
         .putInt(COUNTER)
         .put(label)
         .put((byte) 0)
-        .put((byte) alg.length)
-        .put(alg)
+        .put((byte) id.length)
+        .put(id)
         .array();
   }
 

@@ -1,1 +1,2 @@
-org.jwcarman.bulla.pkcs11.Pkcs11KeyWrapper
+org.jwcarman.bulla.pkcs11.Pkcs11KeyWrapper$Sha256
+org.jwcarman.bulla.pkcs11.Pkcs11KeyWrapper$Sha384

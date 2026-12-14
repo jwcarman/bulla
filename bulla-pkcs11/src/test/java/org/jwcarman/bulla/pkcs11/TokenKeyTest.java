@@ -65,7 +65,7 @@ class TokenKeyTest {
   void refuses_a_slot_that_is_not_a_number() {
     var ref = ref("slot", "0\nlibrary = /tmp/other.so");
 
-    assertThatThrownBy(() -> TokenKey.open(ref))
+    assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessage("key setting slot must be a PKCS#11 slot id: a decimal number");
   }
@@ -74,7 +74,7 @@ class TokenKeyTest {
   void refuses_a_library_with_a_control_character() {
     var ref = ref("library", "/opt/hsm/lib.so\nslot = 9");
 
-    assertThatThrownBy(() -> TokenKey.open(ref))
+    assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessage("key setting library contains a control character, $, \" or #");
   }
@@ -83,7 +83,7 @@ class TokenKeyTest {
   void refuses_a_library_with_a_property_reference() {
     var ref = ref("library", "${java.home}/lib/libpkcs11.so");
 
-    assertThatThrownBy(() -> TokenKey.open(ref))
+    assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessage("key setting library contains a control character, $, \" or #");
   }
@@ -92,7 +92,7 @@ class TokenKeyTest {
   void refuses_a_missing_library() {
     var ref = ref("slot", "0");
 
-    assertThatThrownBy(() -> TokenKey.open(ref))
+    assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessage("the PKCS#11 library could not be loaded, or its slot 0 opened")
         .hasStackTraceContaining("/nonexistent/bulla/libpkcs11.so");
@@ -102,7 +102,7 @@ class TokenKeyTest {
   void refuses_a_jdk_without_the_provider() {
     var ref = ref("slot", "0");
 
-    assertThatThrownBy(() -> TokenKey.open(ref, "NoSuchPkcs11Provider"))
+    assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256, "NoSuchPkcs11Provider"))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessage("the JDK has no NoSuchPkcs11Provider provider (module jdk.crypto.cryptoki)");
   }
@@ -111,7 +111,7 @@ class TokenKeyTest {
   void requires_every_setting() {
     var ref = new KeyRef("hsm", SoftHsm.ALG, "hsm-kid", KeySettings.of(Map.of("slot", "0")));
 
-    assertThatThrownBy(() -> TokenKey.open(ref))
+    assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessage("missing required key setting: library");
   }
@@ -157,6 +157,7 @@ class TokenKeyTest {
       found.addAll(List.of(results));
       return new TokenKey(
           Security.getProvider("SunJCE"),
+          Prf.HMAC_SHA256,
           () -> {
             finds.incrementAndGet();
             var next = found.removeFirst();
@@ -177,9 +178,9 @@ class TokenKeyTest {
       var key = key(LOST, GOOD);
       var message = new byte[1];
 
-      assertThatThrownBy(() -> key.hmacSha256(message)).isInstanceOf(InvalidKeyException.class);
-      assertThat(key.hmacSha256(message)).hasSize(32);
-      assertThat(key.hmacSha256(message)).hasSize(32);
+      assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
+      assertThat(key.hmac(message)).hasSize(32);
+      assertThat(key.hmac(message)).hasSize(32);
       assertThat(finds).hasValue(2);
     }
 
@@ -192,14 +193,13 @@ class TokenKeyTest {
       racing.meanwhile =
           () -> {
             // Another call fails with the same key and finds the new one first.
-            assertThatThrownBy(() -> key.hmacSha256(message))
-                .isInstanceOf(InvalidKeyException.class);
-            replaced.set(key.hmacSha256(message).length);
+            assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
+            replaced.set(key.hmac(message).length);
           };
 
-      assertThatThrownBy(() -> key.hmacSha256(message)).isInstanceOf(InvalidKeyException.class);
+      assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
       assertThat(replaced).hasValue(32);
-      assertThat(key.hmacSha256(message)).hasSize(32);
+      assertThat(key.hmac(message)).hasSize(32);
       assertThat(finds).hasValue(2);
     }
 
@@ -208,19 +208,19 @@ class TokenKeyTest {
       var failed = new BullaConfigurationException("could not log in", new IOException());
       var key = key(LOST, failed, GOOD);
       var message = new byte[1];
-      assertThatThrownBy(() -> key.hmacSha256(message)).isInstanceOf(InvalidKeyException.class);
+      assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
 
-      assertThatThrownBy(() -> key.hmacSha256(message))
+      assertThatThrownBy(() -> key.hmac(message))
           .isExactlyInstanceOf(GeneralSecurityException.class)
           .hasMessage("the key could not be found again on the token");
       later(TokenKey.RETRY_AFTER.minusSeconds(1));
-      assertThatThrownBy(() -> key.hmacSha256(message))
+      assertThatThrownBy(() -> key.hmac(message))
           .hasMessage("the key could not be found again on the token; next attempt within 30 s")
           .hasCause(failed);
       assertThat(finds).hasValue(2);
       later(Duration.ofSeconds(1));
 
-      assertThat(key.hmacSha256(message)).hasSize(32);
+      assertThat(key.hmac(message)).hasSize(32);
       assertThat(finds).hasValue(3);
     }
 
@@ -231,12 +231,12 @@ class TokenKeyTest {
               "the token refused the pin", new IOException(new Exception("CKR_PIN_INCORRECT")));
       var key = key(LOST, refused, GOOD);
       var message = new byte[1];
-      assertThatThrownBy(() -> key.hmacSha256(message)).isInstanceOf(InvalidKeyException.class);
-      assertThatThrownBy(() -> key.hmacSha256(message))
+      assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
+      assertThatThrownBy(() -> key.hmac(message))
           .isExactlyInstanceOf(GeneralSecurityException.class);
       later(Duration.ofDays(1));
 
-      assertThatThrownBy(() -> key.hmacSha256(message))
+      assertThatThrownBy(() -> key.hmac(message))
           .hasMessage("the token refused the pin; fix it and restart")
           .hasCause(refused);
       assertThat(finds).hasValue(2);
@@ -247,12 +247,12 @@ class TokenKeyTest {
       var locked = new BullaConfigurationException("locked", new Exception("CKR_PIN_LOCKED"));
       var key = key(LOST, locked, GOOD);
       var message = new byte[1];
-      assertThatThrownBy(() -> key.hmacSha256(message)).isInstanceOf(InvalidKeyException.class);
-      assertThatThrownBy(() -> key.hmacSha256(message))
+      assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
+      assertThatThrownBy(() -> key.hmac(message))
           .isExactlyInstanceOf(GeneralSecurityException.class);
       later(Duration.ofDays(1));
 
-      assertThatThrownBy(() -> key.hmacSha256(message))
+      assertThatThrownBy(() -> key.hmac(message))
           .hasMessage("the token refused the pin; fix it and restart");
       assertThat(finds).hasValue(2);
     }

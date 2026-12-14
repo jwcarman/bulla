@@ -24,6 +24,7 @@ import java.security.GeneralSecurityException;
 import java.security.ProviderException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -75,18 +76,36 @@ class Pkcs11KeyWrapperTest {
 
   /** HMAC-SHA256 with the JDK's own provider, under a key held in memory. */
   static HsmKey localKey(byte[] key) {
+    return localKey("HmacSHA256", key);
+  }
+
+  /** An HMAC with the JDK's own provider, under a key held in memory. */
+  static HsmKey localKey(String algorithm, byte[] key) {
     return message -> {
-      var mac = Mac.getInstance("HmacSHA256");
-      mac.init(new SecretKeySpec(key, "HmacSHA256"));
+      var mac = Mac.getInstance(algorithm);
+      mac.init(new SecretKeySpec(key, algorithm));
       return mac.doFinal(message);
     };
   }
 
+  /**
+   * The KWK for {@code PKCS11-SP800-108-HMAC-SHA384}, computed with the JDK's own {@code
+   * Mac("HmacSHA384")} over {@link #expectedInput} and cut to its leftmost 256 bits, independently
+   * of the code.
+   */
+  static byte[] expectedSha384Kwk(byte[] key, byte[] salt, byte[] bind)
+      throws GeneralSecurityException {
+    var mac = Mac.getInstance("HmacSHA384");
+    mac.init(new SecretKeySpec(key, "HmacSHA384"));
+    var block = mac.doFinal(expectedInput(SoftHsm.ALG_384, salt, bind));
+    return Arrays.copyOf(block, 32);
+  }
+
   /** The SP 800-108 counter-mode input, written out field by field, independently of the code. */
-  static byte[] expectedInput(byte[] salt, byte[] bind) {
+  static byte[] expectedInput(String id, byte[] salt, byte[] bind) {
     var label = "bulla/key1/pkcs11-sp800-108".getBytes(StandardCharsets.US_ASCII);
-    var alg = SoftHsm.ALG.getBytes(StandardCharsets.US_ASCII);
-    return ByteBuffer.allocate(4 + label.length + 1 + 1 + alg.length + 32 + 32 + 4)
+    var alg = id.getBytes(StandardCharsets.US_ASCII);
+    return ByteBuffer.allocate(4 + label.length + 1 + 1 + alg.length + 32 + bind.length + 4)
         .putInt(1)
         .put(label)
         .put((byte) 0x00)
@@ -99,7 +118,7 @@ class Pkcs11KeyWrapperTest {
   }
 
   private static Pkcs11KeyWrapper wrapper(HsmKey key) {
-    var wrapper = new Pkcs11KeyWrapper(_ -> key, new SecureRandom());
+    var wrapper = new Pkcs11KeyWrapper.Sha256(_ -> key, new SecureRandom());
     wrapper.validate(REF);
     return wrapper;
   }
@@ -110,7 +129,7 @@ class Pkcs11KeyWrapperTest {
 
   @Test
   void names_its_alg_and_hash() {
-    var wrapper = new Pkcs11KeyWrapper();
+    var wrapper = new Pkcs11KeyWrapper.Sha256();
 
     assertThat(wrapper.alg()).isEqualTo("PKCS11-SP800-108-HMAC-SHA256");
     assertThat(wrapper.hash()).isEqualTo(SuiteHash.SHA_256);
@@ -130,7 +149,7 @@ class Pkcs11KeyWrapperTest {
 
       wrapper(recording).recoverKwk(REF, salt(SALT), BIND).kwk().close();
 
-      assertThat(inputs).containsExactly(expectedInput(SALT, BIND.bytes()));
+      assertThat(inputs).containsExactly(expectedInput(SoftHsm.ALG, SALT, BIND.bytes()));
     }
 
     @Test
@@ -163,6 +182,54 @@ class Pkcs11KeyWrapperTest {
       var kwk = wrapper.recoverKwk(REF, salt(SALT), BIND).kwk().bytes();
 
       assertThat(wrapper.recoverKwk(REF, salt(SALT), other).kwk().bytes()).isNotEqualTo(kwk);
+    }
+  }
+
+  @Nested
+  class Sha384 {
+
+    /** The bytes 0xb0 to 0xdf: a SHA-384 bind hash. */
+    private static final BindHash BIND_384 = BindHash.of(SoftHsm.range(0xb0, 48));
+
+    private static final KeyRef REF_384 =
+        new KeyRef(REF.name(), SoftHsm.ALG_384, REF.kid(), REF.settings());
+
+    private static Pkcs11KeyWrapper wrapper(HsmKey key) {
+      var wrapper = new Pkcs11KeyWrapper.Sha384(_ -> key, new SecureRandom());
+      wrapper.validate(REF_384);
+      return wrapper;
+    }
+
+    @Test
+    void names_its_alg_and_hash() {
+      var wrapper = new Pkcs11KeyWrapper.Sha384();
+
+      assertThat(wrapper.alg()).isEqualTo("PKCS11-SP800-108-HMAC-SHA384");
+      assertThat(wrapper.hash()).isEqualTo(SuiteHash.SHA_384);
+    }
+
+    @Test
+    void hmacs_exactly_the_sp800_108_counter_mode_input_with_its_own_id() {
+      var inputs = new ArrayList<byte[]>();
+      HsmKey recording =
+          message -> {
+            inputs.add(message);
+            return new byte[48];
+          };
+
+      wrapper(recording).recoverKwk(REF_384, salt(SALT), BIND_384).kwk().close();
+
+      assertThat(inputs).containsExactly(expectedInput(SoftHsm.ALG_384, SALT, BIND_384.bytes()));
+    }
+
+    @Test
+    void the_kwk_is_the_leftmost_256_bits_of_the_jdk_hmac_sha384() throws GeneralSecurityException {
+      var key = localKey("HmacSHA384", SoftHsm.KAT_KEY_384_BYTES);
+
+      var kwk = wrapper(key).recoverKwk(REF_384, salt(SALT), BIND_384).kwk();
+
+      assertThat(kwk.bytes())
+          .isEqualTo(expectedSha384Kwk(SoftHsm.KAT_KEY_384_BYTES, SALT, BIND_384.bytes()));
     }
   }
 
@@ -212,7 +279,7 @@ class Pkcs11KeyWrapperTest {
     void refuses_an_unknown_setting_without_opening_the_key() {
       var opened = new AtomicInteger();
       var wrapper =
-          new Pkcs11KeyWrapper(
+          new Pkcs11KeyWrapper.Sha256(
               _ -> {
                 opened.incrementAndGet();
                 return localKey(SoftHsm.KAT_KEY_BYTES);
@@ -231,7 +298,7 @@ class Pkcs11KeyWrapperTest {
     void validate_opens_the_key_once() {
       var opened = new AtomicInteger();
       var wrapper =
-          new Pkcs11KeyWrapper(
+          new Pkcs11KeyWrapper.Sha256(
               _ -> {
                 opened.incrementAndGet();
                 return localKey(SoftHsm.KAT_KEY_BYTES);
@@ -248,7 +315,7 @@ class Pkcs11KeyWrapperTest {
 
     @Test
     void describe_shows_kid_slot_and_key_label_but_never_the_pin_or_library() {
-      var description = new Pkcs11KeyWrapper().describe(REF);
+      var description = new Pkcs11KeyWrapper.Sha256().describe(REF);
 
       assertThat(description).isEqualTo("kid hsm-kid, slot 7, key-label bulla-kek");
       assertThat(description).doesNotContain(PIN, "libvendor");
@@ -267,10 +334,10 @@ class Pkcs11KeyWrapperTest {
             if (calls.incrementAndGet() == 1) {
               throw new GeneralSecurityException("CKR_DEVICE_ERROR");
             }
-            return localKey(SoftHsm.KAT_KEY_BYTES).hmacSha256(message);
+            return localKey(SoftHsm.KAT_KEY_BYTES).hmac(message);
           };
       var wrapper =
-          new Pkcs11KeyWrapper(
+          new Pkcs11KeyWrapper.Sha256(
               _ -> {
                 opened.incrementAndGet();
                 return flaky;
@@ -301,7 +368,8 @@ class Pkcs11KeyWrapperTest {
 
     @Test
     void a_key_that_never_passed_validate_is_unusable() {
-      var wrapper = new Pkcs11KeyWrapper(_ -> localKey(SoftHsm.KAT_KEY_BYTES), new SecureRandom());
+      var wrapper =
+          new Pkcs11KeyWrapper.Sha256(_ -> localKey(SoftHsm.KAT_KEY_BYTES), new SecureRandom());
 
       assertThatThrownBy(() -> wrapper.newKwk(REF, BIND))
           .isExactlyInstanceOf(KeyUnusableException.class)

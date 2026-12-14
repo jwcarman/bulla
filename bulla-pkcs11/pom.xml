@@ -29,7 +29,7 @@
 
     <artifactId>bulla-pkcs11</artifactId>
     <name>Bulla PKCS#11</name>
-    <description>The PKCS11-SP800-108-HMAC-SHA256 key wrapper for Bulla: key-wrapping keys derived by an HSM through the JDK's SunPKCS11 provider</description>
+    <description>The PKCS11-SP800-108-HMAC-SHA256 and -SHA384 key wrappers for Bulla: key-wrapping keys derived by an HSM through the JDK's SunPKCS11 provider</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.pkcs11</module.name>

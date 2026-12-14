@@ -21,12 +21,12 @@ import java.security.GeneralSecurityException;
 interface HsmKey {
 
   /**
-   * Computes HMAC-SHA256 under the held key, on the token.
+   * Computes the key's HMAC ({@link Prf}) under the held key, on the token.
    *
    * @param message the input
-   * @return the 32-byte MAC
+   * @return the MAC, 32 bytes for HMAC-SHA256 and 48 for HMAC-SHA384
    * @throws GeneralSecurityException if the token refuses or fails; it may also throw the
    *     provider's unchecked {@code ProviderException}
    */
-  byte[] hmacSha256(byte[] message) throws GeneralSecurityException;
+  byte[] hmac(byte[] message) throws GeneralSecurityException;
 }

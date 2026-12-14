@@ -54,14 +54,23 @@ import org.jwcarman.bulla.spi.KeySettings;
 final class SoftHsm {
 
   static final String ALG = "PKCS11-SP800-108-HMAC-SHA256";
+  static final String ALG_384 = "PKCS11-SP800-108-HMAC-SHA384";
   static final String PIN = "bulla-test-pin-4711";
   static final String KEY = "bulla-hmac";
   static final String OTHER_KEY = "bulla-hmac-other";
   static final String AES_KEY = "bulla-aes";
   static final String KAT_KEY = "bulla-kat";
+  static final String KEY_384 = "bulla-hmac-384";
+  static final String KAT_KEY_384 = "bulla-kat-384";
 
   /** The known-answer test's key: the bytes 0x00 to 0x1f. */
   static final byte[] KAT_KEY_BYTES = range(0x00);
+
+  /**
+   * The SHA-384 known-answer test's key: the bytes 0x00 to 0x2f. SoftHSM refuses an HMAC-SHA384 key
+   * shorter than the 48-byte hash ({@code CKR_KEY_SIZE_RANGE}).
+   */
+  static final byte[] KAT_KEY_384_BYTES = range(0x00, 48);
 
   private static final String SO_PIN = "bulla-test-so-pin-4711";
   private static final List<String> LIBRARIES =
@@ -98,7 +107,12 @@ final class SoftHsm {
 
   /** 32 bytes counting up from {@code first}. */
   static byte[] range(int first) {
-    var bytes = new byte[32];
+    return range(first, 32);
+  }
+
+  /** {@code length} bytes counting up from {@code first}. */
+  static byte[] range(int first, int length) {
+    var bytes = new byte[length];
     for (int i = 0; i < bytes.length; i++) {
       bytes[i] = (byte) (first + i);
     }
@@ -195,12 +209,19 @@ final class SoftHsm {
     store.setEntry(OTHER_KEY, entry(generate(provider, "HmacSHA256")), null);
     store.setEntry(AES_KEY, entry(generate(provider, "AES")), null);
     store.setEntry(KAT_KEY, entry(new SecretKeySpec(KAT_KEY_BYTES, "HmacSHA256")), null);
+    store.setEntry(KEY_384, entry(generate(provider, "HmacSHA384", 384)), null);
+    store.setEntry(KAT_KEY_384, entry(new SecretKeySpec(KAT_KEY_384_BYTES, "HmacSHA384")), null);
   }
 
   private static SecretKey generate(Provider provider, String algorithm)
       throws GeneralSecurityException {
+    return generate(provider, algorithm, 256);
+  }
+
+  private static SecretKey generate(Provider provider, String algorithm, int bits)
+      throws GeneralSecurityException {
     var generator = KeyGenerator.getInstance(algorithm, provider);
-    generator.init(256);
+    generator.init(bits);
     return generator.generateKey();
   }
 

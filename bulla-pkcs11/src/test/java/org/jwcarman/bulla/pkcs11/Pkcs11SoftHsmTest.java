@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +53,7 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -94,6 +96,26 @@ class Pkcs11SoftHsmTest {
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
       assertThat(opened.keyName()).isEqualTo("hsm");
       assertThat(opened.keyVersion()).isEmpty();
+    }
+
+    @Test
+    void sha384_round_trip() {
+      var config = hsm.config("hsm", SoftHsm.KEY_384, SoftHsm.PIN);
+      var key =
+          new KeyConfig(
+              "hsm",
+              SoftHsm.ALG_384,
+              "hsm-kid",
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              config.settings());
+      var bulla = bulla(key);
+
+      var envelope = bulla.seal(PLAINTEXT, CTX);
+
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.header(envelope).slots().getFirst().alg()).isEqualTo(SoftHsm.ALG_384);
     }
 
     @Test
@@ -167,7 +189,8 @@ class Pkcs11SoftHsmTest {
           };
       var bulla =
           Bulla.builder()
-              .keyWrapper(new Pkcs11KeyWrapper(TokenKey::open, fixed))
+              .keyWrapper(
+                  new Pkcs11KeyWrapper.Sha256(ref -> TokenKey.open(ref, Prf.HMAC_SHA256), fixed))
               .key(hsm.config("hsm"))
               .build();
       var envelope = bulla.seal(PLAINTEXT, CTX);
@@ -263,7 +286,7 @@ class Pkcs11SoftHsmTest {
       settings.put("slot", "4242");
       var ref = new KeyRef("hsm", SoftHsm.ALG, "hsm-kid", KeySettings.of(settings));
 
-      assertThatThrownBy(() -> TokenKey.open(ref))
+      assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
           .isInstanceOf(BullaConfigurationException.class)
           .hasMessage("the PKCS#11 library could not be loaded, or its slot 4242 opened");
     }
@@ -277,9 +300,9 @@ class Pkcs11SoftHsmTest {
       var before = List.of(Security.getProviders());
       var opened = new ArrayList<TokenKey>();
       var wrapper =
-          new Pkcs11KeyWrapper(
+          new Pkcs11KeyWrapper.Sha256(
               ref -> {
-                var key = TokenKey.open(ref);
+                var key = TokenKey.open(ref, Prf.HMAC_SHA256);
                 opened.add(key);
                 return key;
               },
@@ -309,7 +332,7 @@ class Pkcs11SoftHsmTest {
     @Test
     void a_pin_the_token_refuses_after_a_logout_is_never_tried_again()
         throws LoginException, GeneralSecurityException {
-      var good = TokenKey.open(ref(SoftHsm.KEY));
+      var good = TokenKey.open(ref(SoftHsm.KEY), Prf.HMAC_SHA256);
       // The token is logged in, so a wrong pin passes startup (see the docs): PKCS#11 login
       // belongs to the process. It is first checked when the login is lost.
       var stale =
@@ -318,20 +341,19 @@ class Pkcs11SoftHsmTest {
                   "stale",
                   SoftHsm.ALG,
                   "stale-kid",
-                  KeySettings.of(hsm.settings(SoftHsm.KEY, "stale-pin-1999"))));
+                  KeySettings.of(hsm.settings(SoftHsm.KEY, "stale-pin-1999"))),
+              Prf.HMAC_SHA256);
       var message = new byte[1];
       ((AuthProvider) good.provider()).logout();
 
-      assertThatThrownBy(() -> stale.hmacSha256(message))
-          .isInstanceOf(GeneralSecurityException.class);
-      assertThatThrownBy(() -> stale.hmacSha256(message))
+      assertThatThrownBy(() -> stale.hmac(message)).isInstanceOf(GeneralSecurityException.class);
+      assertThatThrownBy(() -> stale.hmac(message))
           .hasMessage("the key could not be found again on the token")
           .hasRootCauseMessage("CKR_PIN_INCORRECT");
-      assertThatThrownBy(() -> stale.hmacSha256(message))
+      assertThatThrownBy(() -> stale.hmac(message))
           .hasMessage("the token refused the pin; fix it and restart");
-      assertThatThrownBy(() -> good.hmacSha256(message))
-          .isInstanceOf(GeneralSecurityException.class);
-      assertThat(good.hmacSha256(message)).hasSize(32);
+      assertThatThrownBy(() -> good.hmac(message)).isInstanceOf(GeneralSecurityException.class);
+      assertThat(good.hmac(message)).hasSize(32);
     }
   }
 
@@ -344,10 +366,10 @@ class Pkcs11SoftHsmTest {
       var bind = BindHash.of(SoftHsm.range(0xb0));
       var fields = Fields.of(Map.of("salt", salt));
       var ref = ref(SoftHsm.KAT_KEY);
-      var token = new Pkcs11KeyWrapper();
+      var token = new Pkcs11KeyWrapper.Sha256();
       token.validate(ref);
       var jdk =
-          new Pkcs11KeyWrapper(
+          new Pkcs11KeyWrapper.Sha256(
               _ -> Pkcs11KeyWrapperTest.localKey(SoftHsm.KAT_KEY_BYTES), new SecureRandom());
       jdk.validate(ref);
       var onToken = token.recoverKwk(ref, fields, bind).kwk().bytes();
@@ -355,6 +377,28 @@ class Pkcs11SoftHsmTest {
 
       assertThat(onToken).isEqualTo(local);
       assertThat(HexFormat.of().formatHex(onToken)).isEqualTo(Pkcs11KeyWrapperTest.KAT_KWK);
+    }
+
+    @Test
+    void the_token_derives_the_sha384_kwk_the_jdk_hmac_sha384_computes()
+        throws GeneralSecurityException {
+      var salt = SoftHsm.range(0x40);
+      var bind = new byte[48];
+      Arrays.fill(bind, (byte) 0xb0);
+      var fields = Fields.of(Map.of("salt", salt));
+      var ref =
+          new KeyRef(
+              "hsm",
+              SoftHsm.ALG_384,
+              "hsm-kid",
+              KeySettings.of(hsm.settings(SoftHsm.KAT_KEY_384, SoftHsm.PIN)));
+      var token = new Pkcs11KeyWrapper.Sha384();
+      token.validate(ref);
+
+      var onToken = token.recoverKwk(ref, fields, BindHash.of(bind)).kwk().bytes();
+
+      assertThat(onToken)
+          .isEqualTo(Pkcs11KeyWrapperTest.expectedSha384Kwk(SoftHsm.KAT_KEY_384_BYTES, salt, bind));
     }
   }
 
