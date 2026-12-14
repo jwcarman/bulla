@@ -9,7 +9,9 @@ version they introduce.
 
 ## [Unreleased]
 
-The 0.2.0 notes. The byte format is unchanged (`headerVersion` 1 / `dataVersion` 1): every new
+## [0.2.0] - 2026-12-14
+
+The byte format is unchanged (`headerVersion` 1 / `dataVersion` 1): every new
 suite is a new id in the same format. Two key-service ids are renamed, though, so a 0.1.0
 envelope whose only slots use them doesn't open under 0.2.0 until it is rewrapped (below).
 
@@ -71,8 +73,9 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   through `ServiceLoader` (Spring Boot registers one over its `OpenBaoClient` bean).
   `HttpTransport` moved to `org.jwcarman.bulla.openbao.client`, and `HttpTransport.jdk()` is
   gone (the client builds its own JDK transport; pass one to `OpenBaoClient.Builder.transport`
-  to replace it). The format is unchanged: a
-  slot's `kid` and Transit ciphertext are as before, so stored envelopes open as they did.
+  to replace it). Spring Boot's default AES-256-GCM-SHA256 wrapper bean is renamed
+  `openBaoAes256GcmSha256KeyWrapper` (was `openBaoTransitKeyWrapper`), matching its siblings.
+  The format is unchanged: a slot's `kid` and Transit ciphertext are as before, so stored envelopes open as they did.
   Migration: move the server and login settings of your OpenBao keys (they must now be the same
   for all of them) to `bulla.openbao`, with `auth:` becoming `auth.method:` and `auth-mount:`
   `auth.mount:`; set each key's `key` to `<mount>/keys/<name>` (`transit/keys/<name>` for the
@@ -387,5 +390,6 @@ releases until 1.0. The design and the code have not been independently audited.
   security providers is a `BullaConfigurationException` naming it, never the generic
   tampering error.
 
-[Unreleased]: https://github.com/jwcarman/bulla/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/jwcarman/bulla/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/jwcarman/bulla/releases/tag/0.2.0
 [0.1.0]: https://github.com/jwcarman/bulla/releases/tag/0.1.0
