@@ -53,6 +53,8 @@ import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.aws.AwsKmsKeyHolder;
 import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
+import org.jwcarman.bulla.gcp.GcpKmsKeyHolder;
+import org.jwcarman.bulla.gcp.GcpKmsKeyWrapper;
 import org.jwcarman.bulla.openbao.HttpTransport;
 import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
 import org.jwcarman.bulla.spi.DataCipher;
@@ -79,6 +81,7 @@ class BullaAutoConfigurationTest {
               AutoConfigurations.of(
                   BullaAutoConfiguration.class,
                   AwsKmsAutoConfiguration.class,
+                  GcpKmsAutoConfiguration.class,
                   OpenBaoAutoConfiguration.class));
 
   /** An environment variable no test sets. */
@@ -503,6 +506,41 @@ class BullaAutoConfigurationTest {
       configured
           .withClassLoader(new FilteredClassLoader("software.amazon.awssdk.services.kms"))
           .run(context -> assertThat(context).doesNotHaveBean(AwsKmsKeyWrapper.class));
+    }
+
+    @Test
+    void gcp_beans_present_only_when_module_on_classpath() {
+      var configured = runner.withPropertyValues(localKey());
+      configured.run(context -> {
+        assertThat(context).hasSingleBean(GcpKmsKeyWrapper.class);
+        assertThat(context).hasSingleBean(GcpKmsKeyHolder.class);
+      });
+      configured
+          .withClassLoader(new FilteredClassLoader(GcpKmsKeyWrapper.class))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(GcpKmsKeyWrapper.class);
+            assertThat(context).doesNotHaveBean(GcpKmsKeyHolder.class);
+          });
+      configured
+          .withClassLoader(new FilteredClassLoader("com.google.cloud.kms.v1"))
+          .run(context -> assertThat(context).doesNotHaveBean(GcpKmsKeyWrapper.class));
+    }
+
+    @Test
+    void a_gcp_key_binds_from_properties_and_uses_the_wrapper_bean() {
+      var kid = "projects/acme/locations/us-east1/keyRings/bulla/cryptoKeys/kwk";
+      runner
+          .withPropertyValues("bulla.keys.gcp.alg=GCP-KMS-SHA256", "bulla.keys.gcp.kid=" + kid)
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            var summary = context.getBean(Bulla.class).configurationSummary();
+            assertThat(summary.keys())
+                .singleElement()
+                .satisfies(key ->
+                    assertThat(key.description())
+                        .isEqualTo("location us-east1, key ring bulla, key kwk"));
+          });
     }
 
     @Test

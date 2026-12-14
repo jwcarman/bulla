@@ -153,9 +153,9 @@ public record BullaProperties(
    * to it under its dashed name. Settings for an add-on backend go under {@code extra}.
    *
    * @param alg The key-wrapping algorithm: LOCAL-HKDF-SHA256, LOCAL-HKDF-SHA384, ML-KEM-768-SHA256,
-   *     ML-KEM-1024-SHA256, ML-KEM-1024-SHA384, AWS-KMS-SHA256, OPENBAO-TRANSIT-SHA256,
-   *     PKCS11-SP800-108-HMAC-SHA256 or an add-on's id. The module that provides it must be
-   *     present.
+   *     ML-KEM-1024-SHA256, ML-KEM-1024-SHA384, AWS-KMS-SHA256, GCP-KMS-SHA256,
+   *     OPENBAO-TRANSIT-SHA256, PKCS11-SP800-108-HMAC-SHA256 or an add-on's id. The module that
+   *     provides it must be present.
    * @param kid The key id stored in every envelope this key seals. Required, explicit and
    *     permanent: never change it.
    * @param state active (may seal) or decrypt-only (opens, never seals, always reported stale in a
@@ -171,8 +171,9 @@ public record BullaProperties(
    * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. Omit on writer-only
    *     services.
    * @param privateKeyRef ML-KEM: a private key held outside the process, in place of private-key,
-   *     such as the key ARN of an AWS KMS ML-KEM key (with bulla-aws-kms). Slots are unchanged and
-   *     only decapsulation happens there.
+   *     such as the key ARN of an AWS KMS ML-KEM key (with bulla-aws-kms) or the key version name
+   *     of a Cloud KMS one (with bulla-gcp-kms). Slots are unchanged and only decapsulation happens
+   *     there.
    * @param callAs AWS-KMS-SHA256: the key ARN or alias ARN that Bulla calls; its Region picks the
    *     endpoint. Defaults to the kid.
    * @param address OPENBAO-TRANSIT-SHA256: the server, https://host[:port] (plain http for loopback
@@ -389,7 +390,8 @@ public record BullaProperties(
    * @param privateKey The signing key, base64; only on a service that signs. Held as a String,
    *     which cannot be wiped from memory.
    * @param privateKeyRef A signing key held outside the process, in place of private-key, such as
-   *     the key ARN of an AWS KMS ML-DSA key (with bulla-aws-kms). Signatures are unchanged, so
+   *     the key ARN of an AWS KMS ML-DSA key (with bulla-aws-kms) or the key version name of a
+   *     Cloud KMS external-mu ML-DSA key (with bulla-gcp-kms). Signatures are unchanged, so
    *     verifiers need only the public key.
    */
   public record Signer(
