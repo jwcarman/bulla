@@ -29,7 +29,7 @@
 
     <artifactId>bulla-bouncycastle</artifactId>
     <name>Bulla Bouncy Castle</name>
-    <description>Bouncy Castle algorithms for Bulla: the SLH-DSA signature schemes (FIPS 205)</description>
+    <description>Bouncy Castle algorithms for Bulla: the SLH-DSA signature schemes (FIPS 205) and the X-Wing hybrid key wrapper</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.bouncycastle</module.name>

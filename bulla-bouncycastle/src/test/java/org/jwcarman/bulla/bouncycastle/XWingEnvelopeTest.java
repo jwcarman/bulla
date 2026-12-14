@@ -1,0 +1,201 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.bouncycastle;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.bouncycastle.util.test.FixedSecureRandom;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaBuilder;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.KeyAlgs;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.spi.KeySettings;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class XWingEnvelopeTest {
+
+  private static final Map<String, String> VECTOR =
+      Records.read(XWingKeyWrapperTest.VECTORS).getFirst();
+  private static final String SIG_ALG = SlhDsaScheme.Sha2Fast128.ALG;
+  private static final byte[] PLAINTEXT = new byte[10_000];
+  private static final Context CTX = Context.of("table", "patients", "id", "42");
+  private static final SignerConfig SIGNER =
+      new SignerConfig(
+          "writer",
+          "writer-sid",
+          SIG_ALG,
+          Schemes.publicKey(SIG_ALG),
+          Optional.of(Schemes.privateKey(SIG_ALG)));
+  private static final KeyConfig FULL = xwing(true);
+  private static final KeyConfig WRITER_ONLY = xwing(false);
+
+  static {
+    Arrays.fill(PLAINTEXT, (byte) 42);
+  }
+
+  /** The draft's first key pair, through the canonical constructor as for any add-on key. */
+  private static KeyConfig xwing(boolean withPrivateKey) {
+    var encoder = Base64.getEncoder();
+    var settings =
+        withPrivateKey
+            ? Map.of(
+                "public-key", encoder.encodeToString(Records.hex(VECTOR.get("pk"))),
+                "private-key", encoder.encodeToString(Records.hex(VECTOR.get("seed"))))
+            : Map.of("public-key", encoder.encodeToString(Records.hex(VECTOR.get("pk"))));
+    return new KeyConfig(
+        "xwing",
+        XWingKeyWrapper.ALG,
+        "xwing-kid",
+        KeyState.ACTIVE,
+        Optional.empty(),
+        List.of(),
+        KeySettings.of(settings));
+  }
+
+  private static BullaBuilder builder(KeyConfig... keys) {
+    var builder = Bulla.builder().deployment("test").signer(SIGNER);
+    for (KeyConfig key : keys) {
+      builder.key(key);
+    }
+    return builder;
+  }
+
+  private static Bulla sealer(KeyConfig key) {
+    return builder(key).sealSigner("writer").build();
+  }
+
+  @Test
+  void an_envelope_sealed_for_an_x_wing_key_opens_and_names_its_signer() {
+    var bulla = sealer(FULL);
+
+    var opened = bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
+
+    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", SIG_ALG));
+  }
+
+  @Test
+  void the_slot_holds_one_1120_byte_kemct() {
+    byte[] envelope = sealer(FULL).seal(PLAINTEXT, CTX);
+
+    var slot = Envelope.header(envelope).slots().getFirst();
+
+    assertThat(slot.alg()).isEqualTo("X-WING-DRAFT-11-SHA256");
+    assertThat(slot.fields()).containsExactly(new HeaderView.FieldView("kemct", 1120));
+  }
+
+  @Test
+  void a_writer_only_key_seals_but_cannot_open() {
+    var writer = sealer(WRITER_ONLY);
+    byte[] envelope = writer.seal(PLAINTEXT, CTX);
+
+    assertThat(sealer(FULL).open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThatThrownBy(() -> writer.open(envelope, CTX))
+        .isExactlyInstanceOf(KeyUnusableException.class)
+        .hasMessageContaining("'xwing'");
+  }
+
+  @Test
+  void a_writer_only_key_is_refused_in_an_open_only_configuration() {
+    var builder = builder(WRITER_ONLY).openOnly();
+
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessageContaining("key 'xwing': a writer-only key can neither seal nor open");
+  }
+
+  @Test
+  void a_sealing_configuration_without_a_signer_is_refused() {
+    var builder = Bulla.builder().deployment("test").key(WRITER_ONLY);
+
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessageContaining("seal.signer must be set because key 'xwing' requires signatures");
+  }
+
+  @Test
+  void a_tampered_kemct_gets_the_generic_refusal() {
+    // A known eseed makes the slot's kemct the draft's ciphertext, so it can be found and changed.
+    var random = new FixedSecureRandom(Records.hex(VECTOR.get("eseed")));
+    var bulla = builder(FULL).keyWrapper(new XWingKeyWrapper(random)).sealSigner("writer").build();
+    byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+    byte[] ct = Records.hex(VECTOR.get("ct"));
+    int at = indexOf(envelope, ct);
+    assertThat(at).isPositive();
+    envelope[at + 10] ^= 1;
+    var opener = sealer(FULL);
+
+    assertThatThrownBy(() -> opener.open(envelope, CTX))
+        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .hasMessage("envelope could not be opened")
+        .hasNoCause();
+  }
+
+  @Test
+  void rewrapping_from_ml_kem_768_keeps_the_body_byte_for_byte() throws NoSuchAlgorithmException {
+    var pair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+    byte[] spki = pair.getPublic().getEncoded();
+    var encoder = Base64.getEncoder();
+    var kem =
+        KeyConfig.mlKem(
+            "kem",
+            KeyAlgs.ML_KEM_768,
+            "kem-kid",
+            encoder.encodeToString(Arrays.copyOfRange(spki, 22, spki.length)),
+            encoder.encodeToString(pair.getPrivate().getEncoded()));
+    byte[] original = sealer(kem).seal(PLAINTEXT, CTX);
+    var migrating = builder(kem, FULL).sealKeys("xwing").sealSigner("writer").build();
+
+    byte[] rewrapped = migrating.rewrap(original, CTX);
+
+    assertThat(Envelope.header(rewrapped).slots())
+        .extracting(HeaderView.SlotView::alg)
+        .containsExactly(XWingKeyWrapper.ALG);
+    // Only the header changes: the body, here its last PLAINTEXT.length bytes, is kept.
+    assertThat(tail(rewrapped, PLAINTEXT.length)).isEqualTo(tail(original, PLAINTEXT.length));
+    assertThat(sealer(FULL).open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  private static byte[] tail(byte[] bytes, int length) {
+    return Arrays.copyOfRange(bytes, bytes.length - length, bytes.length);
+  }
+
+  private static int indexOf(byte[] haystack, byte[] needle) {
+    var hex = HexFormat.of();
+    return hex.formatHex(haystack).indexOf(hex.formatHex(needle)) / 2;
+  }
+}

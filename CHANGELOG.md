@@ -38,6 +38,13 @@ version they introduce.
   streaming and detached.
 - Test vector `aes256gcm-local-signed-slhdsa-sha2-128s-attached`, in
   `bulla-bouncycastle/src/test/resources/vectors/` (not reproducible: signing is hedged).
+- **X-Wing hybrid key wrapper** in `bulla-bouncycastle`: `X-WING-DRAFT-11-SHA256`
+  (`XWingKeyWrapper.ALG`), ML-KEM-768 + X25519 on Bouncy Castle's X-Wing, pinned to
+  draft-connolly-cfrg-xwing-kem-11, whose test vectors it passes. It works like ML-KEM: keys
+  are the base64 1216-byte `public-key` and optional 32-byte `private-key` (the seed), a key
+  without a private key is writer-only, and signatures are required by default. Each slot
+  stores a 1120-byte `kemct`; the KWK is HKDF-SHA256 with ML-KEM's info layout under its own
+  label. Test vector `aes256gcm-xwingdraft11-signed-attached`, beside the SLH-DSA one.
 
 ### Changed
 
@@ -52,7 +59,7 @@ version they introduce.
   still need, `seal.cipher` included.
 - A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
   startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
-  path, instead of `alg <id> is unknown`.
+  path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256`.
 
 ## [0.1.0] - 2026-12-13
 

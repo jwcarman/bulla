@@ -8,6 +8,7 @@ key, binds the slot to its envelope, and verifies the header.
 |---|---|---|---|
 | [Local keys](local.md) | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384` | `bulla-core` | `salt` (32 B) |
 | [ML-KEM](ml-kem.md) | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `ML-KEM-1024-SHA384` | `bulla-core` | `kemct` (1088 / 1568 B) |
+| X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
 

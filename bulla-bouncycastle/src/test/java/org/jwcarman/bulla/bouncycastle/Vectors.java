@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.bouncycastle;
 
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,56 +33,72 @@ import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.KeySettings;
 
-/**
- * The open vector this module publishes: an envelope signed with {@code SLH-DSA-SHA2-128s}, in the
- * file format of {@code docs/format/vectors.md}. The signer's key pair is the one from the ACVP
- * sigGen case for that parameter set. Signing is hedged, so the vector is not reproducible ({@code
- * reproduce = false}) and the private key is left out.
- */
-final class SlhDsaVector {
+/** This module's open vectors, in the format of docs/format/vectors.md. */
+final class Vectors {
 
-  static final String NAME = "aes256gcm-local-signed-slhdsa-sha2-128s-attached";
-  static final String RESOURCE = "/vectors/" + NAME + ".vec";
+  static final String SLH_DSA = "aes256gcm-local-signed-slhdsa-sha2-128s-attached";
+  static final String X_WING = "aes256gcm-xwingdraft11-signed-attached";
+  static final List<String> NAMES = List.of(SLH_DSA, X_WING);
 
-  private static final String ALG = SlhDsaScheme.Sha2Small128.ALG;
+  private static final String SIG_ALG = SlhDsaScheme.Sha2Small128.ALG;
+  private static final List<String> KEY_SETTINGS = List.of("secret", "public-key", "private-key");
   private static final int FRAME_SIZE = 65_536;
   private static final int SIZE = 5000;
   private static final HexFormat HEX = HexFormat.of();
 
-  private SlhDsaVector() {}
+  private Vectors() {}
 
-  /** Seals a new envelope and returns the vector file's text. */
-  static String generate() {
+  static String resource(String name) {
+    return "/vectors/" + name + ".vec";
+  }
+
+  /** Seals a new envelope for the named vector and returns the vector file's text. */
+  static String generate(String name) {
     var fields = new LinkedHashMap<String, String>();
-    fields.put("name", NAME);
-    fields.put(
-        "description",
-        "AES-256-GCM-SHA256, one LOCAL-HKDF-SHA256 slot, signed with SLH-DSA-SHA2-128s"
-            + " (bulla-bouncycastle), attached; "
-            + SIZE
-            + " bytes in one frame. Not reproducible: SLH-DSA signing is hedged.");
+    fields.put("name", name);
+    if (SLH_DSA.equals(name)) {
+      fields.put(
+          "description",
+          "AES-256-GCM-SHA256, one LOCAL-HKDF-SHA256 slot, signed with SLH-DSA-SHA2-128s"
+              + " (bulla-bouncycastle), attached; "
+              + SIZE
+              + " bytes in one frame. Not reproducible: SLH-DSA signing is hedged.");
+    } else {
+      fields.put(
+          "description",
+          "AES-256-GCM-SHA256, one X-WING-DRAFT-11-SHA256 slot (bulla-bouncycastle; the key pair"
+              + " of draft-connolly-cfrg-xwing-kem-11's first test vector), signed with"
+              + " SLH-DSA-SHA2-128s, attached; "
+              + SIZE
+              + " bytes in one frame. Not reproducible: X-Wing encapsulation is randomized and"
+              + " SLH-DSA signing is hedged.");
+    }
     fields.put("expect", "open");
     fields.put("reproduce", "false");
     fields.put("deployment", "test");
     fields.put("enc", Ciphers.AES_256_GCM);
     fields.put("frame-size", Integer.toString(FRAME_SIZE));
-    fields.put("key.1.name", "local");
-    fields.put("key.1.alg", KeyAlgs.LOCAL_HKDF_SHA256);
-    fields.put("key.1.kid", "local-kid");
-    fields.put("key.1.state", "active");
-    fields.put("key.1.signatures", "required");
-    fields.put("key.1.secret", HEX.formatHex(secret()));
+    if (SLH_DSA.equals(name)) {
+      key(fields, "local", KeyAlgs.LOCAL_HKDF_SHA256, "local-kid");
+      fields.put("key.1.secret", HEX.formatHex(secret()));
+    } else {
+      var draft = Records.read(XWingKeyWrapperTest.VECTORS).getFirst();
+      key(fields, "xwing", XWingKeyWrapper.ALG, "xwing-kid");
+      fields.put("key.1.public-key", draft.get("pk"));
+      fields.put("key.1.private-key", draft.get("seed"));
+    }
     fields.put("signer.1.name", "writer");
     fields.put("signer.1.sid", "writer-sid");
-    fields.put("signer.1.alg", ALG);
-    fields.put("signer.1.public-key", HEX.formatHex(Schemes.publicKey(ALG)));
-    fields.put("seal.keys", "local");
+    fields.put("signer.1.alg", SIG_ALG);
+    fields.put("signer.1.public-key", HEX.formatHex(Schemes.publicKey(SIG_ALG)));
+    fields.put("seal.keys", fields.get("key.1.name"));
     fields.put("seal.signer", "writer");
     Context ctx = Context.of("table", "patients", "id", "42");
     fields.put("context", HEX.formatHex(ctx.encoded()));
     byte[] plaintext = plaintext();
     fields.put("plaintext", HEX.formatHex(plaintext));
-    var sealer = builder(fields, Optional.of(Schemes.privateKey(ALG))).sealSigner("writer").build();
+    var sealer =
+        builder(fields, Optional.of(Schemes.privateKey(SIG_ALG))).sealSigner("writer").build();
     fields.put("envelope", HEX.formatHex(sealer.seal(plaintext, ctx)));
     var text = new StringBuilder();
     text.append("# Bulla format test vector (headerVersion 1, dataVersion 1).\n");
@@ -98,7 +115,22 @@ final class SlhDsaVector {
     return builder(fields, Optional.empty()).openOnly().build();
   }
 
+  private static void key(Map<String, String> fields, String name, String alg, String kid) {
+    fields.put("key.1.name", name);
+    fields.put("key.1.alg", alg);
+    fields.put("key.1.kid", kid);
+    fields.put("key.1.state", "active");
+    fields.put("key.1.signatures", "required");
+  }
+
   private static BullaBuilder builder(Map<String, String> fields, Optional<byte[]> privateKey) {
+    var settings = new HashMap<String, String>();
+    for (String setting : KEY_SETTINGS) {
+      var hex = fields.get("key.1." + setting);
+      if (hex != null) {
+        settings.put(setting, Base64.getEncoder().encodeToString(HEX.parseHex(hex)));
+      }
+    }
     var key =
         new KeyConfig(
             fields.get("key.1.name"),
@@ -107,10 +139,7 @@ final class SlhDsaVector {
             KeyState.ACTIVE,
             Optional.of(SignaturePolicy.REQUIRED),
             List.of(),
-            KeySettings.of(
-                Map.of(
-                    "secret",
-                    Base64.getEncoder().encodeToString(HEX.parseHex(fields.get("key.1.secret"))))));
+            KeySettings.of(settings));
     var signer =
         new SignerConfig(
             fields.get("signer.1.name"),

@@ -27,23 +27,28 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Regenerates this module's committed test vector. Tagged {@code generate}, which the build
- * excludes; run it on purpose with {@code ./mvnw -pl bulla-bouncycastle test -Dgroups=generate
- * -DexcludedGroups=}. The vectors live here, not in {@code bulla-core}, whose generator replaces
- * every file in its own directory.
+ * Writes this module's test vectors. Tagged {@code generate}, which the build excludes; run it on
+ * purpose with {@code ./mvnw -pl bulla-bouncycastle test -Dgroups=generate -DexcludedGroups=}. The
+ * vectors live here, not in {@code bulla-core}, whose generator replaces every file in its own
+ * directory.
  */
 @Tag("generate")
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GenerateVectorsTest {
 
+  /**
+   * Writes only the vectors missing from the directory: none is reproducible, so none is redone.
+   */
   @Test
-  void writes_the_slh_dsa_vector() throws IOException {
+  void writes_the_missing_vectors() throws IOException {
     Path directory = Path.of("src", "test", "resources", "vectors");
     Files.createDirectories(directory);
-    Path file = directory.resolve(SlhDsaVector.NAME + ".vec");
-
-    Files.writeString(file, SlhDsaVector.generate(), UTF_8);
-
-    assertThat(file).isRegularFile();
+    for (String name : Vectors.NAMES) {
+      Path file = directory.resolve(name + ".vec");
+      if (Files.notExists(file)) {
+        Files.writeString(file, Vectors.generate(name), UTF_8);
+      }
+      assertThat(file).isRegularFile();
+    }
   }
 }

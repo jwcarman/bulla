@@ -10,8 +10,9 @@ that the committed files are exactly what the generator writes.
 
 Algorithms from add-on modules have their own vectors beside the module, in the same file
 format: [`bulla-bouncycastle/src/test/resources/vectors/`](https://github.com/jwcarman/bulla/tree/main/bulla-bouncycastle/src/test/resources/vectors)
-holds an envelope signed with SLH-DSA. It is not reproducible (`reproduce = false`): SLH-DSA
-signing is hedged, and the vector carries no signer private key.
+holds an envelope signed with SLH-DSA and one sealed for an X-Wing key. They are not
+reproducible (`reproduce = false`): SLH-DSA signing is hedged, X-Wing encapsulation is
+randomized, and the vectors carry no signer private key.
 
 This page describes the file format precisely enough to write a reader in any language. An
 [independent decoder in Python](https://github.com/jwcarman/bulla/tree/main/tools/bulla-py),
@@ -90,13 +91,13 @@ vector; for opening, ignore them.
 | Field | Type | Meaning |
 |---|---|---|
 | `key.N.name` | text | Configuration name. |
-| `key.N.alg` | text | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384`. |
+| `key.N.alg` | text | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256` or `ML-KEM-1024-SHA384`; in `bulla-bouncycastle`'s vectors, also `X-WING-DRAFT-11-SHA256`. |
 | `key.N.kid` | text | The configured `kid`; a slot is for this key when its `alg` and `kid` equal these bytes. The built-in wrappers report no key version, so every slot they write has an empty `keyVersion` (`str8` of length 0). |
 | `key.N.state` | `active` or `decrypt-only` | Whether the key may seal (all vectors use `active`). |
 | `key.N.signatures` | `required` or `optional` | The key's signature policy (§9): an envelope opened through this key's slot must be signed when `required`. |
 | `key.N.secret` | hex | LOCAL suites only: the 32-byte master key. |
-| `key.N.public-key` | hex | ML-KEM only: the raw FIPS 203 encapsulation key `ek` (1184 bytes for 768, 1568 for 1024), the bytes hashed into the KWK derivation (§7.3). |
-| `key.N.private-key` | hex | ML-KEM only: the 64-byte seed `d ‖ z` of FIPS 203 `ML-KEM.KeyGen_internal(d, z)` (the seed form of the IETF LAMPS ML-KEM private key). Expanding it must give `public-key`. Absent for a writer-only key, which can seal but whose slots cannot be opened here. |
+| `key.N.public-key` | hex | ML-KEM only: the raw FIPS 203 encapsulation key `ek` (1184 bytes for 768, 1568 for 1024), the bytes hashed into the KWK derivation (§7.3). For X-Wing, the 1216-byte X-Wing encapsulation key. |
+| `key.N.private-key` | hex | ML-KEM only: the 64-byte seed `d ‖ z` of FIPS 203 `ML-KEM.KeyGen_internal(d, z)` (the seed form of the IETF LAMPS ML-KEM private key). Expanding it must give `public-key`. For X-Wing, the 32-byte X-Wing decapsulation key (seed). Absent for a writer-only key, which can seal but whose slots cannot be opened here. |
 
 ### Signers
 

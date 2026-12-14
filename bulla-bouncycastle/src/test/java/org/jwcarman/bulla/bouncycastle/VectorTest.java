@@ -18,10 +18,12 @@ package org.jwcarman.bulla.bouncycastle;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Writer;
 
@@ -31,14 +33,20 @@ class VectorTest {
 
   private static final HexFormat HEX = HexFormat.of();
 
-  @Test
-  void the_committed_vector_opens_to_its_plaintext() {
-    assertOpens(Records.read(SlhDsaVector.RESOURCE).getFirst());
+  static List<String> names() {
+    return Vectors.NAMES;
   }
 
-  @Test
-  void a_regenerated_vector_opens_to_its_plaintext() {
-    assertOpens(Records.parse(SlhDsaVector.generate()).getFirst());
+  @ParameterizedTest
+  @MethodSource("names")
+  void the_committed_vector_opens_to_its_plaintext(String name) {
+    assertOpens(Records.read(Vectors.resource(name)).getFirst());
+  }
+
+  @ParameterizedTest
+  @MethodSource("names")
+  void a_regenerated_vector_opens_to_its_plaintext(String name) {
+    assertOpens(Records.parse(Vectors.generate(name)).getFirst());
   }
 
   private static void assertOpens(Map<String, String> fields) {
@@ -46,7 +54,7 @@ class VectorTest {
     var ctx = Context.of("table", "patients", "id", "42");
     assertThat(HEX.formatHex(ctx.encoded())).isEqualTo(fields.get("context"));
 
-    var opened = SlhDsaVector.opener(fields).open(HEX.parseHex(fields.get("envelope")), ctx);
+    var opened = Vectors.opener(fields).open(HEX.parseHex(fields.get("envelope")), ctx);
 
     assertThat(opened.bytes()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
     assertThat(opened.writer())
