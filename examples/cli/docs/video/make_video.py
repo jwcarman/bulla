@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+"""Record a narrated walkthrough of the Bulla crypto-agility CLI.
+
+Each scene is narration text plus the CLI commands typed while it plays. The narration's length
+sets how long the scene holds, so voice and terminal stay in step. VHS records the real CLI; ffmpeg
+lays the voice over it and adds the captions as a subtitle track.
+
+    # once, from the repository root:  ./mvnw -B -q install -DskipTests
+    python3 examples/cli/docs/video/make_video.py --silent     # captions only, no audio
+    python3 examples/cli/docs/video/make_video.py              # macOS `say` voice
+    TTS=elevenlabs ELEVENLABS_API_KEY=... ELEVENLABS_VOICE_ID=... python3 examples/cli/docs/video/make_video.py
+
+Outputs in examples/cli/docs/video/out/: bulla_demo.mp4 (voice + subtitle track),
+bulla_demo_captions_only.mp4 (no voice), bulla_demo.srt and the generated bulla_demo.tape.
+Only the narration text is ever sent to a TTS service, and only when TTS=elevenlabs. Voice clips
+are cached by a hash of their text, so a re-run pays only for changed lines.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+CLI = ROOT / "examples" / "cli"
+OUT = HERE / "out"
+AUDIO = OUT / "audio"
+WORK = OUT / "work"
+SILENT = "--silent" in sys.argv
+TTS = os.environ.get("TTS", "say")
+
+WIDTH, HEIGHT, FONT_SIZE = 1920, 1080, 22
+TYPING = 0.045    # seconds per typed character
+MIN_HOLD = 1.6    # seconds each command's output stays on screen at least
+TAIL = 0.8        # seconds of quiet after each scene's narration
+
+# (narration, commands). An empty command list holds the screen while the narration plays.
+SCENES = [
+    ("This is Bulla, an envelope-encryption library for Java built for crypto agility: "
+     "changing algorithms by configuration, without rewriting code or losing old data. "
+     "The prompt shows what new records are sealed with. We start on a local key.",
+     ["use"]),
+    ("Write a patient record. Bulla seals it in an envelope that names its own algorithms, "
+     "right in the header. Show reads that header without any key, and decrypts nothing.",
+     ["write Patient MRN-4471, dob 1984-02-11, dx hypertension", "show record-0001"]),
+    ("Now let writers seal with a public key, using ML-KEM, which is post-quantum. "
+     "Bulla refuses: anyone holding a public key could write an envelope, "
+     "so readers need to know who wrote it.",
+     ["use ML-KEM-768-SHA256"]),
+    ("So sign every new envelope with ML-DSA, then make the move again. "
+     "New records are sealed to the ML-KEM public key and signed.",
+     ["sign ML-DSA-65", "use ML-KEM-768-SHA256", "write Patient MRN-4472, dob 1990-07-30, dx asthma"]),
+    ("Compare the two envelopes. The bars are drawn to scale: the ML-KEM ciphertext and the "
+     "ML-DSA signature are the real cost of post-quantum crypto, while the data stays the same size.",
+     ["show"]),
+    ("And the old record still opens, under the same code. There is no migration window.",
+     ["read"]),
+    ("Change the data cipher too. It is still one setting. Then ask which records are out of date, "
+     "and why. Bulla answers for every record.",
+     ["use ChaCha20-Poly1305-SHA256", "write Patient MRN-4473, dob 1975-12-02, dx diabetes", "list"]),
+    ("Refresh brings every record up to date, applying the fix each one needs: "
+     "rewrap the key, re-encrypt the data, or re-sign. The first record was written before signing "
+     "was on, and Bulla never vouches for a writer on its own.",
+     ["refresh"]),
+    ("A person does, with a reason that goes to the audit log. Then refresh can move it, "
+     "and everything is current.",
+     ["attest record-0001 written before signing; checked against the source chart", "refresh", "list"]),
+    ("Nothing needs the local key any more, so retire it. Every record still opens.",
+     ["retire LOCAL-HKDF-SHA256", "read"]),
+    ("Finally, the question every migration starts with: what is actually protecting our data? "
+     "Bulla answers it as a CycloneDX cryptography bill of materials. "
+     "That is Bulla: crypto you can change.",
+     ["cbom"]),
+]
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, check=True, **kw)
+
+
+def duration(path):
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)])
+    return float(out.decode())
+
+
+def synth(text):
+    voice = os.environ.get("ELEVENLABS_VOICE_ID", "")
+    key = hashlib.sha1(f"{TTS}|{voice}|{text}".encode()).hexdigest()[:12]
+    if TTS == "elevenlabs":
+        clip = AUDIO / f"{key}.mp3"
+        if not clip.exists():
+            req = urllib.request.Request(
+                f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
+                data=json.dumps({"text": text, "model_id": "eleven_multilingual_v2"}).encode(),
+                headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"],
+                         "Content-Type": "application/json", "Accept": "audio/mpeg"})
+            try:
+                clip.write_bytes(urllib.request.urlopen(req).read())
+            except urllib.error.HTTPError as e:
+                sys.exit(f"ElevenLabs returned HTTP {e.code}: {e.read().decode()[:400]}\n"
+                         "401 = bad or missing key; 404 = bad ELEVENLABS_VOICE_ID; 429 = plan limit.")
+        return clip
+    clip = AUDIO / f"{key}.aiff"
+    if not clip.exists():
+        run(["say", "-v", "Samantha", "-r", "170", "-o", str(clip), text])
+    return clip
+
+
+def srt_time(t):
+    h, r = divmod(t, 3600)
+    m, s = divmod(r, 60)
+    return f"{int(h):02}:{int(m):02}:{int(s):02},{int(round((s % 1) * 1000)):03}"
+
+
+def quote(text):
+    """A VHS string literal; backticks avoid clashing with the quotes the commands use."""
+    if "`" in text:
+        sys.exit(f"a command may not contain a backtick: {text}")
+    return f"`{text}`"
+
+
+def launcher():
+    """Writes a script that starts the CLI on a fresh data directory, outside Maven."""
+    cp_file = WORK / "classpath.txt"
+    run(["./mvnw", "-B", "-q", "-pl", "examples/cli", "dependency:build-classpath",
+         f"-Dmdep.outputFile={cp_file}"], cwd=ROOT)
+    jars = sorted((CLI / "target").glob("bulla-example-cli-*.jar"), key=lambda p: p.stat().st_mtime)
+    if not jars:
+        sys.exit("No CLI jar in examples/cli/target: run ./mvnw -B -q install -DskipTests first.")
+    classpath = f"{jars[-1]}:{cp_file.read_text().strip()}"
+    data = WORK / "data"
+    shutil.rmtree(data, ignore_errors=True)
+    script = WORK / "bulla"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"exec java --enable-native-access=ALL-UNNAMED -Dbulla.cli.data='{data}' "
+        f"-cp '{classpath}' org.jwcarman.bulla.example.cli.Main\n")
+    script.chmod(0o755)
+    return script
+
+
+def tape(script, holds):
+    """Builds the VHS tape and returns it with each scene's start time in the recording."""
+    lines = [
+        f'Output "{OUT / "raw.mp4"}"',
+        f"Set Width {WIDTH}", f"Set Height {HEIGHT}", f"Set FontSize {FONT_SIZE}",
+        'Set Theme "Catppuccin Mocha"', "Set Padding 24", f"Set TypingSpeed {int(TYPING * 1000)}ms",
+        "Hide", f"Type {quote(str(script))}", "Enter", "Wait+Screen /\\] >/", "Ctrl+L", "Show",
+    ]
+    starts, clock = [], 0.0
+    for (_, commands), hold in zip(SCENES, holds):
+        starts.append(clock)
+        if not commands:
+            lines.append(f"Sleep {hold:.2f}s")
+            clock += hold
+            continue
+        typed = sum(len(c) for c in commands) * TYPING
+        each = max(MIN_HOLD, (hold - typed) / len(commands))
+        for command in commands:
+            lines += [f"Type {quote(command)}", "Enter", f"Sleep {each:.2f}s"]
+        clock += typed + each * len(commands)
+    lines += ["Sleep 1.5s", "Hide", "Type `exit`", "Enter"]
+    return "\n".join(lines) + "\n", starts
+
+
+def captions(starts, holds):
+    """Splits each scene's narration into sentence-sized captions timed across its duration."""
+    entries = []
+    for (text, _), start, hold in zip(SCENES, starts, holds):
+        parts = [p for p in re.split(r"(?<=[.?!:])\s+", text) if p]
+        total = sum(len(p) for p in parts)
+        at = start
+        for p in parts:
+            span = (hold - TAIL) * len(p) / total
+            entries.append((at, at + span, p))
+            at += span
+    return "".join(f"{i + 1}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n\n"
+                   for i, (a, b, t) in enumerate(entries))
+
+
+def main():
+    if TTS == "elevenlabs" and not SILENT:
+        if not os.environ.get("ELEVENLABS_API_KEY") or not os.environ.get("ELEVENLABS_VOICE_ID"):
+            sys.exit("Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID first, for example:\n"
+                     "  read -s ELEVENLABS_API_KEY; export ELEVENLABS_API_KEY")
+    for d in (OUT, AUDIO, WORK):
+        d.mkdir(parents=True, exist_ok=True)
+    clips = [None if SILENT else synth(text) for text, _ in SCENES]
+    holds = [(duration(c) if c else len(t) / 14) + TAIL for c, (t, _) in zip(clips, SCENES)]
+
+    body, starts = tape(launcher(), holds)
+    (OUT / "bulla_demo.tape").write_text(body)
+    run(["vhs", str(OUT / "bulla_demo.tape")])
+    raw = OUT / "raw.mp4"
+
+    srt = OUT / "bulla_demo.srt"
+    srt.write_text(captions(starts, holds))
+    subs = ["-i", str(srt), "-c:s", "mov_text", "-metadata:s:s:0", "language=eng"]
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), *subs,
+         "-map", "0:v", "-map", "1", "-c:v", "copy", str(OUT / "bulla_demo_captions_only.mp4")])
+    if not SILENT:
+        inputs, delays = [], []
+        for i, (clip, start) in enumerate(zip(clips, starts)):
+            inputs += ["-i", str(clip)]
+            delays.append(f"[{i + 2}:a]adelay={int(start * 1000)}|{int(start * 1000)}[a{i}]")
+        mix = (";".join(delays) + ";" + "".join(f"[a{i}]" for i in range(len(clips)))
+               + f"amix=inputs={len(clips)}:normalize=0[aout]")
+        run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-i", str(srt), *inputs,
+             "-filter_complex", mix, "-map", "0:v", "-map", "[aout]", "-map", "1",
+             "-c:v", "copy", "-c:a", "aac", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
+             str(OUT / "bulla_demo.mp4")])
+    print("done:", ", ".join(p.name for p in sorted(OUT.glob("bulla_demo*"))), f"({duration(raw):.0f}s)")
+
+
+if __name__ == "__main__":
+    main()
