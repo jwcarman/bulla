@@ -396,16 +396,17 @@ class CbomTest {
     void no_kid_without_the_option() {
       var json = full().cbom();
 
-      assertThat(json).doesNotContain("kid-current", "kid-old", "kid-gone", "kem-kid", "kid-held");
-      assertThat(json).doesNotContain(HELD_REF);
+      assertThat(json)
+          .doesNotContain("kid-current", "kid-old", "kid-gone", "kem-kid", "kid-held", HELD_REF);
     }
 
     @Test
     void every_kid_with_the_option() {
       var json = full().cbom(CbomOption.INCLUDE_KEY_REFS);
 
-      assertThat(json).contains("kid-current", "kid-old", "kem-kid", "kid-held", HELD_REF);
-      assertThat(json).doesNotContain("kid-gone");
+      assertThat(json)
+          .contains("kid-current", "kid-old", "kem-kid", "kid-held", HELD_REF)
+          .doesNotContain("kid-gone");
     }
 
     @Test

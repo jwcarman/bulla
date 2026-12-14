@@ -46,8 +46,8 @@ class JsonWriterTest {
     json.endObject();
     json.endObject();
 
-    assertThat(json.toString())
-        .isEqualTo(
+    assertThat(json)
+        .hasToString(
             "{\"a\":\"x\",\"n\":42,\"t\":true,\"f\":false,"
                 + "\"list\":[\"one\",{\"k\":\"v\"},[]],\"empty\":{}}");
     assertThat(MAPPER.readTree(json.toString()).path("list").get(1).path("k").asText())

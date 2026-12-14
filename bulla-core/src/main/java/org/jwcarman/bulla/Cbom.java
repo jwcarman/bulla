@@ -49,8 +49,9 @@ final class Cbom {
   private static final String SPEC_VERSION = "1.6";
   private static final String GROUP = "org.jwcarman.bulla";
   private static final String BULLA_CORE = "bulla-core";
+  private static final String VERSION_FIELD = "version";
   private static final String VERSION =
-      ResourceBundle.getBundle("org.jwcarman.bulla.version").getString("version");
+      ResourceBundle.getBundle("org.jwcarman.bulla.version").getString(VERSION_FIELD);
   private static final String PURL = "pkg:maven/" + GROUP + "/" + BULLA_CORE + "@" + VERSION;
 
   private static final String APPLICATION = "application";
@@ -144,7 +145,7 @@ final class Cbom {
     json.name("bomFormat").value("CycloneDX");
     json.name("specVersion").value(SPEC_VERSION);
     json.name("serialNumber").value("urn:uuid:" + serial);
-    json.name("version").value(1);
+    json.name(VERSION_FIELD).value(1);
     metadata(json, summary.header().deployment(), now);
 
     json.name("components").array();
@@ -282,7 +283,7 @@ final class Cbom {
     optional(json, BOM_REF, bomRef);
     json.name("group").value(GROUP);
     json.name(NAME).value(BULLA_CORE);
-    json.name("version").value(VERSION);
+    json.name(VERSION_FIELD).value(VERSION);
     json.name("purl").value(PURL);
     json.endObject();
   }

@@ -113,7 +113,7 @@ final class JsonWriter {
     if (holdsItem.isEmpty()) {
       return;
     }
-    if (holdsItem.pop()) {
+    if (Boolean.TRUE.equals(holdsItem.pop())) {
       out.append(',');
     }
     holdsItem.push(true);
