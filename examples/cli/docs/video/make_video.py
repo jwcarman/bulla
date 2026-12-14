@@ -56,6 +56,8 @@ MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to r
 TAIL = 2.0        # seconds of quiet after each scene's narration
 PAUSE = "0.6s"    # ElevenLabs pause between sentences inside a scene (a <break> tag)
 SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
+STABILITY = 0.35  # ElevenLabs: lower = more emotional range (its default is 0.5)
+STYLE = 0.3       # ElevenLabs: exaggerates the voice's own speaking style (its default is 0)
 SAY_AS = {"CBOM": "see-bom"}  # how the voice says a word the captions spell another way
 
 # (narration, commands). An empty command list holds the screen while the narration plays.
@@ -122,14 +124,15 @@ def spoken(text):
 
 def synth(text):
     voice = os.environ.get("ELEVENLABS_VOICE_ID", "")
-    key = hashlib.sha1(f"{TTS}|{voice}|{SPEED}|{spoken(text)}".encode()).hexdigest()[:12]
+    key = hashlib.sha1(f"{TTS}|{voice}|{SPEED}|{STABILITY}|{STYLE}|{spoken(text)}".encode()).hexdigest()[:12]
     if TTS == "elevenlabs":
         clip = AUDIO / f"{key}.mp3"
         if not clip.exists():
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
                 data=json.dumps({"text": spoken(text), "model_id": "eleven_multilingual_v2",
-                            "voice_settings": {"speed": SPEED}}).encode(),
+                            "voice_settings": {"speed": SPEED, "stability": STABILITY,
+                                               "style": STYLE}}).encode(),
                 headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"],
                          "Content-Type": "application/json", "Accept": "audio/mpeg"})
             try:
