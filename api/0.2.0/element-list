@@ -1,0 +1,10 @@
+org.jwcarman.bulla
+org.jwcarman.bulla.autoconfigure
+org.jwcarman.bulla.aws
+org.jwcarman.bulla.azure
+org.jwcarman.bulla.bouncycastle
+org.jwcarman.bulla.gcp
+org.jwcarman.bulla.openbao
+org.jwcarman.bulla.openbao.client
+org.jwcarman.bulla.pkcs11
+org.jwcarman.bulla.spi
