@@ -1,8 +1,8 @@
 # PKCS#11 (HSMs)
 
-`alg: PKCS11-SP800-108-HMAC-SHA256` · module: `bulla-pkcs11`
+`alg: PKCS11-SP800-108-HMAC-SHA256` or `PKCS11-SP800-108-HMAC-SHA384` · module: `bulla-pkcs11`
 
-Derives slot keys with an HMAC-SHA256 key held in a hardware security module (HSM), reached
+Derives slot keys with an HMAC key held in a hardware security module (HSM), reached
 through PKCS#11. The key never leaves the HSM.
 
 ```xml
@@ -14,7 +14,7 @@ through PKCS#11. The key never leaves the HSM.
 
 The module depends only on `bulla-core`. PKCS#11 support comes from the JDK's own `SunPKCS11`
 provider (module `jdk.crypto.cryptoki`). The wrapper is found through `ServiceLoader` and is
-loaded only when a configured key names `alg: PKCS11-SP800-108-HMAC-SHA256`.
+loaded only when a configured key names one of its ids.
 
 ## How it works
 
@@ -33,6 +33,11 @@ single block (L = 256). It is one `CKM_SHA256_HMAC` operation on the HSM over ex
 Label   = "bulla/key1/pkcs11-sp800-108"           (ASCII)
 Context = str8("PKCS11-SP800-108-HMAC-SHA256") || salt || bindHash
 ```
+
+`PKCS11-SP800-108-HMAC-SHA384` is the same KDF with HMAC-SHA384 as the PRF: one
+`CKM_SHA384_HMAC` operation over the same input, still L = 256 and `[256]_32`, with its own id
+in the Context, of which the leftmost 256 bits are the key-wrapping key. Its suite hash is
+SHA-384, for the [CNSA 2.0 profile](../cnsa.md#kms-keys).
 
 `[i]_32` is a 32-bit big-endian integer. `str8` is a one-byte length followed by the ASCII
 id. Each slot stores one field, `salt`: 32 random bytes chosen when the slot is written. The
@@ -97,14 +102,15 @@ bulla:
     The summary shows the `kid`, slot and key label only.
 
 Any other setting is refused. Startup loads the library and logs in. It finds the key, checks
-that the token offers `CKM_SHA256_HMAC` and runs one probe HMAC with the key. Any problem
+that the token offers `CKM_SHA256_HMAC` (`CKM_SHA384_HMAC` for the SHA-384 id) and runs one probe HMAC with the key. Any problem
 refuses the configuration with a message naming the step: the library or slot, the login (a
 wrong PIN), a missing key label, or a key the token won't HMAC with.
 
 ## Create the key
 
 The key is a 256-bit generic secret key (`CKK_GENERIC_SECRET`), the type `SunPKCS11` creates
-for HMAC keys. It needs these attributes:
+for HMAC keys. For `PKCS11-SP800-108-HMAC-SHA384`, make it 384 bits, generated as `HmacSHA384`
+in the program below: SoftHSM refuses a `CKM_SHA384_HMAC` key shorter than 48 bytes. It needs these attributes:
 
 | Attribute | Value |
 |---|---|
@@ -164,7 +170,8 @@ It prints `... Generic Secret secret key, ... token object, sensitive, unextract
 software and then imports it.
 
 To check that an HSM supports the mechanism, run `SunPKCS11` with `showInfo = true` in its
-configuration. The mechanism list must include `CKM_SHA256_HMAC` with `CKF_SIGN`. Your
+configuration. The mechanism list must include `CKM_SHA256_HMAC` (or `CKM_SHA384_HMAC`) with
+`CKF_SIGN`. Your
 vendor's tools list the mechanisms too.
 
 ## No global provider

@@ -1,6 +1,6 @@
 # Azure Key Vault
 
-`alg: AZURE-KV-AES-GCM-SHA256` · module: `bulla-azure-keyvault`
+`alg: AZURE-KV-AES-256-GCM-SHA256` or `AZURE-KV-AES-256-GCM-SHA384` · module: `bulla-azure-keyvault`
 
 Wraps key-wrapping keys with an AES-256 key held in an HSM: an `oct-HSM` key in a **Premium**
 Key Vault, or a key in a **Managed HSM**. The module depends on `bulla-core`, Microsoft's
@@ -16,7 +16,9 @@ Managed HSM.
 ```
 
 Putting the jar on the classpath enables nothing by itself: the wrapper is discovered through
-`ServiceLoader` and used only when a configured key names `alg: AZURE-KV-AES-GCM-SHA256`.
+`ServiceLoader` and used only when a configured key names one of its ids. The `-SHA384`
+id calls Key Vault the same way and differs only in the suite hash; it is for the
+[CNSA 2.0 profile](../cnsa.md#kms-keys).
 
 A **Standard** vault can't hold this key: Key Vault keeps AES keys only in HSMs, so a Standard
 vault offers only RSA and EC keys. Azure has no post-quantum keys.
@@ -41,7 +43,7 @@ On a Managed HSM, use `--hsm-name` in place of `--vault-name`.
 bulla:
   keys:
     orders:
-      alg: AZURE-KV-AES-GCM-SHA256
+      alg: AZURE-KV-AES-256-GCM-SHA256
       kid: https://acme-kv.vault.azure.net/keys/kwk
 ```
 
@@ -73,8 +75,8 @@ plaintext must be exactly 32 bytes. Both report the version as the key version.
 Why AES-GCM with the [binding hash](index.md#the-binding-hash) as AAD: an Azure AES key also
 offers AES key wrap (`A256KW`), which takes no associated data. With GCM, Key Vault itself
 refuses a slot moved to another envelope, as Cloud KMS and AWS KMS do, and nothing about your
-own context reaches Key Vault or its logs. The id names the mechanism (`AES-GCM`) because one
-Azure key allows several.
+own context reaches Key Vault or its logs. The id names the mechanism (`AES-256-GCM`) because one
+Azure key allows several; see [how an id is named](index.md#how-an-id-is-named).
 
 Every operation runs in the vault: the SDK's local cryptography, which would first read the key,
 is turned off.
@@ -162,11 +164,12 @@ default on JDK 25.
 For another credential, a proxy or other timeouts, build the wrapper yourself and register it:
 
 ```java
-var wrapper = new AzureKeyVaultKeyWrapper(credential, httpClient);
+var wrapper = new AzureKeyVaultKeyWrapper.Sha256(credential, httpClient);   // or .Sha384
 Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 ```
 
-With Spring Boot, define it as an `AzureKeyVaultKeyWrapper` bean: it replaces the default.
+With Spring Boot, define it as an `AzureKeyVaultKeyWrapper.Sha256` (or `.Sha384`) bean: it
+replaces that default.
 
 ## Testing
 

@@ -125,7 +125,7 @@ weakest of the three.
 
 OpenBao plays two different parts, and Bulla works with both:
 
-- **A key service.** With the `OPENBAO-TRANSIT-SHA256` backend ([OpenBao Transit](backends/openbao.md))
+- **A key service.** With the `OPENBAO-AES-256-GCM-SHA256` backend ([OpenBao Transit](backends/openbao.md))
   the master key never leaves OpenBao; Bulla asks it to make and unwrap data keys. Bulla needs
   OpenBao credentials, which are secrets like any other.
 - **A secrets manager.** With KV and Spring Cloud Vault, OpenBao only stores a local secret or
@@ -174,7 +174,7 @@ An application that cannot use Spring Cloud AWS can use Spring Boot's own `confi
 with the [Secrets Store CSI driver](https://secrets-store-csi-driver.sigs.k8s.io/), or the AWS
 SDK in its own code.
 
-If your data already lives in AWS, consider the `AWS-KMS-SHA256` backend first
+If your data already lives in AWS, consider the `AWS-KMS-AES-256-GCM-SHA256` backend first
 ([AWS KMS](backends/aws-kms.md)): its master key never leaves KMS, so there is no secret to
 store at all, only IAM permissions.
 
@@ -270,8 +270,8 @@ it. It does not keep it out of the application: a local secret, an ML-KEM privat
 signer's private key is fetched at startup and held in the process for as long as it runs.
 Someone who can read that process's memory or heap dumps has the key.
 
-Only a key service keeps the key out of the process entirely: `AWS-KMS-SHA256` and
-`OPENBAO-TRANSIT-SHA256` today, for the key-wrapping layer. ML-KEM decapsulation and ML-DSA signing
+Only a key service keeps the key out of the process entirely: `AWS-KMS-AES-256-GCM-SHA256` and
+`OPENBAO-AES-256-GCM-SHA256` today, for the key-wrapping layer. ML-KEM decapsulation and ML-DSA signing
 held in AWS KMS (KMS `Decapsulate` and `Sign`) are planned for 0.2.0.
 
 ## Don't leak it afterwards

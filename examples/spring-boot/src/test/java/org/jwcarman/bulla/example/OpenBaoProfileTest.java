@@ -121,7 +121,7 @@ class OpenBaoProfileTest {
     assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
     assertThat(Envelope.header(Envelope.fromText(stored)).slots())
         .extracting(SlotView::alg, SlotView::kid)
-        .containsExactly(tuple("OPENBAO-TRANSIT-SHA256", "bao-example-2026"));
+        .containsExactly(tuple("OPENBAO-AES-256-GCM-SHA256", "bao-example-2026"));
   }
 
   @Test

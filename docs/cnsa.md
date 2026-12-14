@@ -99,6 +99,51 @@ all on it.
 
 ## KMS keys
 
-There is no SHA-384 AWS KMS suite yet, so a KMS slot cannot be part of this profile.
-`AWS-KMS-SHA256` slots stay on SHA-256; keep the profile's data on ML-KEM keys until a
-SHA-384 KMS suite is offered.
+Each key service has a SHA-384 id, so a slot in a KMS, Key Vault, OpenBao or an HSM can be
+part of the profile:
+
+| Backend | Id |
+|---|---|
+| [AWS KMS](backends/aws-kms.md) | `AWS-KMS-AES-256-GCM-SHA384` |
+| [Google Cloud KMS](backends/gcp-kms.md) | `GCP-KMS-AES-256-GCM-SHA384` |
+| [Azure Key Vault](backends/azure-keyvault.md) | `AZURE-KV-AES-256-GCM-SHA384` |
+| [OpenBao Transit](backends/openbao.md) | `OPENBAO-AES-256-GCM-SHA384` |
+| [PKCS#11 (HSMs)](backends/pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA384` |
+
+Each calls its service exactly as its `-SHA256` sibling does, with the same kind of key: an
+AES-256 key wrapping the key-wrapping key (for PKCS#11, an HMAC-SHA384 derivation). Only the
+suite hash is SHA-384. They are separate ids: a slot records its id, and is opened only by a
+key configured under that id, so move `-SHA256` slots onto the profile with `rewrap`. There are no SHA-384 ids for
+X-Wing, HQC or ChaCha20-Poly1305, which are not CNSA 2.0 algorithms.
+
+A typical deployment seals with an ML-KEM-1024 key and a KMS key, so either can open:
+
+```yaml
+bulla:
+  deployment: prod
+  seal:
+    cipher: AES-256-GCM-SHA384
+    keys: [ main, kms ]
+    signer: api-svc
+  keys:
+    main:
+      alg: ML-KEM-1024-SHA384
+      kid: main-kem-2026
+      public-key: ${BULLA_KEM_PUBLIC_KEY}
+      private-key: ${BULLA_KEM_PRIVATE_KEY}
+    kms:
+      alg: AWS-KMS-AES-256-GCM-SHA384
+      kid: arn:aws:kms:us-east-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+  signers:
+    api-svc:
+      sid: api-svc-2026
+      alg: ML-DSA-87
+      public-key: ${API_SVC_PUBLIC_KEY}
+      private-key: ${API_SVC_PRIVATE_KEY}
+  allow:
+    ciphers: [ AES-256-GCM-SHA384 ]
+```
+
+`allow.ciphers` takes data ciphers only, and for a strict profile it is exactly
+`[ AES-256-GCM-SHA384 ]`, as above. Key-wrapping ids are not allowlisted: only the configured
+keys are ever used, so the profile's slots are exactly the keys you configure under its ids.

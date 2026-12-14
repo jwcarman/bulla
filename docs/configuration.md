@@ -18,7 +18,7 @@ bulla:
     signer: api-svc                      # required if any sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234   # stored in headers
       call-as: arn:aws:kms:us-east-2:111122223333:key/mrk-1234 # what Bulla calls (Region)
       equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
@@ -98,8 +98,12 @@ to choose and rename.
 
 `alg`
 :   The key-wrapping scheme: `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`,
-    `ML-KEM-1024-SHA384`, `AWS-KMS-SHA256`, `GCP-KMS-SHA256`, `AZURE-KV-AES-GCM-SHA256`,
-    `OPENBAO-TRANSIT-SHA256` or `PKCS11-SP800-108-HMAC-SHA256`. The backend module for it must be present.
+    `ML-KEM-1024-SHA384`, `AWS-KMS-AES-256-GCM-SHA256`, `AWS-KMS-AES-256-GCM-SHA384`,
+    `GCP-KMS-AES-256-GCM-SHA256`, `GCP-KMS-AES-256-GCM-SHA384`, `AZURE-KV-AES-256-GCM-SHA256`,
+    `AZURE-KV-AES-256-GCM-SHA384`, `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`,
+    `OPENBAO-CHACHA20-POLY1305-SHA256`, `PKCS11-SP800-108-HMAC-SHA256` or
+    `PKCS11-SP800-108-HMAC-SHA384`. The backend module for it must be present. See
+    [how an id is named](backends/index.md#how-an-id-is-named).
 
 `kid`
 :   The key id stored in every envelope's header. Required, explicit and **permanent**: it
@@ -120,7 +124,7 @@ to choose and rename.
     [signature policy](concepts/signatures.md#signature-policy).
 
 `equivalents`
-:   `AWS-KMS-SHA256` only (or an add-on wrapper that allows equivalents): other key ARNs of the same
+:   `AWS-KMS-AES-256-GCM-SHA256` and `AWS-KMS-AES-256-GCM-SHA384` only (or an add-on wrapper that allows equivalents): other key ARNs of the same
     multi-Region key that also open this key's slots. Each follows the same rules as `kid`.
 
 Backend settings

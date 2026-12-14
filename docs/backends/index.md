@@ -10,14 +10,28 @@ key, binds the slot to its envelope, and verifies the header.
 | [ML-KEM](ml-kem.md) | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `ML-KEM-1024-SHA384` | `bulla-core` | `kemct` (1088 / 1568 B) |
 | X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11; provisional, see below) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
 | HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) |
-| [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
-| [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-SHA256` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) |
-| [Azure Key Vault](azure-keyvault.md) | `AZURE-KV-AES-GCM-SHA256` | `bulla-azure-keyvault` | `version` (32 B), `iv` (12 B), `tag` (16 B), `ciphertext` (32 B) |
-| [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
-| [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256` | `bulla-pkcs11` | `salt` (32 B) |
+| [AWS KMS](aws-kms.md) | `AWS-KMS-AES-256-GCM-SHA256`, `AWS-KMS-AES-256-GCM-SHA384` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
+| [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-AES-256-GCM-SHA256`, `GCP-KMS-AES-256-GCM-SHA384` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) |
+| [Azure Key Vault](azure-keyvault.md) | `AZURE-KV-AES-256-GCM-SHA256`, `AZURE-KV-AES-256-GCM-SHA384` | `bulla-azure-keyvault` | `version` (32 B), `iv` (12 B), `tag` (16 B), `ciphertext` (32 B) |
+| [OpenBao Transit](openbao.md) | `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`, `OPENBAO-CHACHA20-POLY1305-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
+| [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256`, `PKCS11-SP800-108-HMAC-SHA384` | `bulla-pkcs11` | `salt` (32 B) |
 
 The `bulla-bouncycastle` rows are covered by [Bouncy Castle Algorithms](../bouncycastle.md),
 which says when to choose each.
+
+## How an id is named
+
+An id names the step that is distinctive to its kind of key, and then the suite's declared
+hash. A key service that wraps the KWK itself has its cipher named: `AWS-KMS-AES-256-GCM-SHA256`,
+`OPENBAO-CHACHA20-POLY1305-SHA256`. A KEM or KDF is named instead: `ML-KEM-768-SHA256`,
+`PKCS11-SP800-108-HMAC-SHA256`. Bulla's own AES-256-GCM wrap of the data key under the slot
+key is the same for every slot, so no id repeats it. Where the key is kept (custody) is never
+in an id: an ML-KEM key held in AWS KMS is still `ML-KEM-768-SHA256`.
+
+The `-SHA384` ids change only the declared hash, which the slot's key derivation, slot id and
+binding hash use; the key service is called the same way. They are distinct ids:
+[`forbid.algs`](../configuration.md#bullaforbid) and every other id setting treat a `-SHA256`
+id and its `-SHA384` sibling separately. They exist for the [CNSA 2.0 profile](../cnsa.md).
 
 Backends activate by being on the classpath: through Spring Boot auto-configuration, or
 `ServiceLoader` without Spring.

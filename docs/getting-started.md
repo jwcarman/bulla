@@ -55,7 +55,7 @@ sealed with.
 bulla:
   keys:
     main:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234
 ```
 

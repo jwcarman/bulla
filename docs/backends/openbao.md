@@ -1,6 +1,6 @@
 # OpenBao Transit
 
-`alg: OPENBAO-TRANSIT-SHA256` · module: `bulla-openbao`
+`alg: OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384` or `OPENBAO-CHACHA20-POLY1305-SHA256` · module: `bulla-openbao`
 
 Wraps data keys with an [OpenBao](https://openbao.org) Transit key. OpenBao is the
 open-source fork of HashiCorp Vault. Its Transit API is shared with Vault, so the module may
@@ -18,7 +18,17 @@ The module talks to OpenBao with the JDK's own `HttpClient`. Its only dependency
 `bulla-core` is Jackson's streaming parser, `jackson-core` (no data binding; see
 [HTTP client and TLS](#http-client-and-tls)). Putting the jar on the classpath enables
 nothing by itself: the wrapper is discovered through `ServiceLoader` and loaded only when a
-configured key names `alg: OPENBAO-TRANSIT-SHA256`.
+configured key names one of its ids.
+
+The id names the Transit key's cipher, because Transit itself wraps the key-wrapping key:
+
+| `alg` | Transit key type |
+|---|---|
+| `OPENBAO-AES-256-GCM-SHA256` | `aes256-gcm96` |
+| `OPENBAO-AES-256-GCM-SHA384` | `aes256-gcm96`; for the [CNSA 2.0 profile](../cnsa.md#kms-keys) |
+| `OPENBAO-CHACHA20-POLY1305-SHA256` | `chacha20-poly1305` |
+
+The `-SHA384` id calls Transit the same way and differs only in the suite hash.
 
 ## Configuring keys
 
@@ -31,7 +41,7 @@ bulla:
     keys: [ bao-main ]
   keys:
     bao-main:
-      alg: OPENBAO-TRANSIT-SHA256
+      alg: OPENBAO-AES-256-GCM-SHA256
       kid: bao-main-2026
       address: https://bao.internal:8200
       mount: transit                  # the default
@@ -40,7 +50,7 @@ bulla:
       role: orders-service
 
     bao-batch:
-      alg: OPENBAO-TRANSIT-SHA256
+      alg: OPENBAO-AES-256-GCM-SHA256
       kid: bao-batch-2026
       address: https://bao.internal:8200
       namespace: team-a/
@@ -50,7 +60,7 @@ bulla:
       secret-id-file: /run/secrets/bao-secret-id
 
     bao-dev:
-      alg: OPENBAO-TRANSIT-SHA256
+      alg: OPENBAO-AES-256-GCM-SHA256
       kid: bao-dev
       address: http://127.0.0.1:8200   # plain http: loopback only
       key: bulla
@@ -82,8 +92,8 @@ bulla:
     fine.
 
 `key`
-:   The Transit key name. Key type `aes256-gcm96` or `chacha20-poly1305`, not derived or
-    convergent.
+:   The Transit key name. Its type must be the one the id names (above), and it must not be
+    derived or convergent; startup checks this (see below).
 
 `namespace`
 :   Optional; sent as the `X-Vault-Namespace` header on every request, logins included.
@@ -94,8 +104,15 @@ bulla:
 Mount, key, namespace and auth-mount names are plain path segments
 (`[A-Za-z0-9._-]`, separated by `/` where a path is allowed, none starting with a dot), so
 a setting can never reach another path. Any setting not listed here, or one that belongs to
-another `auth`, is refused at startup, so a misspelt name fails early. Every check runs at
-startup without calling OpenBao.
+another `auth`, is refused at startup, so a misspelt name fails early.
+
+At startup the wrapper also logs in and reads the Transit key once,
+`GET {address}/v1/{mount}/keys/{key}`, and refuses a key of another type (so an `aes128-gcm96`
+or `xchacha20-poly1305` key is refused), a derived key and a convergent key. A read or login
+that OpenBao refuses (403, a missing key) also fails startup. These are
+`BullaConfigurationException`s naming the key. A server that is sealed, unreachable or
+throttled doesn't stop startup, as before: the check then runs before the key's first call,
+where a refused key is `KeyUnusableException`.
 
 ### Authentication
 
@@ -179,15 +196,16 @@ your context reaches OpenBao.
 
 ## Policy
 
-Bulla needs `update` on two paths only:
+Bulla needs `read` on the key, for the startup check, and `update` on two paths:
 
 ```hcl
+path "transit/keys/bulla"              { capabilities = ["read"] }
 path "transit/datakey/plaintext/bulla" { capabilities = ["update"] }
 path "transit/decrypt/bulla"           { capabilities = ["update"] }
 ```
 
-(with your own mount and key name). A writer-only service needs only the first; a read-only
-service only the second. Bulla never calls `transit/encrypt`, `rewrap` or `datakey/wrapped`.
+(with your own mount and key name). A writer-only service needs the first two; a read-only
+service the first and last. Bulla never calls `transit/encrypt`, `rewrap` or `datakey/wrapped`.
 
 ## Errors
 
@@ -196,7 +214,7 @@ service only the second. Bulla never calls `transit/encrypt`, `rewrap` or `datak
 | On decrypt: 400 (invalid ciphertext, authentication failure), 403 | `EnvelopeOpenException` (generic) |
 | On data key: 403; any operation: 404 (key or mount missing), 400 "key is disabled for this operation" style refusals | `KeyUnusableException` |
 | 429, 5xx (including 503 sealed or standby), timeouts, connection errors, login failures that are not 4xx | `KeyServiceUnavailableException` |
-| Login refused (400/403 from the auth method) | `KeyUnusableException` |
+| Login refused (400/403 from the auth method); reading the key: any 4xx, or a key of the wrong type, derived or convergent | `KeyUnusableException` (`BullaConfigurationException` at startup) |
 
 In detail:
 
@@ -242,7 +260,8 @@ var client = HttpClient.newBuilder()
     .sslContext(mySslContext)
     .connectTimeout(Duration.ofSeconds(10))
     .build();                                   // redirects stay off (the default)
-var wrapper = new OpenBaoTransitKeyWrapper(HttpTransport.of(client), Clock.systemUTC());
+var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(   // the nested class of your id
+    HttpTransport.of(client), Clock.systemUTC());
 Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 ```
 
@@ -280,6 +299,7 @@ bao secrets enable transit
 bao write -f transit/keys/bulla type=aes256-gcm96
 
 bao policy write bulla - <<'HCL'
+path "transit/keys/bulla"              { capabilities = ["read"] }
 path "transit/datakey/plaintext/bulla" { capabilities = ["update"] }
 path "transit/decrypt/bulla"           { capabilities = ["update"] }
 HCL
@@ -296,6 +316,8 @@ Then run:
 ./mvnw -B -pl bulla-openbao -am test -Dtest=OpenBaoLiveTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-The tests check a seal/open round trip with token auth, the same with AppRole, that Transit
-itself refuses a slot moved to another envelope (associated data), and that a missing
-Transit key is `KeyUnusableException`.
+The tests check a seal/open round trip with token auth for the SHA-256 and SHA-384 ids, the
+same with AppRole, that Transit itself refuses a slot moved to another envelope (associated
+data), and that a missing Transit key is `KeyUnusableException`. Against the container only,
+they also create `chacha20-poly1305`, `aes128-gcm96`, `xchacha20-poly1305` and derived keys,
+round-trip the ChaCha20 id, and check that startup refuses each key its id can't use.

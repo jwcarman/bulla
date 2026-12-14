@@ -21,11 +21,11 @@ starter, configure at least one key, inject `Bulla`.
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-spring-boot-starter</artifactId>
   </dependency>
-  <dependency>  <!-- only for AWS-KMS-SHA256 keys -->
+  <dependency>  <!-- only for AWS-KMS-AES-256-GCM-SHA256 keys -->
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-aws-kms</artifactId>
   </dependency>
-  <dependency>  <!-- only for OPENBAO-TRANSIT-SHA256 keys -->
+  <dependency>  <!-- only for OPENBAO-AES-256-GCM-SHA256 keys -->
     <groupId>org.jwcarman.bulla</groupId>
     <artifactId>bulla-openbao</artifactId>
   </dependency>
@@ -233,19 +233,19 @@ expected to configure a key, or to define its own `Bulla` bean.
   through `ServiceLoader`, so a bean never conflicts with the module's own service entry.
   Registering an add-on doesn't enable it: a key, a signer or `allow.ciphers` still has to
   name it. Two beans with one id are refused, and a bean may not reuse a built-in id.
-- **Declare a replacement backend wrapper with its concrete type**, such as
-  `AwsKmsKeyWrapper` or `OpenBaoTransitKeyWrapper`. The default is skipped only when a bean
+- **Declare a replacement backend wrapper with its concrete type**, the nested class of its
+  id, such as `AwsKmsKeyWrapper.Sha256` or `OpenBaoTransitKeyWrapper.Aes256GcmSha256`. The default is skipped only when a bean
   of that type exists. A bean declared as `KeyWrapper` (or as a wrapper class of your own
-  that handles `AWS-KMS-SHA256`) leaves the default in place, and the two then clash as two beans
+  that handles `AWS-KMS-AES-256-GCM-SHA256`) leaves the default in place, and the two then clash as two beans
   with one id.
 - **A different AWS client setup** (credentials, HTTP client, endpoint): define your own
-  `AwsKmsKeyWrapper` bean and it replaces the default. A KMS client serves one Region and
+  `AwsKmsKeyWrapper.Sha256` bean (or `.Sha384`) and it replaces that default. A KMS client serves one Region and
   each key's `call-as` picks its own, so give the wrapper a function from Region to client:
 
   ```java
   @Bean
-  AwsKmsKeyWrapper awsKmsKeyWrapper(AwsCredentialsProvider credentials) {
-    return new AwsKmsKeyWrapper(region -> KmsClient.builder()
+  AwsKmsKeyWrapper.Sha256 awsKmsKeyWrapper(AwsCredentialsProvider credentials) {
+    return new AwsKmsKeyWrapper.Sha256(region -> KmsClient.builder()
         .region(region)
         .credentialsProvider(credentials)
         .build());
@@ -253,15 +253,16 @@ expected to configure a key, or to define its own `Bulla` bean.
   ```
 
   The wrapper never closes clients you give it.
-- **A private CA for OpenBao**: define your own `OpenBaoTransitKeyWrapper` bean over
+- **A private CA for OpenBao**: define your own `OpenBaoTransitKeyWrapper.Aes256GcmSha256` bean
+  (or the class of your id) over
   `HttpTransport.of(httpClient)`, with an `HttpClient` whose `SSLContext` trusts the CA
   and which never follows redirects:
 
   ```java
   @Bean
-  OpenBaoTransitKeyWrapper openBaoTransitKeyWrapper(SSLContext internalCa) {
+  OpenBaoTransitKeyWrapper.Aes256GcmSha256 openBaoTransitKeyWrapper(SSLContext internalCa) {
     var client = HttpClient.newBuilder().sslContext(internalCa).build();
-    return new OpenBaoTransitKeyWrapper(HttpTransport.of(client), Clock.systemUTC());
+    return new OpenBaoTransitKeyWrapper.Aes256GcmSha256(HttpTransport.of(client), Clock.systemUTC());
   }
   ```
 

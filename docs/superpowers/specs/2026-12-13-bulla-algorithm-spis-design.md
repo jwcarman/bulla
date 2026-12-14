@@ -191,7 +191,7 @@ treated like a core one. Default methods on `KeyWrapper` declare it:
 
 ```java
 default boolean sealsWithPublicKey() { return false; } // ML-KEM overrides: true
-default boolean allowsEquivalents() { return false; }  // AWS-KMS-SHA256 overrides: true
+default boolean allowsEquivalents() { return false; }  // AWS-KMS-AES-256-GCM-SHA256 overrides: true
 default boolean canOpen(KeyRef key) { return true; }   // ML-KEM: false without a private key
 default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary text
 ```

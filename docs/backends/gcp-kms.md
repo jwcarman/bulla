@@ -1,6 +1,6 @@
 # Google Cloud KMS
 
-`alg: GCP-KMS-SHA256` · module: `bulla-gcp-kms`
+`alg: GCP-KMS-AES-256-GCM-SHA256` or `GCP-KMS-AES-256-GCM-SHA384` · module: `bulla-gcp-kms`
 
 Wraps key-wrapping keys with a Cloud KMS symmetric key, and holds
 [post-quantum ML-KEM, X-Wing and ML-DSA private keys](#post-quantum-keys-in-cloud-kms) for core's
@@ -17,14 +17,16 @@ X-Wing keys. The module depends on `bulla-core` and Google's
 ```
 
 Putting the jar on the classpath enables nothing by itself: the wrapper is discovered through
-`ServiceLoader` and used only when a configured key names `alg: GCP-KMS-SHA256`.
+`ServiceLoader` and used only when a configured key names one of its ids. The `-SHA384`
+id calls Cloud KMS the same way and differs only in the suite hash; it is for the
+[CNSA 2.0 profile](../cnsa.md#kms-keys).
 
 ## Creating the keys
 
 ```bash
 gcloud kms keyrings create bulla --location=us-east1
 
-# GCP-KMS-SHA256: a symmetric encryption key (GOOGLE_SYMMETRIC_ENCRYPTION)
+# GCP-KMS-AES-256-GCM-SHA256: a symmetric encryption key (GOOGLE_SYMMETRIC_ENCRYPTION)
 gcloud kms keys create kwk --keyring=bulla --location=us-east1 --purpose=encryption
 
 # A held ML-KEM-768 key (or ml-kem-1024)
@@ -46,7 +48,7 @@ gcloud kms keys create orders-api --keyring=bulla --location=us-east1 \
 bulla:
   keys:
     orders:
-      alg: GCP-KMS-SHA256
+      alg: GCP-KMS-AES-256-GCM-SHA256
       kid: projects/acme-prod/locations/us-east1/keyRings/bulla/cryptoKeys/kwk
 ```
 
@@ -151,14 +153,14 @@ var client = KeyManagementServiceClient.create(
         .setCredentialsProvider(FixedCredentialsProvider.create(credentials))
         .build());
 Bulla bulla = Bulla.builder()
-    .keyWrapper(new GcpKmsKeyWrapper(client))
+    .keyWrapper(new GcpKmsKeyWrapper.Sha256(client))   // or GcpKmsKeyWrapper.Sha384
     .privateKeyHolder(new GcpKmsKeyHolder(client))
     .key(...)
     .build();
 ```
 
-With Spring Boot, define `GcpKmsKeyWrapper` or `GcpKmsKeyHolder` beans of your own; each
-replaces its default. A gRPC client needs `io.grpc:grpc-netty-shaded` on your class path.
+With Spring Boot, define `GcpKmsKeyWrapper.Sha256`, `GcpKmsKeyWrapper.Sha384` or
+`GcpKmsKeyHolder` beans of your own; each replaces its default. A gRPC client needs `io.grpc:grpc-netty-shaded` on your class path.
 
 ## Post-quantum keys in Cloud KMS
 

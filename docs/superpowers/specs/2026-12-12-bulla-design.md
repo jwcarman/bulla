@@ -469,7 +469,7 @@ An add-on may not use a built-in id. Reserved:
 | signature | `SLH-DSA-SHA2-128s` … `SLH-DSA-SHAKE-256f` (12 ids) | FIPS 205, pure, empty context |
 | signature | `FN-DSA-512`, `FN-DSA-1024` | reserved for final FIPS 206 only; pre-standard Falcon must use another id |
 | key | `LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256` | built-in (§7.3) |
-| key | `AWS-KMS-SHA256`, `OPENBAO-TRANSIT-SHA256` | backend modules (§7.3) |
+| key | `AWS-KMS-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA256` | backend modules (§7.3) |
 
 ### 6.7 Fixed in format v1
 
@@ -508,7 +508,7 @@ public interface KeyWrapper {
   default void validate(KeyRef key) {}                   // startup check of settings
   default void validateFields(Fields fields) {}          // exact field shape, before any call
   default boolean sealsWithPublicKey() { return false; } // true for ML-KEM and other KEMs
-  default boolean allowsEquivalents() { return false; }  // true for AWS-KMS-SHA256
+  default boolean allowsEquivalents() { return false; }  // true for AWS-KMS-AES-256-GCM-SHA256
   default boolean canOpen(KeyRef key) { return true; }   // false for a writer-only ML-KEM key
   default String describe(KeyRef key) { return "kid " + key.kid(); } // startup summary (§8)
   default void checkAvailable() {}                       // startup: local algorithms present
@@ -578,8 +578,8 @@ envelope because it covers `commit` and the `noncePrefix`. Backends that can bin
 |---|---|---|---|
 | core | `LOCAL-HKDF-SHA256` | `salt`: exactly 32 B, random | `HKDF(ikm = masterKey, salt, info = label(key1/local))`. Master key: exactly 32 bytes, configured as base64; anything else refused at startup (no passwords). |
 | core | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256` | `kemct`: exactly 1088 / 1568 B | `HKDF(ikm = sharedSecret, info = label(key1/mlkem) ‖ str8(alg) ‖ SHA-256(ekRaw) ‖ bytes16(kemct))`, where `ekRaw` is the raw FIPS 203 encapsulation-key encoding (not X.509 SPKI). The id names the whole suite (ML-KEM + this HKDF + the §6.4 wrap). |
-| `bulla-aws-kms` | `AWS-KMS-SHA256` | `blob`: 1..6144 B (opaque; bound by `slotAAD` and by KMS) | `GenerateDataKey(KeyId = configured ARN, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` always passing the configured `KeyId`. Symmetric keys only. |
-| `bulla-openbao` | `OPENBAO-TRANSIT-SHA256` | `ciphertext`: 1..6144 B, the Transit ciphertext string as UTF-8 (`vault:v<N>:…`) | `POST {address}/v1/{mount}/datakey/plaintext/{key}` with `bits = 256` → `plaintext` (base64, 32 bytes) and `ciphertext`; recover with `POST {address}/v1/{mount}/decrypt/{key}`. `keyVersion` = the `<N>` in the ciphertext prefix. Binding: `bindHash` is sent as Transit associated data only if the target version supports it on data keys (§16); otherwise ignored (core binds every slot regardless). Key types `aes256-gcm96` or `chacha20-poly1305`, not derived/convergent. |
+| `bulla-aws-kms` | `AWS-KMS-AES-256-GCM-SHA256` | `blob`: 1..6144 B (opaque; bound by `slotAAD` and by KMS) | `GenerateDataKey(KeyId = configured ARN, NumberOfBytes = 32, EncryptionContext = §7.2)`; recover with `Decrypt` always passing the configured `KeyId`. Symmetric keys only. |
+| `bulla-openbao` | `OPENBAO-AES-256-GCM-SHA256` | `ciphertext`: 1..6144 B, the Transit ciphertext string as UTF-8 (`vault:v<N>:…`) | `POST {address}/v1/{mount}/datakey/plaintext/{key}` with `bits = 256` → `plaintext` (base64, 32 bytes) and `ciphertext`; recover with `POST {address}/v1/{mount}/decrypt/{key}`. `keyVersion` = the `<N>` in the ciphertext prefix. Binding: `bindHash` is sent as Transit associated data only if the target version supports it on data keys (§16); otherwise ignored (core binds every slot regardless). Key types `aes256-gcm96` or `chacha20-poly1305`, not derived/convergent. |
 
 Every v1 slot algorithm declares SHA-256 as Hk, as its `-SHA256` says. For `LOCAL-HKDF-SHA256`
 and `ML-KEM-*-SHA256` the same id also names the suite's own KWK derivation above
@@ -587,7 +587,7 @@ and `ML-KEM-*-SHA256` the same id also names the suite's own KWK derivation abov
 
 Reserved, not in v1: X-Wing, whose id names its draft revision and ends in its slot hash (for
 example `X-WING-DRAFT-11-SHA256`; JDK 25 lacks arbitrary-length SHAKE256; the spec is an
-individual IETF draft). Add-on modules since: `GCP-KMS-SHA256` (`bulla-gcp-kms`), `AZURE-KV-AES-GCM-SHA256`
+individual IETF draft). Add-on modules since: `GCP-KMS-AES-256-GCM-SHA256` (`bulla-gcp-kms`), `AZURE-KV-AES-256-GCM-SHA256`
 (`bulla-azure-keyvault`).
 
 **OpenBao** is the open-source fork of HashiCorp Vault. Its Transit API is shared with
@@ -650,7 +650,7 @@ bulla:
     signer: api-svc                      # required if any sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234   # stored in headers
       call-as: arn:aws:kms:us-east-2:111122223333:key/mrk-1234 # what Bulla calls (Region)
       equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
@@ -686,7 +686,7 @@ bulla:
   are bound into derivations and signatures, so configuration entry names (`intake-kem`)
   can be renamed freely; `kid` and `sid` never change.
 - **Allowlist:** a slot is usable only if (`alg`, `kid`) matches a configured key (its
-  `kid`, or, for a key whose wrapper allows equivalents (`AWS-KMS-SHA256`), an `equivalent`).
+  `kid`, or, for a key whose wrapper allows equivalents (`AWS-KMS-AES-256-GCM-SHA256`), an `equivalent`).
   Unmatched slots are never used (they stay in the header, authenticated by the tag). No
   usable slot → refused before any backend call. `equivalents` exist only for keys whose
   wrapper declares `allowsEquivalents()` (§7.1): in v1, AWS multi-Region keys.
@@ -1059,7 +1059,7 @@ Opened all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verif
 bulla:
   keys:
     main:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234
 ```
 

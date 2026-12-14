@@ -1,6 +1,6 @@
 # AWS KMS
 
-`alg: AWS-KMS-SHA256` · module: `bulla-aws-kms`
+`alg: AWS-KMS-AES-256-GCM-SHA256` or `AWS-KMS-AES-256-GCM-SHA384` · module: `bulla-aws-kms`
 
 Wraps data keys with an AWS KMS symmetric encryption key, and holds
 [post-quantum ML-KEM and ML-DSA private keys](#post-quantum-keys-in-kms) for core's own
@@ -16,7 +16,9 @@ client; see [HTTP client and TLS](#http-client-and-tls)).
 ```
 
 Putting the jar on the classpath enables nothing by itself: the wrapper is discovered through
-`ServiceLoader` and loaded only when a configured key names `alg: AWS-KMS-SHA256`.
+`ServiceLoader` and loaded only when a configured key names one of its ids. The
+`-SHA384` id calls KMS the same way and differs only in the suite hash; it is for the
+[CNSA 2.0 profile](../cnsa.md#kms-keys).
 
 ## Configuring keys
 
@@ -32,14 +34,14 @@ bulla:
   keys:
     # A multi-Region key, called in this service's own Region.
     orders-east:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd
       equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd ]
 
     # A second, single-Region key. It opens envelopes written under it,
     # but new envelopes don't get a slot for it.
     billing:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
       call-as: arn:aws:kms:us-east-1:111122223333:alias/billing   # resolved at startup
 
@@ -57,7 +59,7 @@ envelopes `orders-east` writes and writes envelopes that `orders-east` opens:
 bulla:
   keys:
     orders-west:
-      alg: AWS-KMS-SHA256
+      alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd
       equivalents: [ arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd ]
 ```
@@ -100,7 +102,7 @@ replicas share key material, so each decrypts the others' data keys.
 
 `equivalents`
 :   Other ARNs of the same **multi-Region** key (`mrk-...`). A slot naming any of them opens
-    through this entry, called as this entry's `call-as`. Allowed only for `AWS-KMS-SHA256` keys.
+    through this entry, called as this entry's `call-as`. Allowed only for `AWS-KMS-AES-256-GCM-*` keys.
     Every `kid` and equivalent must be unique across the configuration.
 
 Any other setting is refused at startup, so a misspelt name fails early. Symmetric
@@ -232,7 +234,7 @@ To supply your own clients (other credentials, an HTTP client of your choice, VP
 endpoints), register the wrapper explicitly:
 
 ```java
-var wrapper = new AwsKmsKeyWrapper(region ->
+var wrapper = new AwsKmsKeyWrapper.Sha256(region ->   // or AwsKmsKeyWrapper.Sha384
     KmsClient.builder().region(region).credentialsProvider(myProvider).build());
 Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 ```

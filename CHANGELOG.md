@@ -9,7 +9,8 @@ version they introduce.
 
 ## [Unreleased]
 
-The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
+The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renamed (below): a
+0.1.0 envelope whose only slots use them doesn't open under 0.2.0.
 
 ### Breaking changes
 
@@ -22,6 +23,28 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   variables and system properties included), fails startup naming the replacement.
   Migration: replace `forbid.ciphers: [X]` with an `allow.ciphers` list of every cipher you
   still need, `seal.cipher` included.
+- **Every key-service id now names its cipher.** `AWS-KMS-SHA256` is now
+  `AWS-KMS-AES-256-GCM-SHA256`, and `OPENBAO-TRANSIT-SHA256` is split into
+  `OPENBAO-AES-256-GCM-SHA256` (an `aes256-gcm96` key) and `OPENBAO-CHACHA20-POLY1305-SHA256`
+  (a `chacha20-poly1305` key). The old ids are gone, with no alias. The id is in every slot and
+  bound into it, so slots written under an old id don't open under 0.2.0: before upgrading,
+  `rewrap` such envelopes under 0.1.0 onto a key whose id 0.2.0 keeps (`LOCAL-HKDF-SHA256`,
+  `ML-KEM-*`), then rewrap them onto the new id after. The rule: an id names the step
+  distinctive to its key type, plus the declared hash; a key service that wraps the key itself
+  has its cipher named; Bulla's own AES-256-GCM slot wrap is never repeated, and custody is
+  never in an id. `KeyAlgs.AWS_KMS_SHA256` and `KeyAlgs.OPENBAO_TRANSIT_SHA256` are replaced by
+  `AWS_KMS_AES_256_GCM_SHA256`, `OPENBAO_AES_256_GCM_SHA256` and
+  `OPENBAO_CHACHA20_POLY1305_SHA256`.
+- **Key-wrapper classes have one nested class per id.** `new AwsKmsKeyWrapper(...)` is now
+  `new AwsKmsKeyWrapper.Sha256(...)` or `.Sha384(...)`, and `new OpenBaoTransitKeyWrapper(...)`
+  is `OpenBaoTransitKeyWrapper.Aes256GcmSha256`, `.Aes256GcmSha384` or `.ChaCha20Poly1305Sha256`
+  (the new GCP, Azure and PKCS#11 wrappers follow the same pattern). A Spring bean that replaces
+  a default must be of the nested type.
+- **OpenBao startup reads the Transit key.** It needs `read` on `<mount>/keys/<key>`, and
+  refuses a key whose type is not the one the id names (so `aes128-gcm96` and
+  `xchacha20-poly1305` keys are refused), a derived key and a convergent key. A sealed or
+  unreachable OpenBao still doesn't stop startup; the check then runs before the key's first
+  call.
 
 ### Added
 
@@ -47,7 +70,15 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   `private-key-ref` lives. `BullaBuilder.privateKeyHolder(...)`, `KeyConfig.mlKemHeld(...)`, and
   `SignerConfig.privateKeyRef()` (the five-argument constructor stays). Spring Boot binds
   `private-key-ref` on keys and signers and registers `PrivateKeyHolder` beans.
-- **`bulla-gcp-kms`: Google Cloud KMS** (`GCP-KMS-SHA256`), with no format change. A Cloud KMS
+- **SHA-384 ids for every key service**, for the CNSA 2.0 profile: `AWS-KMS-AES-256-GCM-SHA384`,
+  `GCP-KMS-AES-256-GCM-SHA384`, `AZURE-KV-AES-256-GCM-SHA384`, `OPENBAO-AES-256-GCM-SHA384` and
+  `PKCS11-SP800-108-HMAC-SHA384`. Each calls its service as its `-SHA256` sibling does and
+  changes only the declared suite hash (slot wrap, slot id and a 48-byte binding hash);
+  `PKCS11-SP800-108-HMAC-SHA384` runs the SP 800-108 KDF with HMAC-SHA384 (`CKM_SHA384_HMAC`) and
+  keeps the leftmost 256 bits. `allow`/`forbid` settings treat each id separately. No SHA-384 ids
+  for X-Wing, HQC or ChaCha20-Poly1305. Live tests cover both ids on AWS, Cloud KMS and Key Vault,
+  and Testcontainers OpenBao.
+- **`bulla-gcp-kms`: Google Cloud KMS** (`GCP-KMS-AES-256-GCM-SHA256`), with no format change. A Cloud KMS
   symmetric key, named by its crypto key resource name, encrypts each slot's fresh 32-byte
   key-wrapping key with the envelope's binding hash as associated data; `Decrypt` finds the key
   version in the ciphertext, so rotation needs no configuration change. The module also holds
@@ -67,7 +98,7 @@ The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
   `KEM_XWING` key versions (public key in `XWING_RAW_BYTES`). AWS KMS has no X-Wing: its holder
   refuses a non-ML-KEM ciphertext, so an X-Wing key naming an AWS key ARN fails startup. Live
   test on `BULLA_GCP_XWING_KEY_VERSION`.
-- **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-GCM-SHA256`, in place of the
+- **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-256-GCM-SHA256`, in place of the
   reserved `AZURE-KV-SHA256`: the id names the mechanism, since one Azure key allows several),
   with no format change. An AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by
   its URL without a version, encrypts each slot's fresh 32-byte key-wrapping key with `A256GCM`
