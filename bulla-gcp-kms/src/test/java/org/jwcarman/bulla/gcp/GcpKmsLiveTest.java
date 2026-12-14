@@ -1,0 +1,209 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.gcp;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
+
+import com.google.cloud.kms.v1.GetPublicKeyRequest;
+import com.google.cloud.kms.v1.KeyManagementServiceClient;
+import com.google.cloud.kms.v1.KeyManagementServiceSettings;
+import com.google.cloud.kms.v1.PublicKey.PublicKeyFormat;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.KeyPairGenerator;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.KeyAlgs;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.spi.KeySettings;
+
+/**
+ * Opt-in tests against real Cloud KMS. Off unless {@code BULLA_GCP_LIVE=true}. Credentials are
+ * Application Default Credentials ({@code gcloud auth application-default login}, {@code
+ * GOOGLE_APPLICATION_CREDENTIALS}, or the attached service account).
+ *
+ * <ul>
+ *   <li>{@code BULLA_GCP_SYMMETRIC_KEY}: an {@code ENCRYPT_DECRYPT} crypto key's resource name
+ *       (required). Needs {@code roles/cloudkms.cryptoKeyEncrypterDecrypter}.
+ *   <li>{@code BULLA_GCP_MLKEM_KEY_VERSION}: a {@code KEY_ENCAPSULATION} key version, algorithm
+ *       {@code ML_KEM_768} (optional; the {@code ml_kem} test is skipped without it). Needs {@code
+ *       roles/cloudkms.publicKeyViewer} and {@code roles/cloudkms.decapsulator}.
+ *   <li>{@code BULLA_GCP_MLDSA_MU_KEY_VERSION}: an {@code ASYMMETRIC_SIGN} key version, algorithm
+ *       {@code PQ_SIGN_ML_DSA_65_EXTERNAL_MU} (optional; the {@code ml_dsa} tests are skipped
+ *       without it). Needs {@code roles/cloudkms.signerVerifier}.
+ * </ul>
+ *
+ * <p>Run: {@code BULLA_GCP_LIVE=true BULLA_GCP_SYMMETRIC_KEY=... BULLA_GCP_MLKEM_KEY_VERSION=...
+ * BULLA_GCP_MLDSA_MU_KEY_VERSION=... ./mvnw -B -pl bulla-gcp-kms -am test -Dtest=GcpKmsLiveTest
+ * -Dsurefire.failIfNoSpecifiedTests=false}.
+ */
+@EnabledIfEnvironmentVariable(named = "BULLA_GCP_LIVE", matches = "true")
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class GcpKmsLiveTest {
+
+  private static final String ALG = "GCP-KMS-SHA256";
+  private static final Context CTX = Context.of("table", "live-test", "id", "1");
+  private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
+
+  private static String env(String name) {
+    var value = System.getenv(name);
+    assertThat(value).as(name + " must be set for the live tests").isNotBlank();
+    return value;
+  }
+
+  private static String optionalEnv(String name) {
+    var value = System.getenv(name);
+    assumeThat(value).as(name).isNotBlank();
+    return value;
+  }
+
+  /**
+   * The key version's public key as {@code GetPublicKey} returns it in the {@code NIST_PQC} format:
+   * the raw FIPS 203 or 204 key, which is Bulla's {@code public-key} encoding as is.
+   */
+  private static byte[] rawPublicKey(String version, int length) throws IOException {
+    byte[] raw;
+    try (var client =
+        KeyManagementServiceClient.create(
+            KeyManagementServiceSettings.newHttpJsonBuilder().build())) {
+      raw =
+          client
+              .getPublicKey(
+                  GetPublicKeyRequest.newBuilder()
+                      .setName(version)
+                      .setPublicKeyFormat(PublicKeyFormat.NIST_PQC)
+                      .build())
+              .getPublicKey()
+              .getData()
+              .toByteArray();
+    }
+    assertThat(raw).hasSize(length);
+    return raw;
+  }
+
+  /** The JDK's X.509 encoding of a raw ML-DSA-65 key: its fixed 22-byte prefix, then the key. */
+  private static PublicKey jdkKey(byte[] raw) throws GeneralSecurityException {
+    var sample = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair().getPublic();
+    var prefix = Arrays.copyOf(sample.getEncoded(), sample.getEncoded().length - raw.length);
+    var spki = Arrays.copyOf(prefix, prefix.length + raw.length);
+    System.arraycopy(raw, 0, spki, prefix.length, raw.length);
+    return KeyFactory.getInstance("ML-DSA-65").generatePublic(new X509EncodedKeySpec(spki));
+  }
+
+  @Test
+  void seal_open_round_trip_against_real_kms() {
+    var key =
+        new KeyConfig(
+            "live",
+            ALG,
+            env("BULLA_GCP_SYMMETRIC_KEY"),
+            KeyState.ACTIVE,
+            Optional.empty(),
+            List.of(),
+            KeySettings.of(Map.of()));
+    var bulla = Bulla.builder().key(key).build();
+    var envelope = bulla.seal(PLAINTEXT, CTX);
+
+    assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @Test
+  void ml_kem_held_in_kms_opens_what_its_public_key_sealed_without_gcp() throws IOException {
+    var version = optionalEnv("BULLA_GCP_MLKEM_KEY_VERSION");
+    var publicKey = Base64.getEncoder().encodeToString(rawPublicKey(version, 1184));
+    var writer =
+        Bulla.builder()
+            .key(
+                KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey)
+                    .withSignatures(SignaturePolicy.OPTIONAL))
+            .build();
+    var envelope = writer.seal(PLAINTEXT, CTX);
+    // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
+    var reader =
+        Bulla.builder()
+            .key(
+                KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey, version)
+                    .withSignatures(SignaturePolicy.OPTIONAL))
+            .build();
+
+    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @Test
+  void ml_dsa_held_in_kms_signs_what_the_jdk_verifies()
+      throws IOException, GeneralSecurityException {
+    var version = optionalEnv("BULLA_GCP_MLDSA_MU_KEY_VERSION");
+    var raw = rawPublicKey(version, 1952);
+    var message = new byte[5000];
+    new SecureRandom().nextBytes(message);
+
+    var signature = new GcpKmsKeyHolder().signer("live", version, "ML-DSA-65", raw).sign(message);
+
+    var verifier = Signature.getInstance("ML-DSA-65");
+    verifier.initVerify(jdkKey(raw));
+    verifier.update(message);
+    assertThat(verifier.verify(signature)).isTrue();
+  }
+
+  @Test
+  void ml_dsa_held_in_kms_signs_envelopes_a_public_key_verifies() throws IOException {
+    var version = optionalEnv("BULLA_GCP_MLDSA_MU_KEY_VERSION");
+    var raw = rawPublicKey(version, 1952);
+    var secret = new byte[32];
+    new SecureRandom().nextBytes(secret);
+    var key = KeyConfig.local("local", "local-live", Base64.getEncoder().encodeToString(secret));
+    var big = Context.of("blob", "x".repeat(4000));
+    var writer =
+        Bulla.builder()
+            .deployment("live")
+            .key(key)
+            .signer(
+                new SignerConfig(
+                    "kms", "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(version)))
+            .sealSigner("kms")
+            .build();
+    var envelope = writer.seal(PLAINTEXT, big);
+    // Open-only: a verify-only signer can't seal, so a sealing reader would need a seal signer.
+    var reader =
+        Bulla.builder()
+            .deployment("live")
+            .openOnly()
+            .key(key.withSignatures(SignaturePolicy.REQUIRED))
+            .signer(new SignerConfig("kms", "kms-sid", "ML-DSA-65", raw, Optional.empty()))
+            .build();
+
+    assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+  }
+}

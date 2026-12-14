@@ -1,0 +1,242 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.gcp;
+
+import com.google.api.gax.rpc.ApiException;
+import com.google.cloud.kms.v1.AsymmetricSignRequest;
+import com.google.cloud.kms.v1.AsymmetricSignResponse;
+import com.google.cloud.kms.v1.CryptoKeyVersion.CryptoKeyVersionAlgorithm;
+import com.google.cloud.kms.v1.DecapsulateRequest;
+import com.google.cloud.kms.v1.DecapsulateResponse;
+import com.google.cloud.kms.v1.Digest;
+import com.google.cloud.kms.v1.GetPublicKeyRequest;
+import com.google.cloud.kms.v1.KeyManagementServiceClient;
+import com.google.cloud.kms.v1.PublicKey;
+import com.google.cloud.kms.v1.PublicKey.PublicKeyFormat;
+import com.google.protobuf.ByteString;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
+import org.jwcarman.bulla.spi.SignatureScheme;
+
+/**
+ * Holds ML-KEM and ML-DSA private keys in Cloud KMS, for core's own {@code ML-KEM-*} keys and
+ * {@code ML-DSA-*} signers: the algorithm ids, slots and signatures are exactly core's, and only
+ * the private-key operation runs in Cloud KMS. A {@code private-key-ref} it {@link #holds} is a
+ * crypto key version's full resource name, {@code
+ * projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>/cryptoKeyVersions/<n>}:
+ * Cloud KMS names a version for every asymmetric operation.
+ *
+ * <p><b>ML-KEM.</b> The key's purpose is {@code KEY_ENCAPSULATION} and its algorithm {@code
+ * ML_KEM_768} or {@code ML_KEM_1024}. Opening calls {@code Decapsulate(name = ref, ciphertext =
+ * kemct)}; the 32-byte shared secret goes into core's usual KWK derivation. The response's {@code
+ * name} must be the ref and the secret 32 bytes, else the generic open failure. Writers seal with
+ * the public key alone ({@code GetPublicKey} with format {@code NIST_PQC} gives the raw FIPS 203
+ * key, the {@code public-key} setting as is) and need no Google Cloud access.
+ *
+ * <p><b>ML-DSA.</b> The key's purpose is {@code ASYMMETRIC_SIGN} and its algorithm {@code
+ * PQ_SIGN_ML_DSA_44_EXTERNAL_MU}, {@code PQ_SIGN_ML_DSA_65_EXTERNAL_MU} or {@code
+ * PQ_SIGN_ML_DSA_87_EXTERNAL_MU}. Signing calls {@code AsymmetricSign(name = ref,
+ * digest.external_mu = μ)}, where μ is computed here as FIPS 204 section 6.2 defines it for pure
+ * ML-DSA with the empty context: {@code μ = SHAKE256(tr ‖ 0x00 ‖ 0x00 ‖ M, 64)} with {@code tr =
+ * SHAKE256(publicKey, 64)}. The signature is the pure ML-DSA signature of {@code M}, so verifiers
+ * use the public key locally and need no Google Cloud access. External μ keeps the request at 64
+ * bytes whatever the size of Bulla's signature input. A key's algorithm is fixed when it is
+ * created, so {@link #signer} reads it with {@code GetPublicKey} and refuses any other, a pure
+ * {@code PQ_SIGN_ML_DSA_65} key included, naming the algorithm needed. The response's {@code name}
+ * must be the ref and the signature non-empty, else {@link KeyUnusableException}.
+ *
+ * <p>Errors map per {@link GcpErrors}: {@code Decapsulate} as an open, {@code AsymmetricSign} and
+ * {@code GetPublicKey} as a seal. The client is handled as by {@link GcpKmsKeyWrapper}.
+ * Thread-safe.
+ */
+public final class GcpKmsKeyHolder implements PrivateKeyHolder {
+
+  private static final Pattern VERSION =
+      Pattern.compile(
+          GcpKmsKeyWrapper.CRYPTO_KEY.pattern() + GcpKmsKeyWrapper.VERSIONS + "[1-9]\\d{0,18}");
+
+  private static final int SHARED_SECRET_LENGTH = 32;
+  private static final String SHAKE256 = "SHAKE256-512";
+  private static final byte[] PURE_EMPTY_CONTEXT = {0, 0};
+  private static final Map<String, CryptoKeyVersionAlgorithm> EXTERNAL_MU =
+      Map.of(
+          "ML-DSA-44", CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_44_EXTERNAL_MU,
+          "ML-DSA-65", CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65_EXTERNAL_MU,
+          "ML-DSA-87", CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_87_EXTERNAL_MU);
+
+  private final KmsClient client;
+
+  /**
+   * Creates a holder that creates its client on first use, as {@link
+   * GcpKmsKeyWrapper#GcpKmsKeyWrapper()} does. This is the constructor {@code ServiceLoader} uses.
+   */
+  public GcpKmsKeyHolder() {
+    this(KeyManagementServiceClient::create);
+  }
+
+  /**
+   * Creates a holder over a caller-supplied client. Register it with the builder's {@code
+   * privateKeyHolder(...)}.
+   *
+   * @param client the client; the caller owns it and closes it, the holder never does
+   */
+  public GcpKmsKeyHolder(KeyManagementServiceClient client) {
+    Objects.requireNonNull(client, "client");
+    this(_ -> client);
+  }
+
+  GcpKmsKeyHolder(KmsClient.Factory factory) {
+    this.client = new KmsClient(factory);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>True for a crypto key version's resource name.
+   */
+  @Override
+  public boolean holds(String ref) {
+    return VERSION.matcher(ref).matches();
+  }
+
+  @Override
+  public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
+    var request =
+        DecapsulateRequest.newBuilder()
+            .setName(ref)
+            .setCiphertext(ByteString.copyFrom(ciphertext))
+            .build();
+    DecapsulateResponse response;
+    try {
+      response = client.get(keyName).decapsulate(request);
+    } catch (ApiException e) {
+      throw GcpErrors.onOpen(keyName, e);
+    }
+    var secret = response.getSharedSecret().toByteArray();
+    if (secret.length != SHARED_SECRET_LENGTH || !ref.equals(response.getName())) {
+      Arrays.fill(secret, (byte) 0);
+      throw new EnvelopeOpenException();
+    }
+    return secret;
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Reads the key version's algorithm with {@code GetPublicKey}.
+   *
+   * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65}
+   *     or {@code ML-DSA-87}, or the key version's algorithm is not that parameter set's external-μ
+   *     algorithm
+   * @throws KeyServiceUnavailableException if Cloud KMS could not be reached
+   * @throws KeyUnusableException if Cloud KMS refused {@code GetPublicKey}
+   */
+  @Override
+  public SignatureScheme.Signer signer(
+      String signerName, String ref, String alg, byte[] publicKey) {
+    var needed = EXTERNAL_MU.get(alg);
+    if (needed == null) {
+      throw new BullaConfigurationException(
+          "Cloud KMS signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
+    }
+    var actual = publicKey(signerName, ref).getAlgorithm();
+    if (actual != needed) {
+      throw new BullaConfigurationException(
+          "the Cloud KMS key version's algorithm is "
+              + actual
+              + "; "
+              + alg
+              + " needs "
+              + needed
+              + ", because Bulla signs an externally computed mu");
+    }
+    return new KmsSigner(signerName, ref, digest(SHAKE256).digest(publicKey));
+  }
+
+  private PublicKey publicKey(String signerName, String ref) {
+    var request =
+        GetPublicKeyRequest.newBuilder()
+            .setName(ref)
+            .setPublicKeyFormat(PublicKeyFormat.NIST_PQC)
+            .build();
+    try {
+      return client.get(signerName).getPublicKey(request);
+    } catch (ApiException e) {
+      throw GcpErrors.onSeal(signerName, e);
+    }
+  }
+
+  /** The digest, or a configuration error naming it if this runtime lacks it. */
+  static MessageDigest digest(String alg) {
+    try {
+      return MessageDigest.getInstance(alg);
+    } catch (NoSuchAlgorithmException _) {
+      throw new BullaConfigurationException("MessageDigest " + alg + " is not available");
+    }
+  }
+
+  /** Signs through Cloud KMS with the precomputed {@code tr}; keeps no message or signature. */
+  private final class KmsSigner implements SignatureScheme.Signer {
+
+    private final String signerName;
+    private final String ref;
+    private final byte[] tr;
+
+    private KmsSigner(String signerName, String ref, byte[] tr) {
+      this.signerName = signerName;
+      this.ref = ref;
+      this.tr = tr;
+    }
+
+    @Override
+    public byte[] sign(byte[] message) {
+      var shake = digest(SHAKE256);
+      shake.update(tr);
+      shake.update(PURE_EMPTY_CONTEXT);
+      shake.update(message);
+      var request =
+          AsymmetricSignRequest.newBuilder()
+              .setName(ref)
+              .setDigest(
+                  Digest.newBuilder().setExternalMu(ByteString.copyFrom(shake.digest())).build())
+              .build();
+      AsymmetricSignResponse response;
+      try {
+        response = client.get(signerName).asymmetricSign(request);
+      } catch (ApiException e) {
+        throw GcpErrors.onSeal(signerName, e);
+      }
+      if (response.getSignature().isEmpty() || !ref.equals(response.getName())) {
+        throw new KeyUnusableException(signerName, null);
+      }
+      return response.getSignature().toByteArray();
+    }
+
+    @Override
+    public String toString() {
+      return "Signer[Cloud KMS]";
+    }
+  }
+}
