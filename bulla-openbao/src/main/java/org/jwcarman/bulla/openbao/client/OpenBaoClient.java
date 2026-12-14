@@ -123,7 +123,7 @@ public final class OpenBaoClient {
   }
 
   /**
-   * A builder with nothing set: {@link #build} then uses the defaults only.
+   * A builder with nothing set: {@link Builder#build} then uses the defaults only.
    *
    * @return a new builder
    */

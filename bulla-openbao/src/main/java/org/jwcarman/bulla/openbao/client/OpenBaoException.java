@@ -40,8 +40,13 @@ public class OpenBaoException extends RuntimeException {
   /** The status of a request that got no response. */
   public static final int NO_RESPONSE = 0;
 
+  /** The HTTP status, or {@link #NO_RESPONSE}. */
   private final int status;
+
+  /** OpenBao's error messages, cleaned and redacted. */
   private final String[] errors;
+
+  /** Whether the same request may succeed later. */
   private final boolean retryable;
 
   OpenBaoException(
