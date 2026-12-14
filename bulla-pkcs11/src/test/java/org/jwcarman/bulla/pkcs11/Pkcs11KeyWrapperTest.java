@@ -28,7 +28,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -38,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -99,7 +99,9 @@ class Pkcs11KeyWrapperTest {
   }
 
   private static Pkcs11KeyWrapper wrapper(HsmKey key) {
-    return new Pkcs11KeyWrapper(_ -> key, new SecureRandom());
+    var wrapper = new Pkcs11KeyWrapper(_ -> key, new SecureRandom());
+    wrapper.validate(REF);
+    return wrapper;
   }
 
   private static Fields salt(byte[] salt) {
@@ -257,16 +259,24 @@ class Pkcs11KeyWrapperTest {
   class Token_failures {
 
     @Test
-    void a_failing_token_call_is_unavailable_and_reopens_the_key_next_time() {
+    void a_failing_token_call_is_unavailable_and_never_reopens_the_key() {
       var opened = new AtomicInteger();
-      var failing =
-          (HsmKey)
+      var calls = new AtomicInteger();
+      HsmKey flaky =
+          message -> {
+            if (calls.incrementAndGet() == 1) {
+              throw new GeneralSecurityException("CKR_DEVICE_ERROR");
+            }
+            return localKey(SoftHsm.KAT_KEY_BYTES).hmacSha256(message);
+          };
+      var wrapper =
+          new Pkcs11KeyWrapper(
               _ -> {
-                throw new GeneralSecurityException("CKR_DEVICE_ERROR");
-              };
-      Function<KeyRef, HsmKey> opener =
-          _ -> opened.incrementAndGet() == 1 ? failing : localKey(SoftHsm.KAT_KEY_BYTES);
-      var wrapper = new Pkcs11KeyWrapper(opener, new SecureRandom());
+                opened.incrementAndGet();
+                return flaky;
+              },
+              new SecureRandom());
+      wrapper.validate(REF);
       var fields = salt(SALT);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(REF, fields, BIND))
@@ -275,7 +285,7 @@ class Pkcs11KeyWrapperTest {
       var kwk = wrapper.recoverKwk(REF, fields, BIND).kwk();
 
       assertThat(HexFormat.of().formatHex(kwk.bytes())).isEqualTo(KAT_KWK);
-      assertThat(opened).hasValue(2);
+      assertThat(opened).hasValue(1);
     }
 
     @Test
@@ -290,17 +300,12 @@ class Pkcs11KeyWrapperTest {
     }
 
     @Test
-    void a_key_that_will_not_open_at_runtime_is_unavailable() {
-      var wrapper =
-          new Pkcs11KeyWrapper(
-              _ -> {
-                throw new BullaConfigurationException("could not log in");
-              },
-              new SecureRandom());
+    void a_key_that_never_passed_validate_is_unusable() {
+      var wrapper = new Pkcs11KeyWrapper(_ -> localKey(SoftHsm.KAT_KEY_BYTES), new SecureRandom());
 
       assertThatThrownBy(() -> wrapper.newKwk(REF, BIND))
-          .isExactlyInstanceOf(KeyServiceUnavailableException.class)
-          .hasCauseInstanceOf(BullaConfigurationException.class);
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasMessage("key 'hsm' is unusable");
     }
 
     @Test

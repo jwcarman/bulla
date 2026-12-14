@@ -35,6 +35,7 @@ import java.util.function.Function;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -74,10 +75,11 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * concurrent seals and opens are safe.
  *
  * <p><b>Errors.</b> A token that fails or refuses a call (a device error, a lost session, a logout
- * or a token reset) is {@link KeyServiceUnavailableException}; the key is then opened again, login
- * and lookup included, on its next use, and a failure to do so is also {@link
- * KeyServiceUnavailableException}. A wrong key or an edited slot derives a different KWK, which
- * core refuses with the generic {@link EnvelopeOpenException}.
+ * or a token reset) is {@link KeyServiceUnavailableException}. The key's own provider instance then
+ * logs in and finds the key again on its next use; a failed attempt is remembered and tried again
+ * at most every 30 seconds, and a refused pin never (see {@code TokenKey}). A key that never passed
+ * {@link #validate} is {@link KeyUnusableException}. A wrong key or an edited slot derives a
+ * different KWK, which core refuses with the generic {@link EnvelopeOpenException}.
  *
  * <p>Instances are thread-safe.
  */
@@ -105,7 +107,8 @@ public final class Pkcs11KeyWrapper implements KeyWrapper {
   /**
    * Creates a wrapper over another way to reach the token, and another salt source; for tests.
    *
-   * @param opener opens a configured key, throwing {@link BullaConfigurationException} if it can't
+   * @param opener opens a configured key at startup, throwing {@link BullaConfigurationException}
+   *     if it can't; called once per key
    * @param random draws the salts
    */
   Pkcs11KeyWrapper(Function<KeyRef, HsmKey> opener, SecureRandom random) {
@@ -167,27 +170,20 @@ public final class Pkcs11KeyWrapper implements KeyWrapper {
   }
 
   private Kwk derive(KeyRef key, byte[] salt, BindHash bind) {
-    var hsm = hsmKey(key);
+    var hsm = keys.get(key);
+    if (hsm == null) {
+      throw new KeyUnusableException(key.name(), null);
+    }
     byte[] derived;
     try {
       derived = hsm.hmacSha256(kdfInput(salt, bind));
     } catch (GeneralSecurityException | ProviderException e) {
-      keys.remove(key, hsm);
       throw new KeyServiceUnavailableException(key.name(), e);
     }
     try {
       return Kwk.of(derived);
     } finally {
       Arrays.fill(derived, (byte) 0);
-    }
-  }
-
-  /** The open key, opening it first if it was never opened or failed since. */
-  private HsmKey hsmKey(KeyRef key) {
-    try {
-      return keys.computeIfAbsent(key, opener);
-    } catch (BullaConfigurationException e) {
-      throw new KeyServiceUnavailableException(key.name(), e);
     }
   }
 

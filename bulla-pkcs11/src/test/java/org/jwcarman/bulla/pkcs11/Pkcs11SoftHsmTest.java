@@ -243,7 +243,7 @@ class Pkcs11SoftHsmTest {
 
       assertThatThrownBy(() -> bulla(config))
           .isInstanceOf(BullaConfigurationException.class)
-          .hasMessage("key 'hsm': could not log in to the token and read its keys; check the pin")
+          .hasMessage("key 'hsm': the token refused the pin")
           .satisfies(e -> assertThat(stackTrace(e)).doesNotContain(wrongPin, SoftHsm.PIN));
     }
 
@@ -273,7 +273,8 @@ class Pkcs11SoftHsmTest {
   class Token_state {
 
     @Test
-    void a_logout_is_unavailable_then_recovers() throws LoginException {
+    void logouts_are_unavailable_then_recover_on_the_same_provider() throws LoginException {
+      var before = List.of(Security.getProviders());
       var opened = new ArrayList<TokenKey>();
       var wrapper =
           new Pkcs11KeyWrapper(
@@ -288,14 +289,49 @@ class Pkcs11SoftHsmTest {
       wrapper.validate(ref);
       var created = wrapper.newKwk(ref, bind);
       Fields fields = created.fields();
+      var provider = (AuthProvider) opened.getFirst().provider();
 
-      ((AuthProvider) opened.getFirst().provider()).logout();
+      for (int cycle = 0; cycle < 200; cycle++) {
+        provider.logout();
 
-      assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
-      assertThat(wrapper.recoverKwk(ref, fields, bind).kwk().bytes())
-          .isEqualTo(created.kwk().bytes());
-      assertThat(opened).hasSize(2);
+        assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
+            .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+        assertThat(wrapper.recoverKwk(ref, fields, bind).kwk().bytes())
+            .isEqualTo(created.kwk().bytes());
+      }
+
+      assertThat(opened)
+          .singleElement()
+          .satisfies(key -> assertThat(key.provider()).isSameAs(provider));
+      assertThat(List.of(Security.getProviders())).isEqualTo(before);
+    }
+
+    @Test
+    void a_pin_the_token_refuses_after_a_logout_is_never_tried_again()
+        throws LoginException, GeneralSecurityException {
+      var good = TokenKey.open(ref(SoftHsm.KEY));
+      // The token is logged in, so a wrong pin passes startup (see the docs): PKCS#11 login
+      // belongs to the process. It is first checked when the login is lost.
+      var stale =
+          TokenKey.open(
+              new KeyRef(
+                  "stale",
+                  SoftHsm.ALG,
+                  "stale-kid",
+                  KeySettings.of(hsm.settings(SoftHsm.KEY, "stale-pin-1999"))));
+      var message = new byte[1];
+      ((AuthProvider) good.provider()).logout();
+
+      assertThatThrownBy(() -> stale.hmacSha256(message))
+          .isInstanceOf(GeneralSecurityException.class);
+      assertThatThrownBy(() -> stale.hmacSha256(message))
+          .hasMessage("the key could not be found again on the token")
+          .hasRootCauseMessage("CKR_PIN_INCORRECT");
+      assertThatThrownBy(() -> stale.hmacSha256(message))
+          .hasMessage("the token refused the pin; fix it and restart");
+      assertThatThrownBy(() -> good.hmacSha256(message))
+          .isInstanceOf(GeneralSecurityException.class);
+      assertThat(good.hmacSha256(message)).hasSize(32);
     }
   }
 
@@ -308,13 +344,14 @@ class Pkcs11SoftHsmTest {
       var bind = BindHash.of(SoftHsm.range(0xb0));
       var fields = Fields.of(Map.of("salt", salt));
       var ref = ref(SoftHsm.KAT_KEY);
-      var onToken = new Pkcs11KeyWrapper().recoverKwk(ref, fields, bind).kwk().bytes();
-      var local =
+      var token = new Pkcs11KeyWrapper();
+      token.validate(ref);
+      var jdk =
           new Pkcs11KeyWrapper(
-                  _ -> Pkcs11KeyWrapperTest.localKey(SoftHsm.KAT_KEY_BYTES), new SecureRandom())
-              .recoverKwk(ref, fields, bind)
-              .kwk()
-              .bytes();
+              _ -> Pkcs11KeyWrapperTest.localKey(SoftHsm.KAT_KEY_BYTES), new SecureRandom());
+      jdk.validate(ref);
+      var onToken = token.recoverKwk(ref, fields, bind).kwk().bytes();
+      var local = jdk.recoverKwk(ref, fields, bind).kwk().bytes();
 
       assertThat(onToken).isEqualTo(local);
       assertThat(HexFormat.of().formatHex(onToken)).isEqualTo(Pkcs11KeyWrapperTest.KAT_KWK);
