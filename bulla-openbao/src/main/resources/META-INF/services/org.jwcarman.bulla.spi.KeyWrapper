@@ -1,1 +1,3 @@
-org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper
+org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper$Aes256GcmSha256
+org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper$Aes256GcmSha384
+org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper$ChaCha20Poly1305Sha256

@@ -38,7 +38,7 @@ public interface HttpTransport {
   /**
    * Sends one request.
    *
-   * @param method the HTTP method; always {@code POST} from this module
+   * @param method the HTTP method: {@code GET} or {@code POST} from this module
    * @param uri the absolute request URI
    * @param headers the request headers; they may hold an OpenBao token, so never log them
    * @param body the request body; it may hold credentials, so never log it

@@ -31,11 +31,12 @@ import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Kwk;
 
 /**
- * The two Transit calls Bulla makes, with their response checks. Every request carries the
- * envelope's binding hash as {@code associated_data}, so Transit itself refuses a ciphertext moved
- * to another envelope. Success bodies, which hold the key-wrapping key, are wiped after parsing, as
- * are the decoded key bytes; the copy that survives is the returned {@link Kwk}. (Jackson's parser
- * and the JSON {@link String} of the base64 key cannot be wiped.)
+ * The Transit calls Bulla makes, with their response checks: reading the key's metadata, and the
+ * two calls that make and open data keys. Each of those carries the envelope's binding hash as
+ * {@code associated_data}, so Transit itself refuses a ciphertext moved to another envelope.
+ * Success bodies (those of the data key calls hold the key-wrapping key) are wiped after parsing,
+ * as are the decoded key bytes; the copy that survives is the returned {@link Kwk}. (Jackson's
+ * parser and the JSON {@link String} of the base64 key cannot be wiped.)
  */
 final class TransitClient {
 
@@ -48,6 +49,7 @@ final class TransitClient {
   private static final int KEY_BITS = Kwk.LENGTH * 8;
   private static final int FORBIDDEN = 403;
   private static final byte[] NONE = new byte[0];
+  private static final String POST = "POST";
   private static final Json.JsonObject EMPTY = new Json.JsonObject(Map.of());
 
   /**
@@ -74,6 +76,25 @@ final class TransitClient {
   }
 
   /**
+   * {@code GET {address}/v1/{mount}/keys/{key}}: the Transit key's metadata, such as its {@code
+   * type}, {@code derived} and {@code convergent_encryption}.
+   *
+   * @param keyName the configured key name, for exceptions
+   * @param connection the key's connection
+   * @return the response's {@code data}, empty if it has none
+   */
+  Json.JsonObject keyInfo(String keyName, Connection connection) {
+    var body =
+        call(keyName, connection, "GET", connection.uri("keys"), null, OpenBaoErrors::onKeyRead)
+            .body();
+    try {
+      return Json.parse(body).flatMap(root -> root.object("data")).orElse(EMPTY);
+    } finally {
+      Arrays.fill(body, (byte) 0);
+    }
+  }
+
+  /**
    * {@code POST {address}/v1/{mount}/datakey/plaintext/{key}} with {@code {"bits": 256,
    * "associated_data": base64(bindHash)}}.
    *
@@ -92,6 +113,7 @@ final class TransitClient {
         call(
                 keyName,
                 connection,
+                POST,
                 connection.uri("datakey/plaintext"),
                 fields,
                 OpenBaoErrors::onDataKey)
@@ -130,7 +152,7 @@ final class TransitClient {
     fields.put("ciphertext", ciphertext);
     fields.put("associated_data", encode(bind));
     var body =
-        call(keyName, connection, connection.uri("decrypt"), fields, OpenBaoErrors::onDecrypt)
+        call(keyName, connection, POST, connection.uri("decrypt"), fields, OpenBaoErrors::onDecrypt)
             .body();
     var plaintext = NONE;
     try {
@@ -164,17 +186,19 @@ final class TransitClient {
     return ciphertext.substring(PREFIX.length(), ciphertext.indexOf(':', PREFIX.length()));
   }
 
+  /** Sends {@code fields} as JSON, or no body when they are null. */
   private HttpTransport.Response call(
       String keyName,
       Connection connection,
+      String method,
       URI uri,
       Map<String, Object> fields,
       ErrorMapping onError) {
     var token = connection.auth().token(transport, clock);
-    var request = Json.write(fields);
+    var request = fields == null ? new byte[0] : Json.write(fields);
     HttpTransport.Response response;
     try {
-      response = transport.send("POST", uri, connection.headers(token), request);
+      response = transport.send(method, uri, connection.headers(token), request);
     } catch (IOException e) {
       throw OpenBaoErrors.unavailable(keyName, e);
     } finally {

@@ -138,7 +138,7 @@ record Connection(URI address, String mount, String key, String namespace, OpenB
   /**
    * The URI of a Transit operation on this key.
    *
-   * @param operation {@code datakey/plaintext} or {@code decrypt}
+   * @param operation {@code keys}, {@code datakey/plaintext} or {@code decrypt}
    * @return {@code {address}/v1/{mount}/{operation}/{key}}
    */
   URI uri(String operation) {

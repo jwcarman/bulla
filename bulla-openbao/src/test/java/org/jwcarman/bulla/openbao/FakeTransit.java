@@ -39,14 +39,14 @@ import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * An in-memory OpenBao for tests: the Transit {@code datakey/plaintext} and {@code decrypt}
- * endpoints and the AppRole and Kubernetes logins, failing with the statuses and error bodies a
- * real OpenBao 2.7 dev server returns (checked against one). Each Transit key version has its own
- * AES-256 secret and the request's {@code associated_data} is the AEAD's AAD, so a ciphertext
- * decrypted under another key, with other associated data or after damage fails like Transit.
- * Tokens expire on the given clock. Any path can be scripted to return a canned response or throw.
- * Requests are recorded. Thread-safe. Parses requests with jackson-core directly, not with the
- * module's own {@code Json}.
+ * An in-memory OpenBao for tests: the Transit {@code keys} (read), {@code datakey/plaintext} and
+ * {@code decrypt} endpoints and the AppRole and Kubernetes logins, failing with the statuses and
+ * error bodies a real OpenBao 2.7 dev server returns (checked against one). Each Transit key
+ * version has its own AES-256 secret and the request's {@code associated_data} is the AEAD's AAD,
+ * so a ciphertext decrypted under another key, with other associated data or after damage fails
+ * like Transit. Tokens expire on the given clock. Any path can be scripted to return a canned
+ * response or throw. Requests are recorded. Thread-safe. Parses requests with jackson-core
+ * directly, not with the module's own {@code Json}.
  */
 final class FakeTransit implements HttpTransport {
 
@@ -58,6 +58,7 @@ final class FakeTransit implements HttpTransport {
   private static final Pattern LOGIN = Pattern.compile("/v1/auth/(.+)/login");
   private static final Pattern DATA_KEY = Pattern.compile("/v1/(.+)/datakey/plaintext/([^/]+)");
   private static final Pattern DECRYPT = Pattern.compile("/v1/(.+)/decrypt/([^/]+)");
+  private static final Pattern KEYS = Pattern.compile("/v1/(.+)/keys/([^/]+)");
   private static final Pattern CIPHERTEXT = Pattern.compile("vault:v(\\d+):(.*)");
   private static final int NONCE_LENGTH = 12;
 
@@ -66,6 +67,7 @@ final class FakeTransit implements HttpTransport {
 
   private final Clock clock;
   private final Map<String, String> types = new HashMap<>();
+  private final Map<String, String> flags = new HashMap<>();
   private final Map<String, List<byte[]>> versions = new HashMap<>();
   private final Map<String, Instant> tokens = new HashMap<>();
   private final Map<String, String> appRoles = new HashMap<>();
@@ -92,6 +94,12 @@ final class FakeTransit implements HttpTransport {
     types.put(mount + "/" + name, type);
     versions.put(mount + "/" + name, new ArrayList<>());
     return rotate(mount, name);
+  }
+
+  /** Sets a boolean of a {@code transit} key's metadata, such as {@code derived}, to true. */
+  synchronized FakeTransit flag(String name, String flag) {
+    flags.put("transit/" + name, flag);
+    return this;
   }
 
   /** Adds a new latest version to a key. */
@@ -182,6 +190,12 @@ final class FakeTransit implements HttpTransport {
     if (!Objects.equals(namespace, headers.get("X-Vault-Namespace"))) {
       return error(404, "namespace not found");
     }
+    var keys = KEYS.matcher(path);
+    if ("GET".equals(method) && keys.matches()) {
+      return authorized(headers.get("X-Vault-Token"))
+          ? keyInfo(keys.group(1) + "/" + keys.group(2))
+          : error(403, "permission denied");
+    }
     if (!"POST".equals(method)) {
       return error(405, "unsupported operation");
     }
@@ -241,6 +255,25 @@ final class FakeTransit implements HttpTransport {
             + "\"lease_duration\":"
             + leaseSeconds
             + ",\"renewable\":true},\"data\":null,\"lease_duration\":0}");
+  }
+
+  /** As OpenBao 2.7 answers: 404 with no errors for a missing key. */
+  private Response keyInfo(String key) {
+    var type = types.get(key);
+    if (type == null) {
+      return new Response(404, "{\"errors\":[]}".getBytes(UTF_8));
+    }
+    var flag = flags.get(key);
+    return ok(
+        "{\"data\":{\"type\":\""
+            + type
+            + "\",\"derived\":"
+            + "derived".equals(flag)
+            + ",\"convergent_encryption\":"
+            + "convergent_encryption".equals(flag)
+            + ",\"latest_version\":"
+            + versions.get(key).size()
+            + "}}");
   }
 
   private Response dataKey(String key, Map<String, Object> fields) {

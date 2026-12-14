@@ -232,10 +232,10 @@ class JdkHttpTransportTest {
     void a_stalled_body_makes_the_wrapper_report_the_service_unavailable() {
       try (var client = client()) {
         var transport = new JdkHttpTransport(client, Duration.ofMillis(500));
-        var wrapper = new OpenBaoTransitKeyWrapper(transport, Clock.systemUTC());
+        var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(transport, Clock.systemUTC());
         var settings =
             Map.of("address", base.toString(), "key", "bulla", "auth", "token", "token", "t");
-        var ref = new KeyRef("bao", "OPENBAO-TRANSIT-SHA256", "kid", KeySettings.of(settings));
+        var ref = new KeyRef("bao", "OPENBAO-AES-256-GCM-SHA256", "kid", KeySettings.of(settings));
         var bind = BindHash.of(new byte[32]);
         var started = System.nanoTime();
 

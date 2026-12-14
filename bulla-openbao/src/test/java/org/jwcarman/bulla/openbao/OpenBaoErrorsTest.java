@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
@@ -72,7 +73,7 @@ class OpenBaoErrorsTest {
   }
 
   /** Rows that map the same way for every operation. */
-  private static Stream<Arguments> anyOperation() {
+  static Stream<Arguments> anyOperation() {
     return Stream.of(
         row(429, "", unavailable()),
         row(500, "internal error", unavailable()),
@@ -169,6 +170,31 @@ class OpenBaoErrorsTest {
     @MethodSource("rows")
     void maps_per_the_table(int status, String message, Class<?> expected) {
       assertMapped(OpenBaoErrors.onLogin(KEY, status, errors(message)), status, expected);
+    }
+  }
+
+  @Nested
+  class OnKeyRead {
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("org.jwcarman.bulla.openbao.OpenBaoErrorsTest#anyOperation")
+    void retryable_statuses_map_as_for_every_operation(
+        int status, String message, Class<?> expected) {
+      assertMapped(OpenBaoErrors.onKeyRead(KEY, status, errors(message)), status, expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 403, 404})
+    void a_refusal_is_key_unusable_and_says_what_the_read_needs(int status) {
+      assertThat(OpenBaoErrors.onKeyRead(KEY, status, errors("permission denied")))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasMessageContaining("'" + KEY + "'")
+          .cause()
+          .hasMessage(
+              "OpenBao refused to read the Transit key: it may be missing, or the token may lack"
+                  + " read on <mount>/keys/<key>")
+          .cause()
+          .hasMessage("OpenBao returned HTTP " + status + ": [permission denied]");
     }
   }
 

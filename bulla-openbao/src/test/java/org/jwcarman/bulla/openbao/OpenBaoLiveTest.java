@@ -34,7 +34,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
@@ -57,16 +61,18 @@ import org.testcontainers.utility.DockerImageName;
  *
  * <ul>
  *   <li>{@code BULLA_OPENBAO_ADDR}: the server, such as {@code http://127.0.0.1:8200}.
- *   <li>{@code BULLA_OPENBAO_TOKEN}: a token with {@code update} on the Transit key's {@code
- *       datakey/plaintext} and {@code decrypt} paths (required with {@code BULLA_OPENBAO_ADDR}).
+ *   <li>{@code BULLA_OPENBAO_TOKEN}: a token with {@code read} on the Transit key's {@code keys}
+ *       path and {@code update} on its {@code datakey/plaintext} and {@code decrypt} paths
+ *       (required with {@code BULLA_OPENBAO_ADDR}).
  *   <li>{@code BULLA_OPENBAO_KEY}: the Transit key on the {@code transit} mount (default {@code
- *       bulla}); an {@code aes256-gcm96} or {@code chacha20-poly1305} key.
+ *       bulla}); an {@code aes256-gcm96} key.
  *   <li>{@code BULLA_OPENBAO_ROLE_ID} and {@code BULLA_OPENBAO_SECRET_ID}: an AppRole whose tokens
  *       have that policy (optional; the AppRole test is skipped without them).
  * </ul>
  *
  * <p>Setup for a server of your own is in {@code docs/backends/openbao.md}, "Testing"; the
- * container gets the same setup.
+ * container gets the same setup, plus keys of other types for the key-type tests, which run only
+ * against the container.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoLiveTest {
@@ -80,11 +86,12 @@ class OpenBaoLiveTest {
 
   private static final String POLICY =
       """
+      path "transit/keys/bulla"              { capabilities = ["read"] }
       path "transit/datakey/plaintext/bulla" { capabilities = ["update"] }
       path "transit/decrypt/bulla"           { capabilities = ["update"] }
       """;
 
-  private static final String ALG = "OPENBAO-TRANSIT-SHA256";
+  private static final String ALG = "OPENBAO-AES-256-GCM-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
   private static final String ROOT_TOKEN = "bulla-live-test-root";
@@ -121,6 +128,10 @@ class OpenBaoLiveTest {
     container.copyFileToContainer(Transferable.of(POLICY), "/tmp/bulla.hcl");
     bao("secrets", "enable", "transit");
     bao("write", "-f", "transit/keys/bulla", "type=aes256-gcm96");
+    bao("write", "-f", "transit/keys/chacha", "type=chacha20-poly1305");
+    bao("write", "-f", "transit/keys/aes128", "type=aes128-gcm96");
+    bao("write", "-f", "transit/keys/xchacha", "type=xchacha20-poly1305");
+    bao("write", "-f", "transit/keys/derived", "type=aes256-gcm96", "derived=true");
     bao("policy", "write", "bulla", "/tmp/bulla.hcl");
     bao("auth", "enable", "approle");
     bao("write", "auth/approle/role/bulla", "token_policies=bulla", "token_ttl=20m");
@@ -160,9 +171,13 @@ class OpenBaoLiveTest {
   }
 
   private static KeyConfig config(String name, Map<String, String> settings) {
+    return config(name, ALG, settings);
+  }
+
+  private static KeyConfig config(String name, String alg, Map<String, String> settings) {
     return new KeyConfig(
         name,
-        ALG,
+        alg,
         name + "-kid",
         KeyState.ACTIVE,
         Optional.empty(),
@@ -183,9 +198,10 @@ class OpenBaoLiveTest {
     assertThat(compose).contains("image: " + IMAGE);
   }
 
-  @Test
-  void round_trip_against_dev_server() {
-    var bulla = Bulla.builder().key(config("live", tokenSettings(server.key()))).build();
+  @ParameterizedTest
+  @ValueSource(strings = {ALG, "OPENBAO-AES-256-GCM-SHA384"})
+  void round_trip_against_dev_server(String alg) {
+    var bulla = Bulla.builder().key(config("live", alg, tokenSettings(server.key()))).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
     var opened = bulla.open(envelope, CTX);
 
@@ -219,7 +235,7 @@ class OpenBaoLiveTest {
 
   @Test
   void transit_refuses_a_slot_moved_to_another_envelope() {
-    var wrapper = new OpenBaoTransitKeyWrapper();
+    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
     var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(tokenSettings(server.key())));
     var fields = wrapper.newKwk(ref, bind(1)).fields();
     var otherBind = bind(2);
@@ -230,11 +246,40 @@ class OpenBaoLiveTest {
 
   @Test
   void a_missing_transit_key_is_key_unusable() {
-    var wrapper = new OpenBaoTransitKeyWrapper();
+    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
     var settings = new HashMap<>(tokenSettings("bulla-live-test-no-such-key"));
     var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(settings));
     var bind = bind(1);
 
     assertThatThrownBy(() -> wrapper.newKwk(ref, bind)).isInstanceOf(KeyUnusableException.class);
+  }
+
+  @Test
+  void the_chacha20_id_round_trips_over_a_chacha20_poly1305_key() {
+    assumeThat(container).as("the container's chacha key").isNotNull();
+    var bulla =
+        Bulla.builder()
+            .key(config("live", "OPENBAO-CHACHA20-POLY1305-SHA256", tokenSettings("chacha")))
+            .build();
+    var envelope = bulla.seal(PLAINTEXT, CTX);
+
+    assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "OPENBAO-AES-256-GCM-SHA256, aes128, the Transit key is aes128-gcm96",
+    "OPENBAO-AES-256-GCM-SHA256, xchacha, the Transit key is xchacha20-poly1305",
+    "OPENBAO-AES-256-GCM-SHA256, chacha, the Transit key is chacha20-poly1305",
+    "OPENBAO-AES-256-GCM-SHA384, derived, the Transit key is derived",
+    "OPENBAO-CHACHA20-POLY1305-SHA256, bulla, the Transit key is aes256-gcm96"
+  })
+  void startup_refuses_a_transit_key_the_id_cannot_use(String alg, String key, String reason) {
+    assumeThat(container).as("the container's keys of other types").isNotNull();
+    var builder = Bulla.builder().key(config("live", alg, tokenSettings(key)));
+
+    assertThatThrownBy(builder::build)
+        .isInstanceOf(BullaConfigurationException.class)
+        .hasMessageStartingWith("key 'live': " + reason);
   }
 }

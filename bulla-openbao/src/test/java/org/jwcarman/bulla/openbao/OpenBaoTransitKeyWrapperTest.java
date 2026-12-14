@@ -61,7 +61,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoTransitKeyWrapperTest {
 
-  private static final String ALG = "OPENBAO-TRANSIT-SHA256";
+  private static final String ALG = "OPENBAO-AES-256-GCM-SHA256";
   private static final String NAME = "bao-main";
   private static final String KID = "bao-main-2026";
   private static final String DATA_KEY = "/v1/transit/datakey/plaintext/bulla";
@@ -76,7 +76,16 @@ class OpenBaoTransitKeyWrapperTest {
   private final MutableClock clock = new MutableClock(Instant.parse("2026-12-13T00:00:00Z"));
   private final FakeTransit bao =
       new FakeTransit(clock).key("bulla").key("other").appRole(ROLE_ID, SECRET_ID);
-  private final OpenBaoTransitKeyWrapper wrapper = new OpenBaoTransitKeyWrapper(bao, clock);
+  private final OpenBaoTransitKeyWrapper wrapper =
+      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(bao, clock);
+
+  /** A wrapper whose OpenBao never answers, so startup checks the settings alone. */
+  private final OpenBaoTransitKeyWrapper offline =
+      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          (method, uri, headers, body) -> {
+            throw new ConnectException("offline");
+          },
+          clock);
 
   private static BindHash bind(int fill) {
     var bytes = new byte[32];
@@ -171,7 +180,11 @@ class OpenBaoTransitKeyWrapperTest {
       var discovered =
           ServiceLoader.load(KeyWrapper.class).stream().map(ServiceLoader.Provider::type).toList();
 
-      assertThat(discovered).contains(OpenBaoTransitKeyWrapper.class);
+      assertThat(discovered)
+          .contains(
+              OpenBaoTransitKeyWrapper.Aes256GcmSha256.class,
+              OpenBaoTransitKeyWrapper.Aes256GcmSha384.class,
+              OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256.class);
     }
 
     @Test
@@ -183,7 +196,7 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void the_no_arg_constructor_needs_no_server() {
-      var lazy = new OpenBaoTransitKeyWrapper();
+      var lazy = new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
       var ref = key();
 
       assertThatCode(() -> lazy.validate(ref)).doesNotThrowAnyException();
@@ -191,13 +204,185 @@ class OpenBaoTransitKeyWrapperTest {
   }
 
   @Nested
+  class Key_check {
+
+    private static final String KEYS = "/v1/transit/keys/bulla";
+
+    private final OpenBaoTransitKeyWrapper chacha =
+        new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(bao, clock);
+
+    private KeyRef keyOfType(String type) {
+      bao.key("transit", type, type);
+      return key(tokenSettings(type));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"aes128-gcm96", "xchacha20-poly1305", "chacha20-poly1305", "ed25519"})
+    void the_aes_ids_refuse_a_key_of_another_type_at_startup(String type) {
+      var ref = keyOfType(type);
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "the Transit key is " + type + ", but OPENBAO-AES-256-GCM-SHA256 needs aes256-gcm96");
+    }
+
+    @Test
+    void the_chacha20_id_accepts_only_a_chacha20_poly1305_key() {
+      var good = keyOfType("chacha20-poly1305");
+      var aes = key();
+
+      assertThatCode(() -> chacha.validate(good)).doesNotThrowAnyException();
+      assertThatThrownBy(() -> chacha.validate(aes))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "the Transit key is aes256-gcm96, but OPENBAO-CHACHA20-POLY1305-SHA256 needs"
+                  + " chacha20-poly1305");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"derived", "convergent"})
+    void a_derived_or_convergent_key_is_refused_at_startup(String kind) {
+      bao.flag("bulla", kind.equals("derived") ? "derived" : "convergent_encryption");
+      var ref = key();
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "the Transit key is "
+                  + kind
+                  + "; OPENBAO-AES-256-GCM-SHA256 needs a key that is not");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"data\":{\"type\":\"Not A Type!\"}}"})
+    void a_type_it_cannot_read_is_refused_without_echoing_it(String body) {
+      bao.script(KEYS, 200, body);
+      var ref = key();
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage(
+              "the Transit key is of no known type, but OPENBAO-AES-256-GCM-SHA256 needs"
+                  + " aes256-gcm96");
+    }
+
+    @Test
+    void a_refused_read_is_a_startup_error_naming_the_capability() {
+      bao.script(KEYS, 403, "{\"errors\":[\"permission denied\"]}");
+      var ref = key();
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("read on <mount>/keys/<key>")
+          .hasRootCauseMessage("OpenBao returned HTTP 403: [permission denied]");
+    }
+
+    @Test
+    void a_refused_login_is_a_startup_error() {
+      var approle = new HashMap<>(tokenSettings("bulla"));
+      approle.remove("token");
+      approle.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", "wrong"));
+      var refused = key(approle);
+
+      assertThatThrownBy(() -> wrapper.validate(refused))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("OpenBao returned HTTP 400: [invalid role or secret ID]");
+    }
+
+    @Test
+    void an_unreachable_or_sealed_openbao_lets_startup_go_on_and_the_first_call_checks() {
+      var ref = key();
+      bao.fail(KEYS, new ConnectException("refused"));
+      wrapper.validate(ref);
+      bao.heal(KEYS).flag("bulla", "derived");
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .cause()
+          .hasMessage(
+              "the Transit key is derived; OPENBAO-AES-256-GCM-SHA256 needs a key that is not");
+    }
+
+    @Test
+    void a_sealed_openbao_at_startup_then_a_good_key_is_checked_once_on_first_use() {
+      var ref = key();
+      bao.script(KEYS, 503, "{\"errors\":[\"Vault is sealed\"]}");
+      wrapper.validate(ref);
+      bao.heal(KEYS);
+
+      var created = wrapper.newKwk(ref, BIND);
+      wrapper.recoverKwk(ref, created.fields(), BIND);
+
+      assertThat(bao.requests())
+          .extracting(r -> r.method() + " " + r.uri().getPath())
+          .containsExactly("GET " + KEYS, "GET " + KEYS, "POST " + DATA_KEY, "POST " + DECRYPT);
+    }
+
+    @Test
+    void an_unreachable_openbao_on_first_use_is_service_unavailable() {
+      var ref = key();
+      bao.fail(KEYS, new ConnectException("refused"));
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+    }
+  }
+
+  @Nested
+  class Sha384 {
+
+    @Test
+    void names_its_alg_and_hash() {
+      var sha384 = new OpenBaoTransitKeyWrapper.Aes256GcmSha384();
+
+      assertThat(sha384.alg()).isEqualTo("OPENBAO-AES-256-GCM-SHA384");
+      assertThat(sha384.hash()).isEqualTo(SuiteHash.SHA_384);
+    }
+
+    @Test
+    void the_chacha20_id_is_sha256_only() {
+      var chacha = new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256();
+
+      assertThat(chacha.alg()).isEqualTo("OPENBAO-CHACHA20-POLY1305-SHA256");
+      assertThat(chacha.hash()).isEqualTo(SuiteHash.SHA_256);
+    }
+
+    @Test
+    void seal_open_round_trip_binds_the_sha384_hash() {
+      var bulla =
+          Bulla.builder()
+              .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(bao, clock))
+              .key(
+                  new KeyConfig(
+                      NAME,
+                      "OPENBAO-AES-256-GCM-SHA384",
+                      KID,
+                      KeyState.ACTIVE,
+                      Optional.empty(),
+                      List.of(),
+                      KeySettings.of(tokenSettings("bulla"))))
+              .build();
+      var envelope = bulla.seal(PLAINTEXT, CTX);
+
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      // A 48-byte SHA-384 bind hash is 64 base64 characters.
+      assertThat(bao.requests().get(1).body())
+          .matches("\\{\"bits\":256,\"associated_data\":\"[A-Za-z0-9+/]{64}\"}");
+    }
+  }
+
+  @Nested
   class Validate {
 
     @Test
-    void token_settings_are_accepted_without_calling_openbao() {
+    void reads_the_transit_key_metadata_once() {
       wrapper.validate(key());
+      wrapper.newKwk(key(), BIND);
 
-      assertThat(bao.requests()).isEmpty();
+      assertThat(bao.requests())
+          .extracting(r -> r.method() + " " + r.uri().getPath())
+          .containsExactly("GET /v1/transit/keys/bulla", "POST " + DATA_KEY);
     }
 
     static Stream<Arguments> accepted() {
@@ -258,7 +443,7 @@ class OpenBaoTransitKeyWrapperTest {
       settings.put("key", "bulla");
       var ref = key(settings);
 
-      assertThatCode(() -> wrapper.validate(ref)).as(name).doesNotThrowAnyException();
+      assertThatCode(() -> offline.validate(ref)).as(name).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
@@ -479,17 +664,21 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
       assertThat(bao.requests())
-          .hasSize(2)
+          .extracting(FakeTransit.Request::method)
+          .containsExactly("GET", "POST", "POST");
+      assertThat(bao.requests())
           .allSatisfy(r -> {
-            assertThat(r.method()).isEqualTo("POST");
             assertThat(r.headers())
                 .containsOnly(
                     Map.entry("X-Vault-Token", "root-token"),
                     Map.entry("X-Vault-Namespace", "ns1/"),
                     Map.entry("Content-Type", "application/json"));
           });
-      var dataKey = bao.requests().get(0);
-      var decrypt = bao.requests().get(1);
+      var keyRead = bao.requests().get(0);
+      var dataKey = bao.requests().get(1);
+      var decrypt = bao.requests().get(2);
+      assertThat(keyRead.uri()).hasToString(FakeTransit.ADDRESS + "/v1/team/transit/keys/orders");
+      assertThat(keyRead.body()).isEmpty();
       var stored = new String(created.fields().require("ciphertext"), UTF_8);
       assertThat(dataKey.uri())
           .hasToString(FakeTransit.ADDRESS + "/v1/team/transit/datakey/plaintext/orders");
@@ -511,8 +700,8 @@ class OpenBaoTransitKeyWrapperTest {
       wrapper.newKwk(key(), BIND);
 
       assertThat(bao.requests())
-          .singleElement()
-          .satisfies(r -> assertThat(r.headers()).doesNotContainKey("X-Vault-Namespace"));
+          .isNotEmpty()
+          .allSatisfy(r -> assertThat(r.headers()).doesNotContainKey("X-Vault-Namespace"));
     }
 
     @Test
@@ -520,8 +709,9 @@ class OpenBaoTransitKeyWrapperTest {
       wrapper.newKwk(with("address", FakeTransit.ADDRESS + "/"), BIND);
 
       assertThat(bao.requests())
-          .singleElement()
-          .satisfies(r -> assertThat(r.uri()).hasToString(FakeTransit.ADDRESS + DATA_KEY));
+          .extracting(r -> r.uri().toString())
+          .containsExactly(
+              FakeTransit.ADDRESS + "/v1/transit/keys/bulla", FakeTransit.ADDRESS + DATA_KEY);
     }
 
     @Test
@@ -612,7 +802,8 @@ class OpenBaoTransitKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
           .isInstanceOf(KeyUnusableException.class)
           .cause()
-          .hasMessageContaining("encryption key not found");
+          .hasMessageStartingWith("OpenBao refused to read the Transit key: it may be missing")
+          .hasRootCauseMessage("OpenBao returned HTTP 404");
     }
 
     @Test
@@ -789,7 +980,8 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void permission_denied_fails_generically() {
       var fields = wrapper.newKwk(key(), BIND).fields();
-      var ref = with("token", "s.not-a-token");
+      bao.script(DECRYPT, 403, "{\"errors\":[\"permission denied\"]}");
+      var ref = key();
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
@@ -1060,8 +1252,8 @@ class OpenBaoTransitKeyWrapperTest {
 
     private String described(Map<String, String> settings) {
       var key = key(settings);
-      wrapper.validate(key);
-      return wrapper.describe(key);
+      offline.validate(key);
+      return offline.describe(key);
     }
 
     @Test
@@ -1129,7 +1321,7 @@ class OpenBaoTransitKeyWrapperTest {
           + name
           + "': role "
           + role
-          + ", alg OPENBAO-TRANSIT-SHA256, signatures optional, description 'kid "
+          + ", alg OPENBAO-AES-256-GCM-SHA256, signatures optional, description 'kid "
           + name
           + "-kid, address https://bao.test:8200, mount transit, key bulla, auth "
           + auth
@@ -1141,7 +1333,7 @@ class OpenBaoTransitKeyWrapperTest {
       try (var capture = SummaryCapture.start()) {
         var bulla =
             Bulla.builder()
-                .keyWrapper(wrapper)
+                .keyWrapper(offline)
                 .key(config(NAME, settings("auth", "token", "token", TOKEN)))
                 .key(config("token-file", settings("auth", "token", "token-file", TOKEN_FILE)))
                 .key(
@@ -1197,7 +1389,7 @@ class OpenBaoTransitKeyWrapperTest {
     private final List<HttpTransport.Response> returned = new ArrayList<>();
 
     private final OpenBaoTransitKeyWrapper recording =
-        new OpenBaoTransitKeyWrapper(
+        new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
             (method, uri, headers, body) -> {
               var response = bao.send(method, uri, headers, body);
               returned.add(response);
@@ -1223,7 +1415,7 @@ class OpenBaoTransitKeyWrapperTest {
       var created = recording.newKwk(ref, BIND);
       recording.recoverKwk(ref, created.fields(), BIND);
 
-      assertThat(returned).hasSize(3).allMatch(Wiping::wiped);
+      assertThat(returned).hasSize(4).allMatch(Wiping::wiped);
     }
 
     @Test
@@ -1233,7 +1425,7 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThatThrownBy(() -> recording.newKwk(ref, BIND))
           .isInstanceOf(KeyUnusableException.class);
-      assertThat(returned).singleElement().matches(Wiping::wiped);
+      assertThat(returned).hasSize(2).allMatch(Wiping::wiped);
     }
   }
 
