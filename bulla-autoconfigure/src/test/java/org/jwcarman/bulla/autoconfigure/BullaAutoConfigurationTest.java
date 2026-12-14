@@ -53,6 +53,7 @@ import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.aws.AwsKmsKeyHolder;
 import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
+import org.jwcarman.bulla.azure.AzureKeyVaultKeyWrapper;
 import org.jwcarman.bulla.gcp.GcpKmsKeyHolder;
 import org.jwcarman.bulla.gcp.GcpKmsKeyWrapper;
 import org.jwcarman.bulla.openbao.HttpTransport;
@@ -82,6 +83,7 @@ class BullaAutoConfigurationTest {
                   BullaAutoConfiguration.class,
                   AwsKmsAutoConfiguration.class,
                   GcpKmsAutoConfiguration.class,
+                  AzureKeyVaultAutoConfiguration.class,
                   OpenBaoAutoConfiguration.class));
 
   /** An environment variable no test sets. */
@@ -541,6 +543,38 @@ class BullaAutoConfigurationTest {
                     assertThat(key.description())
                         .isEqualTo("location us-east1, key ring bulla, key kwk"));
           });
+    }
+
+    @Test
+    void azure_bean_present_only_when_module_on_classpath() {
+      var configured = runner.withPropertyValues(localKey());
+      configured.run(context -> assertThat(context).hasSingleBean(AzureKeyVaultKeyWrapper.class));
+      configured
+          .withClassLoader(new FilteredClassLoader(AzureKeyVaultKeyWrapper.class))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(AzureKeyVaultKeyWrapper.class);
+          });
+      configured
+          .withClassLoader(new FilteredClassLoader("com.azure.security.keyvault.keys"))
+          .run(context -> assertThat(context).doesNotHaveBean(AzureKeyVaultKeyWrapper.class));
+    }
+
+    /**
+     * The key reaches the wrapper bean, which checks its URL before calling Key Vault: a kid that
+     * is not a key URL refuses startup with the wrapper's own message, and nothing calls Azure.
+     */
+    @Test
+    void an_azure_key_binds_from_properties_and_reaches_the_wrapper_bean() {
+      runner
+          .withPropertyValues(
+              "bulla.keys.azure.alg=AZURE-KV-AES-GCM-SHA256",
+              "bulla.keys.azure.kid=https://acme-kv.vault.azure.net/secrets/kwk")
+          .run(context ->
+              assertThat(rootCause(context))
+                  .isInstanceOf(BullaConfigurationException.class)
+                  .hasMessageStartingWith(
+                      "key 'azure': kid must be a Key Vault or Managed HSM key URL"));
     }
 
     @Test
