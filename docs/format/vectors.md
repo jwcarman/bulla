@@ -155,6 +155,7 @@ another implementation that takes `m` and `rnd` as inputs is unaffected.
 | Vectors | What they cover |
 |---|---|
 | `{aes256gcm,chacha20poly1305}-{local,mlkem768,mlkem1024}-{unsigned,signed}-{attached,detached}` (24) | Every built-in `enc` × every core key algorithm × signed (ML-DSA-65, key `required`) or unsigned (key `optional`) × attached or detached. 5000 bytes in 4096-byte frames: one full frame and a final frame of 904 bytes. |
+| `aes256gcmsha384-mlkem1024sha384-signed-attached`, `aes256gcm-mlkem1024sha384-unsigned-attached`, `aes256gcmsha384-localsha384-unsigned-attached` | The CNSA 2.0 SHA-384 suites: all SHA-384 with ML-DSA-87, a SHA-384 slot under a SHA-256 data suite, and all SHA-384 with a local key. |
 | `empty-plaintext` | Exactly one empty final frame; signed with ML-DSA-44. |
 | `exact-multiple-of-frame-size` | 8192 bytes in 4096-byte frames: the final frame is full. |
 | `context-none` | `Context.none()`, `ctxBytes = 01 00 00`. |

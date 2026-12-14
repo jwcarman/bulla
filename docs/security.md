@@ -69,11 +69,12 @@ own exception as its cause; what that says is up to the key service.
 the key layer's suite: its KDF, and the hash its wrapper declares for the slot's wrap and the
 bind hash sent to the key service. The data cipher id names the data layer's: the hash its
 cipher declares for every derivation from the data key, the header MAC and the signature's
-body hash. Every built-in id ends in `-SHA256`, the hash it declares. The header's `commit`
+body hash. Every built-in id ends in `-SHA256` or `-SHA384`, the hash it declares. The header's `commit`
 and `hdrMac` must be exactly the data hash's length, or the envelope does not open.
 Configuration chooses only ids (the data cipher, each key's algorithm, each signer's scheme),
 never a hash or KDF on its own. So a CNSA 2.0 suite is a new slot id and a new cipher id,
-never a new format version, and the key layer moves to it by rewrap alone.
+never a new format version, and the key layer moves to it by rewrap alone
+(see the [CNSA 2.0 profile](cnsa.md)).
 
 What format v1 does fix ([spec §6.7](format/spec.md#67-fixed-in-format-v1)):
 

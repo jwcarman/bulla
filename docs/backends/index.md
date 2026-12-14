@@ -27,7 +27,7 @@ repeats a (key, nonce) pair.
 
 ## The binding hash
 
-Backends receive a per-envelope **binding hash**: a SHA-256 over the slot's identity.
+Backends receive a per-envelope **binding hash**: a hash (the suite's own, SHA-256 or SHA-384) over the slot's identity.
 Backends that can bind data to a ciphertext (AWS encryption context, OpenBao Transit
 associated data) do, so the KMS itself also refuses a slot moved to another envelope.
 Backends that can't, ignore it; core binds every slot regardless. The value differs for

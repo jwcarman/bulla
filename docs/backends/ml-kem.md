@@ -120,9 +120,9 @@ service, since it could neither seal nor open there. See
 
 Every wrap encapsulates against the public key, giving a shared secret and a KEM ciphertext.
 The KEM ciphertext is stored in the slot (1088 bytes for ML-KEM-768, 1568 for
-ML-KEM-1024), and the key-wrapping key is derived from the shared secret with HKDF-SHA256.
-The `alg` id names the whole suite: ML-KEM, that derivation, and the SHA-256 the key-layer
-wrap and bind hash use. An
+ML-KEM-1024), and the key-wrapping key is derived from the shared secret with HKDF over the suite's hash.
+The `alg` id names the whole suite: ML-KEM, that derivation, and the SHA-256 or SHA-384 the
+key-layer wrap and bind hash use. An
 ML-KEM-768 slot adds about 1.2 KB to the header.
 
 ## Moving existing data onto ML-KEM

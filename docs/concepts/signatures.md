@@ -19,7 +19,7 @@ modules with signatures of up to 65517 bytes.
 The signature covers the `deployment` name, the signature algorithm and signer id, the data
 section (cipher, frame size, nonce prefix, key commitment), the [context](context.md), and a
 hash of every encrypted frame of the body, exactly as stored, with the hash the cipher suite
-names (SHA-256 for every built-in). Anyone who can open an
+names (SHA-256 or SHA-384, as its id says). Anyone who can open an
 envelope knows its data key and could write a different body under it; because the body is
 signed, any changed byte makes the envelope fail to open as signed. The key slots are not
 signed.
