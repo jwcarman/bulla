@@ -13,6 +13,9 @@ key, binds the slot to its envelope, and verifies the header.
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
 
+The `bulla-bouncycastle` rows are covered by [Bouncy Castle Algorithms](../bouncycastle.md),
+which says when to choose each.
+
 Backends activate by being on the classpath: through Spring Boot auto-configuration, or
 `ServiceLoader` without Spring.
 

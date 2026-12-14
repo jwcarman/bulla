@@ -110,18 +110,8 @@ the most conservative post-quantum choice. The price is large signatures and slo
 ML-DSA-65 remains the usual choice; pick SLH-DSA when you want a signature that does not
 depend on lattices.
 
-Add the module; nothing else changes until a signer names one of its ids:
-
-```xml
-<dependency>
-  <groupId>org.jwcarman.bulla</groupId>
-  <artifactId>bulla-bouncycastle</artifactId>
-</dependency>
-```
-
-It uses Bouncy Castle's lightweight API and never registers a JCE provider. A signer that
-names an SLH-DSA id without the module on the class path refuses startup with
-`alg <id> needs the module bulla-bouncycastle`.
+Add the [`bulla-bouncycastle`](../bouncycastle.md) module; nothing else changes until a signer
+names one of its ids.
 
 | `alg` | Signature (bytes) | Public / private key (bytes) |
 |---|---|---|

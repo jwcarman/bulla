@@ -42,8 +42,8 @@ From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (appro
 - [x] X-Wing key wrapper on BC's X-Wing, `X-WING-DRAFT-11-SHA256`: bcprov 1.87 passes draft-connolly-cfrg-xwing-kem-11's test vectors (the latest revision; -06 to -11 share the same vectors). Design §2
 - [x] HQC key wrappers (HQC-128/192/256) on BC's HQC, `HQC-<level>-20261012-SHA256`: bcprov 1.87 passes the HQC team's v5.1.0 KATs for the specification of 2026-10-12 (no FIPS 207 draft exists yet). Provisional. Added by James, 2026-12-13
 - [ ] AWS KMS-held ML-KEM and ML-DSA keys. Design §3; Task 24 ledger
-- [ ] Python decoder interop for the new algorithms; document the gaps (likely SLH-DSA, X-Wing and HQC, whose vectors live in `bulla-bouncycastle/src/test/resources/vectors/`, outside the directory the decoder reads). Design, "Also required"
-- [ ] A backends docs page per family, saying when to choose each. Design, "Also required"
+- [x] Python decoder interop for the new algorithms: `cryptography` 51 has no SLH-DSA, X-Wing or HQC, so the decoder skips the module's vectors and `tools/bulla-py/README.md` lists the gaps. Design, "Also required"
+- [x] A backends docs page, `docs/bouncycastle.md`, saying when to choose each. Design, "Also required"
 - [ ] CLI example CBOM: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists (`Cbom.java`, `InventoryCommands.java`). Hash-suite review M6
 - [x] SHA-384 test vectors and Python decoder entries with the first SHA-384 slot and data suites. Hash-suite review M7
 

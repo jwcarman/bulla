@@ -9,6 +9,20 @@ version they introduce.
 
 ## [Unreleased]
 
+The 0.2.0 notes. The byte format is unchanged: every 0.1.0 envelope still opens.
+
+### Breaking changes
+
+- **`allow.ciphers` is now an exact allowlist, and `forbid.ciphers` is removed.** Unset,
+  every built-in cipher is allowed and no add-on is, as before. Set, exactly the listed ciphers
+  seal and open, built-ins included, so a built-in added by a later release can't slip in.
+  `seal.cipher` must be one of them: naming an add-on there no longer allows it.
+  `BullaBuilder.forbidCipher` and `ConfigurationSummary.Restrictions.forbidCiphers` are gone, and
+  a configuration that still sets `bulla.forbid.ciphers`, from any property source (environment
+  variables and system properties included), fails startup naming the replacement.
+  Migration: replace `forbid.ciphers: [X]` with an `allow.ciphers` list of every cipher you
+  still need, `seal.cipher` included.
+
 ### Added
 
 - **CNSA 2.0 SHA-384 suites in `bulla-core`**, built on the JDK alone, with no format change:
@@ -25,12 +39,14 @@ version they introduce.
   ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
   data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).
 - The Python decoder and reference sealer (`tools/bulla-py`) open and reproduce the SHA-384
-  suites and their vectors.
+  suites and their vectors. It does not open the `bulla-bouncycastle` algorithms, which
+  `cryptography` lacks; those vectors are skipped, and its README lists the gaps.
 - The [CNSA 2.0 profile](docs/cnsa.md): `AES-256-GCM-SHA384` + `ML-KEM-1024-SHA384` +
   `ML-DSA-87`, with configuration and migration.
 - **`bulla-bouncycastle`**, a new module for algorithms the JDK lacks, on Bouncy Castle's
   lightweight API (`bcprov-jdk18on` 1.87). It never registers a JCE provider, and it is in
-  `bulla-bom`.
+  `bulla-bom`. A [page](docs/bouncycastle.md) says when to choose each algorithm. It adds no data
+  ciphers: Bulla never reuses a nonce under a key, so they would add no security.
 - **SLH-DSA signatures (FIPS 205)** in `bulla-bouncycastle`: all 12 parameter sets,
   `SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`, pure with the empty context and hedged signing,
   found through `ServiceLoader`. Keys are base64 in FIPS 205's raw encodings. Tested against
@@ -66,19 +82,10 @@ version they introduce.
 
 ### Changed
 
-- **Breaking: `allow.ciphers` is now an exact allowlist; `forbid.ciphers` is removed.** Unset,
-  every built-in cipher is allowed and no add-on is, as before. Set, exactly the listed ciphers
-  seal and open, built-ins included, so a built-in added by a later release can't slip in.
-  `seal.cipher` must be one of them: naming an add-on there no longer allows it.
-  `BullaBuilder.forbidCipher` and `ConfigurationSummary.Restrictions.forbidCiphers` are gone, and
-  a configuration that still sets `bulla.forbid.ciphers`, from any property source (environment
-  variables and system properties included), fails startup naming the replacement.
-  Migration: replace `forbid.ciphers: [X]` with an `allow.ciphers` list of every cipher you
-  still need, `seal.cipher` included.
 - A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
   startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
-  path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256` or an HQC id
-  (`HQC-128-20261012-SHA256` ... `HQC-256-20261012-SHA256`).
+  path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256`
+  or an HQC id (`HQC-128-20261012-SHA256` ... `HQC-256-20261012-SHA256`).
 
 ## [0.1.0] - 2026-12-13
 

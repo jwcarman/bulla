@@ -197,7 +197,7 @@ CycloneDX CBOM; it plays back as a scripted walkthrough too:
 | [`bulla-aws-kms`](docs/backends/aws-kms.md) | AWS KMS key wrapping: any number of KMS keys, multi-Region equivalents, `call-as` aliases. Depends only on the AWS SDK v2 `kms` client. |
 | [`bulla-openbao`](docs/backends/openbao.md) | OpenBao Transit key wrapping (token, AppRole or Kubernetes auth). Depends only on the JDK `HttpClient` and Jackson's streaming `jackson-core`. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](docs/spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
-| [`bulla-bouncycastle`](docs/concepts/signatures.md#slh-dsa) | Algorithms the JDK lacks, on Bouncy Castle's lightweight API (no JCE provider is registered): the 12 SLH-DSA signature schemes (FIPS 205) the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`, ML-KEM-768 + X25519) and the HQC key wrappers (`HQC-128-20261012-SHA256` ...). Depends only on `bcprov-jdk18on`. |
+| [`bulla-bouncycastle`](docs/bouncycastle.md) | Algorithms the JDK lacks, on Bouncy Castle's lightweight API (no JCE provider is registered): the 12 SLH-DSA signature schemes (FIPS 205), the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`, ML-KEM-768 + X25519) and the HQC key wrappers (`HQC-128-20261012-SHA256` ...). Depends only on `bcprov-jdk18on`. |
 | `bulla-bom` | Version alignment. |
 
 JPA support, further key management services (GCP, Azure) and more algorithms in
