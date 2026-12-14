@@ -82,18 +82,18 @@ public final class Bulla {
    * bill of materials (CBOM), in JSON (media type {@code application/vnd.cyclonedx+json}).
    *
    * <p>It contains: the time it was taken and a fresh {@code urn:uuid:} serial number; {@code
-   * bulla-core}, with its version, as the tool and as the library that provides the algorithms; the
-   * deployment name as the subject (or {@code application} when none is set); one algorithm
-   * component per algorithm in use, with its CycloneDX properties where Bulla knows them and with
-   * how it is used ({@code bulla:use}: {@code data} for the seal cipher, {@code key-wrapping},
-   * {@code signature}, or {@code format} for what the envelope format itself uses: the slot wrap's
-   * AES-256-GCM and the HKDF and HMAC of each suite hash in use); one component per key, with its
-   * entry name, algorithm, state ({@code active}, or {@code deactivated} when decrypt-only), role
-   * and custody ({@code local}, {@code aws-kms}, {@code gcp-kms}, {@code azure-key-vault}, {@code
-   * openbao}, {@code pkcs11} or {@code unknown}); one per signer, with its name, scheme, {@code
-   * sid}, role, custody and public-key fingerprint; and the dependencies between them. Forbidden
-   * keys and signers are left out, since nothing uses them. An algorithm Bulla has no facts for
-   * (from a third party) is still listed, with its name and use.
+   * bulla-core}, with its version, as the tool and as the library that provides the algorithms it
+   * implements itself; the deployment name as the subject (or {@code application} when none is
+   * set); one algorithm component per algorithm in use, with its CycloneDX properties where Bulla
+   * knows them and with how it is used ({@code bulla:use}: {@code data} for the seal cipher, {@code
+   * key-wrapping}, {@code signature}, or {@code format} for what the envelope format itself uses:
+   * the slot wrap's AES-256-GCM and the HKDF and HMAC of each suite hash in use); one component per
+   * key, with its entry name, algorithm, state ({@code active}, or {@code deactivated} when
+   * decrypt-only), role and custody ({@code local}, {@code aws-kms}, {@code gcp-kms}, {@code
+   * azure-key-vault}, {@code openbao}, {@code pkcs11} or {@code unknown}); one per signer, with its
+   * name, scheme, {@code sid}, role, custody and public-key fingerprint; and the dependencies
+   * between them. Forbidden keys and signers are left out, since nothing uses them. An algorithm
+   * Bulla has no facts for (from a third party) is still listed, with its name and use.
    *
    * <p>It never contains key material: no secret, private key, seed or credential, and no public
    * key except as the fingerprint {@link ConfigurationSummary} uses. It contains no {@code kid} and

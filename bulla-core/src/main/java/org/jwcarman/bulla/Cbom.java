@@ -41,7 +41,8 @@ import org.jwcarman.bulla.internal.engine.TrustedSigner;
  * used, and each key's role and custody.
  *
  * <p>The dependency graph reads: the application depends on {@code bulla-core}; {@code bulla-core}
- * provides the algorithms; each key and signer depends on its algorithm.
+ * provides the algorithms it implements itself (an add-on's or a third party's have no provider
+ * here); each key and signer depends on its algorithm.
  */
 final class Cbom {
 
@@ -78,6 +79,30 @@ final class Cbom {
 
   /** The format's slot wrap, named as itself rather than as a data cipher suite. */
   private static final String SLOT_WRAP = "AES-256-GCM";
+
+  /**
+   * The algorithms {@code bulla-core} itself implements: its built-in key wrappers, data ciphers
+   * and signature schemes, and the format's own. The add-on ids in {@link KeyAlgs} are implemented
+   * by their modules, so they are not here.
+   */
+  private static final Set<String> IMPLEMENTED_BY_CORE =
+      Set.of(
+          KeyAlgs.LOCAL_HKDF_SHA256,
+          KeyAlgs.LOCAL_HKDF_SHA384,
+          KeyAlgs.ML_KEM_768,
+          KeyAlgs.ML_KEM_1024,
+          KeyAlgs.ML_KEM_1024_SHA384,
+          Ciphers.AES_256_GCM,
+          Ciphers.AES_256_GCM_SHA384,
+          Ciphers.CHACHA20_POLY1305,
+          SignatureSchemes.ML_DSA_44,
+          SignatureSchemes.ML_DSA_65,
+          SignatureSchemes.ML_DSA_87,
+          SLOT_WRAP,
+          "HKDF-SHA256",
+          "HKDF-SHA384",
+          "HMAC-SHA256",
+          "HMAC-SHA384");
 
   /** Custody by algorithm id: every id names its backend by its prefix. */
   private static final Map<String, String> CUSTODY_BY_PREFIX =
@@ -409,7 +434,9 @@ final class Cbom {
     json.object().name("ref").value(APPLICATION).name(DEPENDS_ON).array();
     json.value(BULLA_CORE).endArray().endObject();
     json.object().name("ref").value(BULLA_CORE).name("provides").array();
-    algs.forEach(alg -> json.value(ALGORITHM_REF + alg));
+    algs.stream()
+        .filter(IMPLEMENTED_BY_CORE::contains)
+        .forEach(alg -> json.value(ALGORITHM_REF + alg));
     json.endArray().endObject();
     keys.forEach(key -> dependency(json, KEY_REF + key.key().name(), key.key().alg()));
     signers.forEach(

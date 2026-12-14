@@ -289,6 +289,38 @@ class CbomTest {
       assertThat(property(component(bom, "key:acme"), "bulla:custody")).containsExactly("unknown");
       assertThat(schemaErrors(json)).isEmpty();
     }
+
+    @Test
+    void bulla_core_provides_only_what_it_implements() throws ParseException {
+      var acme =
+          new KeyConfig(
+              "acme",
+              "ACME-WRAP",
+              "acme-kid",
+              KeyState.ACTIVE,
+              Optional.empty(),
+              List.of(),
+              KeySettings.of(Map.of()));
+      var bulla =
+          builder()
+              .keyWrapper(new StubKeyWrapper("ACME-WRAP"))
+              .key(acme)
+              .key(CURRENT)
+              .sealKeys("current")
+              .build();
+
+      var bom = parse(bulla.cbom());
+
+      assertThat(refs(bom)).contains("algorithm:ACME-WRAP");
+      assertThat(dependency(bom, "bulla-core").getProvides())
+          .extracting(BomReference::getRef)
+          .containsExactlyInAnyOrder(
+              "algorithm:" + Ciphers.AES_256_GCM,
+              "algorithm:" + KeyAlgs.LOCAL_HKDF_SHA256,
+              "algorithm:AES-256-GCM",
+              "algorithm:HKDF-SHA256",
+              "algorithm:HMAC-SHA256");
+    }
   }
 
   @Nested
