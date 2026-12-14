@@ -79,7 +79,7 @@ class RecordStore {
       return Optional.empty();
     }
     try {
-      return Optional.of(Files.readString(directory.resolve(id), UTF_8));
+      return Optional.of(Files.readString(file(id), UTF_8));
     } catch (NoSuchFileException _) {
       return Optional.empty();
     }
@@ -106,12 +106,25 @@ class RecordStore {
         .orElse(0);
   }
 
+  /**
+   * A record's file, which must sit directly in the record directory. The id pattern already
+   * ensures that; this keeps it true if the pattern ever changes.
+   */
+  private Path file(String id) {
+    var base = directory.toAbsolutePath().normalize();
+    var file = base.resolve(id).normalize();
+    if (!base.equals(file.getParent())) {
+      throw new IllegalArgumentException("not a record id: " + id);
+    }
+    return file;
+  }
+
   /** Writes through a temporary file and a rename, so no reader sees a half-written record. */
   private void write(String id, String envelope) throws IOException {
     Path partial = Files.createTempFile(directory, "." + id + "-", ".tmp");
     try {
       Files.writeString(partial, envelope, UTF_8);
-      Files.move(partial, directory.resolve(id), ATOMIC_MOVE, REPLACE_EXISTING);
+      Files.move(partial, file(id), ATOMIC_MOVE, REPLACE_EXISTING);
     } finally {
       // Gone already after the move; a failed seal or move must not leave it behind.
       Files.deleteIfExists(partial);
