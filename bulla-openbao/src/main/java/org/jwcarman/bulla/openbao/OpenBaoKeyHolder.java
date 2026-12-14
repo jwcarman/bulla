@@ -15,15 +15,14 @@
  */
 package org.jwcarman.bulla.openbao;
 
-import java.time.Clock;
 import java.util.Map;
-import java.util.Objects;
-import java.util.regex.Matcher;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.spi.KeySettings;
+import org.jwcarman.bulla.openbao.client.OpenBaoClient;
+import org.jwcarman.bulla.openbao.client.OpenBaoException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
@@ -32,26 +31,23 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * and {@code ML-DSA-87} signers: the signatures are exactly the schemes' own, so verifiers use the
  * public key locally and need no OpenBao access. OpenBao has no ML-KEM, so it holds no KEM keys.
  *
- * <p><b>Registration.</b> OpenBao has no ambient credentials, so this holder is never discovered
- * with {@code ServiceLoader}: create it with the server's settings and register it with the
- * builder's {@code privateKeyHolder(...)} (in Spring Boot, define it as a bean). The settings are a
- * Transit key's settings without {@code mount} and {@code key}: {@code address}, optional {@code
- * namespace}, and {@code auth} with its own settings, as {@link OpenBaoTransitKeyWrapper} documents
- * them. One holder serves one server; register one per server.
+ * <p><b>The server</b> is an {@link OpenBaoClient}. The no-argument constructor, the one {@code
+ * ServiceLoader} uses, shares the process's client from the environment with the OpenBao key
+ * wrappers, as {@link OpenBaoTransitKeyWrapper} describes, so a held key needs no code. To use
+ * another client, register {@code new OpenBaoKeyHolder(client)} with the builder's {@code
+ * privateKeyHolder(...)}.
  *
  * <p><b>Reference.</b> A {@code private-key-ref} it {@link #holds} is {@code
- * openbao:<address>/<mount>/keys/<key>/versions/<n>}, where {@code <address>} is this holder's
- * {@code address} exactly as configured (scheme, host and port; no trailing slash), for example
- * {@code openbao:https://bao.example.com:8200/transit/keys/signing/versions/1}. The version is
- * required: Transit signs with the version named, so rotating the key never changes the configured
- * public key's signer.
+ * openbao:<mount>/keys/<name>/versions/<n>}, for example {@code
+ * openbao:transit/keys/signing/versions/1}. The version is required: Transit signs with the version
+ * named, so rotating the key never changes the configured public key's signer.
  *
  * <p><b>Calls.</b> {@link #signer} reads the Transit key's metadata ({@code read} on {@code
- * <mount>/keys/<key>}) and refuses a key whose {@code type} is not the alg's {@code mldsa-44},
- * {@code mldsa-65} or {@code mldsa-87}. Signing calls {@code POST {address}/v1/{mount}/sign/{key}}
- * ({@code update} on {@code <mount>/sign/<key>}) with {@code {"input": base64(message),
+ * <mount>/keys/<name>}) and refuses a key whose {@code type} is not the alg's {@code mldsa-44},
+ * {@code mldsa-65} or {@code mldsa-87}. Signing calls {@code POST {address}/v1/{mount}/sign/{name}}
+ * ({@code update} on {@code <mount>/sign/<name>}) with {@code {"input": base64(message),
  * "key_version": n}}. Errors map as for a data key ({@link OpenBaoErrors}). Requests retry and time
- * out as the key wrappers' do.
+ * out as the client's do.
  *
  * <p><b>Verified (2026-12-14)</b> against the OpenBao Transit docs (via Context7) and an OpenBao
  * 2.7.3 dev server: {@code mldsa-*} keys sign pure ML-DSA, and Transit ignores {@code
@@ -64,57 +60,47 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  */
 public final class OpenBaoKeyHolder implements PrivateKeyHolder {
 
-  private static final String NAME = "OpenBao key holder";
+  private static final String PREFIX = "openbao:";
+  private static final String VERSIONS = "/versions/";
   private static final Map<String, String> KEY_TYPES =
       Map.of("ML-DSA-44", "mldsa-44", "ML-DSA-65", "mldsa-65", "ML-DSA-87", "mldsa-87");
   private static final Pattern TYPE = Pattern.compile("[a-z0-9-]{1,32}");
+  private static final Pattern VERSION = Pattern.compile("[1-9]\\d{0,8}");
 
-  /** After the prefix: the mount, then {@code /keys/<key>/versions/<n>}. */
-  private static final Pattern REF =
-      Pattern.compile(
-          "(?<mount>.+)/keys/(?<key>[^/]+)/versions/(?<version>[1-9]\\d{0,8})", Pattern.DOTALL);
-
-  private final Connection server;
-  private final String prefix;
-  private final TransitClient client;
+  private final SharedClient client;
 
   /**
-   * Creates a holder over {@link HttpTransport#jdk()} and the system clock.
-   *
-   * @param settings the server's settings: {@code address}, optional {@code namespace}, {@code
-   *     auth} and its settings
-   * @throws BullaConfigurationException naming the first bad setting, never its value
+   * Creates a holder over the process's shared client from the environment, made on first use. This
+   * is the constructor {@code ServiceLoader} uses.
    */
-  public OpenBaoKeyHolder(Map<String, String> settings) {
-    this(settings, HttpTransport.jdk(), Clock.systemUTC());
+  public OpenBaoKeyHolder() {
+    this(SharedClient.ENVIRONMENT);
   }
 
   /**
-   * Creates a holder over a caller-supplied transport, for example {@code HttpTransport.of(client)}
-   * with a client that trusts a private CA.
+   * Creates a holder over a client.
    *
-   * @param settings the server's settings, as {@link #OpenBaoKeyHolder(Map)} takes them
-   * @param transport sends the HTTP requests
-   * @param clock decides when cached login tokens are renewed
-   * @throws BullaConfigurationException naming the first bad setting, never its value
+   * @param client the OpenBao server's client
    */
-  public OpenBaoKeyHolder(Map<String, String> settings, HttpTransport transport, Clock clock) {
-    this.server = Connection.server(NAME, KeySettings.of(settings));
-    this.prefix = "openbao:" + server.address() + "/";
-    this.client =
-        new TransitClient(
-            RetryingTransport.of(Objects.requireNonNull(transport, "transport")),
-            Objects.requireNonNull(clock, "clock"));
+  public OpenBaoKeyHolder(OpenBaoClient client) {
+    this(SharedClient.of(client));
   }
+
+  OpenBaoKeyHolder(SharedClient client) {
+    this.client = client;
+  }
+
+  /** A parsed reference. */
+  private record Ref(TransitKeyPath path, int version) {}
 
   /**
    * {@inheritDoc}
    *
-   * <p>True for {@code openbao:<address>/<mount>/keys/<key>/versions/<n>} on this holder's address.
+   * <p>True for {@code openbao:<mount>/keys/<name>/versions/<n>}. Makes no request.
    */
   @Override
   public boolean holds(String ref) {
-    return key(ref) != null;
+    return parse(ref).isPresent();
   }
 
   /**
@@ -133,7 +119,8 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
    * <p>Reads the Transit key's metadata.
    *
    * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65}
-   *     or {@code ML-DSA-87}, or the Transit key is not of that parameter set's type
+   *     or {@code ML-DSA-87}, the Transit key is not of that parameter set's type, or the shared
+   *     client cannot be made from the environment
    * @throws KeyServiceUnavailableException if OpenBao is unreachable, sealed or throttled
    * @throws KeyUnusableException if OpenBao refused the read
    */
@@ -145,23 +132,31 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
       throw new BullaConfigurationException(
           "OpenBao signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
     }
-    var key = Objects.requireNonNull(key(ref), "ref");
-    var connection = server.at(key.group("mount"), key.group("key"));
-    var type =
-        client
-            .keyInfo(signerName, connection)
-            .string("type")
-            .filter(t -> TYPE.matcher(t).matches())
-            .orElse("of no known type");
+    var key = parse(ref).orElseThrow();
+    var transit = client.get().transit(key.path().mount());
+    String type;
+    try {
+      type = transit.readKey(key.path().name()).type();
+    } catch (OpenBaoException e) {
+      throw OpenBaoErrors.onKeyRead(signerName, e);
+    }
     if (!needed.equals(type)) {
       throw new BullaConfigurationException(
-          "the Transit key is " + type + "; " + alg + " needs " + needed);
+          "the Transit key is "
+              + (TYPE.matcher(type).matches() ? type : "of no known type")
+              + "; "
+              + alg
+              + " needs "
+              + needed);
     }
-    var version = Integer.parseInt(key.group("version"));
     return new SignatureScheme.Signer() {
       @Override
       public byte[] sign(byte[] message) {
-        return client.sign(signerName, connection, version, message);
+        try {
+          return transit.sign(key.path().name(), key.version(), message);
+        } catch (OpenBaoException e) {
+          throw OpenBaoErrors.onDataKey(signerName, e);
+        }
       }
 
       @Override
@@ -171,22 +166,22 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
     };
   }
 
-  /** The reference's parts if this holder holds it, else null. */
-  private Matcher key(String ref) {
-    if (!ref.startsWith(prefix)) {
-      return null;
+  /** The reference's parts if it is an OpenBao one, else empty. */
+  private static Optional<Ref> parse(String ref) {
+    var versions = ref.lastIndexOf(VERSIONS);
+    if (!ref.startsWith(PREFIX) || versions < PREFIX.length()) {
+      return Optional.empty();
     }
-    var matcher = REF.matcher(ref.substring(prefix.length()));
-    return matcher.matches()
-            && Connection.PATH.matcher(matcher.group("mount")).matches()
-            && Connection.NAME.matcher(matcher.group("key")).matches()
-        ? matcher
-        : null;
+    var version = ref.substring(versions + VERSIONS.length());
+    if (!VERSION.matcher(version).matches()) {
+      return Optional.empty();
+    }
+    return TransitKeyPath.parse(ref.substring(PREFIX.length(), versions))
+        .map(path -> new Ref(path, Integer.parseInt(version)));
   }
 
-  /** The server's address only. */
   @Override
   public String toString() {
-    return "OpenBaoKeyHolder[" + server.address() + "]";
+    return "OpenBaoKeyHolder";
   }
 }

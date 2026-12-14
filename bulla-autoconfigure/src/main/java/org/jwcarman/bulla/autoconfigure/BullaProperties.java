@@ -56,6 +56,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param signers Trusted writers, by entry name.
  * @param allow Add-on algorithms to enable.
  * @param forbid Ids that are refused whatever else is configured. Forbidding strands data.
+ * @param openbao The OpenBao server, with bulla-openbao.
  */
 @ConfigurationProperties(prefix = "bulla", ignoreUnknownFields = false)
 public record BullaProperties(
@@ -65,7 +66,8 @@ public record BullaProperties(
     @DefaultValue Map<String, Key> keys,
     @DefaultValue Map<String, Signer> signers,
     @DefaultValue Allow allow,
-    @DefaultValue Forbid forbid) {
+    @DefaultValue Forbid forbid,
+    @DefaultValue OpenBao openbao) {
 
   private static final String PUBLIC_KEY = "public-key";
   private static final String PRIVATE_KEY = "private-key";
@@ -95,6 +97,12 @@ public record BullaProperties(
     forbid.applyTo(builder);
   }
 
+  private static void put(Map<String, String> settings, String name, String value) {
+    if (value != null) {
+      settings.put(name, value);
+    }
+  }
+
   private static String required(String label, String setting, String value) {
     if (value == null) {
       throw new BullaConfigurationException(label + setting + " is required");
@@ -107,7 +115,7 @@ public record BullaProperties(
    * written, which would otherwise surface as a confusing "not valid base64" or, for an id, be
    * silently accepted. The message names the setting, never the value or the placeholder.
    */
-  private static String resolved(String label, String setting, String value) {
+  static String resolved(String label, String setting, String value) {
     if (value.contains("${")) {
       throw new BullaConfigurationException(
           label
@@ -179,21 +187,8 @@ public record BullaProperties(
    *     and only decapsulation happens there.
    * @param callAs AWS-KMS-AES-256-GCM-*: the key ARN or alias ARN that Bulla calls; its Region
    *     picks the endpoint. Defaults to the kid.
-   * @param address OPENBAO-*: the server, https://host[:port] (plain http for loopback only).
-   * @param mount OPENBAO-*: the Transit mount path. Defaults to transit.
-   * @param key OPENBAO-*: the Transit key name.
-   * @param namespace OPENBAO-*: the namespace, sent as X-Vault-Namespace.
-   * @param auth OPENBAO-*: how to log in: token, approle or kubernetes.
-   * @param token OPENBAO-* token auth: the token. Set this or token-file.
-   * @param tokenFile OPENBAO-* token auth: a file holding the token, re-read when it changes.
-   * @param roleId OPENBAO-* approle auth: the role id.
-   * @param secretId OPENBAO-* approle auth: the secret id. Set this or secret-id-file.
-   * @param secretIdFile OPENBAO-* approle auth: a file holding the secret id.
-   * @param role OPENBAO-* kubernetes auth: the role.
-   * @param serviceAccountTokenFile OPENBAO-* kubernetes auth: the service account token file.
-   *     Defaults to /var/run/secrets/kubernetes.io/serviceaccount/token.
-   * @param authMount OPENBAO-* approle and kubernetes auth: the auth mount path. Defaults to
-   *     approle or kubernetes.
+   * @param key OPENBAO-*: the Transit key, as mount/keys/name, such as transit/keys/orders. The
+   *     server and the login are bulla.openbao.*, shared by every OpenBao key.
    * @param library PKCS11-SP800-108-HMAC-*: the HSM vendor's PKCS#11 library file.
    * @param slot PKCS11-SP800-108-HMAC-*: the PKCS#11 slot id of the token, a decimal number.
    * @param keyLabel PKCS11-SP800-108-HMAC-*: the label (CKA_LABEL) of the HMAC key on the token.
@@ -215,19 +210,7 @@ public record BullaProperties(
       String privateKey,
       String privateKeyRef,
       String callAs,
-      String address,
-      String mount,
       String key,
-      String namespace,
-      String auth,
-      String token,
-      String tokenFile,
-      String roleId,
-      String secretId,
-      String secretIdFile,
-      String role,
-      String serviceAccountTokenFile,
-      String authMount,
       String library,
       String slot,
       String keyLabel,
@@ -332,30 +315,12 @@ public record BullaProperties(
       put(settings, PRIVATE_KEY, privateKey);
       put(settings, PRIVATE_KEY_REF, privateKeyRef);
       put(settings, "call-as", callAs);
-      put(settings, "address", address);
-      put(settings, "mount", mount);
       put(settings, "key", key);
-      put(settings, "namespace", namespace);
-      put(settings, "auth", auth);
-      put(settings, "token", token);
-      put(settings, "token-file", tokenFile);
-      put(settings, "role-id", roleId);
-      put(settings, "secret-id", secretId);
-      put(settings, "secret-id-file", secretIdFile);
-      put(settings, "role", role);
-      put(settings, "service-account-token-file", serviceAccountTokenFile);
-      put(settings, "auth-mount", authMount);
       put(settings, "library", library);
       put(settings, "slot", slot);
       put(settings, "key-label", keyLabel);
       put(settings, "pin", pin);
       return settings;
-    }
-
-    private static void put(Map<String, String> settings, String name, String value) {
-      if (value != null) {
-        settings.put(name, value);
-      }
     }
 
     /** Names the settings present, never their values. */
@@ -483,6 +448,79 @@ public record BullaProperties(
       }
       keys.forEach(builder::forbidKid);
       algs.forEach(builder::forbidAlg);
+    }
+  }
+
+  /**
+   * The one OpenBao server that every OPENBAO-* key and every openbao: private-key-ref uses, and
+   * how to log in to it. Every setting is optional: an unset one falls back to the environment
+   * variable the OpenBao CLI reads, then to its default.
+   *
+   * @param address The server, https://host[:port] (plain http for a loopback host only). Falls
+   *     back to BAO_ADDR (or VAULT_ADDR); defaults to https://127.0.0.1:8200.
+   * @param namespace The namespace, sent as X-Vault-Namespace. Falls back to BAO_NAMESPACE (or
+   *     VAULT_NAMESPACE); defaults to none.
+   * @param caCert A PEM file of the CA certificates to trust, in place of the JDK's trust store.
+   *     Falls back to BAO_CACERT (or VAULT_CACERT); defaults to the JDK's trust store.
+   * @param token Token auth: the token. Falls back to BAO_TOKEN (or VAULT_TOKEN) when no other
+   *     login is configured. Held as a String, which cannot be wiped from memory.
+   * @param tokenFile Token auth: a file holding the token, re-read when it changes, in place of
+   *     token.
+   * @param auth Logging in with AppRole or Kubernetes instead of a token.
+   */
+  public record OpenBao(
+      String address,
+      String namespace,
+      String caCert,
+      String token,
+      String tokenFile,
+      @DefaultValue Login auth) {
+
+    /** Names the settings present, never their values. */
+    @Override
+    public String toString() {
+      var settings = new TreeMap<String, String>();
+      put(settings, "address", address);
+      put(settings, "namespace", namespace);
+      put(settings, "ca-cert", caCert);
+      put(settings, "token", token);
+      put(settings, "token-file", tokenFile);
+      return "OpenBao[settings=" + settings.keySet() + ", auth=" + auth + "]";
+    }
+  }
+
+  /**
+   * How to log in to OpenBao when not with a token.
+   *
+   * @param method token (the default), approle or kubernetes.
+   * @param mount approle and kubernetes: the auth mount path. Defaults to approle or kubernetes.
+   * @param roleId approle: the role id.
+   * @param secretId approle: the secret id. Set this or secret-id-file.
+   * @param secretIdFile approle: a file holding the secret id, re-read on each login.
+   * @param role kubernetes: the role.
+   * @param serviceAccountTokenFile kubernetes: the service account token file, re-read on each
+   *     login. Defaults to /var/run/secrets/kubernetes.io/serviceaccount/token.
+   */
+  public record Login(
+      String method,
+      String mount,
+      String roleId,
+      String secretId,
+      String secretIdFile,
+      String role,
+      String serviceAccountTokenFile) {
+
+    /** Names the settings present, never their values. */
+    @Override
+    public String toString() {
+      var settings = new TreeMap<String, String>();
+      put(settings, "mount", mount);
+      put(settings, "role-id", roleId);
+      put(settings, "secret-id", secretId);
+      put(settings, "secret-id-file", secretIdFile);
+      put(settings, "role", role);
+      put(settings, "service-account-token-file", serviceAccountTokenFile);
+      return "Login[method=" + method + ", settings=" + settings.keySet() + "]";
     }
   }
 }

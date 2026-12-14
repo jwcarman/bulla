@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.ConnectException;
 import java.net.http.HttpTimeoutException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -52,6 +53,12 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.openbao.client.Auth;
+import org.jwcarman.bulla.openbao.client.FakeTransit;
+import org.jwcarman.bulla.openbao.client.HttpTransport;
+import org.jwcarman.bulla.openbao.client.MutableClock;
+import org.jwcarman.bulla.openbao.client.OpenBaoClient;
+import org.jwcarman.bulla.openbao.client.TestClients;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -78,19 +85,28 @@ class OpenBaoTransitKeyWrapperTest {
   private final FakeTransit bao =
       new FakeTransit(clock).key("bulla").key("other").appRole(ROLE_ID, SECRET_ID);
   private final OpenBaoTransitKeyWrapper wrapper =
-      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(fast(bao), clock);
+      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client(bao));
+
+  /** A wrapper that logs in with AppRole. */
+  private final OpenBaoTransitKeyWrapper appRole =
+      new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+          builder(bao).auth(Auth.appRole(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID)).build());
 
   /** A wrapper whose OpenBao never answers, so startup checks the settings alone. */
   private final OpenBaoTransitKeyWrapper offline =
       new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
-          fast((method, uri, headers, body) -> {
+          client((method, uri, headers, body) -> {
             throw new ConnectException("offline");
-          }),
-          clock);
+          }));
 
-  /** The transport, retried as the wrapper retries it but without the pause. */
-  private static HttpTransport fast(HttpTransport transport) {
-    return new RetryingTransport(transport, Duration.ZERO);
+  /** A builder for the fake's address over {@code transport}, retrying without the pause. */
+  private OpenBaoClient.Builder builder(HttpTransport transport) {
+    return TestClients.builder(transport, clock);
+  }
+
+  /** A client with the fake's root token. */
+  private OpenBaoClient client(HttpTransport transport) {
+    return builder(transport).auth(Auth.token(FakeTransit.ROOT_TOKEN)).build();
   }
 
   private static BindHash bind(int fill) {
@@ -100,8 +116,7 @@ class OpenBaoTransitKeyWrapperTest {
   }
 
   private static Map<String, String> tokenSettings(String key) {
-    return Map.of(
-        "address", FakeTransit.ADDRESS, "key", key, "auth", "token", "token", "root-token");
+    return Map.of("key", "transit/keys/" + key);
   }
 
   private static KeyRef key(Map<String, String> settings) {
@@ -118,10 +133,8 @@ class OpenBaoTransitKeyWrapperTest {
     return key(settings);
   }
 
-  private static KeyRef without(String name) {
-    var settings = new HashMap<>(tokenSettings("bulla"));
-    settings.remove(name);
-    return key(settings);
+  private static KeyRef path(String path) {
+    return key(Map.of("key", path));
   }
 
   private static Fields ciphertext(String value) {
@@ -194,18 +207,14 @@ class OpenBaoTransitKeyWrapperTest {
     }
 
     @Test
-    void enabled_by_configuration_naming_openbao_transit_without_registration() {
-      var builder = Bulla.builder().key(config(NAME, tokenSettings("bulla")));
+    void the_no_arg_constructors_share_one_client_made_on_first_use() {
+      var wrappers =
+          List.of(
+              new OpenBaoTransitKeyWrapper.Aes256GcmSha256(),
+              new OpenBaoTransitKeyWrapper.Aes256GcmSha384(),
+              new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256());
 
-      assertThat(builder.build()).isNotNull();
-    }
-
-    @Test
-    void the_no_arg_constructor_needs_no_server() {
-      var lazy = new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
-      var ref = key();
-
-      assertThatCode(() -> lazy.validate(ref)).doesNotThrowAnyException();
+      assertThat(wrappers).extracting(w -> w.client).containsOnly(SharedClient.ENVIRONMENT);
     }
   }
 
@@ -215,7 +224,7 @@ class OpenBaoTransitKeyWrapperTest {
     private static final String KEYS = "/v1/transit/keys/bulla";
 
     private final OpenBaoTransitKeyWrapper chacha =
-        new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(fast(bao), clock);
+        new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(client(bao));
 
     private KeyRef keyOfType(String type) {
       bao.key("transit", type, type);
@@ -280,14 +289,14 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("OpenBao returned Transit key metadata Bulla cannot read");
+          .hasMessage(FakeTransit.AT + "OpenBao returned key metadata this client cannot read");
     }
 
     /** OpenBao lists every key version it can still decrypt with, about 18 bytes each. */
     @Test
     void a_key_rotated_tens_of_thousands_of_times_is_accepted() {
       var body = keyInfoWithVersions(50_000);
-      assertThat(body.length()).isGreaterThan(Json.MAX_DOCUMENT_BYTES * 10);
+      assertThat(body.length()).isGreaterThan(64 * 1024 * 10);
       bao.script(KEYS, 200, body);
       var ref = key();
 
@@ -297,13 +306,13 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void metadata_over_the_key_info_limit_is_unreadable() {
       var body = keyInfoWithVersions(60_000);
-      assertThat(body.length()).isGreaterThan(Json.MAX_KEY_INFO_BYTES);
+      assertThat(body.length()).isGreaterThan(1 << 20);
       bao.script(KEYS, 200, body);
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("OpenBao returned Transit key metadata Bulla cannot read");
+          .hasMessage(FakeTransit.AT + "OpenBao returned key metadata this client cannot read");
     }
 
     private static String keyInfoWithVersions(int count) {
@@ -327,19 +336,30 @@ class OpenBaoTransitKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
           .hasMessageContaining("read on <mount>/keys/<key>")
-          .hasRootCauseMessage("OpenBao returned HTTP 403: [permission denied]");
+          .hasRootCauseMessage(FakeTransit.AT + "OpenBao returned HTTP 403: [permission denied]");
     }
 
     @Test
     void a_refused_login_is_a_startup_error() {
-      var approle = new HashMap<>(tokenSettings("bulla"));
-      approle.remove("token");
-      approle.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", "wrong"));
-      var refused = key(approle);
+      bao.appRole(ROLE_ID, "other");
+      var ref = key();
 
-      assertThatThrownBy(() -> wrapper.validate(refused))
+      assertThatThrownBy(() -> appRole.validate(ref))
           .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("OpenBao returned HTTP 400: [invalid role or secret ID]");
+          .hasMessage(
+              FakeTransit.AT
+                  + "login failed: OpenBao returned HTTP 400: [invalid role or secret ID]");
+    }
+
+    @Test
+    void no_token_at_all_is_a_startup_error() {
+      var tokenless = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(builder(bao).build());
+      var ref = key();
+
+      assertThatThrownBy(() -> tokenless.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageStartingWith(FakeTransit.AT + "no OpenBao token");
+      assertThat(bao.requests()).isEmpty();
     }
 
     @Test
@@ -405,7 +425,7 @@ class OpenBaoTransitKeyWrapperTest {
     void seal_open_round_trip_binds_the_sha384_hash() {
       var bulla =
           Bulla.builder()
-              .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(fast(bao), clock))
+              .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(client(bao)))
               .key(
                   new KeyConfig(
                       NAME,
@@ -438,267 +458,106 @@ class OpenBaoTransitKeyWrapperTest {
           .containsExactly("GET /v1/transit/keys/bulla", "POST " + DATA_KEY);
     }
 
-    static Stream<Arguments> accepted() {
-      return Stream.of(
-          Arguments.of("token file", Map.of("auth", "token", "token-file", "/run/bao/token")),
-          Arguments.of(
-              "approle", Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID)),
-          Arguments.of(
-              "approle with a secret-id file and mount",
-              Map.of(
-                  "auth", "approle",
-                  "role-id", ROLE_ID,
-                  "secret-id-file", "/run/bao/secret-id",
-                  "auth-mount", "team/approle")),
-          Arguments.of("kubernetes", Map.of("auth", "kubernetes", "role", "app")),
-          Arguments.of(
-              "kubernetes with a token file and mount",
-              Map.of(
-                  "auth", "kubernetes",
-                  "role", "app",
-                  "service-account-token-file", "/var/run/sa",
-                  "auth-mount", "k8s-east")),
-          Arguments.of(
-              "mount and namespace",
-              Map.of(
-                  "auth", "token",
-                  "token", "t",
-                  "mount", "team/transit",
-                  "namespace", "ns1/ns2/")),
-          Arguments.of(
-              "namespace without a slash",
-              Map.of("auth", "token", "token", "t", "namespace", "ns1")),
-          Arguments.of(
-              "dots, dashes and underscores inside segments",
-              Map.of(
-                  "auth", "token",
-                  "token", "t",
-                  "mount", "_a.b/-c..d/e.",
-                  "namespace", "n.s/_x-")),
-          Arguments.of(
-              "very long mount and namespace paths",
-              Map.of(
-                  "auth",
-                  "token",
-                  "token",
-                  "t",
-                  "mount",
-                  "a" + "/a".repeat(100_000),
-                  "namespace",
-                  "n" + "/n".repeat(100_000) + "/")));
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "transit/keys/bulla",
+          "team/transit/keys/bulla",
+          "keys/keys/bulla",
+          "_a.b/-c..d/e./keys/k.1_-"
+        })
+    void a_transit_key_path_is_accepted(String path) {
+      var ref = path(path);
+
+      assertThatCode(() -> offline.validate(ref)).doesNotThrowAnyException();
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("accepted")
-    void complete_settings_are_accepted(String name, Map<String, String> auth) {
-      var settings = new HashMap<>(auth);
-      settings.put("address", FakeTransit.ADDRESS);
-      settings.put("key", "bulla");
-      var ref = key(settings);
+    @Test
+    void the_mount_is_everything_before_the_last_keys_segment() {
+      bao.key("transit/keys/x", "bulla", "aes256-gcm96");
+      wrapper.newKwk(path("transit/keys/x/keys/bulla"), BIND);
 
-      assertThatCode(() -> offline.validate(ref)).as(name).doesNotThrowAnyException();
+      assertThat(bao.requests())
+          .extracting(r -> r.uri().getPath())
+          .containsExactly(
+              "/v1/transit/keys/x/keys/bulla", "/v1/transit/keys/x/datakey/plaintext/bulla");
+    }
+
+    @Test
+    void a_very_long_mount_is_accepted() {
+      var ref = path("a" + "/a".repeat(100_000) + "/keys/k");
+
+      assertThatCode(() -> offline.validate(ref)).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
     @ValueSource(
         strings = {
-          "https://bao.internal:8200",
-          "https://bao.internal",
-          "https://bao.internal:8200/",
-          "HTTPS://bao.internal:8200",
-          "https://10.0.0.5:8200",
-          "http://127.0.0.1:8200",
-          "http://127.8.9.10:8200",
-          "http://localhost:8200",
-          "http://LOCALHOST:8200",
-          "http://[::1]:8200"
+          "bulla",
+          "transit/bulla",
+          "transit/keys/",
+          "/keys/bulla",
+          "transit/keys/a/b",
+          "transit/keys/..",
+          "transit/keys/.k",
+          "../sys/keys/k",
+          "a//b/keys/k",
+          "/transit/keys/k",
+          "a/./b/keys/k",
+          "transit/keys/k?x",
+          "transit/keys/k#x",
+          "transit/keys/k%2F",
+          "trans it/keys/k",
+          ""
         })
-    void https_or_loopback_http_addresses_are_accepted(String address) {
-      var ref = with("address", address);
+    void a_bad_path_is_refused_without_its_value(String value) {
+      var ref = path(value);
 
-      assertThatCode(() -> wrapper.validate(ref)).doesNotThrowAnyException();
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-        strings = {
-          "http://bao.internal:8200",
-          "http://10.0.0.5:8200",
-          "http://[::2]:8200",
-          "http://localhost.evil.test:8200",
-          "http://127.0.0.1.nip.io:8200",
-          "ftp://bao.internal",
-          "bao.internal:8200",
-          "//bao.internal:8200",
-          "https://user:pw@bao.internal:8200",
-          "https://bao.internal:8200/prefix",
-          "https://bao.internal:8200?x=1",
-          "https://bao.internal:8200#f",
-          "https:///v1",
-          "https://bao internal",
-          "https://[::1"
-        })
-    void http_address_refused_unless_loopback(String address) {
-      var ref = with("address", address);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("address")
-          .hasMessageNotContaining(address);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"address", "key", "auth"})
-    void required_settings_are_named_when_missing(String setting) {
-      var ref = without(setting);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining(setting);
-    }
-
-    @Test
-    void an_unknown_auth_kind_is_refused() {
-      var ref = with("auth", "userpass");
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("auth must be token, approle or kubernetes");
-    }
-
-    @Test
-    void an_unknown_setting_is_refused_by_name_only() {
-      var ref = with("region", "us-east-2");
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("unknown setting")
-          .hasMessageContaining("region")
-          .hasMessageNotContaining("us-east-2");
-    }
-
-    @Test
-    void a_setting_of_another_auth_kind_is_refused() {
-      var ref = with("secret-id", SECRET_ID);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("secret-id")
-          .hasMessageNotContaining(SECRET_ID);
-    }
-
-    static Stream<Arguments> incompleteAuth() {
-      return Stream.of(
-          Arguments.of(Map.of("auth", "token"), "exactly one of token or token-file"),
-          Arguments.of(
-              Map.of("auth", "token", "token", "t", "token-file", "/f"),
-              "exactly one of token or token-file"),
-          Arguments.of(Map.of("auth", "approle", "secret-id", SECRET_ID), "role-id"),
-          Arguments.of(
-              Map.of("auth", "approle", "role-id", ROLE_ID),
-              "exactly one of secret-id or secret-id-file"),
-          Arguments.of(
-              Map.of(
-                  "auth",
-                  "approle",
-                  "role-id",
-                  ROLE_ID,
-                  "secret-id",
-                  SECRET_ID,
-                  "secret-id-file",
-                  "/f"),
-              "exactly one of secret-id or secret-id-file"),
-          Arguments.of(Map.of("auth", "kubernetes"), "role"),
-          Arguments.of(Map.of("auth", "token", "token", "has space"), "token"),
-          Arguments.of(Map.of("auth", "token", "token", ""), "token"),
-          Arguments.of(Map.of("auth", "token", "token-file", ""), "token-file"),
-          Arguments.of(
-              Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id-file", ""),
-              "secret-id-file"),
-          Arguments.of(
-              Map.of("auth", "kubernetes", "role", "app", "service-account-token-file", ""),
-              "service-account-token-file"),
-          Arguments.of(
-              Map.of("auth", "kubernetes", "role", "app", "service-account-token-file", "a\u0000b"),
-              "service-account-token-file"));
-    }
-
-    @ParameterizedTest
-    @MethodSource("incompleteAuth")
-    void incomplete_or_ambiguous_auth_settings_are_refused(
-        Map<String, String> auth, String message) {
-      var settings = new HashMap<>(auth);
-      settings.put("address", FakeTransit.ADDRESS);
-      settings.put("key", "bulla");
-      var ref = key(settings);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining(message)
-          .hasMessageNotContaining(SECRET_ID)
-          .hasMessageNotContaining("has space");
-    }
-
-    static Stream<Arguments> badNames() {
-      return Stream.of(
-          Arguments.of("key", "a/b"),
-          Arguments.of("key", ".."),
-          Arguments.of("key", ""),
-          Arguments.of("key", "a b"),
-          Arguments.of("key", "k%2F"),
-          Arguments.of("mount", "../sys"),
-          Arguments.of("mount", "a//b"),
-          Arguments.of("mount", "/transit"),
-          Arguments.of("mount", "transit/"),
-          Arguments.of("mount", ""),
-          Arguments.of("mount", "a/./b"),
-          Arguments.of("namespace", "ns1//"),
-          Arguments.of("namespace", "../x"),
-          Arguments.of("namespace", "/"),
-          Arguments.of("namespace", "ns\n1"),
-          Arguments.of("namespace", ""),
-          Arguments.of("mount", "a/.b"),
-          Arguments.of("namespace", "ns1/.."));
-    }
-
-    @ParameterizedTest(name = "{0} = {1}")
-    @MethodSource("badNames")
-    void path_settings_must_be_plain_names(String setting, String value) {
-      var ref = with(setting, value);
-
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining(setting);
+      assertThatThrownBy(() -> offline.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageStartingWith("key must be <mount>/keys/<name>");
     }
 
     @Test
     void a_very_long_mount_with_a_trailing_slash_is_refused() {
-      var ref = with("mount", "a" + "/a".repeat(100_000) + "/");
+      var ref = path("a" + "/a".repeat(100_000) + "//keys/k");
 
-      assertThatThrownBy(() -> wrapper.validate(ref))
+      assertThatThrownBy(() -> offline.validate(ref))
           .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("mount");
+          .hasMessageStartingWith("key must be");
     }
 
     @Test
-    void a_very_long_namespace_with_a_doubled_trailing_slash_is_refused() {
-      var ref = with("namespace", "n" + "/n".repeat(100_000) + "//");
+    void a_missing_key_setting_is_named() {
+      var ref = key(Map.of());
 
-      assertThatThrownBy(() -> wrapper.validate(ref))
+      assertThatThrownBy(() -> offline.validate(ref))
           .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("namespace");
+          .hasMessageContaining("key");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"address", "mount", "namespace", "auth", "token", "role-id", "region"})
+    void any_other_setting_is_refused_by_name_only(String setting) {
+      var ref = with(setting, "s.secret-value");
+
+      assertThatThrownBy(() -> offline.validate(ref))
+          .isInstanceOf(BullaConfigurationException.class)
+          .hasMessage("unknown setting for key " + NAME + ": " + setting);
     }
 
     @Test
-    void a_bad_auth_mount_is_refused() {
-      var settings = new HashMap<>(tokenSettings("bulla"));
-      settings.remove("token");
-      settings.putAll(Map.of("auth", "kubernetes", "role", "app", "auth-mount", "../token/create"));
-      var ref = key(settings);
+    void a_client_from_an_unusable_environment_is_a_startup_error() {
+      var broken =
+          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+              new SharedClient(() -> {
+                throw new IllegalArgumentException("address must be an https URL");
+              }));
+      var ref = key();
 
-      assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("auth-mount");
+      assertThatThrownBy(() -> broken.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessageContaining("BAO_ADDR");
     }
   }
 
@@ -708,12 +567,12 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void request_paths_and_bodies_are_exact() {
       bao.key("team/transit", "orders", "aes256-gcm96").namespace("ns1/");
-      var settings = new HashMap<>(tokenSettings("orders"));
-      settings.put("mount", "team/transit");
-      settings.put("namespace", "ns1/");
-      var ref = key(settings);
-      var created = wrapper.newKwk(ref, BIND);
-      var recovered = wrapper.recoverKwk(ref, created.fields(), BIND);
+      var namespaced =
+          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+              builder(bao).namespace("ns1/").auth(Auth.token(FakeTransit.ROOT_TOKEN)).build());
+      var ref = path("team/transit/keys/orders");
+      var created = namespaced.newKwk(ref, BIND);
+      var recovered = namespaced.recoverKwk(ref, created.fields(), BIND);
 
       assertThat(recovered.kwk().bytes()).isEqualTo(created.kwk().bytes());
       assertThat(bao.requests())
@@ -755,16 +614,6 @@ class OpenBaoTransitKeyWrapperTest {
       assertThat(bao.requests())
           .isNotEmpty()
           .allSatisfy(r -> assertThat(r.headers()).doesNotContainKey("X-Vault-Namespace"));
-    }
-
-    @Test
-    void a_trailing_slash_on_the_address_is_dropped() {
-      wrapper.newKwk(with("address", FakeTransit.ADDRESS + "/"), BIND);
-
-      assertThat(bao.requests())
-          .extracting(r -> r.uri().toString())
-          .containsExactly(
-              FakeTransit.ADDRESS + "/v1/transit/keys/bulla", FakeTransit.ADDRESS + DATA_KEY);
     }
 
     @Test
@@ -837,7 +686,8 @@ class OpenBaoTransitKeyWrapperTest {
       assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
           .as(name)
           .isInstanceOf(KeyUnusableException.class)
-          .hasMessageContaining(NAME);
+          .hasMessageContaining(NAME)
+          .hasNoSuppressedExceptions();
     }
 
     @Test
@@ -856,7 +706,15 @@ class OpenBaoTransitKeyWrapperTest {
           .isInstanceOf(KeyUnusableException.class)
           .cause()
           .hasMessageStartingWith("OpenBao refused to read the Transit key: it may be missing")
-          .hasRootCauseMessage("OpenBao returned HTTP 404");
+          .hasRootCauseMessage(FakeTransit.AT + "OpenBao returned HTTP 404");
+    }
+
+    @Test
+    void an_unusable_key_name_or_client_never_reaches_openbao() {
+      var ref = path("transit/keys/../x");
+
+      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND)).isInstanceOf(KeyUnusableException.class);
+      assertThat(bao.requests()).isEmpty();
     }
 
     @Test
@@ -869,9 +727,12 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void permission_denied_is_key_unusable() {
-      var ref = with("token", "s.not-a-token");
+      var denied =
+          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+              builder(bao).auth(Auth.token("s.not-a-token")).build());
+      var ref = key();
 
-      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND)).isInstanceOf(KeyUnusableException.class);
+      assertThatThrownBy(() -> denied.newKwk(ref, BIND)).isInstanceOf(KeyUnusableException.class);
     }
 
     @Test
@@ -891,7 +752,7 @@ class OpenBaoTransitKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
           .isInstanceOf(KeyServiceUnavailableException.class)
-          .hasCauseInstanceOf(HttpTimeoutException.class);
+          .hasRootCauseInstanceOf(HttpTimeoutException.class);
     }
 
     @Test
@@ -904,12 +765,10 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void a_login_failure_is_reported_before_any_transit_request() {
-      var settings = new HashMap<>(tokenSettings("bulla"));
-      settings.remove("token");
-      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", "wrong"));
-      var ref = key(settings);
+      bao.appRole(ROLE_ID, "other");
+      var ref = key();
 
-      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND)).isInstanceOf(KeyUnusableException.class);
+      assertThatThrownBy(() -> appRole.newKwk(ref, BIND)).isInstanceOf(KeyUnusableException.class);
       assertThat(bao.requests())
           .singleElement()
           .satisfies(r -> assertThat(r.uri().getPath()).isEqualTo("/v1/auth/approle/login"));
@@ -917,13 +776,10 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void a_login_to_a_sealed_openbao_is_retried_once() {
-      var settings = new HashMap<>(tokenSettings("bulla"));
-      settings.remove("token");
-      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
-      var ref = key(settings);
+      var ref = key();
       bao.script("/v1/auth/approle/login", 503, "{\"errors\":[\"Vault is sealed\"]}");
 
-      assertThatThrownBy(() -> wrapper.newKwk(ref, BIND))
+      assertThatThrownBy(() -> appRole.newKwk(ref, BIND))
           .isInstanceOf(KeyServiceUnavailableException.class);
       assertThat(bao.requests())
           .extracting(r -> r.uri().getPath())
@@ -1039,7 +895,7 @@ class OpenBaoTransitKeyWrapperTest {
     @Test
     void a_missing_mount_is_key_unusable() {
       var fields = wrapper.newKwk(key(), BIND).fields();
-      var ref = with("mount", "elsewhere");
+      var ref = path("elsewhere/keys/bulla");
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
           .isInstanceOf(KeyUnusableException.class);
@@ -1057,31 +913,25 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void permission_denied_drops_the_login_token_so_the_next_call_logs_in_again() {
-      var settings = new HashMap<>(tokenSettings("bulla"));
-      settings.remove("token");
-      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
-      var ref = key(settings);
-      var fields = wrapper.newKwk(ref, BIND).fields();
+      var ref = key();
+      var fields = appRole.newKwk(ref, BIND).fields();
       bao.revoke(bao.issuedTokens().getFirst());
       clock.advance(Duration.ofSeconds(30));
 
-      assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
+      assertThatThrownBy(() -> appRole.recoverKwk(ref, fields, BIND))
           .isExactlyInstanceOf(EnvelopeOpenException.class);
-      assertThat(wrapper.recoverKwk(ref, fields, BIND).kwk().bytes()).hasSize(32);
+      assertThat(appRole.recoverKwk(ref, fields, BIND).kwk().bytes()).hasSize(32);
       assertThat(bao.logins()).isEqualTo(2);
     }
 
     @Test
     void repeated_permission_denials_within_30_seconds_cost_no_new_logins() {
-      var settings = new HashMap<>(tokenSettings("bulla"));
-      settings.remove("token");
-      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
-      var ref = key(settings);
-      var fields = wrapper.newKwk(ref, BIND).fields();
+      var ref = key();
+      var fields = appRole.newKwk(ref, BIND).fields();
       bao.script(DECRYPT, 403, "{\"errors\":[\"permission denied\"]}");
       for (int i = 0; i < 5; i++) {
         clock.advance(Duration.ofSeconds(5));
-        assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
+        assertThatThrownBy(() -> appRole.recoverKwk(ref, fields, BIND))
             .isExactlyInstanceOf(EnvelopeOpenException.class);
       }
 
@@ -1120,7 +970,7 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void settings_that_never_passed_validate_are_key_unusable() {
-      var ref = without("key");
+      var ref = key(Map.of());
       var fields = ciphertext("vault:v1:AAAA");
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
@@ -1276,26 +1126,13 @@ class OpenBaoTransitKeyWrapperTest {
     }
 
     @Test
-    void a_bad_address_fails_the_build() {
+    void a_bad_key_path_fails_the_build() {
       var builder =
-          Bulla.builder()
-              .keyWrapper(wrapper)
-              .key(
-                  config(
-                      NAME,
-                      Map.of(
-                          "address",
-                          "http://bao.internal",
-                          "key",
-                          "bulla",
-                          "auth",
-                          "token",
-                          "token",
-                          "root-token")));
+          Bulla.builder().keyWrapper(wrapper).key(config(NAME, Map.of("key", "transit/bulla")));
 
       assertThatThrownBy(builder::build)
           .isInstanceOf(BullaConfigurationException.class)
-          .hasMessageContaining("address");
+          .hasMessageContaining("key must be <mount>/keys/<name>");
     }
   }
 
@@ -1304,29 +1141,29 @@ class OpenBaoTransitKeyWrapperTest {
 
     private static final String TOKEN = "s.token-value-0123456789";
     private static final String SA_ROLE = "reader-role";
-    private static final String TOKEN_FILE = "/run/bao/token-file-path";
-    private static final String SECRET_ID_FILE = "/run/bao/secret-id-file-path";
-    private static final String SA_TOKEN_FILE = "/var/run/sa-token-file-path";
+    private static final Path SECRET_ID_FILE = Path.of("/run/bao/secret-id-file-path");
+    private static final Path SA_TOKEN_FILE = Path.of("/var/run/sa-token-file-path");
 
-    private static Map<String, String> settings(String... pairs) {
-      var settings = new HashMap<String, String>();
-      settings.put("address", FakeTransit.ADDRESS);
-      settings.put("key", "bulla");
-      for (int i = 0; i < pairs.length; i += 2) {
-        settings.put(pairs[i], pairs[i + 1]);
-      }
-      return settings;
+    private String described(OpenBaoClient client, String path) {
+      var described = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client);
+      var key = path(path);
+      described.validate(key);
+      return described.describe(key);
     }
 
-    private String described(Map<String, String> settings) {
-      var key = key(settings);
-      offline.validate(key);
-      return offline.describe(key);
+    private OpenBaoClient offline(OpenBaoClient.Builder builder) {
+      return builder
+          .transport((method, uri, headers, body) -> {
+            throw new ConnectException("offline");
+          })
+          .build();
     }
 
     @Test
     void token_auth_shows_the_address_mount_key_and_auth_kind() {
-      assertThat(described(settings("auth", "token", "token", TOKEN)))
+      var client = offline(builder(bao).auth(Auth.token(TOKEN)));
+
+      assertThat(described(client, "transit/keys/bulla"))
           .isEqualTo(
               "kid bao-main-2026, address https://bao.test:8200, mount transit, key bulla,"
                   + " auth token");
@@ -1334,16 +1171,13 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void approle_auth_shows_the_mount_and_namespace_but_no_role_id_or_secret_id() {
-      var description =
-          described(
-              settings(
-                  "auth", "approle",
-                  "role-id", ROLE_ID,
-                  "secret-id", SECRET_ID,
-                  "mount", "team/transit",
-                  "namespace", "ns1/"));
+      var client =
+          offline(
+              builder(bao)
+                  .namespace("ns1/")
+                  .auth(Auth.appRole(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID)));
 
-      assertThat(description)
+      assertThat(described(client, "team/transit/keys/bulla"))
           .isEqualTo(
               "kid bao-main-2026, address https://bao.test:8200, mount team/transit, key bulla,"
                   + " namespace ns1/, auth approle")
@@ -1352,7 +1186,11 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void kubernetes_auth_shows_no_role() {
-      assertThat(described(settings("auth", "kubernetes", "role", SA_ROLE)))
+      var client =
+          offline(
+              builder(bao).auth(Auth.kubernetes(Auth.KUBERNETES_MOUNT, SA_ROLE, SA_TOKEN_FILE)));
+
+      assertThat(described(client, "transit/keys/bulla"))
           .isEqualTo(
               "kid bao-main-2026, address https://bao.test:8200, mount transit, key bulla,"
                   + " auth kubernetes")
@@ -1361,8 +1199,7 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void a_key_never_validated_shows_only_its_kid() {
-      assertThat(wrapper.describe(key(settings("auth", "token", "token", TOKEN))))
-          .isEqualTo("kid bao-main-2026");
+      assertThat(wrapper.describe(key())).isEqualTo("kid bao-main-2026");
     }
 
     /** Every form of a credential that must never appear: as is, base64 and hex. */
@@ -1381,71 +1218,48 @@ class OpenBaoTransitKeyWrapperTest {
       for (String credential : List.of(TOKEN, ROLE_ID, SECRET_ID, SA_ROLE)) {
         assertThat(text).doesNotContain(forms(credential));
       }
-      assertThat(text).doesNotContain(TOKEN_FILE, SECRET_ID_FILE, SA_TOKEN_FILE);
-    }
-
-    private static String line(String name, String role, String auth) {
-      return "  key '"
-          + name
-          + "': role "
-          + role
-          + ", alg OPENBAO-AES-256-GCM-SHA256, signatures optional, description 'kid "
-          + name
-          + "-kid, address https://bao.test:8200, mount transit, key bulla, auth "
-          + auth
-          + "'";
+      assertThat(text).doesNotContain(SECRET_ID_FILE.toString(), SA_TOKEN_FILE.toString());
     }
 
     @Test
     void the_startup_summary_shows_the_backend_and_no_credential_for_any_auth() {
-      try (var capture = SummaryCapture.start()) {
-        var bulla =
-            Bulla.builder()
-                .keyWrapper(offline)
-                .key(config(NAME, settings("auth", "token", "token", TOKEN)))
-                .key(config("token-file", settings("auth", "token", "token-file", TOKEN_FILE)))
-                .key(
-                    config(
-                        "approle",
-                        settings("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID)))
-                .key(
-                    config(
-                        "approle-file",
-                        settings(
-                            "auth",
-                            "approle",
-                            "role-id",
-                            ROLE_ID,
-                            "secret-id-file",
-                            SECRET_ID_FILE)))
-                .key(
-                    config(
-                        "k8s",
-                        settings(
-                            "auth",
-                            "kubernetes",
-                            "role",
-                            SA_ROLE,
-                            "service-account-token-file",
-                            SA_TOKEN_FILE)))
-                .sealKeys(NAME)
-                .build();
+      var clients =
+          List.of(
+              offline(builder(bao).auth(Auth.token(TOKEN))),
+              offline(builder(bao).auth(Auth.appRole(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID))),
+              offline(
+                  builder(bao)
+                      .auth(Auth.appRoleSecretIdFile(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID_FILE))),
+              offline(
+                  builder(bao)
+                      .auth(Auth.kubernetes(Auth.KUBERNETES_MOUNT, SA_ROLE, SA_TOKEN_FILE))));
+      for (var client : clients) {
+        try (var capture = SummaryCapture.start()) {
+          var bulla =
+              Bulla.builder()
+                  .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client))
+                  .key(config(NAME, tokenSettings("bulla")))
+                  .build();
 
-        var text = capture.messages().getFirst();
-        assertThat(capture.messages()).hasSize(1);
-        assertThat(text)
-            .isEqualTo(
-                String.join(
-                    "\n",
-                    "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256,"
-                        + " frame-size 65536",
-                    line(NAME, "seal", "token"),
-                    line("token-file", "open", "token"),
-                    line("approle", "open", "approle"),
-                    line("approle-file", "open", "approle"),
-                    line("k8s", "open", "kubernetes")));
-        assertNoCredential(text);
-        assertNoCredential(bulla.configurationSummary().toString());
+          var text = capture.messages().getFirst();
+          assertThat(capture.messages()).hasSize(1);
+          assertThat(text)
+              .isEqualTo(
+                  String.join(
+                      "\n",
+                      "Bulla configuration: deployment (none), mode sealing, cipher"
+                          + " AES-256-GCM-SHA256, frame-size 65536",
+                      "  key '"
+                          + NAME
+                          + "': role seal, alg OPENBAO-AES-256-GCM-SHA256, signatures optional,"
+                          + " description 'kid "
+                          + NAME
+                          + "-kid, address https://bao.test:8200, mount transit, key bulla, auth "
+                          + client.authMethod()
+                          + "'"));
+          assertNoCredential(text);
+          assertNoCredential(bulla.configurationSummary().toString());
+        }
       }
     }
   }
@@ -1456,14 +1270,15 @@ class OpenBaoTransitKeyWrapperTest {
     /** Records every response the fake returns, so a test can see whether it was wiped. */
     private final List<HttpTransport.Response> returned = new ArrayList<>();
 
+    private final HttpTransport recordingTransport =
+        (method, uri, headers, body) -> {
+          var response = bao.send(method, uri, headers, body);
+          returned.add(response);
+          return response;
+        };
+
     private final OpenBaoTransitKeyWrapper recording =
-        new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
-            fast((method, uri, headers, body) -> {
-              var response = bao.send(method, uri, headers, body);
-              returned.add(response);
-              return response;
-            }),
-            clock);
+        new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client(recordingTransport));
 
     private static boolean wiped(HttpTransport.Response response) {
       for (byte b : response.body()) {
@@ -1476,12 +1291,14 @@ class OpenBaoTransitKeyWrapperTest {
 
     @Test
     void response_bodies_holding_keys_or_tokens_are_wiped() {
-      var settings = new HashMap<>(tokenSettings("bulla"));
-      settings.remove("token");
-      settings.putAll(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
-      var ref = key(settings);
-      var created = recording.newKwk(ref, BIND);
-      recording.recoverKwk(ref, created.fields(), BIND);
+      var loggingIn =
+          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+              builder(recordingTransport)
+                  .auth(Auth.appRole(Auth.APPROLE_MOUNT, ROLE_ID, SECRET_ID))
+                  .build());
+      var ref = key();
+      var created = loggingIn.newKwk(ref, BIND);
+      loggingIn.recoverKwk(ref, created.fields(), BIND);
 
       assertThat(returned).hasSize(4).allMatch(Wiping::wiped);
     }
@@ -1506,59 +1323,49 @@ class OpenBaoTransitKeyWrapperTest {
     void secrets_never_in_exception_messages_or_toString() {
       bao.appRole("r2", "s3cr3t-value");
       var approle =
-          key(
-              Map.of(
-                  "address",
-                  FakeTransit.ADDRESS,
-                  "key",
-                  "bulla",
-                  "auth",
-                  "approle",
-                  "role-id",
-                  "r2",
-                  "secret-id",
-                  "s3cr3t-value"));
+          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+              builder(bao).auth(Auth.appRole(Auth.APPROLE_MOUNT, "r2", "s3cr3t-value")).build());
+      var tokened =
+          new OpenBaoTransitKeyWrapper.Aes256GcmSha256(
+              builder(bao).auth(Auth.token(TOKEN)).build());
+      var ref = key();
       var plaintext = new byte[32];
       Arrays.fill(plaintext, (byte) 3);
       var plaintextB64 = b64(plaintext);
-      var created = wrapper.newKwk(approle, BIND);
+      var created = approle.newKwk(ref, BIND);
       var stored = new String(created.fields().require("ciphertext"), UTF_8);
       var failures = new ArrayList<Throwable>();
       for (var status : List.of(400, 403, 404, 429, 503)) {
         bao.script(DECRYPT, status, "{\"errors\":[\"denied\"]}");
-        failures.add(catchFailure(approle, created.fields()));
+        failures.add(catchFailure(approle, ref, created.fields()));
         bao.script(DATA_KEY, status, "{\"errors\":[\"denied\"]}");
-        failures.add(catchNewKwk(approle));
+        failures.add(catchNewKwk(approle, ref));
       }
       bao.script(DECRYPT, 200, "{\"data\":{\"plaintext\":\"" + b64(new byte[31]) + "\"}}");
-      failures.add(catchFailure(approle, created.fields()));
+      failures.add(catchFailure(approle, ref, created.fields()));
       bao.script(DATA_KEY, 200, dataKeyBody(plaintextB64, "bad", 1));
-      failures.add(catchNewKwk(approle));
-      failures.add(catchValidate(with("token", TOKEN + " x")));
-      failures.add(catchValidate(with("namespace", TOKEN + "/..")));
+      failures.add(catchNewKwk(approle, ref));
+      failures.add(catchValidate(with("token", TOKEN)));
       var issued = bao.issuedTokens();
       bao.script(DATA_KEY, 403, "{\"errors\":[\"token " + String.join(" ", issued) + "\"]}");
-      failures.add(catchNewKwk(approle));
+      failures.add(catchNewKwk(approle, ref));
       bao.script(DATA_KEY, 404, "{\"errors\":[\"" + TOKEN + "\"]}");
-      failures.add(catchNewKwk(with("token", TOKEN)));
+      failures.add(catchNewKwk(tokened, ref));
       bao.script("/v1/auth/approle/login", 400, "{\"errors\":[\"no r2 s3cr3t-value\"]}");
       clock.advance(Duration.ofHours(2));
-      failures.add(catchNewKwk(approle));
+      failures.add(catchNewKwk(approle, ref));
 
       assertThat(failures)
-          .hasSize(17)
+          .hasSize(16)
           .doesNotContainNull()
           .allSatisfy(failure ->
               assertThat(messages(failure))
                   .doesNotContain("s3cr3t-value", TOKEN, plaintextB64, stored)
                   .doesNotContain(issued.toArray(String[]::new)));
-      var parsed = Json.parse(dataKeyBody(plaintextB64, stored, 1).getBytes(UTF_8)).orElseThrow();
       assertThat(
               Stream.of(
-                  parsed,
-                  parsed.object("data").orElseThrow(),
-                  wrapper,
                   approle,
+                  tokened,
                   created,
                   created.fields(),
                   created.kwk(),
@@ -1566,22 +1373,22 @@ class OpenBaoTransitKeyWrapperTest {
           .map(Object::toString)
           .allSatisfy(text ->
               assertThat(text)
-                  .doesNotContain("s3cr3t-value", plaintextB64, stored)
+                  .doesNotContain("s3cr3t-value", TOKEN, plaintextB64, stored)
                   .doesNotContain(issued.toArray(String[]::new)));
     }
 
-    private Throwable catchFailure(KeyRef ref, Fields fields) {
+    private Throwable catchFailure(OpenBaoTransitKeyWrapper target, KeyRef ref, Fields fields) {
       try {
-        wrapper.recoverKwk(ref, fields, BIND);
+        target.recoverKwk(ref, fields, BIND);
         return null;
       } catch (RuntimeException e) {
         return e;
       }
     }
 
-    private Throwable catchNewKwk(KeyRef ref) {
+    private Throwable catchNewKwk(OpenBaoTransitKeyWrapper target, KeyRef ref) {
       try {
-        wrapper.newKwk(ref, BIND);
+        target.newKwk(ref, BIND);
         return null;
       } catch (RuntimeException e) {
         return e;

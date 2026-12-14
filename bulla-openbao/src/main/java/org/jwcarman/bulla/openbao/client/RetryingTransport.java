@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -36,13 +36,6 @@ final class RetryingTransport implements HttpTransport {
   RetryingTransport(HttpTransport transport, Duration delay) {
     this.transport = transport;
     this.delay = delay;
-  }
-
-  /** {@code transport} with retries, unless it already retries (as tests' fast ones do). */
-  static HttpTransport of(HttpTransport transport) {
-    return transport instanceof RetryingTransport
-        ? transport
-        : new RetryingTransport(transport, DEFAULT_DELAY);
   }
 
   @Override

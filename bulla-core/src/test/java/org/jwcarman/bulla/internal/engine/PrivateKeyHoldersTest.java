@@ -92,7 +92,7 @@ class PrivateKeyHoldersTest {
         .isInstanceOf(BullaConfigurationException.class)
         .hasMessageContaining("private-key-ref is not held by any private key holder")
         .hasMessageContaining("never an alias")
-        .hasMessageContaining("an OpenBao reference needs an OpenBaoKeyHolder")
+        .hasMessageContaining("openbao:<mount>/keys/<name>/versions/<n> and needs bulla-openbao")
         .hasMessageNotContaining("secret-arn");
   }
 

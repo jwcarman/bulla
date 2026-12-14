@@ -17,7 +17,6 @@ package org.jwcarman.bulla.openbao;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import java.util.List;
 import java.util.stream.Stream;
@@ -32,6 +31,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.openbao.client.OpenBaoException;
+import org.jwcarman.bulla.openbao.client.TestClients;
 
 /** The spec section 7.3 OpenBao error table, row by row, for each operation. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -55,8 +56,8 @@ class OpenBaoErrorsTest {
     return EnvelopeOpenException.class;
   }
 
-  private static List<String> errors(String message) {
-    return message.isEmpty() ? List.of() : List.of(message);
+  private static OpenBaoException failure(int status, String message) {
+    return TestClients.status(status, message.isEmpty() ? List.of() : List.of(message));
   }
 
   private static void assertMapped(RuntimeException mapped, int status, Class<?> expected) {
@@ -67,7 +68,7 @@ class OpenBaoErrorsTest {
       assertThat(mapped)
           .hasMessageContaining("'" + KEY + "'")
           .cause()
-          .isInstanceOf(IOException.class)
+          .isInstanceOf(OpenBaoException.class)
           .hasMessageContaining("HTTP " + status);
     }
   }
@@ -80,8 +81,7 @@ class OpenBaoErrorsTest {
         row(502, "", unavailable()),
         row(503, "Vault is sealed", unavailable()),
         row(307, "", unavailable()),
-        row(100, "", unavailable()),
-        row(204, "", unavailable()));
+        row(100, "", unavailable()));
   }
 
   @Nested
@@ -106,7 +106,7 @@ class OpenBaoErrorsTest {
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("rows")
     void maps_per_the_table(int status, String message, Class<?> expected) {
-      assertMapped(OpenBaoErrors.onDataKey(KEY, status, errors(message)), status, expected);
+      assertMapped(OpenBaoErrors.onDataKey(KEY, failure(status, message)), status, expected);
     }
   }
 
@@ -142,34 +142,63 @@ class OpenBaoErrorsTest {
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("rows")
     void maps_per_the_table(int status, String message, Class<?> expected) {
-      assertMapped(OpenBaoErrors.onDecrypt(KEY, status, errors(message)), status, expected);
+      assertMapped(OpenBaoErrors.onDecrypt(KEY, failure(status, message)), status, expected);
     }
 
     @Test
     void a_key_level_message_among_others_is_key_unusable() {
-      var errors = List.of("1 error occurred", "encryption key not found");
+      var failure =
+          TestClients.status(400, List.of("1 error occurred", "encryption key not found"));
 
-      assertMapped(OpenBaoErrors.onDecrypt(KEY, 400, errors), 400, unusable());
+      assertMapped(OpenBaoErrors.onDecrypt(KEY, failure), 400, unusable());
     }
   }
 
+  /** A login or credential failure, which maps the same for every operation. */
   @Nested
-  class OnLogin {
+  class OnAuth {
 
-    static Stream<Arguments> rows() {
-      return Stream.concat(
-          anyOperation(),
-          Stream.of(
-              row(400, "invalid role or secret ID", unusable()),
-              row(403, "permission denied", unusable()),
-              row(404, "", unusable()),
-              row(405, "", unusable())));
+    @ParameterizedTest
+    @ValueSource(ints = {400, 403, 404, 405})
+    void a_refused_login_is_key_unusable_for_every_operation(int status) {
+      var failure = TestClients.login(TestClients.status(status, List.of("invalid role")));
+
+      assertThat(
+              List.of(
+                  OpenBaoErrors.onDataKey(KEY, failure),
+                  OpenBaoErrors.onDecrypt(KEY, failure),
+                  OpenBaoErrors.onKeyRead(KEY, failure)))
+          .allSatisfy(mapped ->
+              assertThat(mapped).isExactlyInstanceOf(KeyUnusableException.class).hasCause(failure));
     }
 
-    @ParameterizedTest(name = "{0} {1}")
-    @MethodSource("rows")
-    void maps_per_the_table(int status, String message, Class<?> expected) {
-      assertMapped(OpenBaoErrors.onLogin(KEY, status, errors(message)), status, expected);
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    void a_login_to_a_busy_server_is_service_unavailable(int status) {
+      var failure = TestClients.login(TestClients.status(status, List.of()));
+
+      assertThat(OpenBaoErrors.onDecrypt(KEY, failure))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+    }
+  }
+
+  /** A success whose body the client cannot read. */
+  @Nested
+  class Malformed {
+
+    @Test
+    void is_key_unusable_on_data_key_key_read_and_sign_and_generic_on_decrypt() {
+      var failure = TestClients.malformed(200);
+
+      assertThat(OpenBaoErrors.onDataKey(KEY, failure))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasCause(failure);
+      assertThat(OpenBaoErrors.onKeyRead(KEY, failure))
+          .isExactlyInstanceOf(KeyUnusableException.class)
+          .hasCause(failure);
+      assertThat(OpenBaoErrors.onDecrypt(KEY, failure))
+          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .hasNoCause();
     }
   }
 
@@ -180,13 +209,13 @@ class OpenBaoErrorsTest {
     @MethodSource("org.jwcarman.bulla.openbao.OpenBaoErrorsTest#anyOperation")
     void retryable_statuses_map_as_for_every_operation(
         int status, String message, Class<?> expected) {
-      assertMapped(OpenBaoErrors.onKeyRead(KEY, status, errors(message)), status, expected);
+      assertMapped(OpenBaoErrors.onKeyRead(KEY, failure(status, message)), status, expected);
     }
 
     @ParameterizedTest
     @ValueSource(ints = {400, 403, 404})
     void a_refusal_is_key_unusable_and_says_what_the_read_needs(int status) {
-      assertThat(OpenBaoErrors.onKeyRead(KEY, status, errors("permission denied")))
+      assertThat(OpenBaoErrors.onKeyRead(KEY, failure(status, "permission denied")))
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("'" + KEY + "'")
           .cause()
@@ -203,55 +232,13 @@ class OpenBaoErrorsTest {
 
     @Test
     void connection_errors_and_timeouts_are_service_unavailable() {
-      var timeout = new HttpTimeoutException("request timed out");
+      var timeout = TestClients.noResponse(new HttpTimeoutException("request timed out"));
 
-      assertThat(OpenBaoErrors.unavailable(KEY, timeout))
+      assertThat(OpenBaoErrors.onDataKey(KEY, timeout))
           .isExactlyInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("'" + KEY + "'")
-          .hasCause(timeout);
-    }
-  }
-
-  @Nested
-  class Redact {
-
-    @Test
-    void every_occurrence_of_each_secret_is_replaced_and_empty_secrets_are_ignored() {
-      var errors = List.of("token s.abc refused for s.abc", "secret xyz", "plain");
-
-      assertThat(OpenBaoErrors.redact(errors, List.of("s.abc", "", "xyz")))
-          .containsExactly("token [redacted] refused for [redacted]", "secret [redacted]", "plain");
-    }
-  }
-
-  @Nested
-  class Causes {
-
-    @Test
-    void the_cause_carries_the_status_and_openbao_messages() {
-      var mapped = OpenBaoErrors.onDataKey(KEY, 400, List.of("encryption key not found"));
-
-      assertThat(mapped.getCause())
-          .hasMessage("OpenBao returned HTTP 400: [encryption key not found]");
-    }
-
-    @Test
-    void openbao_messages_are_cleaned_and_bounded() {
-      var noisy = "1 error occurred:\n\t* permission denied\n\n" + "x".repeat(500);
-      var many = List.of(noisy, "two", "three", "four", "five", "sixth", "seventh");
-      var mapped = OpenBaoErrors.onDataKey(KEY, 403, many);
-
-      assertThat(mapped.getCause().getMessage())
-          .doesNotContain("\n", "\t", "x".repeat(201), "sixth", "seventh")
-          .contains("five")
-          .contains("1 error occurred:  * permission denied");
-    }
-
-    @Test
-    void without_messages_the_cause_has_only_the_status() {
-      var mapped = OpenBaoErrors.onLogin(KEY, 503, List.of());
-
-      assertThat(mapped.getCause()).hasMessage("OpenBao returned HTTP 503");
+          .hasCause(timeout)
+          .hasRootCauseInstanceOf(HttpTimeoutException.class);
     }
   }
 }

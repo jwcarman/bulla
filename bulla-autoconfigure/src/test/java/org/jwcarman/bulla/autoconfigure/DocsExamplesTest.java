@@ -57,6 +57,7 @@ import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignatureSchemes;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.slf4j.LoggerFactory;
@@ -261,18 +262,13 @@ class DocsExamplesTest {
     void the_openbao_example_binds_its_dashed_settings_and_starts() {
       var environment = Map.<String, Object>of("BULLA_ROLE_ID", ROLE_ID);
       try (var context = start("openbao-approle.yml", environment, App.class)) {
-        var key = context.getBean(BullaProperties.class).keys().get("bao-main");
-        assertThat(key.toConfig("bao-main").settings())
-            .isEqualTo(
-                KeySettings.of(
-                    Map.of(
-                        "address", "https://bao.internal:8200",
-                        "mount", "transit",
-                        "key", "orders",
-                        "auth", "approle",
-                        "role-id", ROLE_ID,
-                        "secret-id-file", "/run/secrets/bao-secret-id",
-                        "auth-mount", "approle")));
+        var properties = context.getBean(BullaProperties.class);
+        assertThat(properties.keys().get("bao-main").toConfig("bao-main").settings())
+            .isEqualTo(KeySettings.of(Map.of("key", "transit/keys/orders")));
+        assertThat(properties.openbao().auth().roleId()).isEqualTo(ROLE_ID);
+        var client = context.getBean(OpenBaoClient.class);
+        assertThat(client.address()).hasToString("https://bao.internal:8200");
+        assertThat(client.authMethod()).isEqualTo("approle");
         assertThat(context.getBean(Bulla.class)).isNotNull();
       }
     }

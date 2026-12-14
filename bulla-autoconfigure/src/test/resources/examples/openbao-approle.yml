@@ -1,12 +1,12 @@
 bulla:
+  openbao:                              # one server for every OpenBao key; unset values fall back to BAO_ADDR etc.
+    address: https://bao.internal:8200
+    auth:
+      method: approle
+      role-id: ${BULLA_ROLE_ID}         # not secret, but deployment-specific
+      secret-id-file: /run/secrets/bao-secret-id   # re-read on each login
   keys:
     bao-main:
       alg: OPENBAO-AES-256-GCM-SHA256
       kid: bao-main-2026
-      address: https://bao.internal:8200
-      mount: transit                    # the default
-      key: orders                       # the Transit key's name in OpenBao, not key material
-      auth: approle
-      role-id: ${BULLA_ROLE_ID}         # not secret, but deployment-specific
-      secret-id-file: /run/secrets/bao-secret-id   # re-read when it changes
-      auth-mount: approle               # the default
+      key: transit/keys/orders          # <mount>/keys/<name> in OpenBao, not key material

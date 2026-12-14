@@ -13,13 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import java.time.Clock;
 import java.util.LinkedHashMap;
 
 /** AppRole: {@code role_id} and {@code secret_id}; the secret-id file is read at each login. */
-final class AppRoleAuth implements OpenBaoAuth {
+final class AppRoleAuth implements TokenSource {
 
   private final Login login;
   private final String roleId;

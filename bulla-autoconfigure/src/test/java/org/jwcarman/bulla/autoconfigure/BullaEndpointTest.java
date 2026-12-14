@@ -359,13 +359,8 @@ class BullaEndpointTest {
     private static final String ACCOUNT = "111122223333";
     private static final String OTHER_ACCOUNT = "444455556666";
     private static final String KMS_KEY = "mrk-1234abcd12ab34cd56ef1234567890ab";
-    private static final String TOKEN = "s.endpoint-token-value";
     private static final String ROLE_ID = "endpoint-role-id-value";
     private static final String SECRET_ID = "endpoint-secret-id-value";
-    private static final String SA_ROLE = "endpoint-k8s-role";
-    private static final String TOKEN_FILE = "/run/secrets/endpoint-token-file";
-    private static final String SECRET_ID_FILE = "/run/secrets/endpoint-secret-id-file";
-    private static final String SA_TOKEN_FILE = "/var/run/endpoint-sa-token-file";
     private static final String BAO = "OPENBAO-AES-256-GCM-SHA256";
 
     private final String kemPrivate = TestKeys.pkcs8(TestKeys.ML_KEM_768);
@@ -377,20 +372,13 @@ class BullaEndpointTest {
       return "arn:aws:kms:" + region + ":" + account + ":key/" + KMS_KEY;
     }
 
-    /** An OpenBao Transit key named {@code name}, with the given auth settings in pairs. */
-    private static List<String> bao(String name, String... auth) {
+    /** An OpenBao Transit key named {@code name}. */
+    private static List<String> bao(String name) {
       var prefix = "bulla.keys." + name + ".";
-      var values =
-          new ArrayList<>(
-              List.of(
-                  prefix + "alg=" + BAO,
-                  prefix + "kid=" + name + "-2026",
-                  prefix + "address=https://bao.internal:8200",
-                  prefix + "key=orders"));
-      for (int i = 0; i < auth.length; i += 2) {
-        values.add(prefix + auth[i] + "=" + auth[i + 1]);
-      }
-      return values;
+      return List.of(
+          prefix + "alg=" + BAO,
+          prefix + "kid=" + name + "-2026",
+          prefix + "key=transit/keys/orders");
     }
 
     /** One key of every backend, one signer and a forbidden foreign ARN, all with secrets. */
@@ -419,28 +407,14 @@ class BullaEndpointTest {
                   "bulla.signers.app.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
                   "bulla.signers.app.private-key=" + dsaSeed,
                   "bulla.forbid.keys=" + arn("us-east-1", OTHER_ACCOUNT)));
-      values.addAll(bao("bao-token", "auth", "token", "token", TOKEN));
-      values.addAll(bao("bao-token-file", "auth", "token", "token-file", TOKEN_FILE));
+      values.addAll(bao("bao-a"));
+      values.addAll(bao("bao-b"));
       values.addAll(
-          bao("bao-approle", "auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
-      values.addAll(
-          bao(
-              "bao-approle-file",
-              "auth",
-              "approle",
-              "role-id",
-              ROLE_ID,
-              "secret-id-file",
-              SECRET_ID_FILE));
-      values.addAll(
-          bao(
-              "bao-k8s",
-              "auth",
-              "kubernetes",
-              "role",
-              SA_ROLE,
-              "service-account-token-file",
-              SA_TOKEN_FILE));
+          List.of(
+              "bulla.openbao.address=https://bao.internal:8200",
+              "bulla.openbao.auth.method=approle",
+              "bulla.openbao.auth.role-id=" + ROLE_ID,
+              "bulla.openbao.auth.secret-id=" + SECRET_ID));
       return values.toArray(String[]::new);
     }
 
@@ -474,7 +448,7 @@ class BullaEndpointTest {
       all.add(decoder.decode(kemPrivate));
       all.add(decoder.decode(dsaSeed));
       all.add(decoder.decode(dsaPrivate));
-      for (String text : List.of(TOKEN, ROLE_ID, SECRET_ID, SA_ROLE)) {
+      for (String text : List.of(ROLE_ID, SECRET_ID)) {
         all.add(text.getBytes(UTF_8));
       }
       return all;
@@ -485,8 +459,7 @@ class BullaEndpointTest {
         assertThat(text).doesNotContain(forms(secret));
       }
       assertThat(text)
-          .doesNotContain(TOKEN, ROLE_ID, SECRET_ID, SA_ROLE)
-          .doesNotContain(TOKEN_FILE, SECRET_ID_FILE, SA_TOKEN_FILE)
+          .doesNotContain(ROLE_ID, SECRET_ID)
           .doesNotContain(ACCOUNT, OTHER_ACCOUNT, "arn:");
     }
 
@@ -502,12 +475,9 @@ class BullaEndpointTest {
                     "\"name\":\"kem\"",
                     "\"name\":\"aws\"",
                     "\"description\":\"region us-east-2, key " + KMS_KEY,
-                    "\"name\":\"bao-token\"",
-                    "\"name\":\"bao-token-file\"",
-                    "\"name\":\"bao-approle\"",
-                    "\"name\":\"bao-approle-file\"",
-                    "\"name\":\"bao-k8s\"",
-                    "auth kubernetes",
+                    "\"name\":\"bao-a\"",
+                    "\"name\":\"bao-b\"",
+                    "auth approle",
                     "\"sid\":\"app-2026\"",
                     "\"forbiddenKeys\":1");
             assertNoSecret(json);

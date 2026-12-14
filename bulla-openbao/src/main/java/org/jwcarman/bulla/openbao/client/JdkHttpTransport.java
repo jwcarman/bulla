@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import javax.net.ssl.SSLContext;
 
 /**
  * {@link HttpTransport} over the JDK {@link HttpClient}. Redirects are never followed, a response
@@ -37,7 +38,7 @@ import java.util.concurrent.TimeoutException;
  * would otherwise hold the caller indefinitely. On the deadline the exchange is cancelled and
  * {@link HttpTimeoutException} thrown.
  *
- * <p>The default client is built on first use, so a wrapper that is constructed but never called
+ * <p>The default client is built on first use, so a client that is constructed but never called
  * starts no HTTP client.
  */
 final class JdkHttpTransport implements HttpTransport {
@@ -51,11 +52,17 @@ final class JdkHttpTransport implements HttpTransport {
   static final int MAX_RESPONSE_BYTES = 1 << 20;
 
   private final Duration requestTimeout;
+  private final SSLContext tls;
   private HttpClient client;
 
-  /** A transport over the default client, built on first use. */
-  JdkHttpTransport(Duration requestTimeout) {
+  /**
+   * A transport over the default client, built on first use.
+   *
+   * @param tls the TLS context, or null for the JDK's default
+   */
+  JdkHttpTransport(Duration requestTimeout, SSLContext tls) {
     this.requestTimeout = requestTimeout;
+    this.tls = tls;
   }
 
   JdkHttpTransport(HttpClient client) {
@@ -67,16 +74,24 @@ final class JdkHttpTransport implements HttpTransport {
     if (client.followRedirects() != HttpClient.Redirect.NEVER) {
       throw new IllegalArgumentException("the HttpClient must not follow redirects");
     }
-    this(requestTimeout);
+    this(requestTimeout, null);
     this.client = client;
   }
 
-  /** A client with a 10-second connect timeout that never follows redirects; lives for the JVM. */
-  static HttpClient defaultClient() {
-    return HttpClient.newBuilder()
-        .connectTimeout(CONNECT_TIMEOUT)
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .build();
+  /**
+   * A client with a 10-second connect timeout that never follows redirects; lives for the JVM.
+   *
+   * @param tls the TLS context, or null for the JDK's default
+   */
+  static HttpClient defaultClient(SSLContext tls) {
+    var builder =
+        HttpClient.newBuilder()
+            .connectTimeout(CONNECT_TIMEOUT)
+            .followRedirects(HttpClient.Redirect.NEVER);
+    if (tls != null) {
+      builder.sslContext(tls);
+    }
+    return builder.build();
   }
 
   /** Whether the client exists yet; for tests. */
@@ -86,7 +101,7 @@ final class JdkHttpTransport implements HttpTransport {
 
   private synchronized HttpClient client() {
     if (client == null) {
-      client = defaultClient();
+      client = defaultClient(tls);
     }
     return client;
   }

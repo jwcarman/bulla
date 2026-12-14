@@ -20,15 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.net.URI;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -56,7 +53,6 @@ import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
 import org.jwcarman.bulla.azure.AzureKeyVaultKeyWrapper;
 import org.jwcarman.bulla.gcp.GcpKmsKeyHolder;
 import org.jwcarman.bulla.gcp.GcpKmsKeyWrapper;
-import org.jwcarman.bulla.openbao.HttpTransport;
 import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -622,29 +618,6 @@ class BullaAutoConfigurationTest {
             assertThat(context).doesNotHaveBean(OpenBaoTransitKeyWrapper.class);
           });
     }
-
-    @Test
-    void a_user_wrapper_bean_replaces_the_default_and_is_the_one_used() {
-      var transport = new FakeTransit();
-      runner
-          .withBean(
-              OpenBaoTransitKeyWrapper.Aes256GcmSha256.class,
-              () -> new OpenBaoTransitKeyWrapper.Aes256GcmSha256(transport, Clock.systemUTC()))
-          .withPropertyValues(
-              "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
-              "bulla.keys.bao.kid=bao-2026",
-              "bulla.keys.bao.address=http://127.0.0.1:8200",
-              "bulla.keys.bao.key=orders",
-              "bulla.keys.bao.auth=token",
-              "bulla.keys.bao.token=s.dev-token")
-          .run(context -> {
-            assertThat(context).hasSingleBean(OpenBaoTransitKeyWrapper.Aes256GcmSha256.class);
-            var bulla = context.getBean(Bulla.class);
-            byte[] env = bulla.seal(RECORD, CTX);
-            assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
-            assertThat(transport.calls).hasValue(3);
-          });
-    }
   }
 
   @Nested
@@ -840,8 +813,7 @@ class BullaAutoConfigurationTest {
                   "bulla.keys.main.extra.api-key=extra-secret",
                   "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
                   "bulla.keys.bao.kid=bao",
-                  "bulla.keys.bao.token=token-secret",
-                  "bulla.keys.bao.secret-id=secret-id-secret",
+                  "bulla.openbao.token=token-secret",
                   "bulla.keys.hsm.alg=PKCS11-SP800-108-HMAC-SHA256",
                   "bulla.keys.hsm.kid=hsm",
                   "bulla.keys.hsm.pin=pin-secret",
@@ -860,7 +832,6 @@ class BullaAutoConfigurationTest {
                     SECRET,
                     "extra-secret",
                     "token-secret",
-                    "secret-id-secret",
                     "pin-secret",
                     "kem-private-secret",
                     seed)
@@ -878,19 +849,7 @@ class BullaAutoConfigurationTest {
               "bulla.keys.k.public-key=2",
               "bulla.keys.k.private-key=3",
               "bulla.keys.k.call-as=4",
-              "bulla.keys.k.address=5",
-              "bulla.keys.k.mount=6",
               "bulla.keys.k.key=7",
-              "bulla.keys.k.namespace=8",
-              "bulla.keys.k.auth=9",
-              "bulla.keys.k.token=10",
-              "bulla.keys.k.token-file=11",
-              "bulla.keys.k.role-id=12",
-              "bulla.keys.k.secret-id=13",
-              "bulla.keys.k.secret-id-file=14",
-              "bulla.keys.k.role=15",
-              "bulla.keys.k.service-account-token-file=16",
-              "bulla.keys.k.auth-mount=17",
               "bulla.keys.k.private-key-ref=18",
               "bulla.keys.k.library=19",
               "bulla.keys.k.slot=20",
@@ -907,19 +866,7 @@ class BullaAutoConfigurationTest {
                             Map.entry("public-key", "2"),
                             Map.entry("private-key", "3"),
                             Map.entry("call-as", "4"),
-                            Map.entry("address", "5"),
-                            Map.entry("mount", "6"),
                             Map.entry("key", "7"),
-                            Map.entry("namespace", "8"),
-                            Map.entry("auth", "9"),
-                            Map.entry("token", "10"),
-                            Map.entry("token-file", "11"),
-                            Map.entry("role-id", "12"),
-                            Map.entry("secret-id", "13"),
-                            Map.entry("secret-id-file", "14"),
-                            Map.entry("role", "15"),
-                            Map.entry("service-account-token-file", "16"),
-                            Map.entry("auth-mount", "17"),
                             Map.entry("private-key-ref", "18"),
                             Map.entry("library", "19"),
                             Map.entry("slot", "20"),
@@ -934,8 +881,8 @@ class BullaAutoConfigurationTest {
           .withPropertyValues(
               "bulla.keys.k.alg=X",
               "bulla.keys.k.kid=k",
-              "bulla.keys.k.serviceAccountTokenFile=/a",
-              "bulla.keys.k.secret_id_file=/b",
+              "bulla.keys.k.privateKeyRef=/a",
+              "bulla.keys.k.key_label=/b",
               "bulla.keys.k.state=DECRYPT_ONLY",
               "bulla.keys.k.signatures=Required")
           .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
@@ -950,8 +897,7 @@ class BullaAutoConfigurationTest {
                         KeyState.DECRYPT_ONLY,
                         Optional.of(SignaturePolicy.REQUIRED),
                         List.of(),
-                        KeySettings.of(
-                            Map.of("service-account-token-file", "/a", "secret-id-file", "/b"))));
+                        KeySettings.of(Map.of("private-key-ref", "/a", "key-label", "/b"))));
           });
     }
 
@@ -986,18 +932,6 @@ class BullaAutoConfigurationTest {
           null,
           null,
           null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
           extra);
     }
 
@@ -1018,31 +952,12 @@ class BullaAutoConfigurationTest {
                 "\"bulla.signers\"",
                 "\"bulla.deployment\"",
                 "\"bulla.open-only\"",
+                "\"bulla.openbao.address\"",
+                "\"bulla.openbao.auth.method\"",
+                "Falls back to BAO_ADDR (or VAULT_ADDR)",
                 "\"management.endpoint.bulla.access\"",
                 "The data cipher for new envelopes");
       }
-    }
-  }
-
-  /** A Transit server in memory: one fixed data key, answered to the right paths. */
-  private static final class FakeTransit implements HttpTransport {
-
-    private static final String PLAINTEXT = Base64.getEncoder().encodeToString(new byte[32]);
-    private final AtomicInteger calls = new AtomicInteger();
-
-    @Override
-    public Response send(String method, URI uri, Map<String, String> headers, byte[] body) {
-      calls.incrementAndGet();
-      var path = uri.getPath();
-      String json;
-      if (path.endsWith("/keys/orders")) {
-        json = "{\"data\":{\"type\":\"aes256-gcm96\"}}";
-      } else if (path.endsWith("/datakey/plaintext/orders")) {
-        json = "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\",\"ciphertext\":\"vault:v1:AAAA\"}}";
-      } else {
-        json = "{\"data\":{\"plaintext\":\"" + PLAINTEXT + "\"}}";
-      }
-      return new Response(200, json.getBytes(UTF_8));
     }
   }
 }

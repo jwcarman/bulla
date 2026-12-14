@@ -33,10 +33,10 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -46,6 +46,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -54,6 +55,10 @@ import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.openbao.client.Auth;
+import org.jwcarman.bulla.openbao.client.OpenBaoClient;
+import org.jwcarman.bulla.openbao.client.TestClients;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -190,8 +195,23 @@ class OpenBaoLiveTest {
   }
 
   private static Map<String, String> tokenSettings(String key) {
-    return Map.of(
-        "address", server.address(), "key", key, "auth", "token", "token", server.token());
+    return Map.of("key", "transit/keys/" + key);
+  }
+
+  private static OpenBaoClient client(Auth auth) {
+    return OpenBaoClient.builder().address(server.address()).auth(auth).build();
+  }
+
+  private static OpenBaoClient rootClient() {
+    return client(Auth.token(server.token()));
+  }
+
+  /** A builder with the three OpenBao wrappers over {@code client}. */
+  private static BullaBuilder builder(OpenBaoClient client) {
+    return Bulla.builder()
+        .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client))
+        .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha384(client))
+        .keyWrapper(new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(client));
   }
 
   private static KeyConfig config(String name, Map<String, String> settings) {
@@ -225,7 +245,7 @@ class OpenBaoLiveTest {
   @ParameterizedTest
   @ValueSource(strings = {ALG, "OPENBAO-AES-256-GCM-SHA384"})
   void round_trip_against_dev_server(String alg) {
-    var bulla = Bulla.builder().key(config("live", alg, tokenSettings(server.key()))).build();
+    var bulla = builder(rootClient()).key(config("live", alg, tokenSettings(server.key()))).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
     var opened = bulla.open(envelope, CTX);
 
@@ -239,19 +259,8 @@ class OpenBaoLiveTest {
     var secretId = server.secretId();
     assumeThat(roleId).as("BULLA_OPENBAO_ROLE_ID").isNotBlank();
     assumeThat(secretId).as("BULLA_OPENBAO_SECRET_ID").isNotBlank();
-    var settings =
-        Map.of(
-            "address",
-            server.address(),
-            "key",
-            server.key(),
-            "auth",
-            "approle",
-            "role-id",
-            roleId,
-            "secret-id",
-            secretId);
-    var bulla = Bulla.builder().key(config("live-approle", settings)).build();
+    var client = client(Auth.appRole(Auth.APPROLE_MOUNT, roleId, secretId));
+    var bulla = builder(client).key(config("live-approle", tokenSettings(server.key()))).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
     assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
@@ -259,7 +268,7 @@ class OpenBaoLiveTest {
 
   @Test
   void transit_refuses_a_slot_moved_to_another_envelope() {
-    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
+    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(rootClient());
     var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(tokenSettings(server.key())));
     var fields = wrapper.newKwk(ref, bind(1)).fields();
     var otherBind = bind(2);
@@ -270,8 +279,8 @@ class OpenBaoLiveTest {
 
   @Test
   void a_missing_transit_key_is_key_unusable() {
-    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
-    var settings = new HashMap<>(tokenSettings("bulla-live-test-no-such-key"));
+    var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(rootClient());
+    var settings = tokenSettings("bulla-live-test-no-such-key");
     var ref = new KeyRef("live", ALG, "live-kid", KeySettings.of(settings));
     var bind = bind(1);
 
@@ -282,7 +291,7 @@ class OpenBaoLiveTest {
   void the_chacha20_id_round_trips_over_a_chacha20_poly1305_key() {
     assumeThat(container).as("the container's chacha key").isNotNull();
     var bulla =
-        Bulla.builder()
+        builder(rootClient())
             .key(config("live", "OPENBAO-CHACHA20-POLY1305-SHA256", tokenSettings("chacha")))
             .build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
@@ -300,7 +309,7 @@ class OpenBaoLiveTest {
   })
   void startup_refuses_a_transit_key_the_id_cannot_use(String alg, String key, String reason) {
     assumeThat(container).as("the container's keys of other types").isNotNull();
-    var builder = Bulla.builder().key(config("live", alg, tokenSettings(key)));
+    var builder = builder(rootClient()).key(config("live", alg, tokenSettings(key)));
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(BullaConfigurationException.class)
@@ -318,7 +327,7 @@ class OpenBaoLiveTest {
     for (int i = 0; i < 5; i++) {
       bao("write", "-f", "transit/keys/rotated/rotate");
     }
-    var bulla = Bulla.builder().key(config("live", tokenSettings("rotated"))).build();
+    var bulla = builder(rootClient()).key(config("live", tokenSettings("rotated"))).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
     assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
@@ -326,25 +335,23 @@ class OpenBaoLiveTest {
   }
 
   private static OpenBaoKeyHolder signingHolder() {
-    return new OpenBaoKeyHolder(
-        Map.of("address", server.address(), "auth", "token", "token", signToken));
+    return new OpenBaoKeyHolder(client(Auth.token(signToken)));
   }
 
   private static String signingRef(String key) {
-    return "openbao:" + server.address() + "/transit/keys/" + key + "/versions/1";
+    return "openbao:transit/keys/" + key + "/versions/1";
   }
+
+  /** Version 1's entry of the key read's {@code keys} map: flat strings, public_key among them. */
+  private static final Pattern VERSION_1_PUBLIC_KEY =
+      Pattern.compile("\"1\":\\s*\\{[^}]*\"public_key\":\\s*\"([^\"]+)\"");
 
   /** The raw FIPS 204 public key of a Transit key's version 1, as the key read reports it. */
   private static byte[] publicKey(String key) throws IOException, InterruptedException {
-    var json = bao("read", "-format=json", "transit/keys/" + key).getBytes(UTF_8);
-    var encoded =
-        Json.parseKeyInfo(json)
-            .flatMap(root -> root.object("data"))
-            .flatMap(data -> data.object("keys"))
-            .flatMap(keys -> keys.object("1"))
-            .flatMap(version -> version.string("public_key"))
-            .orElseThrow();
-    return Base64.getDecoder().decode(encoded);
+    var json = bao("read", "-format=json", "transit/keys/" + key);
+    var version1 = VERSION_1_PUBLIC_KEY.matcher(json);
+    assertThat(version1.find()).as("version 1's public key").isTrue();
+    return Base64.getDecoder().decode(version1.group(1));
   }
 
   /** The JDK's X.509 encoding of a raw ML-DSA key: the parameter set's fixed prefix, then it. */
@@ -400,7 +407,7 @@ class OpenBaoLiveTest {
     var raw = publicKey("mldsa-65");
     var key = config("local", tokenSettings(server.key()));
     var writer =
-        Bulla.builder()
+        builder(rootClient())
             .deployment("live")
             .key(key)
             .privateKeyHolder(signingHolder())
@@ -416,7 +423,7 @@ class OpenBaoLiveTest {
             .build();
     var envelope = writer.seal(PLAINTEXT, CTX);
     var reader =
-        Bulla.builder()
+        builder(rootClient())
             .deployment("live")
             .openOnly()
             .key(key.withSignatures(SignaturePolicy.REQUIRED))
@@ -431,7 +438,7 @@ class OpenBaoLiveTest {
       throws IOException, InterruptedException {
     assumeThat(container).as("the container's ML-DSA keys").isNotNull();
     var builder =
-        Bulla.builder()
+        builder(rootClient())
             .deployment("live")
             .key(config("local", tokenSettings(server.key())))
             .privateKeyHolder(signingHolder())
@@ -449,5 +456,36 @@ class OpenBaoLiveTest {
         .hasMessage("signer 'bao': private-key-ref cannot sign with ML-DSA-65")
         .cause()
         .hasMessage("the Transit key is mldsa-44; ML-DSA-65 needs mldsa-65");
+  }
+
+  /** One client from the environment alone serves a key wrapper and the held signing key. */
+  @Test
+  void a_wrapper_and_a_held_signer_need_nothing_but_the_environment()
+      throws IOException, InterruptedException {
+    assumeThat(container).as("the container's ML-DSA keys").isNotNull();
+    var client =
+        TestClients.fromEnvironment(Map.of("BAO_ADDR", server.address(), "BAO_TOKEN", ROOT_TOKEN));
+    var raw = publicKey("mldsa-65");
+    var bulla =
+        Bulla.builder()
+            .deployment("live")
+            .keyWrapper(new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client))
+            .privateKeyHolder(new OpenBaoKeyHolder(client))
+            .key(config("bao", tokenSettings(server.key())))
+            .signer(
+                new SignerConfig(
+                    "bao",
+                    "bao-sid",
+                    "ML-DSA-65",
+                    raw,
+                    Optional.empty(),
+                    Optional.of(signingRef("mldsa-65"))))
+            .sealSigner("bao")
+            .build();
+    var envelope = bulla.seal(PLAINTEXT, CTX);
+    var opened = bulla.open(envelope, CTX);
+
+    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.writer()).isEqualTo(new Writer.Signed("bao-sid", "ML-DSA-65"));
   }
 }

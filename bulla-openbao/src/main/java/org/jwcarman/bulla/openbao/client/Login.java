@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import java.io.IOException;
 import java.net.URI;
@@ -23,7 +23,6 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.OptionalLong;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
 
 /**
  * One auth method's login, with the token it issued cached until {@link #RENEW_BEFORE} before its
@@ -32,9 +31,10 @@ import org.jwcarman.bulla.KeyServiceUnavailableException;
  * one login.
  *
  * <p>Responses: a 2xx must be {@code {"auth": {"client_token": <printable ASCII>, "lease_duration":
- * <0..2^31-1>}}}; anything else is {@link KeyServiceUnavailableException}. Errors map per {@link
- * OpenBaoErrors#onLogin}. Request and response bodies are wiped after use; the token itself is a
- * {@link String}, as every HTTP header value is.
+ * <0..2^31-1>}}}; anything else is a retryable {@link OpenBaoAuthException}, as is a request with
+ * no answer. A login refused with another status is an {@link OpenBaoAuthException} with that
+ * status. Request and response bodies are wiped after use; the token itself is a {@link String}, as
+ * every HTTP header value is.
  */
 final class Login {
 
@@ -49,15 +49,13 @@ final class Login {
     Map<String, Object> fields() throws IOException;
   }
 
-  private final String keyName;
   private final URI uri;
   private final Map<String, String> headers;
   private String token;
   private Instant renewAt = Instant.MIN;
   private Instant issuedAt = Instant.MIN;
 
-  Login(String keyName, URI uri, Map<String, String> headers) {
-    this.keyName = keyName;
+  Login(URI uri, Map<String, String> headers) {
     this.uri = uri;
     this.headers = headers;
   }
@@ -72,28 +70,26 @@ final class Login {
     try {
       fields = body.fields();
     } catch (IOException e) {
-      throw OpenBaoErrors.unavailable(keyName, e);
+      throw OpenBaoAuthException.unreadable(e);
     }
     var request = Json.write(fields);
     HttpTransport.Response response;
     try {
       response = transport.send("POST", uri, headers, request);
     } catch (IOException e) {
-      throw OpenBaoErrors.unavailable(keyName, e);
+      throw OpenBaoAuthException.login(OpenBaoException.noResponse(e));
     } finally {
       Arrays.fill(request, (byte) 0);
     }
     try {
       if (response.status() / 100 != 2) {
         var secrets = fields.values().stream().map(String::valueOf).toList();
-        throw OpenBaoErrors.onLogin(
-            keyName,
-            response.status(),
-            OpenBaoErrors.redact(Json.errors(response.body()), secrets));
+        throw OpenBaoAuthException.login(
+            OpenBaoException.status(
+                response.status(), OpenBaoException.redact(Json.errors(response.body()), secrets)));
       }
       if (!accept(response.body(), now)) {
-        throw new KeyServiceUnavailableException(
-            keyName, new IOException("malformed login response from " + uri.getPath()));
+        throw OpenBaoAuthException.malformedLogin(response.status());
       }
       return token;
     } finally {

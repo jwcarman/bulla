@@ -13,18 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 
 /** Kubernetes: the role and the pod's service-account JWT, read from its file at each login. */
-final class KubernetesAuth implements OpenBaoAuth {
-
-  /** Where Kubernetes mounts a pod's service-account token. */
-  static final Path DEFAULT_TOKEN_FILE =
-      Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token");
+final class KubernetesAuth implements TokenSource {
 
   private final Login login;
   private final String role;
@@ -34,10 +30,6 @@ final class KubernetesAuth implements OpenBaoAuth {
     this.login = login;
     this.role = role;
     this.jwtFile = jwtFile;
-  }
-
-  Path jwtFile() {
-    return jwtFile;
   }
 
   @Override

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,22 +22,25 @@ import java.time.Clock;
 
 /**
  * A fixed token: inline, or read from a file that is re-read whenever its modification time changes
- * (a token rotated by an agent or a mounted secret is picked up without a restart).
+ * (a token rotated by an agent or a mounted secret is picked up without a restart). With no
+ * credential at all, every call fails with "no OpenBao token".
  */
-final class TokenAuth implements OpenBaoAuth {
+final class TokenAuth implements TokenSource {
 
-  private final String keyName;
   private final Credential credential;
   private FileTime readAt;
   private String current;
 
-  TokenAuth(String keyName, Credential credential) {
-    this.keyName = keyName;
+  /** A token from {@code credential}, or none when it is null. */
+  TokenAuth(Credential credential) {
     this.credential = credential;
   }
 
   @Override
   public synchronized String token(HttpTransport transport, Clock clock) {
+    if (credential == null) {
+      throw OpenBaoAuthException.noToken();
+    }
     if (credential.file() == null) {
       return credential.value();
     }
@@ -49,7 +52,7 @@ final class TokenAuth implements OpenBaoAuth {
       }
       return current;
     } catch (IOException e) {
-      throw OpenBaoErrors.unavailable(keyName, e);
+      throw OpenBaoAuthException.unreadable(e);
     }
   }
 
@@ -60,6 +63,6 @@ final class TokenAuth implements OpenBaoAuth {
 
   @Override
   public String toString() {
-    return "TokenAuth[" + credential + "]";
+    return "TokenAuth[" + (credential == null ? "none" : credential) + "]";
   }
 }

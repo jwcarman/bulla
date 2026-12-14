@@ -21,11 +21,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.ConnectException;
-import java.time.Duration;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.ServiceLoader;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -34,12 +33,19 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.openbao.client.Auth;
+import org.jwcarman.bulla.openbao.client.FakeTransit;
+import org.jwcarman.bulla.openbao.client.HttpTransport;
+import org.jwcarman.bulla.openbao.client.MutableClock;
+import org.jwcarman.bulla.openbao.client.OpenBaoAuthException;
+import org.jwcarman.bulla.openbao.client.OpenBaoException;
+import org.jwcarman.bulla.openbao.client.TestClients;
+import org.jwcarman.bulla.spi.PrivateKeyHolder;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenBaoKeyHolderTest {
 
-  private static final String REF =
-      "openbao:" + FakeTransit.ADDRESS + "/transit/keys/sig/versions/1";
+  private static final String REF = "openbao:transit/keys/sig/versions/1";
   private static final String SIGN = "/v1/transit/sign/sig";
   private static final byte[] MESSAGE = "the message".getBytes(UTF_8);
   private static final byte[] SIGNATURE = {1, 2, 3, 4, 5};
@@ -50,20 +56,10 @@ class OpenBaoKeyHolderTest {
           .key("transit", "sig", "mldsa-65")
           .key("team/transit", "sig87", "mldsa-87")
           .key("bulla");
-  private final OpenBaoKeyHolder holder = new OpenBaoKeyHolder(settings(), fast(bao), clock);
+  private final OpenBaoKeyHolder holder = holder(bao, Auth.token(FakeTransit.ROOT_TOKEN));
 
-  private static HttpTransport fast(HttpTransport transport) {
-    return new RetryingTransport(transport, Duration.ZERO);
-  }
-
-  private static Map<String, String> settings() {
-    return Map.of("address", FakeTransit.ADDRESS, "auth", "token", "token", FakeTransit.ROOT_TOKEN);
-  }
-
-  private static Map<String, String> with(String name, String value) {
-    var settings = new HashMap<>(settings());
-    settings.put(name, value);
-    return settings;
+  private OpenBaoKeyHolder holder(HttpTransport transport, Auth auth) {
+    return new OpenBaoKeyHolder(TestClients.builder(transport, clock).auth(auth).build());
   }
 
   private static String signed(String signature) {
@@ -78,31 +74,36 @@ class OpenBaoKeyHolderTest {
   @ValueSource(
       strings = {
         REF,
-        "openbao:" + FakeTransit.ADDRESS + "/team/transit/keys/sig87/versions/12",
-        "openbao:" + FakeTransit.ADDRESS + "/keys/keys/keys/versions/999999999"
+        "openbao:team/transit/keys/sig87/versions/12",
+        "openbao:keys/keys/keys/versions/999999999",
+        "openbao:a/versions/keys/k/versions/1"
       })
-  void holds_a_versioned_transit_key_on_its_own_server(String ref) {
+  void holds_a_versioned_transit_key(String ref) {
     assertThat(holder.holds(ref)).isTrue();
   }
 
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "openbao:https://other.test:8200/transit/keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/transit/keys/sig",
-        "openbao:" + FakeTransit.ADDRESS + "/transit/keys/sig/versions/0",
-        "openbao:" + FakeTransit.ADDRESS + "/transit/keys/sig/versions/1000000000",
-        "openbao:" + FakeTransit.ADDRESS + "/transit/keys/.sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/../keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "//keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/tran?sit/keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/tran#sit/keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/team%2ftransit/keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + ".evil.test/transit/keys/sig/versions/1",
-        "openbao:" + FakeTransit.ADDRESS + "/transit/keys/sig/versions/1\n",
-        "openbao:" + FakeTransit.ADDRESS + "/trans it/keys/sig/versions/1",
-        FakeTransit.ADDRESS + "/transit/keys/sig/versions/1",
+        "openbao:https://bao.test:8200/transit/keys/sig/versions/1",
+        "openbao:transit/keys/sig",
+        "openbao:transit/keys/sig/versions/0",
+        "openbao:transit/keys/sig/versions/01",
+        "openbao:transit/keys/sig/versions/1000000000",
+        "openbao:transit/keys/sig/versions/",
+        "openbao:transit/keys/sig/versions/1x",
+        "openbao:transit/keys/.sig/versions/1",
+        "openbao:../keys/sig/versions/1",
+        "openbao://keys/sig/versions/1",
+        "openbao:keys/sig/versions/1",
+        "openbao:/versions/1",
+        "openbao:tran?sit/keys/sig/versions/1",
+        "openbao:tran#sit/keys/sig/versions/1",
+        "openbao:team%2ftransit/keys/sig/versions/1",
+        "openbao:transit/keys/sig/versions/1\n",
+        "openbao:trans it/keys/sig/versions/1",
+        "OPENBAO:transit/keys/sig/versions/1",
+        "transit/keys/sig/versions/1",
         "arn:aws:kms:us-east-2:111122223333:key/2222bbbb-12ab-34cd-56ef-1234567890ab",
         "projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"
       })
@@ -110,23 +111,36 @@ class OpenBaoKeyHolderTest {
     assertThat(holder.holds(ref)).isFalse();
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"key", "mount"})
-  void refuses_the_settings_the_reference_carries(String name) {
-    var settings = with(name, "sig");
+  @Test
+  void holds_makes_no_request_and_needs_no_client() {
+    var discovered = new OpenBaoKeyHolder();
 
-    assertThatThrownBy(() -> new OpenBaoKeyHolder(settings))
-        .isInstanceOf(BullaConfigurationException.class)
-        .hasMessage("unknown setting for the OpenBao key holder (auth token): " + name);
+    assertThat(discovered.holds(REF)).isTrue();
+    assertThat(bao.requests()).isEmpty();
   }
 
   @Test
-  void refuses_a_bad_address() {
-    var settings = with("address", "http://bao.test:8200");
+  void discovered_through_service_loader() {
+    var discovered =
+        ServiceLoader.load(PrivateKeyHolder.class).stream()
+            .map(ServiceLoader.Provider::type)
+            .toList();
 
-    assertThatThrownBy(() -> new OpenBaoKeyHolder(settings))
-        .isInstanceOf(BullaConfigurationException.class)
-        .hasMessageStartingWith("address must be an https URL");
+    assertThat(discovered).contains(OpenBaoKeyHolder.class);
+  }
+
+  @Test
+  void a_client_from_an_unusable_environment_fails_the_signer_check() {
+    var broken =
+        new OpenBaoKeyHolder(
+            new SharedClient(() -> {
+              throw new IllegalArgumentException("address must be an https URL");
+            }));
+    var publicKey = new byte[1952];
+
+    assertThatThrownBy(() -> broken.signer("w", REF, "ML-DSA-65", publicKey))
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessageContaining("BAO_ADDR");
   }
 
   @Test
@@ -170,7 +184,7 @@ class OpenBaoKeyHolderTest {
 
   @Test
   void a_refused_key_read_is_key_unusable() {
-    var other = new OpenBaoKeyHolder(with("token", "wrong"), fast(bao), clock);
+    var other = holder(bao, Auth.token("wrong"));
     var publicKey = new byte[1952];
 
     assertThatThrownBy(() -> other.signer("w", REF, "ML-DSA-65", publicKey))
@@ -180,23 +194,19 @@ class OpenBaoKeyHolderTest {
 
   @Test
   void an_auth_failure_names_the_signer() {
-    var settings = new HashMap<>(settings());
-    settings.remove("token");
-    settings.put("token-file", "/no/such/bulla/token");
-    var unreadable = new OpenBaoKeyHolder(settings, fast(bao), clock);
+    var unreadable = holder(bao, Auth.tokenFile(Path.of("/no/such/bulla/token")));
     var publicKey = new byte[1952];
 
     assertThatThrownBy(() -> unreadable.signer("w", REF, "ML-DSA-65", publicKey))
         .isExactlyInstanceOf(KeyServiceUnavailableException.class)
         .hasMessage("key service unavailable for key 'w'")
-        .hasCauseInstanceOf(IOException.class);
+        .hasCauseInstanceOf(OpenBaoAuthException.class)
+        .hasRootCauseInstanceOf(IOException.class);
   }
 
   @Test
   void a_refused_login_names_the_signer() {
-    var settings =
-        Map.of("address", FakeTransit.ADDRESS, "auth", "approle", "role-id", "r", "secret-id", "s");
-    var refused = new OpenBaoKeyHolder(settings, fast(bao), clock);
+    var refused = holder(bao, Auth.appRole(Auth.APPROLE_MOUNT, "r", "s"));
     var publicKey = new byte[1952];
 
     assertThatThrownBy(() -> refused.signer("w", REF, "ML-DSA-65", publicKey))
@@ -207,12 +217,11 @@ class OpenBaoKeyHolderTest {
   @Test
   void an_unreachable_server_is_key_service_unavailable() {
     var offline =
-        new OpenBaoKeyHolder(
-            settings(),
-            fast((method, uri, headers, body) -> {
+        holder(
+            (method, uri, headers, body) -> {
               throw new ConnectException("offline");
-            }),
-            clock);
+            },
+            Auth.token(FakeTransit.ROOT_TOKEN));
     var publicKey = new byte[1952];
 
     assertThatThrownBy(() -> offline.signer("w", REF, "ML-DSA-65", publicKey))
@@ -235,7 +244,7 @@ class OpenBaoKeyHolderTest {
 
   @Test
   void signs_with_a_key_on_a_nested_mount() {
-    var ref = "openbao:" + FakeTransit.ADDRESS + "/team/transit/keys/sig87/versions/3";
+    var ref = "openbao:team/transit/keys/sig87/versions/3";
     bao.script(
         "/v1/team/transit/sign/sig87",
         200,
@@ -267,7 +276,8 @@ class OpenBaoKeyHolderTest {
         .isInstanceOf(KeyUnusableException.class)
         .hasMessageContaining("'w'")
         .cause()
-        .hasMessage("OpenBao returned a signature Bulla cannot use");
+        .isInstanceOf(OpenBaoException.class)
+        .hasMessage(FakeTransit.AT + "OpenBao returned a signature this client cannot read");
   }
 
   @Test
@@ -291,7 +301,7 @@ class OpenBaoKeyHolderTest {
   }
 
   @Test
-  void prints_its_server_and_never_a_credential() {
-    assertThat(holder).hasToString("OpenBaoKeyHolder[" + FakeTransit.ADDRESS + "]");
+  void prints_no_credential() {
+    assertThat(holder).hasToString("OpenBaoKeyHolder");
   }
 }

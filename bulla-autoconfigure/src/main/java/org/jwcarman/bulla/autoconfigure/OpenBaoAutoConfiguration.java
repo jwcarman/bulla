@@ -15,60 +15,244 @@
  */
 package org.jwcarman.bulla.autoconfigure;
 
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.openbao.OpenBaoKeyHolder;
 import org.jwcarman.bulla.openbao.OpenBaoTransitKeyWrapper;
+import org.jwcarman.bulla.openbao.client.Auth;
+import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.PropertyMapper;
 import org.springframework.context.annotation.Bean;
 
 /**
- * Contributes the {@code OPENBAO-AES-256-GCM-SHA256}, {@code OPENBAO-AES-256-GCM-SHA384} and {@code
- * OPENBAO-CHACHA20-POLY1305-SHA256} key wrappers when {@code bulla-openbao} is on the classpath.
+ * Contributes one {@link OpenBaoClient}, the {@code OPENBAO-AES-256-GCM-SHA256}, {@code
+ * OPENBAO-AES-256-GCM-SHA384} and {@code OPENBAO-CHACHA20-POLY1305-SHA256} key wrappers over it,
+ * and the holder of ML-DSA signing keys in Transit ({@code private-key-ref: openbao:...}), when
+ * {@code bulla-openbao} is on the classpath.
  *
- * <p>The default wrappers use the JDK {@code HttpClient} with the JDK's default trust store. To
- * trust a private CA, or for any other HTTP setup, define your own bean of the id's wrapper, such
- * as {@code new OpenBaoTransitKeyWrapper.Aes256GcmSha256(HttpTransport.of(client),
- * Clock.systemUTC())}: it replaces that default.
+ * <p>The client starts from the environment ({@code BAO_ADDR}, {@code BAO_TOKEN}, {@code
+ * BAO_NAMESPACE} and {@code BAO_CACERT}, each falling back to its {@code VAULT_*} name), then
+ * applies each {@code bulla.openbao.*} property that is set; anything still unset takes the
+ * client's default. Setting {@code bulla.openbao.token}, {@code token-file} or {@code auth.method}
+ * replaces the environment's token. For client certificates or any other HTTP setup, define your
+ * own {@link OpenBaoClient} bean: it replaces this one, and the wrappers and the holder use it.
+ *
+ * <p>Nothing here depends on a property or variable being set: with none, the client uses the
+ * default address and no token, building it makes no request, and the first call fails naming the
+ * server, where its address came from and the missing token.
  */
 @AutoConfiguration(before = BullaAutoConfiguration.class)
 @ConditionalOnClass(OpenBaoTransitKeyWrapper.class)
+@EnableConfigurationProperties(BullaProperties.class)
 public class OpenBaoAutoConfiguration {
 
-  /** Created by Spring Boot when the auto-configuration applies. */
+  private static final String PREFIX = "bulla.openbao.";
+  private static final String TOKEN = "token";
+  private static final String TOKEN_FILE = "token-file";
+  private static final String MOUNT = "auth.mount";
+  private static final String ROLE_ID = "auth.role-id";
+  private static final String SECRET_ID = "auth.secret-id";
+  private static final String SECRET_ID_FILE = "auth.secret-id-file";
+  private static final String ROLE = "auth.role";
+  private static final String JWT_FILE = "auth.service-account-token-file";
+
+  /** The login settings each auth.method takes. */
+  private static final Map<String, Set<String>> METHODS =
+      Map.of(
+          "token", Set.of(TOKEN, TOKEN_FILE),
+          "approle", Set.of(MOUNT, ROLE_ID, SECRET_ID, SECRET_ID_FILE),
+          "kubernetes", Set.of(MOUNT, ROLE, JWT_FILE));
+
+  private final Map<String, String> environment;
+
+  /** Created by Spring Boot when the auto-configuration applies: reads the process environment. */
   public OpenBaoAutoConfiguration() {
-    // Nothing to set up: the beans are built on demand.
+    this(System.getenv());
+  }
+
+  /** Reads {@code environment} in place of the process environment; for tests. */
+  OpenBaoAutoConfiguration(Map<String, String> environment) {
+    this.environment = environment;
   }
 
   /**
-   * The default {@code OPENBAO-AES-256-GCM-SHA256} key wrapper.
+   * The client every OpenBao key wrapper and the holder share.
    *
-   * @return a wrapper over the JDK {@code HttpClient}
+   * @param properties the {@code bulla.*} properties
+   * @return the client, from the environment and then {@code bulla.openbao.*}
+   * @throws BullaConfigurationException if a setting or variable holds a value the client cannot
+   *     use; the message names the setting, never the value
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper.Aes256GcmSha256 openBaoTransitKeyWrapper() {
-    return new OpenBaoTransitKeyWrapper.Aes256GcmSha256();
+  public OpenBaoClient openBaoClient(BullaProperties properties) {
+    return client(properties.openbao(), environment);
+  }
+
+  /** The client from {@code environment}, then every property that is set. */
+  static OpenBaoClient client(BullaProperties.OpenBao properties, Map<String, String> environment) {
+    try {
+      var builder =
+          OpenBaoClient.builder().addressSetting(PREFIX + "address").fromEnvironment(environment);
+      var map = PropertyMapper.get();
+      map.from(setting("address", properties.address())).to(builder::address);
+      map.from(setting("namespace", properties.namespace())).to(builder::namespace);
+      map.from(setting("ca-cert", properties.caCert())).as(Path::of).to(builder::caCertificate);
+      auth(properties).ifPresent(builder::auth);
+      return builder.build();
+    } catch (IllegalArgumentException e) {
+      throw new BullaConfigurationException(
+          "the OpenBao client (bulla.openbao.* or the BAO_* environment variables): "
+              + e.getMessage());
+    }
+  }
+
+  /** The login the properties configure; empty to keep the environment's token. */
+  private static Optional<Auth> auth(BullaProperties.OpenBao properties) {
+    var login = properties.auth();
+    var settings = new TreeMap<String, String>();
+    put(settings, TOKEN, properties.token());
+    put(settings, TOKEN_FILE, properties.tokenFile());
+    put(settings, MOUNT, login.mount());
+    put(settings, ROLE_ID, login.roleId());
+    put(settings, SECRET_ID, login.secretId());
+    put(settings, SECRET_ID_FILE, login.secretIdFile());
+    put(settings, ROLE, login.role());
+    put(settings, JWT_FILE, login.serviceAccountTokenFile());
+    var method = setting("auth.method", login.method());
+    if (method == null && settings.isEmpty()) {
+      return Optional.empty();
+    }
+    var named = method == null ? "token" : method;
+    var allowed = METHODS.get(named);
+    if (allowed == null) {
+      throw new BullaConfigurationException(
+          PREFIX + "auth.method must be token, approle or kubernetes");
+    }
+    settings.keySet().stream()
+        .filter(setting -> !allowed.contains(setting))
+        .findFirst()
+        .ifPresent(setting -> {
+          throw new BullaConfigurationException(
+              PREFIX + setting + " does not apply to auth.method " + named);
+        });
+    return Optional.of(
+        switch (named) {
+          case "approle" -> appRole(settings);
+          case "kubernetes" -> kubernetes(settings);
+          default -> token(settings);
+        });
+  }
+
+  private static Auth token(Map<String, String> settings) {
+    var file = settings.get(TOKEN_FILE);
+    return file == null
+        ? Auth.token(one(settings, TOKEN, TOKEN_FILE))
+        : Auth.tokenFile(Path.of(one(settings, TOKEN_FILE, TOKEN)));
+  }
+
+  private static Auth appRole(Map<String, String> settings) {
+    var mount = settings.getOrDefault(MOUNT, Auth.APPROLE_MOUNT);
+    var roleId = required(settings, ROLE_ID);
+    var file = settings.get(SECRET_ID_FILE);
+    return file == null
+        ? Auth.appRole(mount, roleId, one(settings, SECRET_ID, SECRET_ID_FILE))
+        : Auth.appRoleSecretIdFile(
+            mount, roleId, Path.of(one(settings, SECRET_ID_FILE, SECRET_ID)));
+  }
+
+  private static Auth kubernetes(Map<String, String> settings) {
+    return Auth.kubernetes(
+        settings.getOrDefault(MOUNT, Auth.KUBERNETES_MOUNT),
+        required(settings, ROLE),
+        Optional.ofNullable(settings.get(JWT_FILE)).map(Path::of).orElse(Auth.KUBERNETES_JWT_FILE));
+  }
+
+  /** {@code setting}, which must be set when {@code other} is not, and must not be when it is. */
+  private static String one(Map<String, String> settings, String setting, String other) {
+    if (settings.containsKey(other)) {
+      throw new BullaConfigurationException(
+          "set " + PREFIX + setting + " or " + PREFIX + other + ", not both");
+    }
+    if (!settings.containsKey(setting)) {
+      throw new BullaConfigurationException(
+          PREFIX + setting + " or " + PREFIX + other + " is required");
+    }
+    return settings.get(setting);
+  }
+
+  private static String required(Map<String, String> settings, String setting) {
+    var value = settings.get(setting);
+    if (value == null) {
+      throw new BullaConfigurationException(PREFIX + setting + " is required");
+    }
+    return value;
+  }
+
+  private static void put(Map<String, String> settings, String name, String value) {
+    Optional.ofNullable(setting(name, value)).ifPresent(set -> settings.put(name, set));
+  }
+
+  /** {@code value} after the unresolved-placeholder check; null if unset. */
+  private static String setting(String name, String value) {
+    return value == null ? null : BullaProperties.resolved(PREFIX, name, value);
   }
 
   /**
-   * The default {@code OPENBAO-AES-256-GCM-SHA384} key wrapper.
+   * The {@code OPENBAO-AES-256-GCM-SHA256} key wrapper.
    *
-   * @return a wrapper over the JDK {@code HttpClient}
+   * @param client the shared client
+   * @return a wrapper over it
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper.Aes256GcmSha384 openBaoAes256GcmSha384KeyWrapper() {
-    return new OpenBaoTransitKeyWrapper.Aes256GcmSha384();
+  public OpenBaoTransitKeyWrapper.Aes256GcmSha256 openBaoTransitKeyWrapper(OpenBaoClient client) {
+    return new OpenBaoTransitKeyWrapper.Aes256GcmSha256(client);
   }
 
   /**
-   * The default {@code OPENBAO-CHACHA20-POLY1305-SHA256} key wrapper.
+   * The {@code OPENBAO-AES-256-GCM-SHA384} key wrapper.
    *
-   * @return a wrapper over the JDK {@code HttpClient}
+   * @param client the shared client
+   * @return a wrapper over it
    */
   @Bean
   @ConditionalOnMissingBean
-  public OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256 openBaoChaCha20Poly1305KeyWrapper() {
-    return new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256();
+  public OpenBaoTransitKeyWrapper.Aes256GcmSha384 openBaoAes256GcmSha384KeyWrapper(
+      OpenBaoClient client) {
+    return new OpenBaoTransitKeyWrapper.Aes256GcmSha384(client);
+  }
+
+  /**
+   * The {@code OPENBAO-CHACHA20-POLY1305-SHA256} key wrapper.
+   *
+   * @param client the shared client
+   * @return a wrapper over it
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  public OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256 openBaoChaCha20Poly1305KeyWrapper(
+      OpenBaoClient client) {
+    return new OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256(client);
+  }
+
+  /**
+   * The holder of ML-DSA signing keys in Transit.
+   *
+   * @param client the shared client
+   * @return a holder over it
+   */
+  @Bean
+  @ConditionalOnMissingBean
+  public OpenBaoKeyHolder openBaoKeyHolder(OpenBaoClient client) {
+    return new OpenBaoKeyHolder(client);
   }
 }

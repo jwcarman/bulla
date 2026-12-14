@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,12 +21,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -41,15 +42,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.spi.KeyRef;
-import org.jwcarman.bulla.spi.KeySettings;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class OpenBaoAuthTest {
+class AuthTest {
 
-  private static final String NAME = "bao-main";
   private static final String ROLE_ID = "role-id-value";
   private static final String SECRET_ID = "secret-id-value";
   private static final String JWT = "eyJhbGciOiJSUzI1NiJ9.service-account.jwt";
@@ -62,16 +58,42 @@ class OpenBaoAuthTest {
   private final FakeTransit bao =
       new FakeTransit(clock).key("bulla").appRole(ROLE_ID, SECRET_ID).kubernetesRole("app", JWT);
 
-  private static OpenBaoAuth auth(Map<String, String> settings) {
-    var all = new HashMap<>(settings);
-    all.putIfAbsent("address", FakeTransit.ADDRESS);
-    all.put("key", "bulla");
-    return Connection.parse(
-            new KeyRef(NAME, "OPENBAO-AES-256-GCM-SHA256", "kid-1", KeySettings.of(all)))
-        .auth();
+  /** The token source a client of {@link FakeTransit#ADDRESS} makes from these settings. */
+  private static TokenSource auth(Map<String, String> settings) {
+    var mount = settings.get("auth-mount");
+    var auth =
+        switch (settings.get("auth")) {
+          case "token" ->
+              settings.containsKey("token")
+                  ? Auth.token(settings.get("token"))
+                  : Auth.tokenFile(Path.of(settings.get("token-file")));
+          case "approle" ->
+              settings.containsKey("secret-id")
+                  ? Auth.appRole(
+                      mount == null ? Auth.APPROLE_MOUNT : mount,
+                      settings.get("role-id"),
+                      settings.get("secret-id"))
+                  : Auth.appRoleSecretIdFile(
+                      mount == null ? Auth.APPROLE_MOUNT : mount,
+                      settings.get("role-id"),
+                      Path.of(settings.get("secret-id-file")));
+          default ->
+              Auth.kubernetes(
+                  mount == null ? Auth.KUBERNETES_MOUNT : mount,
+                  settings.get("role"),
+                  Path.of(
+                      settings.getOrDefault(
+                          "service-account-token-file", Auth.KUBERNETES_JWT_FILE.toString())));
+        };
+    var headers = new LinkedHashMap<String, String>();
+    if (settings.containsKey("namespace")) {
+      headers.put(OpenBaoClient.NAMESPACE_HEADER, settings.get("namespace"));
+    }
+    headers.put("Content-Type", "application/json");
+    return auth.source(URI.create(FakeTransit.ADDRESS), headers);
   }
 
-  private static OpenBaoAuth appRole() {
+  private static TokenSource appRole() {
     return auth(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", SECRET_ID));
   }
 
@@ -151,8 +173,8 @@ class OpenBaoAuthTest {
       var auth = auth(Map.of("auth", "token", "token-file", missing));
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class)
-          .hasMessageContaining(NAME);
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue());
     }
 
     @ParameterizedTest
@@ -163,7 +185,8 @@ class OpenBaoAuthTest {
       var auth = auth(Map.of("auth", "token", "token-file", file.toString()));
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class)
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue())
           .satisfies(e -> assertThat(messages(e)).doesNotContain("with", "bell", "caf"));
     }
   }
@@ -273,7 +296,8 @@ class OpenBaoAuthTest {
       var auth = appRole();
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyUnusableException.class)
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isFalse())
           .satisfies(e ->
               assertThat(messages(e)).doesNotContain(SECRET_ID, ROLE_ID).contains("[redacted]"));
     }
@@ -315,7 +339,8 @@ class OpenBaoAuthTest {
       var auth = auth(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id-file", missing));
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class);
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue());
       assertThat(bao.requests()).isEmpty();
     }
 
@@ -345,8 +370,8 @@ class OpenBaoAuthTest {
       var auth = auth(Map.of("auth", "approle", "role-id", ROLE_ID, "secret-id", "wrong"));
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyUnusableException.class)
-          .hasMessageContaining(NAME);
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isFalse());
     }
 
     @ParameterizedTest
@@ -356,7 +381,8 @@ class OpenBaoAuthTest {
       var auth = appRole();
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class);
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue());
     }
 
     @Test
@@ -365,7 +391,8 @@ class OpenBaoAuthTest {
       var auth = appRole();
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class)
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue())
           .hasCauseInstanceOf(ConnectException.class);
     }
 
@@ -375,7 +402,7 @@ class OpenBaoAuthTest {
       var auth = appRole();
       try {
         auth.token(bao, clock);
-      } catch (KeyServiceUnavailableException _) {
+      } catch (OpenBaoAuthException _) {
         bao.heal(APPROLE_LOGIN);
       }
 
@@ -407,7 +434,8 @@ class OpenBaoAuthTest {
 
       assertThatThrownBy(() -> auth.token(bao, clock))
           .as(name)
-          .isInstanceOf(KeyServiceUnavailableException.class)
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue())
           .hasMessageNotContaining("s.x");
     }
 
@@ -417,7 +445,8 @@ class OpenBaoAuthTest {
       var auth = appRole();
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class);
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue());
     }
   }
 
@@ -442,10 +471,8 @@ class OpenBaoAuthTest {
     }
 
     @Test
-    void the_standard_service_account_token_path_is_the_default() {
-      var auth = (KubernetesAuth) auth(Map.of("auth", "kubernetes", "role", "app"));
-
-      assertThat(auth.jwtFile())
+    void the_standard_service_account_token_path_is_the_default_file() {
+      assertThat(Auth.KUBERNETES_JWT_FILE)
           .isEqualTo(Path.of("/var/run/secrets/kubernetes.io/serviceaccount/token"));
     }
 
@@ -483,7 +510,8 @@ class OpenBaoAuthTest {
           auth(Map.of("auth", "kubernetes", "role", "app", "service-account-token-file", missing));
 
       assertThatThrownBy(() -> auth.token(bao, clock))
-          .isInstanceOf(KeyServiceUnavailableException.class);
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isTrue());
     }
 
     @Test
@@ -493,7 +521,9 @@ class OpenBaoAuthTest {
           auth(
               Map.of("auth", "kubernetes", "role", "app", "service-account-token-file", file + ""));
 
-      assertThatThrownBy(() -> auth.token(bao, clock)).isInstanceOf(KeyUnusableException.class);
+      assertThatThrownBy(() -> auth.token(bao, clock))
+          .isInstanceOfSatisfying(
+              OpenBaoAuthException.class, e -> assertThat(e.retryable()).isFalse());
     }
   }
 

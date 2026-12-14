@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,23 +29,20 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
-import java.time.Clock;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.spi.BindHash;
-import org.jwcarman.bulla.spi.KeyRef;
-import org.jwcarman.bulla.spi.KeySettings;
 
 /** The JDK transport against a real HTTP server on the loopback interface. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -130,7 +127,7 @@ class JdkHttpTransportTest {
   }
 
   private static HttpClient client() {
-    return JdkHttpTransport.defaultClient();
+    return JdkHttpTransport.defaultClient(null);
   }
 
   @Nested
@@ -229,18 +226,20 @@ class JdkHttpTransportTest {
     }
 
     @Test
-    void a_stalled_body_makes_the_wrapper_report_the_service_unavailable() {
+    void a_stalled_body_makes_the_client_report_no_response() {
       try (var client = client()) {
-        var transport = new JdkHttpTransport(client, Duration.ofMillis(500));
-        var wrapper = new OpenBaoTransitKeyWrapper.Aes256GcmSha256(transport, Clock.systemUTC());
-        var settings =
-            Map.of("address", base.toString(), "key", "bulla", "auth", "token", "token", "t");
-        var ref = new KeyRef("bao", "OPENBAO-AES-256-GCM-SHA256", "kid", KeySettings.of(settings));
-        var bind = BindHash.of(new byte[32]);
+        var transit =
+            OpenBaoClient.builder()
+                .address(base.toString())
+                .auth(Auth.token("t"))
+                .transport(new JdkHttpTransport(client, Duration.ofMillis(500)))
+                .retryDelay(Duration.ZERO)
+                .build()
+                .transit("transit");
         var started = System.nanoTime();
 
-        assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
-            .isInstanceOf(KeyServiceUnavailableException.class)
+        assertThatThrownBy(() -> transit.readKey("bulla"))
+            .isInstanceOfSatisfying(OpenBaoException.class, e -> assertThat(e.retryable()).isTrue())
             .hasCauseInstanceOf(HttpTimeoutException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
       }
@@ -297,8 +296,17 @@ class JdkHttpTransportTest {
     }
 
     @Test
+    void the_default_client_uses_a_given_tls_context() throws GeneralSecurityException {
+      var tls = SSLContext.getDefault();
+
+      try (var client = JdkHttpTransport.defaultClient(tls)) {
+        assertThat(client.sslContext()).isSameAs(tls);
+      }
+    }
+
+    @Test
     void jdk_builds_the_default_client_only_on_first_use() throws IOException {
-      var transport = (JdkHttpTransport) HttpTransport.jdk();
+      var transport = new JdkHttpTransport(JdkHttpTransport.REQUEST_TIMEOUT, null);
       var before = transport.started();
       var response = transport.send("POST", base.resolve("/echo"), Map.of(), new byte[0]);
       var reused = transport.send("POST", base.resolve("/echo"), Map.of(), new byte[0]);

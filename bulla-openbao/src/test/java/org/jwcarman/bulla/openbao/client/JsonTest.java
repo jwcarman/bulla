@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +42,11 @@ class JsonTest {
 
   private static Json.JsonObject parsed(String json) {
     return Json.parse(bytes(json)).orElseThrow();
+  }
+
+  @Test
+  void an_object_shows_its_member_names_never_their_values() {
+    assertThat(parsed("{\"token\":\"s.secret\"}")).hasToString("JsonObject[token]");
   }
 
   @Nested

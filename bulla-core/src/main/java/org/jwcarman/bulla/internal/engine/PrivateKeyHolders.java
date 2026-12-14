@@ -86,8 +86,8 @@ public final class PrivateKeyHolders {
       throw new BullaConfigurationException(
           "private-key-ref is not held by any private key holder (an AWS KMS reference must be a"
               + " key ARN, never an alias, and needs bulla-aws-kms; a Cloud KMS reference must be a"
-              + " crypto key version name and needs bulla-gcp-kms; an OpenBao reference needs an"
-              + " OpenBaoKeyHolder for its server, registered with privateKeyHolder(...))");
+              + " crypto key version name and needs bulla-gcp-kms; an OpenBao reference must be"
+              + " openbao:<mount>/keys/<name>/versions/<n> and needs bulla-openbao)");
     }
     return found.getFirst();
   }

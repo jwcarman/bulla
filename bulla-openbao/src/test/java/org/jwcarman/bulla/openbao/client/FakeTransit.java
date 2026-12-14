@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.jwcarman.bulla.openbao;
+package org.jwcarman.bulla.openbao.client;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -48,10 +48,14 @@ import tools.jackson.core.json.JsonFactory;
  * response or throw. Requests are recorded. Thread-safe. Parses requests with jackson-core
  * directly, not with the module's own {@code Json}.
  */
-final class FakeTransit implements HttpTransport {
+public final class FakeTransit implements HttpTransport {
 
-  static final String ADDRESS = "https://bao.test:8200";
-  static final String ROOT_TOKEN = "root-token";
+  public static final String ADDRESS = "https://bao.test:8200";
+
+  /** How a failure through a client on {@link #ADDRESS} names the server. */
+  public static final String AT = "OpenBao at " + ADDRESS + " (from the builder's address): ";
+
+  public static final String ROOT_TOKEN = "root-token";
 
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final JsonFactory JSON = JsonFactory.builder().build();
@@ -63,7 +67,7 @@ final class FakeTransit implements HttpTransport {
   private static final int NONCE_LENGTH = 12;
 
   /** One recorded request; the body as UTF-8 text. */
-  record Request(String method, URI uri, Map<String, String> headers, String body) {}
+  public record Request(String method, URI uri, Map<String, String> headers, String body) {}
 
   private final Clock clock;
   private final Map<String, String> types = new HashMap<>();
@@ -80,95 +84,95 @@ final class FakeTransit implements HttpTransport {
   private long leaseSeconds = 3600;
   private int issued;
 
-  FakeTransit(Clock clock) {
+  public FakeTransit(Clock clock) {
     this.clock = clock;
     tokens.put(ROOT_TOKEN, Instant.MAX);
   }
 
   /** Adds an {@code aes256-gcm96} key on the {@code transit} mount. */
-  FakeTransit key(String name) {
+  public FakeTransit key(String name) {
     return key("transit", name, "aes256-gcm96");
   }
 
-  synchronized FakeTransit key(String mount, String name, String type) {
+  public synchronized FakeTransit key(String mount, String name, String type) {
     types.put(mount + "/" + name, type);
     versions.put(mount + "/" + name, new ArrayList<>());
     return rotate(mount, name);
   }
 
   /** Sets a boolean of a {@code transit} key's metadata, such as {@code derived}, to true. */
-  synchronized FakeTransit flag(String name, String flag) {
+  public synchronized FakeTransit flag(String name, String flag) {
     flags.put("transit/" + name, flag);
     return this;
   }
 
   /** Adds a new latest version to a key. */
-  synchronized FakeTransit rotate(String mount, String name) {
+  public synchronized FakeTransit rotate(String mount, String name) {
     var secret = new byte[32];
     RANDOM.nextBytes(secret);
     versions.get(mount + "/" + name).add(secret);
     return this;
   }
 
-  synchronized FakeTransit appRole(String roleId, String secretId) {
+  public synchronized FakeTransit appRole(String roleId, String secretId) {
     appRoles.put(roleId, secretId);
     return this;
   }
 
-  synchronized FakeTransit kubernetesRole(String role, String jwt) {
+  public synchronized FakeTransit kubernetesRole(String role, String jwt) {
     kubernetesRoles.put(role, jwt);
     return this;
   }
 
   /** Lease of the tokens later logins issue; 0 means they never expire. */
-  synchronized FakeTransit leaseSeconds(long seconds) {
+  public synchronized FakeTransit leaseSeconds(long seconds) {
     this.leaseSeconds = seconds;
     return this;
   }
 
   /** Requires every request to carry this {@code X-Vault-Namespace}. */
-  synchronized FakeTransit namespace(String namespace) {
+  public synchronized FakeTransit namespace(String namespace) {
     this.namespace = namespace;
     return this;
   }
 
-  synchronized FakeTransit seal() {
+  public synchronized FakeTransit seal() {
     sealed = true;
     return this;
   }
 
-  synchronized FakeTransit revoke(String token) {
+  public synchronized FakeTransit revoke(String token) {
     tokens.remove(token);
     return this;
   }
 
   /** Every later request to {@code path} gets this response. */
-  synchronized FakeTransit script(String path, int status, String body) {
+  public synchronized FakeTransit script(String path, int status, String body) {
     scripted.put(path, new Response(status, body.getBytes(UTF_8)));
     return this;
   }
 
   /** Every later request to {@code path} throws this. */
-  synchronized FakeTransit fail(String path, IOException failure) {
+  public synchronized FakeTransit fail(String path, IOException failure) {
     broken.put(path, failure);
     return this;
   }
 
-  synchronized FakeTransit heal(String path) {
+  public synchronized FakeTransit heal(String path) {
     scripted.remove(path);
     broken.remove(path);
     return this;
   }
 
-  synchronized List<Request> requests() {
+  public synchronized List<Request> requests() {
     return List.copyOf(requests);
   }
 
-  synchronized long logins() {
+  public synchronized long logins() {
     return requests.stream().filter(r -> LOGIN.matcher(r.uri().getPath()).matches()).count();
   }
 
-  synchronized List<String> issuedTokens() {
+  public synchronized List<String> issuedTokens() {
     return tokens.keySet().stream().filter(t -> !ROOT_TOKEN.equals(t)).sorted().toList();
   }
 
@@ -379,11 +383,11 @@ final class FakeTransit implements HttpTransport {
     return fields;
   }
 
-  static Response ok(String body) {
+  public static Response ok(String body) {
     return new Response(200, body.getBytes(UTF_8));
   }
 
-  static Response error(int status, String message) {
+  public static Response error(int status, String message) {
     return new Response(status, ("{\"errors\":[\"" + message + "\"]}").getBytes(UTF_8));
   }
 }
