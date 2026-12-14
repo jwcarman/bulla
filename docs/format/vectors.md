@@ -8,6 +8,11 @@ one `.vec` file per vector, and are part of the format contract: any implementat
 every `fail` vector. The Java build runs all of them on every build (`VectorTest`), and checks
 that the committed files are exactly what the generator writes.
 
+Algorithms from add-on modules have their own vectors beside the module, in the same file
+format: [`bulla-bouncycastle/src/test/resources/vectors/`](https://github.com/jwcarman/bulla/tree/main/bulla-bouncycastle/src/test/resources/vectors)
+holds an envelope signed with SLH-DSA. It is not reproducible (`reproduce = false`): SLH-DSA
+signing is hedged, and the vector carries no signer private key.
+
 This page describes the file format precisely enough to write a reader in any language. An
 [independent decoder in Python](https://github.com/jwcarman/bulla/tree/main/tools/bulla-py),
 written from the specification alone, opens, refuses and reproduces every vector in CI. Its
@@ -99,8 +104,8 @@ vector; for opening, ignore them.
 |---|---|---|
 | `signer.N.name` | text | Configuration name. |
 | `signer.N.sid` | text | The signer id written in the header. |
-| `signer.N.alg` | text | `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (pure ML-DSA, empty context string). |
-| `signer.N.public-key` | hex | The raw FIPS 204 public key (1312, 1952 or 2592 bytes). |
+| `signer.N.alg` | text | `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (pure ML-DSA, empty context string). In `bulla-bouncycastle`'s vectors, also an `SLH-DSA-…` id (pure SLH-DSA, empty context string). |
+| `signer.N.public-key` | hex | The raw FIPS 204 public key (1312, 1952 or 2592 bytes); for SLH-DSA, the raw FIPS 205 public key `PK.seed ‖ PK.root` (32, 48 or 64 bytes). |
 | `signer.N.private-key` | hex | The 32-byte FIPS 204 key-generation seed `ξ`. Needed only to reproduce a signature. |
 
 ## Opening a vector

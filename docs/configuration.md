@@ -145,13 +145,15 @@ Backend settings
 
 `alg`
 :   The signature scheme: `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (built in), or an add-on
-    scheme's id. When opening, the scheme comes from this setting, never from the envelope:
+    scheme's id, such as the [SLH-DSA](concepts/signatures.md#slh-dsa) ids of
+    `bulla-bouncycastle`. When opening, the scheme comes from this setting, never from the envelope:
     an envelope whose header names a different algorithm for this `sid` doesn't open.
 
 `public-key`, `private-key`
 :   The signer's key pair, base64, in the scheme's own encoding. For ML-DSA: the raw FIPS 204
     public key and the 32-byte private seed, not the X.509 and PKCS#8 forms the JDK's
-    `getEncoded()` returns. Readers need only the public key; the private key is needed
+    `getEncoded()` returns. For [SLH-DSA](concepts/signatures.md#slh-dsa): the raw FIPS 205
+    keys. Readers need only the public key; the private key is needed
     only on a service that signs, and must match the public key. A reader that never seals
     is an [open-only service](#open-only-services).
 

@@ -11,8 +11,8 @@ data from data someone else planted. A writer signature closes that gap. Elsewhe
 keys, KMS keys) it is optional.
 
 Signatures use ML-DSA (FIPS 204, `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`), the post-quantum
-signature scheme in the JDK. Other schemes, such as SLH-DSA, plug in as `SignatureScheme`
-modules with signatures of up to 65517 bytes.
+signature scheme in the JDK, or [SLH-DSA](#slh-dsa) from the `bulla-bouncycastle` module.
+Other schemes plug in as `SignatureScheme` modules with signatures of up to 65517 bytes.
 
 ## What is signed
 
@@ -102,6 +102,41 @@ bulla:
       alg: ML-DSA-65
       public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
 ```
+
+## SLH-DSA
+
+SLH-DSA (FIPS 205) is hash-based: its security rests only on its hash function, so it is
+the most conservative post-quantum choice. The price is large signatures and slow signing.
+ML-DSA-65 remains the usual choice; pick SLH-DSA when you want a signature that does not
+depend on lattices.
+
+Add the module; nothing else changes until a signer names one of its ids:
+
+```xml
+<dependency>
+  <groupId>org.jwcarman.bulla</groupId>
+  <artifactId>bulla-bouncycastle</artifactId>
+</dependency>
+```
+
+It uses Bouncy Castle's lightweight API and never registers a JCE provider. A signer that
+names an SLH-DSA id without the module on the class path refuses startup with
+`alg <id> needs the module bulla-bouncycastle`.
+
+| `alg` | Signature (bytes) | Public / private key (bytes) |
+|---|---|---|
+| `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | 7,856 | 32 / 64 |
+| `SLH-DSA-SHA2-128f`, `SLH-DSA-SHAKE-128f` | 17,088 | 32 / 64 |
+| `SLH-DSA-SHA2-192s`, `SLH-DSA-SHAKE-192s` | 16,224 | 48 / 96 |
+| `SLH-DSA-SHA2-192f`, `SLH-DSA-SHAKE-192f` | 35,664 | 48 / 96 |
+| `SLH-DSA-SHA2-256s`, `SLH-DSA-SHAKE-256s` | 29,792 | 64 / 128 |
+| `SLH-DSA-SHA2-256f`, `SLH-DSA-SHAKE-256f` | 49,856 | 64 / 128 |
+
+The `s` sets have smaller signatures and slower signing; the `f` sets sign faster with larger
+signatures. Every signed envelope carries the full signature length, padded. Signing is pure
+SLH-DSA with the empty context, hedged with fresh randomness. Keys are base64 in FIPS 205's
+raw encodings: the public key `PK.seed || PK.root` and the private key
+`SK.seed || SK.prf || PK.seed || PK.root`.
 
 ## Operations that touch signatures
 

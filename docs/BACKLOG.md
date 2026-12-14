@@ -36,18 +36,19 @@ Release blockers, and anything that is costly to change once 0.1.0 is out.
 From `docs/superpowers/specs/2026-12-13-bulla-0.2.0-algorithms-design.md` (approved).
 
 - [x] CNSA 2.0 suites in core: `AES-256-GCM-SHA384`, `ML-KEM-1024-SHA384`, `LOCAL-HKDF-SHA384`, and the documented profile with `ML-DSA-87`. Design §4
-- [ ] `bulla-bouncycastle` module on BC's lightweight API, with no `Security.addProvider` call. Design §1
-- [ ] Ciphers AES-256-GCM-SIV-SHA256, XChaCha20-Poly1305-SHA256 and AEGIS-256-SHA256 in `bulla-bouncycastle`. Design §1
-- [ ] SLH-DSA signatures, all 12 parameter sets, in `bulla-bouncycastle`. Design §1
-- [ ] Official-vector tests per algorithm, plus a golden-output test for Bouncy Castle upgrades. Design §1
+- [x] `bulla-bouncycastle` module on BC's lightweight API (`bcprov-jdk18on` 1.87), with no `Security.addProvider` call. Design §1
+- [x] SLH-DSA signatures, all 12 parameter sets, in `bulla-bouncycastle`, tested against NIST ACVP vectors; the deterministic ACVP sigGen cases double as the golden-output test for Bouncy Castle upgrades. Design §1
+- Data ciphers AES-256-GCM-SIV-SHA256, XChaCha20-Poly1305-SHA256 and AEGIS-256-SHA256: **dropped from 0.2.0** (James, 2026-12-13). Every envelope has a fresh DEK and counter nonces, so a nonce never repeats and they would add no security. The ids stay reserved; see "Later / someday".
 - [ ] X-Wing key wrapper on BC's X-Wing, with its id pinned to the draft revision BC matches (e.g. `X-WING-DRAFT-11-SHA256`). Design §2
 - [ ] AWS KMS-held ML-KEM and ML-DSA keys. Design §3; Task 24 ledger
-- [ ] Python decoder interop for the new algorithms; document the gaps (likely AEGIS and SLH-DSA). Design, "Also required"
+- [ ] Python decoder interop for the new algorithms; document the gaps (likely SLH-DSA, whose vector lives in `bulla-bouncycastle/src/test/resources/vectors/`, outside the directory the decoder reads). Design, "Also required"
 - [ ] A backends docs page per family, saying when to choose each. Design, "Also required"
 - [ ] CLI example CBOM: list the slot wrap's AES-256-GCM as itself, not as the cipher id `AES-256-GCM-SHA256`, and stop calling HMAC-SHA256 part of every envelope once a SHA-384 suite exists (`Cbom.java`, `InventoryCommands.java`). Hash-suite review M6
 - [x] SHA-384 test vectors and Python decoder entries with the first SHA-384 slot and data suites. Hash-suite review M7
 
 ## Later / someday
+
+- [ ] Extra data ciphers `AES-256-GCM-SIV-SHA256`, `XChaCha20-Poly1305-SHA256` and `AEGIS-256-SHA256` in `bulla-bouncycastle`, only when someone needs one: Bulla's fresh DEK and counter nonces already rule out nonce reuse. AEGIS also waits for Bouncy Castle or the JDK to ship it; checked 2026-12-13, neither bcprov 1.86 nor 1.87 nor bc-java `main` has an AEGIS engine. The module hint in `Algorithms` would then gain the cipher ids, in the `known()` path of `BullaBuilder`.
 
 Code:
 

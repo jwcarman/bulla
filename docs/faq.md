@@ -42,8 +42,9 @@ a rewrap, the first choice isn't permanent.
 
 It can be. [ML-KEM](backends/ml-kem.md) keys (FIPS 203) wrap data keys with a post-quantum
 KEM, and [writer signatures](concepts/signatures.md) use ML-DSA (FIPS 204), both from JDK 25.
-Other post-quantum signature schemes (such as SLH-DSA) can be added as `SignatureScheme`
-modules.
+SLH-DSA (FIPS 205), the hash-based post-quantum signature, comes in the
+[`bulla-bouncycastle`](concepts/signatures.md#slh-dsa) module, and other schemes can be added
+as `SignatureScheme` modules.
 Moving existing data onto ML-KEM is a rewrap (unsigned data is
 [attested first](operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures)). The data layer uses 256-bit symmetric ciphers.
 
@@ -97,13 +98,16 @@ JDK; backends load through `ServiceLoader` and you configure a builder.
 
 Planned as add-on modules after the core settles, along with a bulk rewrap job.
 
-## Will Bulla support more algorithms, such as X-Wing or SLH-DSA?
+## Will Bulla support more algorithms, such as X-Wing?
 
-Yes, through a planned `bulla-bouncycastle` add-on module (not part of 0.1.0), so the core
-stays dependency-free. Extra KEMs such as X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM and
-Classic McEliece plug in as key wrappers; extra signatures such as SLH-DSA and FN-DSA as
-signature schemes, and extra data ciphers such as AES-GCM-SIV and AEGIS as data ciphers.
-Envelopes record their algorithms, so adding one never changes existing data.
+Yes, through the `bulla-bouncycastle` add-on module, so the core stays dependency-free. It
+ships the SLH-DSA signatures; extra KEMs such as X-Wing (ML-KEM-768 + X25519), HQC, FrodoKEM
+and Classic McEliece plug in as key wrappers, and FN-DSA as a signature scheme once FIPS 206
+is final. Envelopes record their algorithms, so adding one never changes existing data.
+
+Extra data ciphers (AES-GCM-SIV, XChaCha20-Poly1305, AEGIS) are deferred until someone needs
+one: every envelope has a fresh data key and counter nonces, so a nonce never repeats and
+they would add no security. AEGIS also waits for Bouncy Castle or the JDK to ship it.
 
 ## Does it work with HashiCorp Vault?
 
