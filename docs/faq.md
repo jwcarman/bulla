@@ -33,9 +33,10 @@ learns from. But it is AWS-centric and heavy, and vendor and KEM agility isn't i
 
 ## Which key backend should I start with?
 
-A [local key](backends/local.md) needs nothing but a 32-byte secret. A KMS
-([AWS KMS](backends/aws-kms.md) or [OpenBao Transit](backends/openbao.md)) keeps the master
-key out of your application and gives you audit and revocation. Since moving between them is
+A [local key](backends/local.md) needs nothing but a 32-byte secret. A key service
+([AWS KMS](backends/aws-kms.md), [Google Cloud KMS](backends/gcp-kms.md),
+[Azure Key Vault](backends/azure-keyvault.md), [OpenBao Transit](backends/openbao.md) or an
+[HSM through PKCS#11](backends/pkcs11.md)) keeps the master key out of your application and gives you audit and revocation. Since moving between them is
 a rewrap, the first choice isn't permanent.
 
 ## Is Bulla post-quantum?

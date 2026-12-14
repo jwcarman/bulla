@@ -21,7 +21,7 @@ backend module only for a key management service you use; local keys and ML-KEM 
     <dependency>
       <groupId>org.jwcarman.bulla</groupId>
       <artifactId>bulla-bom</artifactId>
-      <version>0.1.0</version>
+      <version>0.2.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -40,11 +40,12 @@ backend module only for a key management service you use; local keys and ML-KEM 
 </dependency>
 ```
 
-With Gradle, use `implementation(platform("org.jwcarman.bulla:bulla-bom:0.1.0"))` and the
+With Gradle, use `implementation(platform("org.jwcarman.bulla:bulla-bom:0.2.0"))` and the
 same artifact ids without versions.
 
-Backends switch on by being on the classpath: each backend module has its own
-auto-configuration that activates when the module and its SDK are present.
+Backends switch on by being on the classpath, found through `ServiceLoader`; the key-service
+modules (AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao) also contribute default Spring
+beans when the module and its SDK are present.
 
 ## 2. Configure a key
 
@@ -197,8 +198,8 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 
 | Property | Builder |
 |---|---|
-| `bulla.keys.<name>` | `.key(KeyConfig.local(name, kid, secret))`, `.key(KeyConfig.mlKem(name, alg, kid, publicKey, privateKey))`, or for any backend `.key(new KeyConfig(name, alg, kid, state, signatures, equivalents, KeySettings.of(settings)))` |
-| `bulla.signers.<name>` | `.signer(new SignerConfig(name, sid, alg, publicKey, Optional.of(privateKey)))` |
+| `bulla.keys.<name>` | `.key(KeyConfig.local(name, kid, secret))`, `.key(KeyConfig.mlKem(name, alg, kid, publicKey, privateKey))`, `.key(KeyConfig.mlKemHeld(name, alg, kid, publicKey, privateKeyRef))`, or for any backend `.key(new KeyConfig(name, alg, kid, state, signatures, equivalents, KeySettings.of(settings)))` |
+| `bulla.signers.<name>` | `.signer(new SignerConfig(name, sid, alg, publicKey, Optional.of(privateKey)))`, or with `private-key-ref` `new SignerConfig(name, sid, alg, publicKey, Optional.empty(), Optional.of(ref))` |
 | `bulla.deployment` | `.deployment("prod")` |
 | `bulla.seal.keys` | `.sealKeys("main", "dr")` |
 | `bulla.seal.signer` | `.sealSigner("app")` |
@@ -209,5 +210,6 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 Backend settings (`secret`, `public-key`, `call-as`, `address`, …) go into the key's
 `KeySettings` under the same names as in YAML. Signer keys are raw bytes here, not base64.
 To pass a backend instance you configured yourself (say, an AWS KMS client with your own
-credentials), register it with `.keyWrapper(wrapper)`; see [AWS KMS](backends/aws-kms.md)
-and [OpenBao Transit](backends/openbao.md).
+credentials), register it with `.keyWrapper(wrapper)`, and a private key holder with
+`.privateKeyHolder(holder)`; see [AWS KMS](backends/aws-kms.md) and
+[OpenBao Transit](backends/openbao.md).

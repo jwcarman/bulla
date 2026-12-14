@@ -161,8 +161,8 @@ attestation (`bulla-<version>.intoto.jsonl`); provenance covers the jars only. T
 jar:
 
 ```bash
-gh attestation verify bulla-core-0.1.0.jar --repo jwcarman/bulla   # build provenance
-gpg --verify bulla-core-0.1.0.jar.asc bulla-core-0.1.0.jar          # GPG signature
+gh attestation verify bulla-core-0.2.0.jar --repo jwcarman/bulla   # build provenance
+gpg --verify bulla-core-0.2.0.jar.asc bulla-core-0.2.0.jar          # GPG signature
 ```
 
 See [SECURITY.md](https://github.com/jwcarman/bulla/blob/main/SECURITY.md#verifying-a-release).

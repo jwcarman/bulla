@@ -81,11 +81,11 @@ documents, which is how papal decrees came to be called *bulls*.
 
 | Module | What it is |
 |---|---|
-| `bulla-core` | The envelope format, data ciphers (AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures, and SPIs for add-on key wrappers, data ciphers and signature schemes. No dependencies beyond the JDK. |
-| [`bulla-aws-kms`](backends/aws-kms.md) | AWS KMS key wrapping. |
-| [`bulla-gcp-kms`](backends/gcp-kms.md) | Google Cloud KMS key wrapping. |
+| `bulla-core` | The envelope format, data ciphers (AES-256-GCM-SHA256, AES-256-GCM-SHA384, ChaCha20-Poly1305-SHA256), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures, the [CNSA 2.0 profile](cnsa.md)'s SHA-384 suites, and SPIs for add-on key wrappers, data ciphers, signature schemes and private key holders. No dependencies beyond the JDK. |
+| [`bulla-aws-kms`](backends/aws-kms.md) | AWS KMS key wrapping, and ML-KEM and ML-DSA private keys held in AWS KMS. |
+| [`bulla-gcp-kms`](backends/gcp-kms.md) | Google Cloud KMS key wrapping, and ML-KEM, X-Wing, ML-DSA and SLH-DSA private keys held in Cloud KMS. |
 | [`bulla-azure-keyvault`](backends/azure-keyvault.md) | Azure Key Vault key wrapping, with an AES-256 key in a Premium vault or Managed HSM. |
-| [`bulla-openbao`](backends/openbao.md) | OpenBao Transit key wrapping. |
+| [`bulla-openbao`](backends/openbao.md) | OpenBao Transit key wrapping, and ML-DSA private keys held in Transit. |
 | [`bulla-pkcs11`](backends/pkcs11.md) | Keys held in an HSM through PKCS#11. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
 | [`bulla-bouncycastle`](bouncycastle.md) | The SLH-DSA signature schemes (FIPS 205), the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`) and the HQC key wrappers, on Bouncy Castle's lightweight API. |

@@ -14,7 +14,8 @@ through PKCS#11. The key never leaves the HSM.
 
 The module depends only on `bulla-core`. PKCS#11 support comes from the JDK's own `SunPKCS11`
 provider (module `jdk.crypto.cryptoki`). The wrapper is found through `ServiceLoader` and is
-loaded only when a configured key names one of its ids.
+loaded only when a configured key names one of its ids. The module holds no ML-KEM or signing
+keys: there is no `private-key-ref` for PKCS#11.
 
 ## How it works
 

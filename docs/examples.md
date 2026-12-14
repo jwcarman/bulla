@@ -122,6 +122,7 @@ Tab completes commands and their arguments. The commands:
 per key press, typing each one out at the same prompt (`DEMO_TYPING=0` turns typing off).
 The setup is kept between sessions in `data/setup.properties`. The keys are generated into
 a git-ignored `examples/cli/data/`, marked DEV ONLY, and never printed; a real deployment keeps them in a KMS or secrets manager
-([Where secrets live](secrets.md)). Bulla has no RSA, classical ECDH or HQC wrapping, so the
-story starts at a local key, and X-Wing arrives in 0.2.0. Like the Spring Boot example, it
+([Where secrets live](secrets.md)). Bulla has no RSA or classical ECDH wrapping, so the story
+starts at a local key; the CLI doesn't offer `bulla-bouncycastle`'s X-Wing and HQC, or the
+SHA-384 suites. Like the Spring Boot example, it
 is built and tested with Bulla but never published.

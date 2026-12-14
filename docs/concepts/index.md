@@ -11,7 +11,8 @@ Every value is sealed in an **envelope** with two layers:
 - **The data layer.** A fresh 32-byte data key (the *DEK*) is generated for exactly one
   value. The value is split into frames and encrypted under keys derived from the DEK.
 - **The key layer.** The DEK is wrapped under a key-wrapping key (*KWK*) supplied by a
-  key backend: a local master key, an ML-KEM key pair, AWS KMS or OpenBao Transit. The key
+  key backend: a local master key, an ML-KEM key pair, a key service (AWS KMS, Google Cloud
+  KMS, Azure Key Vault, OpenBao Transit) or an HSM through PKCS#11. The key
   layer holds 1 to 8 [slots](slots.md), each wrapping the same DEK under a different key.
 
 Because only the key layer depends on your keys, moving to a new key, a new key version, a

@@ -37,9 +37,9 @@ starter, configure at least one key, inject `Bulla`.
 ```
 
 Local keys and ML-KEM are in `bulla-core`, which the starter brings. The BOM lists
-`bulla-core`, `bulla-aws-kms`, `bulla-openbao`, `bulla-pkcs11`, `bulla-bouncycastle`,
-`bulla-autoconfigure` and `bulla-spring-boot-starter`, and nothing else: importing it never changes your Spring Boot,
-Jackson or AWS SDK versions.
+`bulla-core`, `bulla-aws-kms`, `bulla-gcp-kms`, `bulla-azure-keyvault`, `bulla-openbao`,
+`bulla-pkcs11`, `bulla-bouncycastle`, `bulla-autoconfigure` and `bulla-spring-boot-starter`,
+and nothing else: importing it never changes your Spring Boot, Jackson or cloud SDK versions.
 
 Every YAML example on this page is a file that Bulla's own tests start a Spring Boot
 application with, so what you see here is what is tested.
@@ -97,9 +97,11 @@ each listed key; any listed key opens it.
   Region picks the endpoint: a service in us-west-2 calls its local replica of a
   multi-Region key while writing the same `kid` as everyone else.
 - `equivalents` lists other replicas' ARNs, for envelopes that were written naming them.
-- With the `bulla-aws-kms` jar on the classpath, the starter registers an
-  `AwsKmsKeyWrapper` bean that uses the AWS SDK's default credentials chain. See
-  [AWS KMS](backends/aws-kms.md) for the IAM permissions and errors.
+- With the `bulla-aws-kms` jar on the classpath, the starter registers
+  `AwsKmsKeyWrapper.Sha256` and `AwsKmsKeyWrapper.Sha384` beans and an `AwsKmsKeyHolder` bean
+  (for [held ML-KEM and ML-DSA keys](backends/aws-kms.md#post-quantum-keys-in-kms)), all on the
+  AWS SDK's default credentials chain. See [AWS KMS](backends/aws-kms.md) for the IAM
+  permissions and errors.
 
 ## OpenBao with AppRole
 
@@ -233,9 +235,13 @@ expected to configure a key, or to define its own `Bulla` bean.
   through `ServiceLoader`, so a bean never conflicts with the module's own service entry.
   Registering an add-on doesn't enable it: a key, a signer or `allow.ciphers` still has to
   name it. Two beans with one id are refused, and a bean may not reuse a built-in id.
+- **`PrivateKeyHolder` beans** are registered too. A registered holder that holds a
+  `private-key-ref` is used before any found through `ServiceLoader`; two registered holders
+  that both hold one are refused.
 - **Declare a replacement backend wrapper with its concrete type**, the nested class of its
-  id, such as `AwsKmsKeyWrapper.Sha256` or `OpenBaoTransitKeyWrapper.Aes256GcmSha256`. The default is skipped only when a bean
-  of that type exists. A bean declared as `KeyWrapper` (or as a wrapper class of your own
+  id, such as `AwsKmsKeyWrapper.Sha256` or `OpenBaoTransitKeyWrapper.Aes256GcmSha256`, and a
+  replacement holder as `AwsKmsKeyHolder` or `GcpKmsKeyHolder`. The default is skipped only
+  when a bean of that type exists. A bean declared as `KeyWrapper` (or as a wrapper class of your own
   that handles `AWS-KMS-AES-256-GCM-SHA256`) leaves the default in place, and the two then clash as two beans
   with one id.
 - **A different AWS client setup** (credentials, HTTP client, endpoint): define your own
@@ -265,6 +271,10 @@ expected to configure a key, or to define its own `Bulla` bean.
     return new OpenBaoTransitKeyWrapper.Aes256GcmSha256(HttpTransport.of(client), Clock.systemUTC());
   }
   ```
+
+- **An OpenBao-held signing key**: OpenBao has no default holder, because it needs the
+  server's settings. Define an `OpenBaoKeyHolder` bean; see
+  [Held ML-DSA signing keys](backends/openbao.md#held-ml-dsa-signing-keys).
 
 ## The audit logger
 

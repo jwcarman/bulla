@@ -713,11 +713,12 @@ bulla:
 - `forbid.keys` is keyed by `kid`, not by entry name. A signer is retired by removing its
   entry; `forbid.algs` covers signature schemes.
   `forbid.algs` covers key algs and signature algs in one namespace (ids are globally
-  unique, §6.6); `forbid.ciphers` covers data ciphers and beats `allow.ciphers`.
-- **Data ciphers:** built-ins are enabled; an add-on cipher is usable for seal or open only
-  if named in `allow.ciphers` or as `seal.cipher`. Allowing an id no module provides is a
-  startup error; forbidding an unknown id is legal. On open, an `enc` that is unknown, not
-  enabled or forbidden fails generically.
+  unique, §6.6); forbidding an unknown id is legal.
+- **Data ciphers:** since 0.2.0, `allow.ciphers` is an exact allowlist and there is no
+  `forbid.ciphers`. Unset, every built-in is enabled and no add-on is; set, exactly the listed
+  ciphers are, built-ins included, and `seal.cipher` must be one of them. Allowing an id no
+  module provides is a startup error. On open, an `enc` that is unknown or not allowed fails
+  generically.
 - **The scheme used to verify comes from configuration, never the header:** the signer is
   looked up by the header's `sid`, and the header's `sigAlg` must equal that signer's
   configured `alg`, else the generic failure.
@@ -739,14 +740,14 @@ bulla:
 - **Startup validation:** every algorithm present in the runtime's security providers,
   checked by lookup only (`getInstance`, no key material, no I/O), each once and before
   anything uses it: the format's own (HKDF-SHA256 `KDF`, `HmacSHA256`, SHA-256 and the key
-  layer's AES-256-GCM), every enabled, non-forbidden data cipher and its suite's hash H, every configured key's
+  layer's AES-256-GCM), every allowed data cipher and its suite's hash H, every configured key's
   alg and every configured signer's scheme, the last three through the SPIs'
   `checkAvailable()` (core's built-ins look up their JCA services; an add-on reports its
   own, and the default accepts); a missing one is a `BullaConfigurationException` naming
-  the cipher, key alg or scheme, the missing service and a remedy (add the cipher to
-  `forbid.ciphers`; remove the keys or signers that use the alg). Forbidden keys and
+  the cipher, key alg or scheme, the missing service and a remedy (leave the cipher out of
+  `allow.ciphers`; remove the keys or signers that use the alg). Forbidden keys and
   signers are still checked, as their settings are still validated and their keys decoded;
-  a forbidden cipher, which has no entry to validate, is not; every configured key's
+  a cipher that is not allowed, which has no entry to validate, is not; every configured key's
   backend present; ML-KEM key pairs checked with a test encapsulate/decapsulate; AWS
   aliases resolved; master keys exactly 32 bytes; `seal.signer` present if a sealing key
   requires signatures; every signer's `alg` known and its keys decoded (a private key
@@ -793,7 +794,7 @@ bulla:
   The model is computed once and holds raw strings; the log escapes and quotes them, and
   JSON does its own escaping. `describe` must be cheap and do no I/O; a throwing one logs
   one warning naming the key.
-  `forbid.algs` and `forbid.ciphers` entries must have the form of an algorithm id (§6.6),
+  `forbid.algs` entries must have the form of an algorithm id (§6.6),
   so a pasted ARN is refused rather than shown or silently matching nothing.
 
 ## 9. Writer signatures

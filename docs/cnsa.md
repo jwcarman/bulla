@@ -79,7 +79,10 @@ Bulla bulla =
 ```
 
 Generate the keys as in [ML-KEM](backends/ml-kem.md#generating-keys), using `ML-KEM-1024` and
-`ML-DSA-87`.
+`ML-DSA-87`. Either private key may instead stay in a key service, with `private-key-ref`: the
+`ML-KEM-1024-SHA384` key in [AWS KMS](backends/aws-kms.md#post-quantum-keys-in-kms) or
+[Cloud KMS](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms), the `ML-DSA-87` signer there
+or in [OpenBao Transit](backends/openbao.md#held-ml-dsa-signing-keys).
 
 ## Moving existing data onto the profile
 

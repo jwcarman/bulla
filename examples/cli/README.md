@@ -144,12 +144,14 @@ KMS or a secrets manager and never on disk next to the data; see
 
 ## Honest notes
 
-- **It starts on a local key, not RSA.** Bulla has no RSA, classical ECDH or HQC key
-  wrapping, so the story the talk began with RSA starts here at a local symmetric key. That
-  key is 256-bit symmetric, which a quantum computer does not break, so `show` and the CBOM
-  call it `symmetric`; `classical` is kept for classical asymmetric algorithms, and Bulla
-  0.1.0 has none. Moving to ML-KEM is about who holds a secret, not about quantum safety.
-- **X-Wing** (a hybrid of ML-KEM-768 and X25519) arrives in Bulla 0.2.0.
+- **It starts on a local key, not RSA.** Bulla has no RSA or classical ECDH key wrapping,
+  so the story the talk began with RSA starts here at a local symmetric key. That key is
+  256-bit symmetric, which a quantum computer does not break, so `show` and the CBOM call it
+  `symmetric`; `classical` is kept for classical asymmetric algorithms, and the CLI uses none.
+  Moving to ML-KEM is about who holds a secret, not about quantum safety.
+- **Not every algorithm is here.** The CLI offers core's SHA-256 suites only: not the
+  SHA-384 suites of the [CNSA 2.0 profile](../../docs/cnsa.md), nor X-Wing (a hybrid of
+  ML-KEM-768 and X25519) and HQC from `bulla-bouncycastle`.
 - **The CBOM is a model, not a scan.** It is built from what this instance is configured
   with and what the stored headers say. Headers are read without a key, so they are
   unauthenticated: fine for an inventory, never for a security decision.

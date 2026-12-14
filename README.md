@@ -94,7 +94,7 @@ Maven:
     <dependency>
       <groupId>org.jwcarman.bulla</groupId>
       <artifactId>bulla-bom</artifactId>
-      <version>0.1.0</version>
+      <version>0.2.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -113,7 +113,7 @@ Gradle (Kotlin DSL):
 
 ```kotlin
 dependencies {
-    implementation(platform("org.jwcarman.bulla:bulla-bom:0.1.0"))
+    implementation(platform("org.jwcarman.bulla:bulla-bom:0.2.0"))
     implementation("org.jwcarman.bulla:bulla-core") // or bulla-spring-boot-starter
 }
 ```
@@ -193,12 +193,12 @@ CycloneDX CBOM; it plays back as a scripted walkthrough too:
 
 | Module | What it is |
 |---|---|
-| `bulla-core` | The envelope format, data ciphers (AES-256-GCM-SHA256, ChaCha20-Poly1305-SHA256), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures, and SPIs for add-on key wrappers, data ciphers and signature schemes. No dependencies beyond the JDK. |
-| [`bulla-aws-kms`](docs/backends/aws-kms.md) | AWS KMS key wrapping: any number of KMS keys, multi-Region equivalents, `call-as` aliases. Depends only on the AWS SDK v2 `kms` client. |
-| [`bulla-gcp-kms`](docs/backends/gcp-kms.md) | Google Cloud KMS key wrapping, and ML-KEM and ML-DSA private keys held in Cloud KMS. Depends on Google's `google-cloud-kms` client. |
+| `bulla-core` | The envelope format, data ciphers (AES-256-GCM-SHA256, AES-256-GCM-SHA384, ChaCha20-Poly1305-SHA256), streaming, policy, local keys, ML-KEM, ML-DSA writer signatures, the [CNSA 2.0 profile](docs/cnsa.md)'s SHA-384 suites, and SPIs for add-on key wrappers, data ciphers, signature schemes and private key holders. No dependencies beyond the JDK. |
+| [`bulla-aws-kms`](docs/backends/aws-kms.md) | AWS KMS key wrapping: any number of KMS keys, multi-Region equivalents, `call-as` aliases; and ML-KEM and ML-DSA private keys held in AWS KMS. Depends only on the AWS SDK v2 `kms` client. |
+| [`bulla-gcp-kms`](docs/backends/gcp-kms.md) | Google Cloud KMS key wrapping, and ML-KEM, X-Wing, ML-DSA and SLH-DSA-SHA2-128s private keys held in Cloud KMS. Depends on Google's `google-cloud-kms` client. |
 | [`bulla-azure-keyvault`](docs/backends/azure-keyvault.md) | Azure Key Vault key wrapping: an AES-256 key in a Premium vault or Managed HSM encrypts each slot's key with AES-GCM. Depends on Microsoft's `azure-security-keyvault-keys` and `azure-identity`, over the JDK's HTTP client. |
-| [`bulla-openbao`](docs/backends/openbao.md) | OpenBao Transit key wrapping (token, AppRole or Kubernetes auth). Depends only on the JDK `HttpClient` and Jackson's streaming `jackson-core`. |
-| [`bulla-pkcs11`](docs/backends/pkcs11.md) | Keys held in an HSM through PKCS#11: the HSM derives each slot's key-wrapping key (NIST SP 800-108, HMAC-SHA256). Uses the JDK's own SunPKCS11, never registered globally; no dependencies beyond `bulla-core`. |
+| [`bulla-openbao`](docs/backends/openbao.md) | OpenBao Transit key wrapping (token, AppRole or Kubernetes auth), and ML-DSA private keys held in Transit. Depends only on the JDK `HttpClient` and Jackson's streaming `jackson-core`. |
+| [`bulla-pkcs11`](docs/backends/pkcs11.md) | Keys held in an HSM through PKCS#11: the HSM derives each slot's key-wrapping key (NIST SP 800-108, HMAC-SHA256 or HMAC-SHA384). Uses the JDK's own SunPKCS11, never registered globally; no dependencies beyond `bulla-core`. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](docs/spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
 | [`bulla-bouncycastle`](docs/bouncycastle.md) | Algorithms the JDK lacks, on Bouncy Castle's lightweight API (no JCE provider is registered): the 12 SLH-DSA signature schemes (FIPS 205), the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`, ML-KEM-768 + X25519) and the HQC key wrappers (`HQC-128-20261012-SHA256` ...). Depends only on `bcprov-jdk18on`. |
 | `bulla-bom` | Version alignment. |

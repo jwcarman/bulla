@@ -27,7 +27,8 @@ bulla:
 ## How it works
 
 Every wrap draws a fresh random 32-byte salt, stored in the slot, and derives the
-key-wrapping key from the master key with HKDF-SHA256 using that salt. The slot adds about
+key-wrapping key from the master key with HKDF using that salt, over SHA-256 for
+`LOCAL-HKDF-SHA256` and SHA-384 for `LOCAL-HKDF-SHA384`. The slot adds about
 120 bytes to the header.
 
 ## Signatures

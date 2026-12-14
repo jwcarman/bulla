@@ -102,8 +102,9 @@ to choose and rename.
     `GCP-KMS-AES-256-GCM-SHA256`, `GCP-KMS-AES-256-GCM-SHA384`, `AZURE-KV-AES-256-GCM-SHA256`,
     `AZURE-KV-AES-256-GCM-SHA384`, `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`,
     `OPENBAO-CHACHA20-POLY1305-SHA256`, `PKCS11-SP800-108-HMAC-SHA256` or
-    `PKCS11-SP800-108-HMAC-SHA384`. The backend module for it must be present. See
-    [how an id is named](backends/index.md#how-an-id-is-named).
+    `PKCS11-SP800-108-HMAC-SHA384`, or an add-on wrapper's id, such as `bulla-bouncycastle`'s
+    `X-WING-DRAFT-11-SHA256` and `HQC-*-20261012-SHA256`. The backend module for it must be
+    present. See [how an id is named](backends/index.md#how-an-id-is-named).
 
 `kid`
 :   The key id stored in every envelope's header. Required, explicit and **permanent**: it
@@ -129,12 +130,15 @@ to choose and rename.
 
 Backend settings
 :   Everything else under a key belongs to its backend: `secret` for
-    [local keys](backends/local.md), `public-key` and `private-key` (or `private-key-ref`) for
-    [ML-KEM](backends/ml-kem.md), `call-as` for [AWS KMS](backends/aws-kms.md), and
-    `address`, `mount`, `key`, `namespace`, `auth`, `token`, `token-file`, `role-id`,
-    `secret-id`, `secret-id-file`, `role`, `service-account-token-file` and `auth-mount` for
-    [OpenBao Transit](backends/openbao.md), and `library`, `slot`, `key-label` and `pin` for
-    [PKCS#11](backends/pkcs11.md). A backend refuses settings it doesn't know.
+    [local keys](backends/local.md); `public-key` and `private-key` (or `private-key-ref`) for
+    [ML-KEM](backends/ml-kem.md) and [X-Wing](bouncycastle.md), and `public-key` and
+    `private-key` for HQC; `call-as` for [AWS KMS](backends/aws-kms.md); `address`, `mount`,
+    `key`, `namespace`, `auth`, `token`, `token-file`, `role-id`, `secret-id`,
+    `secret-id-file`, `role`, `service-account-token-file` and `auth-mount` for
+    [OpenBao Transit](backends/openbao.md); and `library`, `slot`, `key-label` and `pin` for
+    [PKCS#11](backends/pkcs11.md). [Google Cloud KMS](backends/gcp-kms.md) and
+    [Azure Key Vault](backends/azure-keyvault.md) keys have none: the `kid` names the key. A
+    backend refuses settings it doesn't know.
 
 `extra`
 :   Settings for an add-on key wrapper, by the names its documentation gives, passed as
@@ -164,7 +168,8 @@ Backend settings
 `private-key-ref`
 :   In place of `private-key`: a signing key held outside the process, such as the ARN of an
     [AWS KMS ML-DSA key](backends/aws-kms.md#post-quantum-keys-in-kms) or the key version of a
-    [Cloud KMS one](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms), or an
+    [Cloud KMS one](backends/gcp-kms.md#post-quantum-keys-in-cloud-kms) (ML-DSA or
+    `SLH-DSA-SHA2-128s`), or an
     [OpenBao Transit key](backends/openbao.md#held-ml-dsa-signing-keys). The signatures are
     the same, so verifiers configure only the public key.
 
@@ -259,8 +264,10 @@ Bulla validates the whole configuration at startup and fails fast with a
   `ChaCha20-Poly1305-SHA256` out), every key's alg and every signer's scheme. Each is
   only looked up, never used with a key, and the error names the missing algorithm,
 - every configured key's backend module is present,
-- ML-KEM key pairs pass a test encapsulate and decapsulate,
-- AWS aliases are resolved,
+- ML-KEM key pairs pass a test encapsulate and decapsulate (an add-on KEM checks its own
+  pairs), and every `private-key-ref` one test decapsulation or signature by its holder,
+- AWS aliases are resolved, OpenBao Transit keys are read and their type checked, and
+  PKCS#11 keys are logged in to and probed,
 - master keys are exactly 32 bytes,
 - `seal.signer` is set if a sealing key requires signatures (unless open-only),
 - `deployment` is set when signers are configured,

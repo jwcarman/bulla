@@ -95,7 +95,7 @@ plugins:
       full_output: llms-full.txt
       markdown_description: |
         Bulla is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs and
-        key management services (AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao Transit) change by configuration, and key changes
+        key management services (AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao Transit, HSMs through PKCS#11) change by configuration, and key changes
         never re-encrypt data. Maven coordinates: `org.jwcarman.bulla`. Bulla is pre-1.0: the byte
         format is frozen for headerVersion 1 / dataVersion 1, and the Java API may still change.
       sections:
@@ -113,13 +113,14 @@ plugins:
           - concepts/signatures.md: writer signatures and signature policy
         Reference:
           - configuration.md: every bulla.* setting
+          - cnsa.md: the CNSA 2.0 profile (AES-256-GCM-SHA384, ML-KEM-1024-SHA384, ML-DSA-87), the SHA-384 key-service ids and migration
           - secrets.md: where secrets and private keys live (Spring Cloud Vault/OpenBao KV, Spring Cloud AWS, configtree, env vars), never in config
-          - backends/index.md: key backends and the KeyWrapper SPI
-          - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, IAM permissions and errors
-          - backends/gcp-kms.md: Google Cloud KMS keys, ML-KEM and external-mu ML-DSA keys held in Cloud KMS, IAM roles and errors
+          - backends/index.md: key backends, their ids, slot fields and held private keys, how an id is named, and the KeyWrapper SPI
+          - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, ML-KEM and ML-DSA keys held in AWS KMS, IAM permissions and errors
+          - backends/gcp-kms.md: Google Cloud KMS keys, ML-KEM, X-Wing, external-mu ML-DSA and SLH-DSA-SHA2-128s keys held in Cloud KMS, IAM roles and errors
           - backends/azure-keyvault.md: Azure Key Vault AES-256 keys (Premium vault or Managed HSM), AES-GCM with the binding hash as AAD, RBAC role, rotation and errors
-          - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, policy and errors
-          - backends/pkcs11.md: HSM keys through PKCS#11 (SunPKCS11), the SP 800-108 HMAC-SHA256 derivation, settings, creating the key, errors
+          - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, ML-DSA keys held in Transit, policy and errors
+          - backends/pkcs11.md: HSM keys through PKCS#11 (SunPKCS11), the SP 800-108 HMAC-SHA256 and HMAC-SHA384 derivations, settings, creating the key, errors
           - bouncycastle.md: the bulla-bouncycastle module, SLH-DSA, X-Wing and HQC, when to choose each, the provisional policy, no JCE provider
           - operations.md: rewrap, recontext, reencrypt, resign, attest
           - security.md: the security model, guarantees and accepted limits

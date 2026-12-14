@@ -4,20 +4,25 @@ A key backend supplies the **key-wrapping key** (KWK) for a [slot](../concepts/s
 Bulla's core does everything else: it derives the wrap key from the KWK, wraps the data
 key, binds the slot to its envelope, and verifies the header.
 
-| Backend | `alg` | Module | Fields stored in the slot |
-|---|---|---|---|
-| [Local keys](local.md) | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384` | `bulla-core` | `salt` (32 B) |
-| [ML-KEM](ml-kem.md) | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `ML-KEM-1024-SHA384` | `bulla-core` | `kemct` (1088 / 1568 B) |
-| X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11; provisional, see below) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
-| HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) |
-| [AWS KMS](aws-kms.md) | `AWS-KMS-AES-256-GCM-SHA256`, `AWS-KMS-AES-256-GCM-SHA384` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
-| [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-AES-256-GCM-SHA256`, `GCP-KMS-AES-256-GCM-SHA384` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) |
-| [Azure Key Vault](azure-keyvault.md) | `AZURE-KV-AES-256-GCM-SHA256`, `AZURE-KV-AES-256-GCM-SHA384` | `bulla-azure-keyvault` | `version` (32 B), `iv` (12 B), `tag` (16 B), `ciphertext` (32 B) |
-| [OpenBao Transit](openbao.md) | `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`, `OPENBAO-CHACHA20-POLY1305-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
-| [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256`, `PKCS11-SP800-108-HMAC-SHA384` | `bulla-pkcs11` | `salt` (32 B) |
+| Backend | `alg` | Module | Fields stored in the slot | Held private keys (`private-key-ref`) |
+|---|---|---|---|---|
+| [Local keys](local.md) | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384` | `bulla-core` | `salt` (32 B) | none |
+| [ML-KEM](ml-kem.md) | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `ML-KEM-1024-SHA384` | `bulla-core` | `kemct` (1088 / 1568 B) | accepted: held in AWS KMS or Cloud KMS |
+| X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11; provisional, see below) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) | accepted: held in Cloud KMS |
+| HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) | not accepted |
+| [AWS KMS](aws-kms.md) | `AWS-KMS-AES-256-GCM-SHA256`, `AWS-KMS-AES-256-GCM-SHA384` | `bulla-aws-kms` | `blob` (KMS ciphertext) | holds ML-KEM keys and ML-DSA signers |
+| [Google Cloud KMS](gcp-kms.md) | `GCP-KMS-AES-256-GCM-SHA256`, `GCP-KMS-AES-256-GCM-SHA384` | `bulla-gcp-kms` | `ciphertext` (Cloud KMS ciphertext) | holds ML-KEM and X-Wing keys, ML-DSA and `SLH-DSA-SHA2-128s` signers |
+| [Azure Key Vault](azure-keyvault.md) | `AZURE-KV-AES-256-GCM-SHA256`, `AZURE-KV-AES-256-GCM-SHA384` | `bulla-azure-keyvault` | `version` (32 B), `iv` (12 B), `tag` (16 B), `ciphertext` (32 B) | none (Azure has no post-quantum keys) |
+| [OpenBao Transit](openbao.md) | `OPENBAO-AES-256-GCM-SHA256`, `OPENBAO-AES-256-GCM-SHA384`, `OPENBAO-CHACHA20-POLY1305-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) | holds ML-DSA signers (`OpenBaoKeyHolder`, registered by you) |
+| [PKCS#11 (HSMs)](pkcs11.md) | `PKCS11-SP800-108-HMAC-SHA256`, `PKCS11-SP800-108-HMAC-SHA384` | `bulla-pkcs11` | `salt` (32 B) | none (the HMAC key itself stays in the HSM) |
 
 The `bulla-bouncycastle` rows are covered by [Bouncy Castle Algorithms](../bouncycastle.md),
-which says when to choose each.
+which says when to choose each. The last column says, for a key algorithm, whether its keys
+accept `private-key-ref` and where they can be held, and for a key service, which private keys
+its module holds. Signers take `private-key-ref` too: ML-DSA signers held in AWS KMS, Cloud KMS
+or OpenBao, and `SLH-DSA-SHA2-128s` signers held in Cloud KMS (see
+[Writer signatures](../concepts/signatures.md)). The holders of AWS KMS and Cloud KMS are found
+through `ServiceLoader`; OpenBao's needs the server's settings, so you create and register it.
 
 ## How an id is named
 
@@ -33,8 +38,9 @@ binding hash use; the key service is called the same way. They are distinct ids:
 [`forbid.algs`](../configuration.md#bullaforbid) and every other id setting treat a `-SHA256`
 id and its `-SHA384` sibling separately. They exist for the [CNSA 2.0 profile](../cnsa.md).
 
-Backends activate by being on the classpath: through Spring Boot auto-configuration, or
-`ServiceLoader` without Spring.
+Backends activate by being on the classpath, found through `ServiceLoader`. With Spring Boot,
+the AWS KMS, Cloud KMS, Azure Key Vault and OpenBao modules also contribute default beans, one
+per id, which a bean of the same nested type replaces.
 
 **X-Wing is provisional**: it is still an Internet-Draft. The bytes of
 `X-WING-DRAFT-11-SHA256` never change, so its envelopes always open. When the RFC is final, a
@@ -138,8 +144,9 @@ characters and quotes it.
 Register it with `ServiceLoader` (a `META-INF/services/org.jwcarman.bulla.spi.KeyWrapper`
 entry), on the builder with `Bulla.builder().keyWrapper(wrapper)`, or with Spring Boot as a
 `KeyWrapper` bean. Third parties can add key backends this way, as the AWS KMS, Google Cloud
-KMS, Azure Key Vault and OpenBao modules do. The `bulla-bouncycastle` module adds algorithms the JDK
-lacks: today, [SLH-DSA signatures](../concepts/signatures.md#slh-dsa).
+KMS, Azure Key Vault, OpenBao and PKCS#11 modules do. The `bulla-bouncycastle` module adds
+algorithms the JDK lacks: [SLH-DSA signatures](../concepts/signatures.md#slh-dsa) and the X-Wing
+and HQC key wrappers.
 
 Data ciphers and signature schemes plug in the same way, through the `DataCipher` and
 `SignatureScheme` SPIs in the same package. The built-in ids (`AES-256-GCM-SHA256`,

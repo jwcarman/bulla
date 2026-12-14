@@ -306,7 +306,8 @@ holder, `AwsKmsKeyHolder`, is found through `ServiceLoader` when a configured
 `private-key-ref` is a KMS key ARN; to supply your own clients, register
 `new AwsKmsKeyHolder(region -> client)` with the builder's `privateKeyHolder(...)` (or define
 it as a bean). Its clients follow the [same rules](#http-client-and-tls) as the wrapper's.
-A `private-key-ref` must be a key ARN, never an alias.
+A `private-key-ref` must be a key ARN, never an alias. AWS KMS has no X-Wing, so an
+`X-WING-DRAFT-11-SHA256` key naming a KMS key ARN fails startup.
 
 ### Key specs
 

@@ -33,7 +33,7 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
     `Envelope.header` work as usual.
 
 !!! note "Detached envelopes"
-    In 0.1.0 only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
+    Only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
     `resign` and `attest` take attached envelopes only; detached variants are
     planned.
 
@@ -402,9 +402,13 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
   signature policy in force, then its `description`, which is what its backend reports:
     - Local keys show the `kid`.
     - ML-KEM keys add a public-key fingerprint, and `writer-only` when there is no private key.
+    - X-Wing and HQC keys show the same as ML-KEM keys.
     - OpenBao Transit keys add the address, mount, Transit key, namespace and auth method.
+    - PKCS#11 keys add the slot and key label.
     - AWS KMS keys show only the Region and the key id (and the same for `call-as`, with an
       alias by name), not the `kid`.
+    - Google Cloud KMS keys show the location, key ring and key, not the project; Azure Key
+      Vault keys show the vault (or managed HSM) and key name.
 - Each signer has a line too: role `seal`, `verify` or `forbidden`, its `sid`, its alg and a
   public-key fingerprint.
 - Last come `allow.ciphers` and the forbid lists, when set. `forbid.keys` is a count only.

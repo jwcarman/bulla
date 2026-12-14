@@ -270,9 +270,11 @@ it. It does not keep it out of the application: a local secret, an ML-KEM privat
 signer's private key is fetched at startup and held in the process for as long as it runs.
 Someone who can read that process's memory or heap dumps has the key.
 
-Only a key service keeps the key out of the process entirely: `AWS-KMS-AES-256-GCM-SHA256` and
-`OPENBAO-AES-256-GCM-SHA256` today, for the key-wrapping layer. ML-KEM decapsulation and ML-DSA signing
-held in AWS KMS (KMS `Decapsulate` and `Sign`) are planned for 0.2.0.
+Only a key service keeps the key out of the process entirely: the AWS KMS, Google Cloud KMS,
+Azure Key Vault, OpenBao Transit and PKCS#11 keys, for the key-wrapping layer, and a
+`private-key-ref` in place of a `private-key`: ML-KEM keys held in AWS KMS or Cloud KMS, X-Wing
+keys in Cloud KMS, ML-DSA signers in AWS KMS, Cloud KMS or OpenBao Transit, and
+`SLH-DSA-SHA2-128s` signers in Cloud KMS (see [Key Backends](backends/index.md)).
 
 ## Don't leak it afterwards
 
