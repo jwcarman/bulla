@@ -1,1 +1,4 @@
 org.jwcarman.bulla.bouncycastle.XWingKeyWrapper
+org.jwcarman.bulla.bouncycastle.HqcKeyWrapper$Hqc128
+org.jwcarman.bulla.bouncycastle.HqcKeyWrapper$Hqc192
+org.jwcarman.bulla.bouncycastle.HqcKeyWrapper$Hqc256

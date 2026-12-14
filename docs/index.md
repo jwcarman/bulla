@@ -85,7 +85,7 @@ documents, which is how papal decrees came to be called *bulls*.
 | [`bulla-aws-kms`](backends/aws-kms.md) | AWS KMS key wrapping. |
 | [`bulla-openbao`](backends/openbao.md) | OpenBao Transit key wrapping. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
-| [`bulla-bouncycastle`](concepts/signatures.md#slh-dsa) | The SLH-DSA signature schemes (FIPS 205) and the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`), on Bouncy Castle's lightweight API. |
+| [`bulla-bouncycastle`](concepts/signatures.md#slh-dsa) | The SLH-DSA signature schemes (FIPS 205) the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`) and the HQC key wrappers, on Bouncy Castle's lightweight API. |
 | `bulla-bom` | Version alignment. |
 
 JPA support, further key management services (GCP, Azure) and more algorithms in

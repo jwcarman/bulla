@@ -38,7 +38,8 @@ final class Vectors {
 
   static final String SLH_DSA = "aes256gcm-local-signed-slhdsa-sha2-128s-attached";
   static final String X_WING = "aes256gcm-xwingdraft11-signed-attached";
-  static final List<String> NAMES = List.of(SLH_DSA, X_WING);
+  static final String HQC = "aes256gcm-hqc19220261012-signed-attached";
+  static final List<String> NAMES = List.of(SLH_DSA, X_WING, HQC);
 
   private static final String SIG_ALG = SlhDsaScheme.Sha2Small128.ALG;
   private static final List<String> KEY_SETTINGS = List.of("secret", "public-key", "private-key");
@@ -63,6 +64,15 @@ final class Vectors {
               + " (bulla-bouncycastle), attached; "
               + SIZE
               + " bytes in one frame. Not reproducible: SLH-DSA signing is hedged.");
+    } else if (HQC.equals(name)) {
+      fields.put(
+          "description",
+          "AES-256-GCM-SHA256, one HQC-192-20261012-SHA256 slot (bulla-bouncycastle; the key pair"
+              + " of the first HQC-192 known-answer test of the HQC specification of 2026-10-12),"
+              + " signed with SLH-DSA-SHA2-128s, attached; "
+              + SIZE
+              + " bytes in one frame. Not reproducible: HQC encapsulation is randomized and"
+              + " SLH-DSA signing is hedged.");
     } else {
       fields.put(
           "description",
@@ -81,6 +91,11 @@ final class Vectors {
     if (SLH_DSA.equals(name)) {
       key(fields, "local", KeyAlgs.LOCAL_HKDF_SHA256, "local-kid");
       fields.put("key.1.secret", HEX.formatHex(secret()));
+    } else if (HQC.equals(name)) {
+      var kat = HqcKeyWrapperTest.HQC_192.first();
+      key(fields, "hqc", HqcKeyWrapper.Hqc192.ALG, "hqc-kid");
+      fields.put("key.1.public-key", kat.get("pk"));
+      fields.put("key.1.private-key", kat.get("sk"));
     } else {
       var draft = Records.read(XWingKeyWrapperTest.VECTORS).getFirst();
       key(fields, "xwing", XWingKeyWrapper.ALG, "xwing-kid");

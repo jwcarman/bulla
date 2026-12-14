@@ -49,6 +49,20 @@ version they introduce.
   so its envelopes always open. When the RFC is final, a new id is added: an alias if its bytes
   match, otherwise move with `rewrap`. The draft id keeps opening for a transition period and
   is removed only with notice.
+- **HQC key wrappers** in `bulla-bouncycastle`: `HQC-128-20261012-SHA256`,
+  `HQC-192-20261012-SHA256` and `HQC-256-20261012-SHA256` (`HqcKeyWrapper.Hqc128.ALG` ...),
+  NIST's code-based backup KEM on Bouncy Castle's HQC, pinned to the HQC team's specification of
+  2026-10-12, whose known-answer tests it passes. They work like ML-KEM: keys are the base64
+  `public-key` (2241 / 4514 / 7237 bytes) and optional 32-byte `private-key` (the seed), a key
+  without a private key is writer-only, and signatures are required by default. Each slot
+  stores a `kemct` (4433 / 8978 / 14421 bytes); the KWK is HKDF-SHA256 with ML-KEM's info
+  layout under its own label. Test vector `aes256gcm-hqc19220261012-signed-attached`, beside
+  the others. **Provisional** until FIPS 207 is final: Bouncy Castle already broke HQC's byte
+  format once on the way there, so the ids pin the specification's date, and FIPS 207 is
+  expected to change the bytes again (as FIPS 203 did from Kyber), so expect a rewrap. The
+  bytes of these ids never change, so their envelopes always open. When FIPS 207 is final, a
+  new id is added: an alias if its bytes match, otherwise move with `rewrap`. The draft ids
+  keep opening for a transition period and are removed only with notice.
 
 ### Changed
 
@@ -63,7 +77,8 @@ version they introduce.
   still need, `seal.cipher` included.
 - A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
   startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
-  path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256`.
+  path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256` or an HQC id
+  (`HQC-128-20261012-SHA256` ... `HQC-256-20261012-SHA256`).
 
 ## [0.1.0] - 2026-12-13
 

@@ -9,6 +9,7 @@ key, binds the slot to its envelope, and verifies the header.
 | [Local keys](local.md) | `LOCAL-HKDF-SHA256`, `LOCAL-HKDF-SHA384` | `bulla-core` | `salt` (32 B) |
 | [ML-KEM](ml-kem.md) | `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`, `ML-KEM-1024-SHA384` | `bulla-core` | `kemct` (1088 / 1568 B) |
 | X-Wing (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11; provisional, see below) | `X-WING-DRAFT-11-SHA256` | `bulla-bouncycastle` | `kemct` (1120 B) |
+| HQC (HQC specification of 2026-10-12; provisional, see below) | `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256`, `HQC-256-20261012-SHA256` | `bulla-bouncycastle` | `kemct` (4433 / 8978 / 14421 B) |
 | [AWS KMS](aws-kms.md) | `AWS-KMS-SHA256` | `bulla-aws-kms` | `blob` (KMS ciphertext) |
 | [OpenBao Transit](openbao.md) | `OPENBAO-TRANSIT-SHA256` | `bulla-openbao` | `ciphertext` (Transit ciphertext) |
 
@@ -20,6 +21,17 @@ Backends activate by being on the classpath: through Spring Boot auto-configurat
 new id for the final standard is added: if its bytes match, it is an alias and nothing needs
 rewrapping; if not, move with [rewrap](../operations.md#rewrap). The draft id keeps opening for
 a transition period and is removed only with notice.
+
+**HQC is provisional**: NIST is still writing it up as FIPS 207. Bouncy Castle already broke
+HQC's byte format once on the way there, moving to the HQC team's specification of 2026-10-12,
+which is why the ids pin that date; FIPS 207 is expected to change the bytes again, as FIPS 203
+did from Kyber, so expect a rewrap. The bytes of the `-20261012-` ids never change, so their
+envelopes always open. When FIPS 207 is final, a new id for the final standard is added: if its
+bytes match, it is an alias and nothing needs rewrapping; if not, move with
+[rewrap](../operations.md#rewrap). The draft ids keep opening for a transition period and are
+removed only with notice. HQC works like ML-KEM: a base64 `public-key` (2241 / 4514 / 7237 B),
+an optional 32-byte `private-key` (the seed), writer-only without it, and signatures required
+by default.
 
 ## What backends see
 
