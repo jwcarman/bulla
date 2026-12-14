@@ -110,8 +110,8 @@ each listed key; any listed key opens it.
 ```
 
 The server and its login are set once, under `bulla.openbao`, for every OpenBao key; a key
-names only its Transit key. Token and Kubernetes auth use `auth.method: token` (or just
-`bulla.openbao.token`) or `auth.method: kubernetes`. Anything left unset falls back to
+names only its Transit key. Token and Kubernetes auth use `bulla.openbao.token` (an explicit
+`auth.method: token` then needs `token` or `token-file`) or `auth.method: kubernetes`. Anything left unset falls back to
 `BAO_ADDR`, `BAO_TOKEN` and the other variables the `bao` CLI reads;
 [OpenBao Transit](backends/openbao.md#the-server) lists every setting.
 

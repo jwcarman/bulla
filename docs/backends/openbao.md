@@ -61,11 +61,17 @@ bulla:
 | `bulla.openbao.auth.method` | | `token` |
 | `bulla.openbao.auth.mount`, `role-id`, `secret-id`, `secret-id-file`, `role`, `service-account-token-file` | | see [Authentication](#authentication) |
 
-A property that is set wins over its variable, which wins over the default. A `VAULT_*`
-name is read only when its `BAO_*` name is not set at all, and an empty value counts as
-unset, as in OpenBao's Go client. Setting `token`, `token-file` or `auth.method` replaces the
-environment's token. Any setting that doesn't belong to the chosen `auth.method` fails
-startup.
+A property that is set wins over its variable, which wins over the default, setting by
+setting: the address can come from a property and the token from `BAO_TOKEN`, so a
+`VAULT_TOKEN` left in the environment for another server is sent to the configured address
+unless a login is configured. The variables
+are read from the process environment only, not from Spring properties or `-D` system
+properties. A `VAULT_*` name is read only when its `BAO_*` name is not set at all, and an
+empty value (of a variable or a property) counts as unset, as in OpenBao's Go client. Setting
+`token`, `token-file` or `auth.method` replaces the environment's token, so an explicit
+`auth.method: token` needs `token` or `token-file`. `auth` settings that don't fit together
+(an unknown method, a setting of another method, both `token` and `token-file`, a missing
+`role-id`, `role` or secret id) fail startup.
 
 Nothing needs to be set for the module to load: with no settings and no variables, the
 client uses the default address and no token, building it makes no request, and only a
@@ -73,7 +79,11 @@ configured OpenBao key or signer ever calls it. Every failure names the server a
 address came from, such as `OpenBao at https://127.0.0.1:8200 (the default; set
 bulla.openbao.address or BAO_ADDR): no OpenBao token: set BAO_TOKEN (or VAULT_TOKEN), or
 configure an auth method`, and never a credential. A setting that is given but unusable (an
-`http` address to a remote host, a `ca-cert` file that is missing or not PEM) fails startup.
+`http` address to a remote host, a `ca-cert` file that is missing or not PEM, a namespace or
+token the client can't send) doesn't fail building the client: every call then fails naming
+the setting or variable, never its value. So such a value in `BAO_ADDR` or `VAULT_ADDR`,
+perhaps set for another tool, doesn't stop an application that uses no OpenBao key, while one
+with an OpenBao key or signer fails startup, as its key check is the first call.
 
 `address`
 :   `https://host[:port]`. Plain `http` is allowed only for loopback hosts: `localhost` or a
@@ -167,7 +177,8 @@ call, where a refused key is `KeyUnusableException`.
 
 ### Authentication
 
-**`auth.method: token`** (the default) — set at most one of:
+**`auth.method: token`** (the default) — set at most one of (and, with `auth.method: token`
+set explicitly, exactly one):
 
 `bulla.openbao.token`
 :   The token itself. Unset, with no other login configured, `BAO_TOKEN` (or `VAULT_TOKEN`).
@@ -364,7 +375,7 @@ are refused. The `HttpClient` is built on first use and then lives as long as th
 
 A request answered with 429 or 5xx, or not answered at all (a connection error or a timeout),
 is sent **once more after 250 milliseconds**; any other 4xx is not. Logins follow the same
-rule, and so does a transport you supply. So a hung service fails a call within about 30
+rule, and so does a transport you supply. So a hung service fails a call within about 20
 seconds (two tries of 10 seconds, plus the pause); Bulla then tries the next slot.
 
 TLS is the JDK's default, or trusts only the CA certificates in `ca-cert` (`BAO_CACERT`).

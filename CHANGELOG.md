@@ -68,7 +68,9 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   in place of `(HttpTransport, Clock)`; their no-argument forms, and `OpenBaoKeyHolder`'s, share
   one client from the environment. `OpenBaoKeyHolder(Map)` is gone, and the holder is now found
   through `ServiceLoader` (Spring Boot registers one over its `OpenBaoClient` bean).
-  `HttpTransport` moved to `org.jwcarman.bulla.openbao.client`. The format is unchanged: a
+  `HttpTransport` moved to `org.jwcarman.bulla.openbao.client`, and `HttpTransport.jdk()` is
+  gone (the client builds its own JDK transport; pass one to `OpenBaoClient.Builder.transport`
+  to replace it). The format is unchanged: a
   slot's `kid` and Transit ciphertext are as before, so stored envelopes open as they did.
   Migration: move the server and login settings of your OpenBao keys (they must now be the same
   for all of them) to `bulla.openbao`, with `auth:` becoming `auth.method:` and `auth-mount:`
@@ -86,7 +88,10 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   OpenBao's Go client reads them), `Auth` (token, token file, AppRole, Kubernetes), `Transit`
   (data keys, decrypt, sign, key metadata) and `OpenBaoException`. It depends on nothing else in
   Bulla and adds no dependency. Spring Boot builds one `OpenBaoClient` bean from
-  `bulla.openbao.*` and the environment; a bean of your own replaces it.
+  `bulla.openbao.*` and the environment; a bean of your own replaces it, and `bulla.openbao.*`
+  is then unused. An unusable value (say an `http` `VAULT_ADDR` set for another tool) fails
+  each call, naming its variable, not startup, so it stops only an application that has an
+  OpenBao key or signer.
 - **CNSA 2.0 suites in `bulla-core`**, on the JDK alone:
   - `AES-256-GCM-SHA384` (`Ciphers.AES_256_GCM_SHA384`): AES-256-GCM with every data-layer
     derivation, the header MAC, the key commitment and the signature body hash on SHA-384, so
