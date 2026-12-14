@@ -64,43 +64,46 @@ STABILITY = 0.5   # ElevenLabs: lower = more emotional range, and more artefacts
 STYLE = 0.0       # ElevenLabs: exaggerates the voice's own speaking style (its default, off)
 SAY_AS = {"CBOM": "see-bom"}  # how the voice says a word the captions spell another way
 
-# (narration, commands). An empty command list holds the screen while the narration plays.
+# Scenes of beats: (narration, commands). A beat's commands are typed as its narration starts,
+# so the voice and the screen stay together; a beat with no commands just holds the screen.
+# Beats within a scene are PAUSE apart, scenes TAIL apart.
 SCENES = [
-    ("This is Bulla, an envelope-encryption library for Java built for crypto agility: "
-     "changing algorithms by configuration, without rewriting code or losing old data. "
-     "The prompt shows what new records are sealed with. We start on a local key.",
-     ["use"]),
-    ("Write a patient record. Bulla seals it in an envelope that names its own algorithms, "
-     "right in the header. Show reads that header without any key, and decrypts nothing.",
-     ["write Patient MRN-4471, dob 1984-02-11, dx hypertension", "show record-0001"]),
-    ("Now let writers seal with a public key, using ML-KEM, which is post-quantum. "
-     "Bulla refuses: anyone holding a public key could write an envelope, "
-     "so readers need to know who wrote it.",
-     ["use ML-KEM-768-SHA256"]),
-    ("So sign every new envelope with ML-DSA, then make the move again. "
-     "New records are sealed to the ML-KEM public key and signed.",
-     ["sign ML-DSA-65", "use ML-KEM-768-SHA256", "write Patient MRN-4472, dob 1990-07-30, dx asthma"]),
-    ("Compare the two envelopes. The bars are drawn to scale: the ML-KEM ciphertext and the "
-     "ML-DSA signature are the real cost of post-quantum crypto, while the data stays the same size.",
-     ["show"]),
-    ("And the old record still opens, under the same code. There is no migration window.",
-     ["read"]),
-    ("Change the data cipher too. It is still one setting. Then ask which records are out of date, "
-     "and why. Bulla answers for every record.",
-     ["use ChaCha20-Poly1305-SHA256", "write Patient MRN-4473, dob 1975-12-02, dx diabetes", "list"]),
-    ("Refresh brings every record up to date, applying the fix each one needs: "
-     "rewrap the key, re-encrypt the data, or re-sign. The first record was written before signing "
-     "was on, and Bulla never vouches for a writer on its own.",
-     ["refresh"]),
-    ("A person does, with a reason that goes to the audit log. Then refresh can move it, "
-     "and everything is current.",
-     ["attest record-0001 written before signing; checked against the source chart", "refresh", "list"]),
-    ("Nothing needs the local key any more, so retire it. Every record still opens.",
-     ["retire LOCAL-HKDF-SHA256", "read"]),
-    ("Finally, the question every migration starts with: what is actually protecting our data? "
-     "Bulla answers it with a CycloneDX cryptography bill of materials, a CBOM. "
-     "That is Bulla: crypto you can change.",
-     ["cbom"]),
+    [("This is Bulla, an envelope-encryption library for Java built for crypto agility: "
+      "changing algorithms by configuration, without rewriting code or losing old data.", []),
+     ("The prompt shows what new records are sealed with. We start on a local key.", ["use"])],
+    [("Write a patient record.", ["write Patient MRN-4471, dob 1984-02-11, dx hypertension"]),
+     ("Bulla seals it in an envelope that names its own algorithms, right in the header.", []),
+     ("Show reads that header without any key, and decrypts nothing.", ["show record-0001"])],
+    [("Now let writers seal with a public key, using ML-KEM, which is post-quantum.",
+      ["use ML-KEM-768-SHA256"]),
+     ("Bulla refuses: anyone holding a public key could write an envelope, "
+      "so readers need to know who wrote it.", [])],
+    [("So sign every new envelope with ML-DSA, then make the move again.",
+      ["sign ML-DSA-65", "use ML-KEM-768-SHA256"]),
+     ("New records are sealed to the ML-KEM public key and signed.",
+      ["write Patient MRN-4472, dob 1990-07-30, dx asthma"])],
+    [("Compare the two envelopes.", ["show"]),
+     ("The bars are drawn to scale: the ML-KEM ciphertext and the ML-DSA signature are the real "
+      "cost of post-quantum crypto, while the data stays the same size.", [])],
+    [("And the old record still opens, under the same code.", ["read"]),
+     ("There is no migration window.", [])],
+    [("Change the data cipher too. It is still one setting.",
+      ["use ChaCha20-Poly1305-SHA256", "write Patient MRN-4473, dob 1975-12-02, dx diabetes"]),
+     ("Then ask which records are out of date, and why.", ["list"]),
+     ("Bulla answers for every record.", [])],
+    [("Refresh brings every record up to date, applying the fix each one needs: "
+      "rewrap the key, re-encrypt the data, or re-sign.", ["refresh"]),
+     ("The first record was written before signing was on, "
+      "and Bulla never vouches for a writer on its own.", [])],
+    [("A person does, with a reason that goes to the audit log.",
+      ["attest record-0001 written before signing; checked against the source chart"]),
+     ("Then refresh can move it, and everything is current.", ["refresh", "list"])],
+    [("Nothing needs the local key any more, so retire it.", ["retire LOCAL-HKDF-SHA256"]),
+     ("Every record still opens.", ["read"])],
+    [("Finally, the question every migration starts with: what is actually protecting our data?",
+      []),
+     ("Bulla answers it with a CycloneDX cryptography bill of materials, a CBOM.", ["cbom"]),
+     ("That is Bulla: crypto you can change.", [])],
 ]
 
 
@@ -187,33 +190,13 @@ def launcher():
     return script
 
 
-def tape(script, holds):
-    """Builds the VHS tape and returns it with each scene's start time in the recording."""
-    lines = [
-        f'Output "{RUN / "raw.mp4"}"',
-        f"Set Width {WIDTH}", f"Set Height {HEIGHT}", f"Set FontSize {FONT_SIZE}",
-        'Set Theme "Catppuccin Mocha"', "Set Padding 24", f"Set TypingSpeed {int(TYPING * 1000)}ms",
-        # Clear the hidden launch line first, so the recording opens on the CLI's banner.
-        "Hide", f"Type {quote('clear && ' + str(script))}", "Enter", "Wait+Screen /\\] >/", "Show",
-    ]
-    starts, clock = [], 0.0
-    for (_, commands), hold in zip(SCENES, holds):
-        starts.append(clock)
-        if not commands:
-            lines.append(f"Sleep {hold:.2f}s")
-            clock += hold
-            continue
-        typed = sum(len(c) for c in commands) * TYPING
-        each = max(MIN_HOLD, (hold - typed) / len(commands))
-        for command in commands:
-            lines += [f"Type {quote(command)}", "Enter", f"Sleep {each:.2f}s"]
-        clock += typed + each * len(commands)
-    lines += ["Sleep 1.5s", "Hide", "Type `exit`", "Enter"]
-    return "\n".join(lines) + "\n", starts
+def typing(commands):
+    """How long a beat's commands take on screen: each typed, then its output held."""
+    return sum(len(c) * TYPING + MIN_HOLD for c in commands)
 
 
 def place(lengths):
-    """Each sentence's offset in its scene: one after another, PAUSE apart."""
+    """Each sentence's offset in its beat: one after another, PAUSE apart."""
     offsets, at = [], 0.0
     for length in lengths:
         offsets.append(at)
@@ -221,11 +204,45 @@ def place(lengths):
     return offsets
 
 
-def captions(starts, scenes):
+def timeline(beats):
+    """Each beat's start and the gap after it, from its sentences and commands.
+
+    beats: (scene, commands, [(sentence, offset, length, clip)]) in order. A beat lasts as long
+    as the longer of its narration and its commands; then PAUSE, or TAIL at a scene's end.
+    """
+    times, at = [], 0.0
+    for i, (scene, commands, said) in enumerate(beats):
+        speech = said[-1][1] + said[-1][2]
+        span = max(speech, typing(commands))
+        last = i + 1 == len(beats) or beats[i + 1][0] != scene
+        gap = TAIL if last else PAUSE
+        times.append((at, span, gap))
+        at += span + gap
+    return times
+
+
+def tape(script, beats, times):
+    """Builds the VHS tape: each beat's commands typed at its start, then held to its end."""
+    lines = [
+        f'Output "{RUN / "raw.mp4"}"',
+        f"Set Width {WIDTH}", f"Set Height {HEIGHT}", f"Set FontSize {FONT_SIZE}",
+        'Set Theme "Catppuccin Mocha"', "Set Padding 24", f"Set TypingSpeed {int(TYPING * 1000)}ms",
+        # Clear the hidden launch line first, so the recording opens on the CLI's banner.
+        "Hide", f"Type {quote('clear && ' + str(script))}", "Enter", "Wait+Screen /\\] >/", "Show",
+    ]
+    for (_, commands, _), (_, span, gap) in zip(beats, times):
+        for command in commands:
+            lines += [f"Type {quote(command)}", "Enter", f"Sleep {MIN_HOLD:.2f}s"]
+        lines.append(f"Sleep {span - typing(commands) + gap:.2f}s")
+    lines += ["Sleep 1.5s", "Hide", "Type `exit`", "Enter"]
+    return "\n".join(lines) + "\n"
+
+
+def captions(beats, times):
     """One caption per sentence, shown while it is spoken and through the pause after it."""
     entries = []
-    for start, lines in zip(starts, scenes):
-        for text, offset, length, _ in lines:
+    for (_, _, said), (start, _, _) in zip(beats, times):
+        for text, offset, length, _ in said:
             entries.append((start + offset, start + offset + length + PAUSE, text))
     return "".join(f"{i + 1}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n\n"
                    for i, (a, b, t) in enumerate(entries))
@@ -238,28 +255,31 @@ def main():
                      "  read -s ELEVENLABS_API_KEY; export ELEVENLABS_API_KEY")
     for d in (RUN, AUDIO, WORK):
         d.mkdir(parents=True, exist_ok=True)
-    # Per scene: (sentence, offset, length, clip). Silent runs estimate 14 characters a second.
-    scenes = []
-    for text, _ in SCENES:
-        said = sentences(text)
-        clips = [None if SILENT else synth(t) for t in said]
-        lengths = [duration(c) if c else len(t) / 14 for c, t in zip(clips, said)]
-        scenes.append(list(zip(said, place(lengths), lengths, clips)))
-    holds = [lines[-1][1] + lines[-1][2] + TAIL for lines in scenes]
+    # Per beat: (scene, commands, [(sentence, offset, length, clip)]). Silent runs estimate
+    # 14 characters a second.
+    beats = []
+    for scene, scene_beats in enumerate(SCENES):
+        for text, commands in scene_beats:
+            said = sentences(text)
+            clips = [None if SILENT else synth(t) for t in said]
+            lengths = [duration(c) if c else len(t) / 14 for c, t in zip(clips, said)]
+            beats.append((scene, commands, list(zip(said, place(lengths), lengths, clips))))
+    times = timeline(beats)
 
-    body, starts = tape(launcher(), holds)
+    body = tape(launcher(), beats, times)
     (RUN / "bulla_demo.tape").write_text(body)
     run(["vhs", str(RUN / "bulla_demo.tape")])
     raw = RUN / "raw.mp4"
 
     srt = RUN / "bulla_demo.srt"
-    srt.write_text(captions(starts, scenes))
+    srt.write_text(captions(beats, times))
     subs = ["-i", str(srt), "-c:s", "mov_text", "-metadata:s:s:0", "language=eng"]
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), *subs,
          "-map", "0:v", "-map", "1", "-c:v", "copy", str(RUN / "bulla_demo_captions_only.mp4")])
     if not SILENT:
         placed = [(clip, start + offset)
-                  for start, lines in zip(starts, scenes) for _, offset, _, clip in lines]
+                  for (_, _, said), (start, _, _) in zip(beats, times)
+                  for _, offset, _, clip in said]
         inputs, delays = [], []
         for i, (clip, at) in enumerate(placed):
             inputs += ["-i", str(clip)]
