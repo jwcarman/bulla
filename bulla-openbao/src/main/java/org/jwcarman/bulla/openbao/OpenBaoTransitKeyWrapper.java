@@ -114,10 +114,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper
-    permits OpenBaoTransitKeyWrapper.Aes256GcmSha256,
-        OpenBaoTransitKeyWrapper.Aes256GcmSha384,
-        OpenBaoTransitKeyWrapper.ChaCha20Poly1305Sha256 {
+public abstract sealed class OpenBaoTransitKeyWrapper implements KeyWrapper {
 
   private static final String CIPHERTEXT = "ciphertext";
   private static final String AES_256_GCM = "aes256-gcm96";

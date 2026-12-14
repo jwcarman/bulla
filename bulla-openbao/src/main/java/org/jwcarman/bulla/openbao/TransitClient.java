@@ -52,6 +52,7 @@ final class TransitClient {
   private static final int FORBIDDEN = 403;
   private static final byte[] NONE = new byte[0];
   private static final String POST = "POST";
+  private static final String KEY_VERSION = "key_version";
   private static final Json.JsonObject EMPTY = new Json.JsonObject(Map.of());
 
   /**
@@ -196,7 +197,7 @@ final class TransitClient {
   byte[] sign(String keyName, Connection connection, int version, byte[] message) {
     var fields = new LinkedHashMap<String, Object>();
     fields.put("input", Base64.getEncoder().encodeToString(message));
-    fields.put("key_version", version);
+    fields.put(KEY_VERSION, version);
     var body =
         call(keyName, connection, POST, connection.uri("sign"), fields, OpenBaoErrors::onSign)
             .body();
@@ -207,7 +208,7 @@ final class TransitClient {
             .filter(text -> text.startsWith(prefix))
             .map(text -> decodeKey(text.substring(prefix.length())))
             .orElse(NONE);
-    var reported = data.integer("key_version");
+    var reported = data.integer(KEY_VERSION);
     if (signature.length == 0 || (reported.isPresent() && reported.getAsLong() != version)) {
       throw new KeyUnusableException(
           keyName, new IOException("OpenBao returned a signature Bulla cannot use"));
@@ -275,8 +276,8 @@ final class TransitClient {
 
   /** A {@code key_version} in the response, if any, must be the ciphertext's version. */
   private static boolean consistentVersion(Json.JsonObject data, String ciphertext) {
-    return !data.values().containsKey("key_version")
-        || data.integer("key_version").equals(OptionalLong.of(Long.parseLong(version(ciphertext))));
+    return !data.values().containsKey(KEY_VERSION)
+        || data.integer(KEY_VERSION).equals(OptionalLong.of(Long.parseLong(version(ciphertext))));
   }
 
   /** The decoded key if {@code encoded} is canonical standard base64, else empty. */

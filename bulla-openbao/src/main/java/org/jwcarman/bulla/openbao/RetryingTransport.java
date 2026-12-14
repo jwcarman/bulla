@@ -28,7 +28,7 @@ import java.util.Map;
  */
 final class RetryingTransport implements HttpTransport {
 
-  static final Duration DELAY = Duration.ofMillis(250);
+  static final Duration DEFAULT_DELAY = Duration.ofMillis(250);
 
   private final HttpTransport transport;
   private final Duration delay;
@@ -42,7 +42,7 @@ final class RetryingTransport implements HttpTransport {
   static HttpTransport of(HttpTransport transport) {
     return transport instanceof RetryingTransport
         ? transport
-        : new RetryingTransport(transport, DELAY);
+        : new RetryingTransport(transport, DEFAULT_DELAY);
   }
 
   @Override
