@@ -211,9 +211,15 @@ public final class Policy {
    *
    * @param key one of this policy's keys
    * @return its reference
+   * @throws IllegalArgumentException if the key is not one of this policy's keys
    */
   public KeyRef keyRef(KeyConfig key) {
-    return refs.get(key);
+    var ref = refs.get(key);
+    if (ref == null) {
+      throw new IllegalArgumentException(
+          "key '" + key.name() + "' is not one of this policy's keys");
+    }
+    return ref;
   }
 
   /**

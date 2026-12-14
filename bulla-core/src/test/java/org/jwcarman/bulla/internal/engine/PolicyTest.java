@@ -87,6 +87,16 @@ class PolicyTest {
   class Matching_slots {
 
     @Test
+    void a_key_outside_the_policy_has_no_ref() {
+      var policy = policy(List.of(local("a")), NOTHING);
+      var stranger = local("stranger");
+
+      assertThatThrownBy(() -> policy.keyRef(stranger))
+          .isExactlyInstanceOf(IllegalArgumentException.class)
+          .hasMessage("key 'stranger' is not one of this policy's keys");
+    }
+
+    @Test
     void a_slot_matches_on_alg_and_kid() {
       var a = local("a");
       var b = local("b");
