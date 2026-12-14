@@ -294,7 +294,10 @@ class BullaBuilderTest {
     @CsvSource({
       "AWS-KMS-SHA256,bulla-aws-kms",
       "OPENBAO-TRANSIT-SHA256,bulla-openbao",
-      "X-WING-DRAFT-11-SHA256,bulla-bouncycastle"
+      "X-WING-DRAFT-11-SHA256,bulla-bouncycastle",
+      "HQC-128-20261012-SHA256,bulla-bouncycastle",
+      "HQC-192-20261012-SHA256,bulla-bouncycastle",
+      "HQC-256-20261012-SHA256,bulla-bouncycastle"
     })
     void unknown_alg_names_missing_module(String alg, String module) {
       var builder =

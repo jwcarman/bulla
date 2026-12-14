@@ -149,7 +149,10 @@ class AlgorithmsTest {
     @CsvSource({
       "AWS-KMS-SHA256, bulla-aws-kms",
       "OPENBAO-TRANSIT-SHA256, bulla-openbao",
-      "X-WING-DRAFT-11-SHA256, bulla-bouncycastle"
+      "X-WING-DRAFT-11-SHA256, bulla-bouncycastle",
+      "HQC-128-20261012-SHA256, bulla-bouncycastle",
+      "HQC-192-20261012-SHA256, bulla-bouncycastle",
+      "HQC-256-20261012-SHA256, bulla-bouncycastle"
     })
     void are_named_for_their_algs(String alg, String module) {
       assertThat(Algorithms.moduleFor(alg)).contains(module);

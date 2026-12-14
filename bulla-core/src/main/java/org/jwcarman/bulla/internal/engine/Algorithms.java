@@ -76,6 +76,12 @@ public final class Algorithms {
           "OPENBAO-TRANSIT-SHA256",
           "bulla-openbao",
           "X-WING-DRAFT-11-SHA256",
+          BOUNCY_CASTLE_MODULE,
+          "HQC-128-20261012-SHA256",
+          BOUNCY_CASTLE_MODULE,
+          "HQC-192-20261012-SHA256",
+          BOUNCY_CASTLE_MODULE,
+          "HQC-256-20261012-SHA256",
           BOUNCY_CASTLE_MODULE);
   private static final Set<String> BOUNCY_CASTLE_SCHEMES =
       Set.of(
