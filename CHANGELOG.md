@@ -9,191 +9,194 @@ version they introduce.
 
 ## [Unreleased]
 
-The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renamed (below): a
-0.1.0 envelope whose only slots use them doesn't open under 0.2.0.
+The 0.2.0 notes. The byte format is unchanged (`headerVersion` 1 / `dataVersion` 1): every new
+suite is a new id in the same format. Two key-service ids are renamed, though, so a 0.1.0
+envelope whose only slots use them doesn't open under 0.2.0 until it is rewrapped (below).
 
 ### Breaking changes
 
-- **`allow.ciphers` is now an exact allowlist, and `forbid.ciphers` is removed.** Unset,
-  every built-in cipher is allowed and no add-on is, as before. Set, exactly the listed ciphers
-  seal and open, built-ins included, so a built-in added by a later release can't slip in.
-  `seal.cipher` must be one of them: naming an add-on there no longer allows it.
-  `BullaBuilder.forbidCipher` and `ConfigurationSummary.Restrictions.forbidCiphers` are gone, and
-  a configuration that still sets `bulla.forbid.ciphers`, from any property source (environment
-  variables and system properties included), fails startup naming the replacement.
-  Migration: replace `forbid.ciphers: [X]` with an `allow.ciphers` list of every cipher you
-  still need, `seal.cipher` included.
 - **Every key-service id now names its cipher.** `AWS-KMS-SHA256` is now
   `AWS-KMS-AES-256-GCM-SHA256`, and `OPENBAO-TRANSIT-SHA256` is split into
-  `OPENBAO-AES-256-GCM-SHA256` (an `aes256-gcm96` key) and `OPENBAO-CHACHA20-POLY1305-SHA256`
-  (a `chacha20-poly1305` key). The old ids are gone, with no alias. The id is in every slot and
-  bound into it, so slots written under an old id don't open under 0.2.0: before upgrading,
-  `rewrap` such envelopes under 0.1.0 onto a key whose id 0.2.0 keeps (`LOCAL-HKDF-SHA256`,
-  `ML-KEM-*`), then rewrap them onto the new id after. The rule: an id names the step
-  distinctive to its key type, plus the declared hash; a key service that wraps the key itself
-  has its cipher named; Bulla's own AES-256-GCM slot wrap is never repeated, and custody is
-  never in an id. `KeyAlgs.AWS_KMS_SHA256` and `KeyAlgs.OPENBAO_TRANSIT_SHA256` are replaced by
-  `AWS_KMS_AES_256_GCM_SHA256`, `OPENBAO_AES_256_GCM_SHA256` and
-  `OPENBAO_CHACHA20_POLY1305_SHA256`.
+  `OPENBAO-AES-256-GCM-SHA256` (an `aes256-gcm96` Transit key) and
+  `OPENBAO-CHACHA20-POLY1305-SHA256` (a `chacha20-poly1305` key). The old ids are gone, with no
+  alias. The rule: an id names the step distinctive to its key type, plus the declared hash; a
+  key service that wraps the key itself has its cipher named; Bulla's own AES-256-GCM slot wrap
+  is never repeated; custody is never in an id. `KeyAlgs.AWS_KMS_SHA256` and
+  `KeyAlgs.OPENBAO_TRANSIT_SHA256` are replaced by `AWS_KMS_AES_256_GCM_SHA256`,
+  `OPENBAO_AES_256_GCM_SHA256` and `OPENBAO_CHACHA20_POLY1305_SHA256`.
+  Migration: the id is in every slot and bound into it, so slots written under an old id don't
+  open under 0.2.0. Before upgrading, `rewrap` such envelopes under 0.1.0 onto a key whose id
+  0.2.0 keeps (`LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`); after
+  upgrading, change `alg` in configuration to the new id and rewrap them back onto the KMS or
+  Transit key.
 - **Key-wrapper classes have one nested class per id.** `new AwsKmsKeyWrapper(...)` is now
   `new AwsKmsKeyWrapper.Sha256(...)` or `.Sha384(...)`, and `new OpenBaoTransitKeyWrapper(...)`
-  is `OpenBaoTransitKeyWrapper.Aes256GcmSha256`, `.Aes256GcmSha384` or `.ChaCha20Poly1305Sha256`
-  (the new GCP, Azure and PKCS#11 wrappers follow the same pattern). A Spring bean that replaces
-  a default must be of the nested type.
-- **OpenBao startup reads the Transit key.** It needs `read` on `<mount>/keys/<key>`, and
-  refuses a key whose type is not the one the id names (so `aes128-gcm96` and
-  `xchacha20-poly1305` keys are refused), a derived key and a convergent key. A sealed or
-  unreachable OpenBao still doesn't stop startup, though an address that doesn't answer delays
-  it by up to the connect timeout per key; the check then runs before the key's first call. A
-  custom `HttpTransport` now also receives this `GET`, with an empty body.
+  is `new OpenBaoTransitKeyWrapper.Aes256GcmSha256(...)`, `.Aes256GcmSha384(...)` or
+  `.ChaCha20Poly1305Sha256(...)`, with the same constructor arguments. The new GCP, Azure and
+  PKCS#11 wrappers follow the same pattern. Migration: construct the nested class of each id
+  you use; a Spring bean that replaces a default must be declared with that nested type, or the
+  default stays and the two clash.
+- **`allow.ciphers` is an exact allowlist, and `forbid.ciphers` is removed.** Unset, every
+  built-in cipher is allowed and no add-on is, as before. Set, exactly the listed ciphers seal
+  and open, built-ins included, so a built-in added by a later release can't slip in.
+  `seal.cipher` must be one of them: naming an add-on there no longer allows it.
+  `BullaBuilder.forbidCipher` and `ConfigurationSummary.Restrictions.forbidCiphers` are gone,
+  and the startup summary has no `forbid.ciphers` line. A configuration that still sets
+  `bulla.forbid.ciphers`, from any property source (environment variables and system
+  properties included), fails startup naming the replacement. Migration: replace
+  `forbid.ciphers: [X]` with an `allow.ciphers` list of every cipher you still need,
+  `seal.cipher` included; in plain Java, replace `forbidCipher(x)` with an `allowCipher(id)` per
+  cipher you keep.
+- **OpenBao startup reads the Transit key.** The token needs `read` on `<mount>/keys/<key>`,
+  and startup refuses a key whose type is not the one the id names (so `aes128-gcm96` and
+  `xchacha20-poly1305` keys are refused), a derived key and a convergent key. A sealed,
+  throttled or unreachable OpenBao still doesn't stop startup, though an address that doesn't
+  answer delays it by up to the call's time budget per key; the check then runs before the
+  key's first call. A custom `HttpTransport` now also receives this `GET`, with an empty body.
+  Migration: add `path "<mount>/keys/<key>" { capabilities = ["read"] }` to the policy.
 
 ### Added
 
-- **CNSA 2.0 SHA-384 suites in `bulla-core`**, built on the JDK alone, with no format change:
+- **CNSA 2.0 suites in `bulla-core`**, on the JDK alone:
   - `AES-256-GCM-SHA384` (`Ciphers.AES_256_GCM_SHA384`): AES-256-GCM with every data-layer
-    derivation, the header MAC, the commitment and the signature body hash on SHA-384, so
+    derivation, the header MAC, the key commitment and the signature body hash on SHA-384, so
     `commit` and `hdrMac` are 48 bytes;
-  - `ML-KEM-1024-SHA384` (`KeyAlgs.ML_KEM_1024_SHA384`): ML-KEM-1024 with its key-wrapping key
-    derived by HKDF-SHA384 over `SHA-384(ekRaw)`, and SHA-384 as the slot hash;
+  - `ML-KEM-1024-SHA384` (`KeyAlgs.ML_KEM_1024_SHA384`): ML-KEM-1024 with its key-wrapping
+    key derived by HKDF-SHA384, and SHA-384 as the slot hash;
   - `LOCAL-HKDF-SHA384` (`KeyAlgs.LOCAL_HKDF_SHA384`): the local master-key suite on
-    HKDF-SHA384, with SHA-384 as the slot hash.
-- `KeyConfig.local(name, alg, kid, secret)`, which takes the suite; `local(name, kid, secret)`
-  still means `LOCAL-HKDF-SHA256`.
-- **ML-KEM and ML-DSA private keys held in AWS KMS** (`bulla-aws-kms`), with no new
-  algorithm ids and no format change. An `ML-KEM-*` key with `private-key-ref: <KMS key ARN>`
-  in place of `private-key` makes ordinary ML-KEM slots and opens them with KMS `Decapsulate`;
-  writers seal with the exported public key and need no AWS credentials. An `ML-DSA-*` signer
-  with `private-key-ref` signs with KMS `Sign` (`ML_DSA_SHAKE_256`, `EXTERNAL_MU`), and its
-  signatures are ordinary ML-DSA, so verifiers need only the public key. Startup decapsulates
-  or signs once to check each ARN against its public key. Live tests on
-  `BULLA_AWS_MLKEM_ARN` and `BULLA_AWS_MLDSA_ARN`.
-- The **`PrivateKeyHolder` SPI** behind it, in `bulla-core`: where a private key named by
-  `private-key-ref` lives. `BullaBuilder.privateKeyHolder(...)`, `KeyConfig.mlKemHeld(...)`, and
-  `SignerConfig.privateKeyRef()` (the five-argument constructor stays). Spring Boot binds
-  `private-key-ref` on keys and signers and registers `PrivateKeyHolder` beans.
-- **SHA-384 ids for every key service**, for the CNSA 2.0 profile: `AWS-KMS-AES-256-GCM-SHA384`,
-  `GCP-KMS-AES-256-GCM-SHA384`, `AZURE-KV-AES-256-GCM-SHA384`, `OPENBAO-AES-256-GCM-SHA384` and
-  `PKCS11-SP800-108-HMAC-SHA384`. Each calls its service as its `-SHA256` sibling does and
-  changes only the declared suite hash (slot wrap, slot id and a 48-byte binding hash);
-  `PKCS11-SP800-108-HMAC-SHA384` runs the SP 800-108 KDF with HMAC-SHA384 (`CKM_SHA384_HMAC`) and
-  keeps the leftmost 256 bits. `allow`/`forbid` settings treat each id separately. No SHA-384 ids
-  for X-Wing, HQC or ChaCha20-Poly1305. Live tests cover both ids on AWS, Cloud KMS and Key Vault,
-  and Testcontainers OpenBao.
-- **`bulla-gcp-kms`: Google Cloud KMS** (`GCP-KMS-AES-256-GCM-SHA256`), with no format change. A Cloud KMS
-  symmetric key, named by its crypto key resource name, encrypts each slot's fresh 32-byte
+    HKDF-SHA384, and `KeyConfig.local(name, alg, kid, secret)` to choose it
+    (`local(name, kid, secret)` still means `LOCAL-HKDF-SHA256`);
+  - the [CNSA 2.0 profile](docs/cnsa.md) page: `AES-256-GCM-SHA384` + `ML-KEM-1024-SHA384` +
+    `ML-DSA-87`, pinned with `allow.ciphers`, with migration by `rewrap` and `reencrypt`.
+- **A SHA-384 id for every key service**, for the CNSA 2.0 profile:
+  `AWS-KMS-AES-256-GCM-SHA384`, `GCP-KMS-AES-256-GCM-SHA384`, `AZURE-KV-AES-256-GCM-SHA384`,
+  `OPENBAO-AES-256-GCM-SHA384` and `PKCS11-SP800-108-HMAC-SHA384`. Each calls its service as
+  its `-SHA256` sibling does and changes only the declared suite hash (slot wrap, slot id and a
+  48-byte binding hash); the PKCS#11 one runs its KDF with HMAC-SHA384 (`CKM_SHA384_HMAC`) and
+  keeps the leftmost 256 bits. `forbid.algs` treats each id separately. There are no SHA-384
+  ids for X-Wing, HQC or ChaCha20-Poly1305.
+- **`bulla-gcp-kms`: Google Cloud KMS** (`GCP-KMS-AES-256-GCM-SHA256` and `-SHA384`). A Cloud
+  KMS symmetric key, named by its crypto key resource name, encrypts each slot's fresh 32-byte
   key-wrapping key with the envelope's binding hash as associated data; `Decrypt` finds the key
-  version in the ciphertext, so rotation needs no configuration change. The module also holds
-  ML-KEM-768/1024 keys (`Decapsulate`) and ML-DSA signing keys (`AsymmetricSign` with an
-  externally computed mu) as `private-key-ref: <crypto key version name>`; a signing key must be
-  a `PQ_SIGN_ML_DSA_*_EXTERNAL_MU` version, and a pure one is refused at startup naming the
-  algorithm needed. Uses `google-cloud-kms` 2.108.0 over HTTP/JSON with Application Default
-  Credentials, without the gRPC transport's runtime or Conscrypt, so TLS is the JDK's. Spring
-  Boot contributes the wrapper and holder beans. In `bulla-bom`. Live tests on
-  `BULLA_GCP_SYMMETRIC_KEY`, `BULLA_GCP_MLKEM_KEY_VERSION` and `BULLA_GCP_MLDSA_MU_KEY_VERSION`.
-- **Held private keys for add-on key wrappers, and X-Wing keys held in Cloud KMS**, with no
-  format change. `KeyRef.privateKeyHolder()` carries the `PrivateKeyHolder` core resolves once
-  at startup for a key's `private-key-ref` (the four-argument constructor stays), and
-  `PrivateKeyHolder.decapsulateHeld` and `checkHeld` give any wrapper the decapsulation and
-  startup check the built-in ML-KEM wrappers use. `bulla-bouncycastle`'s
-  `X-WING-DRAFT-11-SHA256` accepts `private-key-ref`, and `bulla-gcp-kms` holds Cloud KMS
-  `KEM_XWING` key versions (public key in `XWING_RAW_BYTES`). AWS KMS has no X-Wing: its holder
-  refuses a non-ML-KEM ciphertext, so an X-Wing key naming an AWS key ARN fails startup. Live
-  test on `BULLA_GCP_XWING_KEY_VERSION`.
-- **SLH-DSA signing keys held in Cloud KMS**, with no format change. An `SLH-DSA-SHA2-128s`
-  signer (`bulla-bouncycastle`) with `private-key-ref: <crypto key version name>` signs with
-  `AsymmetricSign` on a pure `PQ_SIGN_SLH_DSA_SHA2_128S` key version, sending the message as
-  `data`; verifiers need only the public key. Cloud KMS takes at most 65,536 bytes of `data`, so
-  an envelope whose encoded context is over about 64 KB can't be signed this way. Other SLH-DSA
-  sets and the pre-hash key are refused at startup. Live tests on `BULLA_GCP_SLHDSA_KEY_VERSION`.
-- **ML-DSA signing keys held in OpenBao Transit** (`bulla-openbao`), with no format change. An
-  `ML-DSA-*` signer with `private-key-ref: openbao:<address>/<mount>/keys/<key>/versions/<n>`
-  signs with Transit `sign` on an `mldsa-*` key (OpenBao 2.7), pinned to that key version; the
-  signatures are ordinary pure ML-DSA. OpenBao has no ambient credentials, so `OpenBaoKeyHolder`
-  is created with the server's settings (`address`, `namespace`, `auth` and its settings) and
-  registered with `privateKeyHolder(...)` or as a Spring bean; it isn't discovered through
-  `ServiceLoader`. Startup refuses a Transit key of another type. Tested against Testcontainers
-  OpenBao 2.7.3 for all three parameter sets.
-- **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-256-GCM-SHA256`, in place of the
-  reserved `AZURE-KV-SHA256`: the id names the mechanism, since one Azure key allows several),
-  with no format change. An AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by
-  its URL without a version, encrypts each slot's fresh 32-byte key-wrapping key with `A256GCM`
-  and the envelope's binding hash as AAD; the slot keeps the key version, the HSM's IV, the tag
-  and the ciphertext, so rotation needs no configuration change. Startup checks only the URL and
-  never calls Key Vault. A disabled key (403 `KeyDisabled`) is `KeyUnusableException`, never
-  tampering. Uses `azure-security-keyvault-keys` 4.13.2 and `azure-identity` 1.19.1 with
+  version in the ciphertext, so rotation needs no configuration change. A disabled key version
+  is `KeyUnusableException`, told apart from a damaged ciphertext by Cloud KMS's
+  `PreconditionFailure` detail, and every response CRC32C is checked. Uses `google-cloud-kms`
+  2.108.0 over HTTP/JSON with Application Default Credentials, without the gRPC transport's
+  runtime or Conscrypt, so TLS is the JDK's.
+- **`bulla-azure-keyvault`: Azure Key Vault** (`AZURE-KV-AES-256-GCM-SHA256` and `-SHA384`). An
+  AES-256 key in a Premium vault (`oct-HSM`) or a Managed HSM, named by its URL without a
+  version, encrypts each slot's fresh key-wrapping key with `A256GCM` and the binding hash as
+  AAD; the slot keeps the key version, the HSM's IV, the tag and the ciphertext, so rotation
+  needs no configuration change. Startup checks only the URL and never calls Key Vault. A
+  disabled key (403 `KeyDisabled`) is `KeyUnusableException`, never tampering. Uses
+  `azure-security-keyvault-keys` 4.13.2 and `azure-identity` 1.19.1 with
   `DefaultAzureCredential`, over the JDK's HTTP client in place of Netty, with the SDK's local
-  cryptography off; needs only `Key Vault Crypto User`. Spring Boot contributes the wrapper bean.
-  In `bulla-bom`. Live tests on `BULLA_AZURE_KEY`, `BULLA_AZURE_OLD_VERSION` and
-  `BULLA_AZURE_DISABLED_KEY`.
-- Test vectors `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
+  cryptography off; needs only `Key Vault Crypto User`.
+- **`bulla-pkcs11`: keys held in an HSM through PKCS#11** (`PKCS11-SP800-108-HMAC-SHA256` and
+  `-SHA384`). A 256-bit HMAC key that never leaves the HSM derives each slot's key-wrapping key
+  with the NIST SP 800-108 counter-mode KDF (one block) over a 32-byte random `salt` stored in
+  the slot and the envelope's binding hash; core wraps the data key under it as for every
+  backend. Settings `library`, `slot`, `key-label` and `pin` (a secret, never logged or shown).
+  Uses the JDK's own `SunPKCS11` through a private provider instance per key that is never
+  registered globally, and has no dependencies beyond `bulla-core`. After a token failure the
+  key logs in again on the same provider, at most once every 30 seconds, and a PIN the token
+  refuses is never retried. Tested against SoftHSM2, which CI installs.
+- **`bulla-bouncycastle`**, a module for algorithms the JDK lacks, on Bouncy Castle's
+  lightweight API (`bcprov-jdk18on` 1.87). It never registers a JCE provider. It adds no data
+  ciphers: Bulla never reuses a nonce under a key, so they would add no security. The
+  [Bouncy Castle page](docs/bouncycastle.md) says when to choose each algorithm.
+  - **SLH-DSA signatures (FIPS 205)**: all 12 parameter sets, `SLH-DSA-SHA2-128s` ...
+    `SLH-DSA-SHAKE-256f` (`SlhDsaScheme.Sha2Small128.ALG_ID` ...), pure with the empty context
+    and hedged signing, found through `ServiceLoader`. Keys are base64 in FIPS 205's raw
+    encodings. Tested against NIST ACVP sigGen and sigVer vectors, with signatures of up to
+    49,856 bytes (`-256f`) streaming and detached.
+  - **X-Wing hybrid key wrapper**: `X-WING-DRAFT-11-SHA256` (`XWingKeyWrapper.ALG_ID`),
+    ML-KEM-768 + X25519, pinned to draft-connolly-cfrg-xwing-kem-11, whose test vectors it
+    passes. It works like ML-KEM: a base64 1216-byte `public-key` and an optional 32-byte
+    `private-key` (the seed) or `private-key-ref`, writer-only without either, and signatures
+    required by default. Each slot stores a 1120-byte `kemct`.
+  - **HQC key wrappers**: `HQC-128-20261012-SHA256`, `HQC-192-20261012-SHA256` and
+    `HQC-256-20261012-SHA256` (`HqcKeyWrapper.Hqc128.ALG_ID` ...), NIST's code-based backup KEM,
+    pinned to the HQC team's specification of 2026-10-12, whose known-answer tests they pass.
+    They work like ML-KEM: a base64 `public-key` (2241 / 4514 / 7237 bytes) and an optional
+    32-byte `private-key` (the seed); each slot stores a `kemct` (4433 / 8978 / 14421 bytes).
+  - X-Wing and HQC are **provisional**: the bytes of these ids never change, so their envelopes
+    always open. At the final standard a new id is added, an alias if its bytes match,
+    otherwise a move by `rewrap`; the old ids keep opening for a transition period and are
+    removed only with notice. FIPS 207 is expected to change HQC's bytes, so expect a rewrap.
+- **Private keys held in a key service** (`private-key-ref`), with no new algorithm ids and no
+  format change: a key or signer names where its private key lives in place of `private-key`,
+  only decapsulation or signing happens there, and slots and signatures are the ordinary ones
+  of the id, so writers seal and verifiers verify with the public key alone. Startup
+  decapsulates or signs once with each held key to check it against its `public-key`, and
+  refuses one that doesn't match (`does not match`) or can't be reached
+  (`private-key-ref could not be checked`), naming the entry and keeping the holder's
+  exception as the cause.
+  - AWS KMS (`bulla-aws-kms`, `AwsKmsKeyHolder`, reference: a key ARN): ML-KEM-768/1024 keys
+    (`Decapsulate`) and ML-DSA signers (`Sign` with `EXTERNAL_MU`). An X-Wing key naming an
+    AWS key ARN fails startup: AWS KMS has no X-Wing.
+  - Google Cloud KMS (`bulla-gcp-kms`, `GcpKmsKeyHolder`, reference: a crypto key version):
+    ML-KEM-768/1024 and X-Wing (`KEM_XWING`) keys (`Decapsulate`), ML-DSA signers on a
+    `PQ_SIGN_ML_DSA_*_EXTERNAL_MU` version (`AsymmetricSign` with an externally computed mu; a
+    pure version is refused at startup, naming the algorithm needed), and `SLH-DSA-SHA2-128s`
+    signers on a pure `PQ_SIGN_SLH_DSA_SHA2_128S` version (an envelope whose encoded context is
+    over about 64 KB can't be signed this way).
+  - OpenBao Transit (`bulla-openbao`, `OpenBaoKeyHolder`, reference:
+    `openbao:<address>/<mount>/keys/<key>/versions/<n>`): ML-DSA signers on `mldsa-*` keys
+    (OpenBao 2.7), pinned to the key version; startup refuses a Transit key of another type.
+    OpenBao has no ambient credentials, so the holder isn't found through `ServiceLoader`:
+    create it with the server's settings and register it with `privateKeyHolder(...)` or as a
+    Spring bean. OpenBao has no ML-KEM.
+  - PKCS#11 holds no private keys: its HMAC key never leaves the HSM, and there is no
+    `private-key-ref`.
+  - The `PrivateKeyHolder` SPI behind them, in `bulla-core`: `BullaBuilder.privateKeyHolder`,
+    `KeyConfig.mlKemHeld(name, alg, kid, publicKey, privateKeyRef)`,
+    `SignerConfig.privateKeyRef()` (the five-argument constructor stays), and
+    `KeyRef.privateKeyHolder()` (the four-argument constructor stays), with
+    `PrivateKeyHolder.decapsulateHeld` and `checkHeld`, so an add-on KEM wrapper accepts
+    `private-key-ref` as ML-KEM and X-Wing do.
+- **Spring Boot**: auto-configurations for Google Cloud KMS (both wrappers and the holder) and
+  Azure Key Vault (both wrappers), one default bean per id for every key service, each replaced
+  by a bean of its own nested type; `private-key-ref` bound on keys and signers, and every
+  `PrivateKeyHolder` bean registered with the builder; the PKCS#11 settings `library`, `slot`,
+  `key-label` and `pin` bound as typed properties. `bulla-bom` lists `bulla-gcp-kms`,
+  `bulla-azure-keyvault`, `bulla-pkcs11` and `bulla-bouncycastle`.
+- **Test vectors**: `aes256gcmsha384-mlkem1024sha384-signed-attached` (all SHA-384, signed by
   ML-DSA-87), `aes256gcm-mlkem1024sha384-unsigned-attached` (a SHA-384 slot under a SHA-256
-  data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key).
+  data suite) and `aes256gcmsha384-localsha384-unsigned-attached` (all SHA-384, local key) in
+  `bulla-core`; `aes256gcm-local-signed-slhdsa-sha2-128s-attached`,
+  `aes256gcm-xwingdraft11-signed-attached` and `aes256gcm-hqc192-20261012-signed-attached` in
+  `bulla-bouncycastle/src/test/resources/vectors/` (not reproducible: signing is hedged and
+  encapsulation random).
 - The Python decoder and reference sealer (`tools/bulla-py`) open and reproduce the SHA-384
-  suites and their vectors. It does not open the `bulla-bouncycastle` algorithms, which
+  suites and their vectors. They don't open the `bulla-bouncycastle` algorithms, which
   `cryptography` lacks; those vectors are skipped, and its README lists the gaps.
-- The [CNSA 2.0 profile](docs/cnsa.md): `AES-256-GCM-SHA384` + `ML-KEM-1024-SHA384` +
-  `ML-DSA-87`, with configuration and migration.
-- **`bulla-bouncycastle`**, a new module for algorithms the JDK lacks, on Bouncy Castle's
-  lightweight API (`bcprov-jdk18on` 1.87). It never registers a JCE provider, and it is in
-  `bulla-bom`. A [page](docs/bouncycastle.md) says when to choose each algorithm. It adds no data
-  ciphers: Bulla never reuses a nonce under a key, so they would add no security.
-- **SLH-DSA signatures (FIPS 205)** in `bulla-bouncycastle`: all 12 parameter sets,
-  `SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`, pure with the empty context and hedged signing,
-  found through `ServiceLoader`. Keys are base64 in FIPS 205's raw encodings. Tested against
-  NIST ACVP sigGen and sigVer vectors, with signatures of up to 49,856 bytes (`-256f`)
-  streaming and detached.
-- Test vector `aes256gcm-local-signed-slhdsa-sha2-128s-attached`, in
-  `bulla-bouncycastle/src/test/resources/vectors/` (not reproducible: signing is hedged).
-- **X-Wing hybrid key wrapper** in `bulla-bouncycastle`: `X-WING-DRAFT-11-SHA256`
-  (`XWingKeyWrapper.ALG_ID`), ML-KEM-768 + X25519 on Bouncy Castle's X-Wing, pinned to
-  draft-connolly-cfrg-xwing-kem-11, whose test vectors it passes. It works like ML-KEM: keys
-  are the base64 1216-byte `public-key` and optional 32-byte `private-key` (the seed), a key
-  without a private key is writer-only, and signatures are required by default. Each slot
-  stores a 1120-byte `kemct`; the KWK is HKDF-SHA256 with ML-KEM's info layout under its own
-  label. Test vector `aes256gcm-xwingdraft11-signed-attached`, beside the SLH-DSA one.
-  **Provisional** while X-Wing is a draft: the bytes of `X-WING-DRAFT-11-SHA256` never change,
-  so its envelopes always open. When the RFC is final, a new id is added: an alias if its bytes
-  match, otherwise move with `rewrap`. The draft id keeps opening for a transition period and
-  is removed only with notice.
-- **HQC key wrappers** in `bulla-bouncycastle`: `HQC-128-20261012-SHA256`,
-  `HQC-192-20261012-SHA256` and `HQC-256-20261012-SHA256` (`HqcKeyWrapper.Hqc128.ALG_ID` ...),
-  NIST's code-based backup KEM on Bouncy Castle's HQC, pinned to the HQC team's specification of
-  2026-10-12, whose known-answer tests it passes. They work like ML-KEM: keys are the base64
-  `public-key` (2241 / 4514 / 7237 bytes) and optional 32-byte `private-key` (the seed), a key
-  without a private key is writer-only, and signatures are required by default. Each slot
-  stores a `kemct` (4433 / 8978 / 14421 bytes); the KWK is HKDF-SHA256 with ML-KEM's info
-  layout under its own label. Test vector `aes256gcm-hqc192-20261012-signed-attached`, beside
-  the others. **Provisional** until FIPS 207 is final: Bouncy Castle already broke HQC's byte
-  format once on the way there, so the ids pin the specification's date, and FIPS 207 is
-  expected to change the bytes again (as FIPS 203 did from Kyber), so expect a rewrap. The
-  bytes of these ids never change, so their envelopes always open. When FIPS 207 is final, a
-  new id is added: an alias if its bytes match, otherwise move with `rewrap`. The draft ids
-  keep opening for a transition period and are removed only with notice.
-- **`bulla-pkcs11`: keys held in an HSM through PKCS#11** (`PKCS11-SP800-108-HMAC-SHA256`,
-  `KeyAlgs.PKCS11_SP800_108_HMAC_SHA256`), with no format change. A 256-bit HMAC key that never
-  leaves the HSM derives each slot's key-wrapping key with the NIST SP 800-108 counter-mode KDF
-  (HMAC-SHA256, one block), over a 32-byte random `salt` stored in the slot and the envelope's
-  binding hash; core wraps the data key under it as for every backend. Settings `library`,
-  `slot`, `key-label` and `pin` (a secret, never logged or shown), bound by Spring Boot as typed
-  properties. Uses the JDK's own `SunPKCS11` through a private provider instance that is never
-  registered globally, and has no dependencies beyond `bulla-core`. Tested against SoftHSM2.
 
 ### Changed
 
-- A signer whose private key holder refuses it (`private-key-ref cannot sign with <alg>`) now
-  carries the holder's reason as the cause, and a holder that can't reach its key service while
-  the signer is made is reported as `private-key-ref could not be checked`.
-- A signer whose `alg` is an SLH-DSA id (`SLH-DSA-SHA2-128s` ... `SLH-DSA-SHAKE-256f`) refuses
-  startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
-  path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256`
-  or an HQC id (`HQC-128-20261012-SHA256` ... `HQC-256-20261012-SHA256`).
-- The key-service modules share one time budget: 10 seconds per attempt and 30 seconds per
-  call, retries included, so a hung service fails within about 30 seconds and an open falls
-  through to the next slot. Google Cloud KMS's default client now has these bounds (it had about
-  60 seconds a call, and `Decapsulate` had none); Azure Key Vault retries once instead of 3 times
-  (about 21 seconds, from 46); OpenBao now retries once, after 250 milliseconds, on 429, 5xx and
-  network or timeout errors (logins too), with a 10-second deadline per request instead of 30.
-  AWS KMS already had these bounds.
+- **One time budget for every key service**: 10 seconds per attempt and about 30 seconds per
+  call, retries included, so a hung service fails a call within about 30 seconds and an open
+  falls through to the next slot. OpenBao now retries a request once, after 250 milliseconds,
+  on 429, 5xx and network or timeout errors (logins too), with a 10-second deadline per request
+  instead of 30. AWS KMS already had these bounds; Google Cloud KMS and Azure Key Vault (one
+  retry) are built to them.
+- A key or signer whose `alg` belongs to a Bulla module that isn't on the class path now names
+  it (`alg <id> needs the module <module>`) for every id 0.2.0 adds, signers' SLH-DSA ids
+  included, instead of `alg <id> is unknown`.
+- The `SignatureScheme` SPI is no longer provisional: SLH-DSA in `bulla-bouncycastle`
+  implements it. `DataCipher` stays provisional until an add-on data cipher ships.
+
+### Documentation
+
+- New pages: [CNSA 2.0 profile](docs/cnsa.md), [Bouncy Castle algorithms](docs/bouncycastle.md),
+  [Google Cloud KMS](docs/backends/gcp-kms.md), [Azure Key Vault](docs/backends/azure-keyvault.md)
+  and [PKCS#11](docs/backends/pkcs11.md); held-key sections on the AWS KMS, Cloud KMS and
+  OpenBao pages.
+- [Key backends](docs/backends/index.md) lists every module with its ids and held keys in one
+  table, and says how an id is named.
+- The CLI example has a narrated walkthrough video pipeline (VHS and ffmpeg, with `say` or
+  ElevenLabs), in `examples/cli/docs/video/`.
+- The README has a Maven Central badge.
 
 ## [0.1.0] - 2026-12-13
 
