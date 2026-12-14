@@ -17,7 +17,7 @@
 # The crypto-agility walk-through: OpenBao in dev mode and the app, with a SoftHSM token inside
 # its image. From examples/agility:
 #   docker compose up --build -d --wait
-# .env picks the stage (the app's Spring profile); see README.md.
+# STAGE picks the stage (the app's Spring profile) and defaults to openbao; see README.md.
 
 services:
   # Holds the network namespace the others share, and publishes the app's port. Bulla's OpenBao
@@ -73,7 +73,7 @@ services:
       openbao-init:
         condition: service_completed_successfully
     environment:
-      SPRING_PROFILES_ACTIVE: ${STAGE}          # openbao, moving or hsm, from .env
+      SPRING_PROFILES_ACTIVE: ${STAGE:-openbao} # openbao, moving or hsm
       BAO_TOKEN: agility-dev-root               # DEV ONLY: the dev server's root token
       BULLA_PKCS11_PIN: agility-dev-pin         # DEV ONLY: the token's user PIN
       SOFTHSM_SO_PIN: agility-dev-so-pin        # DEV ONLY: the token's security officer PIN

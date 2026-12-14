@@ -139,7 +139,8 @@ cd examples/agility
 docker compose up --build -d --wait
 ```
 
-Each stage is a Spring profile, picked by `STAGE` in `.env`, so each step is a file to diff:
+Each stage is a Spring profile, picked by the `STAGE` environment variable, so each step is a
+file to diff:
 
 - **`openbao`:** the Transit key seals and opens every record.
 - **`moving`:** the HSM key is added and seals everything new; the OpenBao key becomes

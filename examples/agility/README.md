@@ -19,7 +19,7 @@ can diff:
 | 2 | `application-moving.yml` | the HSM | the HSM, and OpenBao (`decrypt-only`) |
 | 3 | `application-hsm.yml` | the HSM | the HSM; OpenBao is forbidden |
 
-`.env` picks the stage. This is Bulla's [key lifecycle](../../docs/concepts/key-rotation.md):
+The `STAGE` environment variable picks the stage, and it starts at `openbao`. This is Bulla's [key lifecycle](../../docs/concepts/key-rotation.md):
 add the new key, make the old one `decrypt-only`, rewrap what is stale, then forbid the old key.
 
 Both keys are generated where they live: the Transit key inside OpenBao, and the HMAC key on the
@@ -100,8 +100,7 @@ no longer seals, and Bulla reports a record with a slot for it stale. Switch sta
 the app:
 
 ```bash
-echo STAGE=moving > .env
-docker compose up -d --wait app
+STAGE=moving docker compose up -d --wait app
 ```
 
 The old records still open, and are stale; a new one goes to the HSM:
@@ -165,8 +164,7 @@ The OpenBao key is gone, and forbidden: a record with only a slot for it would b
 opened. Switch stages, restart the app, and stop OpenBao to prove nothing needs it:
 
 ```bash
-echo STAGE=hsm > .env
-docker compose up -d --wait app
+STAGE=hsm docker compose up -d --wait app
 docker compose stop openbao
 ```
 
@@ -197,7 +195,6 @@ Had you skipped the migration, `GET /records` would list each record still on Op
 
 ```bash
 docker compose down -v
-echo STAGE=openbao > .env
 ```
 
 `-v` removes the token and the records. The image stays, as `agility-app`; `docker image rm
