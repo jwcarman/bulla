@@ -625,7 +625,10 @@ public final class BullaBuilder {
     return new TrustedSigner(signer, maxSignatureLength, verifier, signing);
   }
 
-  /** The signer of a held key; the holder's own refusal of the alg is reported without detail. */
+  /**
+   * The signer of a held key. The holder's refusal of the alg or key is reported with its own
+   * reason as the cause; any other failure (the key service unreachable, say) as unchecked.
+   */
   private static SignatureScheme.Signer held(
       SignerConfig signer, String label, PrivateKeyHolders held) {
     if (signer.privateKey().isPresent()) {
@@ -639,9 +642,17 @@ public final class BullaBuilder {
     } catch (BullaConfigurationException e) {
       throw new BullaConfigurationException(label + e.getMessage());
     }
-    return decode(
-        () -> holder.signer(signer.name(), ref, signer.alg(), signer.publicKey()),
-        label + PRIVATE_KEY_REF + " cannot sign with " + signer.alg());
+    try {
+      return Objects.requireNonNull(
+          holder.signer(signer.name(), ref, signer.alg(), signer.publicKey()));
+    } catch (BullaConfigurationException e) {
+      throw new BullaConfigurationException(
+          label + PRIVATE_KEY_REF + " cannot sign with " + signer.alg(), e);
+    } catch (Exception e) {
+      // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
+      // A holder that looks the key up (and could not) is not refusing the alg: say so.
+      throw PrivateKeyHolders.uncheckable(label, e);
+    }
   }
 
   private static <T> T decode(Supplier<T> decoder, String failure) {

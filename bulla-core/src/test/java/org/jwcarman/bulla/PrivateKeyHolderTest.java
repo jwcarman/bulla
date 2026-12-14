@@ -143,7 +143,23 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(BullaConfigurationException.class)
-        .hasMessage("signer 'toy': private-key-ref cannot sign with TOY");
+        .hasMessage("signer 'toy': private-key-ref cannot sign with TOY")
+        .cause()
+        .hasMessage("cannot sign with TOY");
+  }
+
+  @Test
+  void a_key_service_unreachable_when_the_signer_is_made_is_reported_as_such_with_its_cause() {
+    var failure = new KeyServiceUnavailableException("writer", new IllegalStateException("down"));
+    holder.failSigner(failure);
+    var builder = sealer();
+
+    assertThatThrownBy(builder::build)
+        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .hasMessage(
+            "signer 'writer': private-key-ref could not be checked: the key service was"
+                + " unreachable at startup")
+        .hasCause(failure);
   }
 
   @Test

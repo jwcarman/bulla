@@ -73,7 +73,12 @@ public interface PrivateKeyHolder {
    * @param publicKey the configured public key, in the scheme's encoding
    * @return the signer; its {@code sign} throws {@link KeyServiceUnavailableException} or {@link
    *     KeyUnusableException}, built with {@code signerName}, when the holder fails
-   * @throws BullaConfigurationException if this holder cannot sign with {@code alg}
+   * @throws BullaConfigurationException if this holder cannot sign with {@code alg}, or the held
+   *     key is not one it can sign with; core reports it with this exception as the cause
+   * @throws KeyServiceUnavailableException if a holder that checks the key here could not reach it;
+   *     built with {@code signerName}
+   * @throws KeyUnusableException if a holder that checks the key here was refused; built with
+   *     {@code signerName}
    */
   SignatureScheme.Signer signer(String signerName, String ref, String alg, byte[] publicKey);
 }

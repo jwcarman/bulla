@@ -32,6 +32,7 @@ public final class LocalKeyHolder implements PrivateKeyHolder {
 
   private final Map<String, KeyPair> pairs = new HashMap<>();
   private RuntimeException failure;
+  private RuntimeException signerFailure;
 
   /** Holds an ML-KEM or ML-DSA key pair under {@code ref}. */
   public LocalKeyHolder hold(String ref, KeyPair pair) {
@@ -63,9 +64,18 @@ public final class LocalKeyHolder implements PrivateKeyHolder {
     }
   }
 
+  /** Every later {@code signer} call throws {@code failure}, as a holder checking the key would. */
+  public LocalKeyHolder failSigner(RuntimeException failure) {
+    this.signerFailure = failure;
+    return this;
+  }
+
   @Override
   public SignatureScheme.Signer signer(
       String signerName, String ref, String alg, byte[] publicKey) {
+    if (signerFailure != null) {
+      throw signerFailure;
+    }
     if (!alg.startsWith("ML-DSA-")) {
       throw new BullaConfigurationException("cannot sign with " + alg);
     }
