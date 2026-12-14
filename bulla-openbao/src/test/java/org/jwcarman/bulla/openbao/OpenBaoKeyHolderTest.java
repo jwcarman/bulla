@@ -19,6 +19,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.net.ConnectException;
 import java.time.Duration;
 import java.time.Instant;
@@ -95,6 +96,12 @@ class OpenBaoKeyHolderTest {
         "openbao:" + FakeTransit.ADDRESS + "/../keys/sig/versions/1",
         "openbao:" + FakeTransit.ADDRESS + "//keys/sig/versions/1",
         "openbao:" + FakeTransit.ADDRESS + "/keys/sig/versions/1",
+        "openbao:" + FakeTransit.ADDRESS + "/tran?sit/keys/sig/versions/1",
+        "openbao:" + FakeTransit.ADDRESS + "/tran#sit/keys/sig/versions/1",
+        "openbao:" + FakeTransit.ADDRESS + "/team%2ftransit/keys/sig/versions/1",
+        "openbao:" + FakeTransit.ADDRESS + ".evil.test/transit/keys/sig/versions/1",
+        "openbao:" + FakeTransit.ADDRESS + "/transit/keys/sig/versions/1\n",
+        "openbao:" + FakeTransit.ADDRESS + "/trans it/keys/sig/versions/1",
         FakeTransit.ADDRESS + "/transit/keys/sig/versions/1",
         "arn:aws:kms:us-east-2:111122223333:key/2222bbbb-12ab-34cd-56ef-1234567890ab",
         "projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"
@@ -168,6 +175,32 @@ class OpenBaoKeyHolderTest {
 
     assertThatThrownBy(() -> other.signer("w", REF, "ML-DSA-65", publicKey))
         .isInstanceOf(KeyUnusableException.class)
+        .hasMessageContaining("'w'");
+  }
+
+  @Test
+  void an_auth_failure_names_the_signer() {
+    var settings = new HashMap<>(settings());
+    settings.remove("token");
+    settings.put("token-file", "/no/such/bulla/token");
+    var unreadable = new OpenBaoKeyHolder(settings, fast(bao), clock);
+    var publicKey = new byte[1952];
+
+    assertThatThrownBy(() -> unreadable.signer("w", REF, "ML-DSA-65", publicKey))
+        .isExactlyInstanceOf(KeyServiceUnavailableException.class)
+        .hasMessage("key service unavailable for key 'w'")
+        .hasCauseInstanceOf(IOException.class);
+  }
+
+  @Test
+  void a_refused_login_names_the_signer() {
+    var settings =
+        Map.of("address", FakeTransit.ADDRESS, "auth", "approle", "role-id", "r", "secret-id", "s");
+    var refused = new OpenBaoKeyHolder(settings, fast(bao), clock);
+    var publicKey = new byte[1952];
+
+    assertThatThrownBy(() -> refused.signer("w", REF, "ML-DSA-65", publicKey))
+        .isExactlyInstanceOf(KeyUnusableException.class)
         .hasMessageContaining("'w'");
   }
 

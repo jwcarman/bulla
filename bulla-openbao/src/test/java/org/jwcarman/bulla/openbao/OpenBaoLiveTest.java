@@ -374,6 +374,25 @@ class OpenBaoLiveTest {
     assertThat(verifier.verify(signature)).isTrue();
   }
 
+  /** The reference pins version 1, so a rotated key still signs with it, not with the latest. */
+  @Test
+  void ml_dsa_held_in_transit_signs_with_the_pinned_version_after_a_rotation()
+      throws IOException, InterruptedException, GeneralSecurityException {
+    assumeThat(container).as("the container, to rotate a key of its own").isNotNull();
+    bao("write", "-f", "transit/keys/mldsa-pinned", "type=mldsa-65");
+    bao("write", "-f", "transit/keys/mldsa-pinned/rotate");
+    var raw = publicKey("mldsa-pinned");
+    var message = "pinned".getBytes(UTF_8);
+
+    var signature =
+        signingHolder().signer("live", signingRef("mldsa-pinned"), "ML-DSA-65", raw).sign(message);
+
+    var verifier = Signature.getInstance("ML-DSA-65");
+    verifier.initVerify(jdkKey("ML-DSA-65", raw));
+    verifier.update(message);
+    assertThat(verifier.verify(signature)).isTrue();
+  }
+
   @Test
   void ml_dsa_held_in_transit_signs_envelopes_a_public_key_verifies()
       throws IOException, InterruptedException {

@@ -26,17 +26,19 @@ import java.util.Map;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Kwk;
 
 /**
  * The Transit calls Bulla makes, with their response checks: reading the key's metadata, the two
- * calls that make and open data keys, and signing with a held ML-DSA key. Each of those carries the
- * envelope's binding hash as {@code associated_data}, so Transit itself refuses a ciphertext moved
- * to another envelope. Success bodies (those of the data key calls hold the key-wrapping key) are
- * wiped after parsing, as are the decoded key bytes; the copy that survives is the returned {@link
- * Kwk}. (Jackson's parser and the JSON {@link String} of the base64 key cannot be wiped.)
+ * calls that make and open data keys, and signing with a held ML-DSA key. The two data key calls
+ * carry the envelope's binding hash as {@code associated_data}, so Transit itself refuses a
+ * ciphertext moved to another envelope. Success bodies (those of the data key calls hold the
+ * key-wrapping key) are wiped after parsing, as are the decoded key bytes; the copy that survives
+ * is the returned {@link Kwk}. (Jackson's parser and the JSON {@link String} of the base64 key
+ * cannot be wiped.)
  */
 final class TransitClient {
 
@@ -235,7 +237,7 @@ final class TransitClient {
       URI uri,
       Map<String, Object> fields,
       ErrorMapping onError) {
-    var token = connection.auth().token(transport, clock);
+    var token = token(keyName, connection);
     var request = fields == null ? new byte[0] : Json.write(fields);
     HttpTransport.Response response;
     try {
@@ -255,6 +257,20 @@ final class TransitClient {
           OpenBaoErrors.redact(Json.errors(response.body()), List.of(token)));
     }
     return response;
+  }
+
+  /**
+   * The connection's token. A failure names {@code keyName}: an auth shared by an {@link
+   * OpenBaoKeyHolder}'s keys was built with the holder's name, not the signer's.
+   */
+  private String token(String keyName, Connection connection) {
+    try {
+      return connection.auth().token(transport, clock);
+    } catch (KeyServiceUnavailableException e) {
+      throw new KeyServiceUnavailableException(keyName, e.getCause());
+    } catch (KeyUnusableException e) {
+      throw new KeyUnusableException(keyName, e.getCause());
+    }
   }
 
   /** A {@code key_version} in the response, if any, must be the ciphertext's version. */

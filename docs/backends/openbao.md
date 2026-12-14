@@ -226,12 +226,15 @@ openbao:https://bao.internal:8200/transit/keys/orders-signing/versions/1
 
 The version is required. Transit signs with the version named, so rotating the Transit key
 never changes which public key verifies this signer; to move to a new version, configure a
-new signer with its public key.
+new signer with its public key. Raising the key's `min_encryption_version` above the pinned
+version stops it signing: Transit refuses with a 400, which is `KeyUnusableException`.
 
 OpenBao has no ambient credentials, so the holder isn't discovered through `ServiceLoader`:
 create an `OpenBaoKeyHolder` with the server's settings and register it. The settings are
 those of [a key](#settings) without `mount` and `key`: `address` (exactly as the references
 spell it), optional `namespace`, and `auth` with its settings. One holder serves one server.
+Register one holder per address: two holders on the same address (for example with different
+namespaces) both claim a reference, and startup refuses it as ambiguous.
 
 ```java
 var holder = new OpenBaoKeyHolder(Map.of(
