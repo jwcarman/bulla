@@ -35,31 +35,43 @@ import tools.jackson.core.json.JsonFactory;
  * The module's JSON, over Jackson's streaming parser and generator (jackson-core only, no
  * databind). Parsing is strict and total: standard JSON only (no comments, single quotes, unquoted
  * names, NaN, leading zeros or raw control characters), duplicate names refused, exactly one
- * top-level object with nothing after it, at most {@link #MAX_DOCUMENT_BYTES} bytes and 16 levels
- * deep. Anything else parses to empty; parsing never throws. Jackson detects the encoding of a byte
- * array itself, so a UTF-16 or UTF-32 document (with or without a byte-order mark) is read too;
- * invalid UTF-8 is refused. OpenBao always sends UTF-8.
+ * top-level object with nothing after it, at most {@link #MAX_DOCUMENT_BYTES} bytes (or {@link
+ * #MAX_KEY_INFO_BYTES} for a Transit key's metadata) and 16 levels deep. Anything else parses to
+ * empty; parsing never throws. Jackson detects the encoding of a byte array itself, so a UTF-16 or
+ * UTF-32 document (with or without a byte-order mark) is read too; invalid UTF-8 is refused.
+ * OpenBao always sends UTF-8.
  */
 final class Json {
 
-  /** Far above any Transit or login response; error bodies are tiny too. */
+  /** Far above any data-key, decrypt or login response; error bodies are tiny too. */
   static final int MAX_DOCUMENT_BYTES = 64 * 1024;
+
+  /**
+   * A Transit key's metadata lists every key version it can still decrypt with, about 18 bytes
+   * each, so it outgrows {@link #MAX_DOCUMENT_BYTES} at about 3,500 versions. This is the default
+   * transport's own response limit, about 58,000 versions.
+   */
+  static final int MAX_KEY_INFO_BYTES = 1 << 20;
 
   private static final int MAX_DEPTH = 16;
   private static final int MAX_NUMBER_LENGTH = 32;
 
-  private static final JsonFactory FACTORY =
-      JsonFactory.builder()
-          .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-          .streamReadConstraints(
-              StreamReadConstraints.builder()
-                  .maxDocumentLength(MAX_DOCUMENT_BYTES)
-                  .maxNestingDepth(MAX_DEPTH)
-                  .maxNumberLength(MAX_NUMBER_LENGTH)
-                  .build())
-          .build();
+  private static final JsonFactory FACTORY = factory(MAX_DOCUMENT_BYTES);
+  private static final JsonFactory KEY_INFO_FACTORY = factory(MAX_KEY_INFO_BYTES);
 
   private Json() {}
+
+  private static JsonFactory factory(int maxBytes) {
+    return JsonFactory.builder()
+        .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+        .streamReadConstraints(
+            StreamReadConstraints.builder()
+                .maxDocumentLength(maxBytes)
+                .maxNestingDepth(MAX_DEPTH)
+                .maxNumberLength(MAX_NUMBER_LENGTH)
+                .build())
+        .build();
+  }
 
   /**
    * Parses one JSON object.
@@ -68,18 +80,32 @@ final class Json {
    * @return the object, or empty if {@code body} is anything else
    */
   static Optional<JsonObject> parse(byte[] body) {
-    if (body.length > MAX_DOCUMENT_BYTES) {
+    return parse(body, FACTORY, MAX_DOCUMENT_BYTES);
+  }
+
+  /**
+   * Parses one JSON object of up to {@link #MAX_KEY_INFO_BYTES}: a Transit key's metadata.
+   *
+   * @param body the document, as UTF-8
+   * @return the object, or empty if {@code body} is anything else
+   */
+  static Optional<JsonObject> parseKeyInfo(byte[] body) {
+    return parse(body, KEY_INFO_FACTORY, MAX_KEY_INFO_BYTES);
+  }
+
+  private static Optional<JsonObject> parse(byte[] body, JsonFactory factory, int maxBytes) {
+    if (body.length > maxBytes) {
       return Optional.empty();
     }
     try {
-      return read(body);
+      return read(body, factory);
     } catch (JacksonException _) {
       return Optional.empty();
     }
   }
 
-  private static Optional<JsonObject> read(byte[] body) {
-    try (var parser = FACTORY.createParser(ObjectReadContext.empty(), body)) {
+  private static Optional<JsonObject> read(byte[] body, JsonFactory factory) {
+    try (var parser = factory.createParser(ObjectReadContext.empty(), body)) {
       var root =
           parser.nextToken() == JsonToken.START_OBJECT
               ? Optional.of(object(parser))

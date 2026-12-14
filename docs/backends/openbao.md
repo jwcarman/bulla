@@ -318,6 +318,7 @@ Then run:
 
 The tests check a seal/open round trip with token auth for the SHA-256 and SHA-384 ids, the
 same with AppRole, that Transit itself refuses a slot moved to another envelope (associated
-data), and that a missing Transit key is `KeyUnusableException`. Against the container only,
+data), that a missing Transit key is `KeyUnusableException` on use, and that a key rotated 4,000 times, whose metadata is over
+64 KiB, is accepted. Against the container only,
 they also create `chacha20-poly1305`, `aes128-gcm96`, `xchacha20-poly1305` and derived keys,
 round-trip the ChaCha20 id, and check that startup refuses each key its id can't use.

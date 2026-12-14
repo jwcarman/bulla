@@ -81,14 +81,20 @@ final class TransitClient {
    *
    * @param keyName the configured key name, for exceptions
    * @param connection the key's connection
-   * @return the response's {@code data}, empty if it has none
+   * @return the response's {@code data}
+   * @throws KeyUnusableException if the response has no {@code data} object Bulla can read
    */
   Json.JsonObject keyInfo(String keyName, Connection connection) {
     var body =
         call(keyName, connection, "GET", connection.uri("keys"), null, OpenBaoErrors::onKeyRead)
             .body();
     try {
-      return Json.parse(body).flatMap(root -> root.object("data")).orElse(EMPTY);
+      return Json.parseKeyInfo(body)
+          .flatMap(root -> root.object("data"))
+          .orElseThrow(() ->
+              new KeyUnusableException(
+                  keyName,
+                  new IOException("OpenBao returned Transit key metadata Bulla cannot read")));
     } finally {
       Arrays.fill(body, (byte) 0);
     }

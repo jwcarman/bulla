@@ -34,6 +34,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.StringJoiner;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -254,10 +255,9 @@ class OpenBaoTransitKeyWrapperTest {
                   + "; OPENBAO-AES-256-GCM-SHA256 needs a key that is not");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"data\":{\"type\":\"Not A Type!\"}}"})
-    void a_type_it_cannot_read_is_refused_without_echoing_it(String body) {
-      bao.script(KEYS, 200, body);
+    @Test
+    void a_type_it_cannot_read_is_refused_without_echoing_it() {
+      bao.script(KEYS, 200, "{\"data\":{\"type\":\"Not A Type!\"}}");
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
@@ -265,6 +265,53 @@ class OpenBaoTransitKeyWrapperTest {
           .hasMessage(
               "the Transit key is of no known type, but OPENBAO-AES-256-GCM-SHA256 needs"
                   + " aes256-gcm96");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "not json", "{\"data\":\"aes256-gcm96\"}"})
+    void metadata_it_cannot_read_is_a_startup_error(String body) {
+      bao.script(KEYS, 200, body);
+      var ref = key();
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("OpenBao returned Transit key metadata Bulla cannot read");
+    }
+
+    /** OpenBao lists every key version it can still decrypt with, about 18 bytes each. */
+    @Test
+    void a_key_rotated_tens_of_thousands_of_times_is_accepted() {
+      var body = keyInfoWithVersions(50_000);
+      assertThat(body.length()).isGreaterThan(Json.MAX_DOCUMENT_BYTES * 10);
+      bao.script(KEYS, 200, body);
+      var ref = key();
+
+      assertThatCode(() -> wrapper.validate(ref)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void metadata_over_the_key_info_limit_is_unreadable() {
+      var body = keyInfoWithVersions(60_000);
+      assertThat(body.length()).isGreaterThan(Json.MAX_KEY_INFO_BYTES);
+      bao.script(KEYS, 200, body);
+      var ref = key();
+
+      assertThatThrownBy(() -> wrapper.validate(ref))
+          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .hasMessage("OpenBao returned Transit key metadata Bulla cannot read");
+    }
+
+    private static String keyInfoWithVersions(int count) {
+      var keys = new StringJoiner(",");
+      for (int version = 1; version <= count; version++) {
+        keys.add("\"" + version + "\":1797230416");
+      }
+      return "{\"data\":{\"type\":\"aes256-gcm96\",\"derived\":false,"
+          + "\"convergent_encryption\":false,\"keys\":{"
+          + keys
+          + "},\"latest_version\":"
+          + count
+          + "}}";
     }
 
     @Test
