@@ -43,8 +43,10 @@ import org.jwcarman.bulla.spi.RecoveredKwk;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
- * The {@code GCP-KMS-SHA256} key wrapper: each slot's key-wrapping key is 32 random bytes encrypted
- * by a Cloud KMS symmetric key ({@code ENCRYPT_DECRYPT}, {@code GOOGLE_SYMMETRIC_ENCRYPTION}).
+ * The {@code GCP-KMS-AES-256-GCM-SHA256} and {@code GCP-KMS-AES-256-GCM-SHA384} key wrappers: each
+ * slot's key-wrapping key is 32 random bytes encrypted by a Cloud KMS symmetric key ({@code
+ * ENCRYPT_DECRYPT}, {@code GOOGLE_SYMMETRIC_ENCRYPTION}, which is AES-256-GCM). The two differ only
+ * in the slot hash, which the id's suffix names; use {@link Sha256} or {@link Sha384}.
  *
  * <p><b>Configuration.</b> {@code kid} is the crypto key's full resource name, {@code
  * projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>}, never a key version:
@@ -64,12 +66,14 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p><b>Client.</b> The no-arg constructor creates one client on first use, with the HTTP/JSON
  * transport and Application Default Credentials, and keeps it for the life of the JVM. A client
- * supplied through {@link #GcpKmsKeyWrapper(KeyManagementServiceClient)} belongs to the caller, who
- * closes it; the wrapper never does.
+ * supplied through {@link Sha256#Sha256(KeyManagementServiceClient)} or {@link
+ * Sha384#Sha384(KeyManagementServiceClient)} belongs to the caller, who closes it; the wrapper
+ * never does.
  *
  * <p>Instances are thread-safe.
  */
-public final class GcpKmsKeyWrapper implements KeyWrapper {
+public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper
+    permits GcpKmsKeyWrapper.Sha256, GcpKmsKeyWrapper.Sha384 {
 
   /** A crypto key's resource name; groups: project, location, key ring, key. */
   static final Pattern CRYPTO_KEY =
@@ -79,44 +83,85 @@ public final class GcpKmsKeyWrapper implements KeyWrapper {
 
   static final String VERSIONS = "/cryptoKeyVersions/";
   private static final Pattern VERSION_ID = Pattern.compile("[1-9]\\d{0,18}");
-  private static final String ALG = "GCP-KMS-SHA256";
   private static final String CIPHERTEXT = "ciphertext";
   private static final int MAX_CIPHERTEXT_LENGTH = 6144;
   private static final SecureRandom RANDOM = new SecureRandom();
 
+  private final String alg;
+  private final SuiteHash hash;
   private final KmsClient client;
 
-  /**
-   * Creates a wrapper that creates its client on first use, with the HTTP/JSON transport and
-   * Application Default Credentials. This is the constructor {@code ServiceLoader} uses.
-   */
-  public GcpKmsKeyWrapper() {
-    this(KeyManagementServiceClient::create);
-  }
-
-  /**
-   * Creates a wrapper over a caller-supplied client, for other credentials, transports or
-   * endpoints. Register it with the builder's {@code keyWrapper(...)}.
-   *
-   * @param client the client; the caller owns it and closes it, the wrapper never does
-   */
-  public GcpKmsKeyWrapper(KeyManagementServiceClient client) {
-    Objects.requireNonNull(client, "client");
-    this(_ -> client);
-  }
-
-  GcpKmsKeyWrapper(KmsClient.Factory factory) {
+  private GcpKmsKeyWrapper(String alg, SuiteHash hash, KmsClient.Factory factory) {
+    this.alg = alg;
+    this.hash = hash;
     this.client = new KmsClient(factory);
+  }
+
+  /** The {@code GCP-KMS-AES-256-GCM-SHA256} key wrapper. */
+  public static final class Sha256 extends GcpKmsKeyWrapper {
+
+    /**
+     * Creates a wrapper that creates its client on first use, with the HTTP/JSON transport and
+     * Application Default Credentials. This is the constructor {@code ServiceLoader} uses.
+     */
+    public Sha256() {
+      this(KeyManagementServiceClient::create);
+    }
+
+    /**
+     * Creates a wrapper over a caller-supplied client, for other credentials, transports or
+     * endpoints. Register it with the builder's {@code keyWrapper(...)}.
+     *
+     * @param client the client; the caller owns it and closes it, the wrapper never does
+     */
+    public Sha256(KeyManagementServiceClient client) {
+      this(supplied(client));
+    }
+
+    Sha256(KmsClient.Factory factory) {
+      super("GCP-KMS-AES-256-GCM-SHA256", SuiteHash.SHA_256, factory);
+    }
+  }
+
+  /** The {@code GCP-KMS-AES-256-GCM-SHA384} key wrapper, for CNSA 2.0. */
+  public static final class Sha384 extends GcpKmsKeyWrapper {
+
+    /**
+     * Creates a wrapper over a client created on first use, as {@link Sha256#Sha256()} does. This
+     * is the constructor {@code ServiceLoader} uses.
+     */
+    public Sha384() {
+      this(KeyManagementServiceClient::create);
+    }
+
+    /**
+     * Creates a wrapper over a caller-supplied client, as {@link
+     * Sha256#Sha256(KeyManagementServiceClient)} does.
+     *
+     * @param client the client; the caller owns it and closes it, the wrapper never does
+     */
+    public Sha384(KeyManagementServiceClient client) {
+      this(supplied(client));
+    }
+
+    private Sha384(KmsClient.Factory factory) {
+      super("GCP-KMS-AES-256-GCM-SHA384", SuiteHash.SHA_384, factory);
+    }
+  }
+
+  private static KmsClient.Factory supplied(KeyManagementServiceClient client) {
+    Objects.requireNonNull(client, "client");
+    return _ -> client;
   }
 
   @Override
   public String alg() {
-    return ALG;
+    return alg;
   }
 
   @Override
   public SuiteHash hash() {
-    return SuiteHash.SHA_256;
+    return hash;
   }
 
   @Override

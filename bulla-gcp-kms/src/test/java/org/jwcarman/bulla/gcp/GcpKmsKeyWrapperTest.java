@@ -47,7 +47,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
@@ -62,7 +64,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GcpKmsKeyWrapperTest {
 
-  private static final String ALG = "GCP-KMS-SHA256";
+  private static final String ALG = "GCP-KMS-AES-256-GCM-SHA256";
   private static final String PROJECT = "acme-prod-4711";
   private static final String KID =
       "projects/" + PROJECT + "/locations/us-east1/keyRings/bulla/cryptoKeys/kwk";
@@ -72,7 +74,7 @@ class GcpKmsKeyWrapperTest {
   private static final byte[] PLAINTEXT = "the record".getBytes(UTF_8);
 
   private final FakeKms kms = new FakeKms().key(KID).key(OTHER);
-  private final GcpKmsKeyWrapper wrapper = new GcpKmsKeyWrapper(kms.client());
+  private final GcpKmsKeyWrapper wrapper = new GcpKmsKeyWrapper.Sha256(kms.client());
 
   private static BindHash bind(int fill) {
     var bytes = new byte[32];
@@ -112,7 +114,7 @@ class GcpKmsKeyWrapperTest {
       var discovered =
           ServiceLoader.load(KeyWrapper.class).stream().map(ServiceLoader.Provider::type).toList();
 
-      assertThat(discovered).contains(GcpKmsKeyWrapper.class);
+      assertThat(discovered).contains(GcpKmsKeyWrapper.Sha256.class, GcpKmsKeyWrapper.Sha384.class);
     }
 
     @Test
@@ -126,9 +128,55 @@ class GcpKmsKeyWrapperTest {
     void a_null_client_is_refused() {
       KeyManagementServiceClient none = null;
 
-      assertThatThrownBy(() -> new GcpKmsKeyWrapper(none))
+      assertThatThrownBy(() -> new GcpKmsKeyWrapper.Sha256(none))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("client");
+    }
+  }
+
+  @Nested
+  class Sha384 {
+
+    private static final String ALG_384 = "GCP-KMS-AES-256-GCM-SHA384";
+
+    @Test
+    void alg_id_ends_in_the_sha384_it_declares() {
+      var sha384 = new GcpKmsKeyWrapper.Sha384();
+
+      assertThat(sha384.alg()).isEqualTo(ALG_384);
+      assertThat(sha384.hash()).isEqualTo(SuiteHash.SHA_384);
+    }
+
+    @Test
+    void a_null_client_is_refused() {
+      KeyManagementServiceClient none = null;
+
+      assertThatThrownBy(() -> new GcpKmsKeyWrapper.Sha384(none))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("client");
+    }
+
+    @Test
+    void seal_open_round_trip_binds_the_sha384_hash() {
+      var bulla =
+          Bulla.builder()
+              .keyWrapper(new GcpKmsKeyWrapper.Sha384(kms.client()))
+              .key(
+                  new KeyConfig(
+                      "cnsa",
+                      ALG_384,
+                      KID,
+                      KeyState.ACTIVE,
+                      Optional.empty(),
+                      List.of(),
+                      KeySettings.of(Map.of())))
+              .build();
+      var envelope = bulla.seal(PLAINTEXT, CTX);
+
+      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.header(envelope).slots())
+          .extracting(HeaderView.SlotView::alg)
+          .containsExactly(ALG_384);
     }
   }
 
@@ -140,7 +188,7 @@ class GcpKmsKeyWrapperTest {
       var created = new AtomicInteger();
       var transports = new ArrayList<String>();
       var lazy =
-          new GcpKmsKeyWrapper(settings -> {
+          new GcpKmsKeyWrapper.Sha256(settings -> {
             created.incrementAndGet();
             transports.add(settings.getTransportChannelProvider().getTransportName());
             return kms.client();
@@ -160,7 +208,7 @@ class GcpKmsKeyWrapperTest {
       var failure = new IOException("no Application Default Credentials");
       var attempts = new AtomicInteger();
       var broken =
-          new GcpKmsKeyWrapper(_ -> {
+          new GcpKmsKeyWrapper.Sha256(_ -> {
             attempts.incrementAndGet();
             throw failure;
           });
@@ -184,7 +232,7 @@ class GcpKmsKeyWrapperTest {
       settings.setEndpoint("http://localhost:1");
       settings.encryptSettings().setSimpleTimeoutNoRetriesDuration(Duration.ofSeconds(10));
       try (var client = KeyManagementServiceClient.create(settings.build())) {
-        var real = new GcpKmsKeyWrapper(client);
+        var real = new GcpKmsKeyWrapper.Sha256(client);
         var ref = key(KID);
         var bind = bind(1);
 

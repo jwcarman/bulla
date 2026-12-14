@@ -100,7 +100,7 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
 
   /**
    * Creates a holder that creates its client on first use, as {@link
-   * GcpKmsKeyWrapper#GcpKmsKeyWrapper()} does. This is the constructor {@code ServiceLoader} uses.
+   * GcpKmsKeyWrapper.Sha256#Sha256()} does. This is the constructor {@code ServiceLoader} uses.
    */
   public GcpKmsKeyHolder() {
     this(KeyManagementServiceClient::create);

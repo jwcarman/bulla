@@ -29,7 +29,7 @@
 
     <artifactId>bulla-gcp-kms</artifactId>
     <name>Bulla Google Cloud KMS</name>
-    <description>Google Cloud KMS for Bulla: the GCP-KMS-SHA256 key wrapper, and ML-KEM and ML-DSA private keys held in Cloud KMS</description>
+    <description>Google Cloud KMS for Bulla: the GCP-KMS-AES-256-GCM-SHA256 and -SHA384 key wrappers, and ML-KEM, X-Wing and ML-DSA private keys held in Cloud KMS</description>
 
     <properties>
         <module.name>org.jwcarman.bulla.gcp</module.name>

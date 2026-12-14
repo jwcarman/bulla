@@ -43,6 +43,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.EnvelopeOpenException;
@@ -86,7 +88,7 @@ import org.jwcarman.bulla.spi.KeySettings;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GcpKmsLiveTest {
 
-  private static final String ALG = "GCP-KMS-SHA256";
+  private static final String ALG = "GCP-KMS-AES-256-GCM-SHA256";
   private static final Context CTX = Context.of("table", "live-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla live test".getBytes(UTF_8);
 
@@ -140,12 +142,13 @@ class GcpKmsLiveTest {
     return KeyFactory.getInstance("ML-DSA-65").generatePublic(new X509EncodedKeySpec(spki));
   }
 
-  @Test
-  void seal_open_round_trip_against_real_kms() {
+  @ParameterizedTest
+  @ValueSource(strings = {ALG, "GCP-KMS-AES-256-GCM-SHA384"})
+  void seal_open_round_trip_against_real_kms(String alg) {
     var key =
         new KeyConfig(
             "live",
-            ALG,
+            alg,
             env("BULLA_GCP_SYMMETRIC_KEY"),
             KeyState.ACTIVE,
             Optional.empty(),
@@ -159,7 +162,7 @@ class GcpKmsLiveTest {
 
   @Test
   void real_kms_refuses_another_binding_hash_generically() {
-    var wrapper = new GcpKmsKeyWrapper();
+    var wrapper = new GcpKmsKeyWrapper.Sha256();
     var ref = new KeyRef("live", ALG, env("BULLA_GCP_SYMMETRIC_KEY"), KeySettings.of(Map.of()));
     var fields = wrapper.newKwk(ref, bind(1)).fields();
     var other = bind(2);
@@ -176,7 +179,7 @@ class GcpKmsLiveTest {
    */
   @Test
   void a_disabled_key_version_is_key_unusable() {
-    var wrapper = new GcpKmsKeyWrapper();
+    var wrapper = new GcpKmsKeyWrapper.Sha256();
     var ref =
         new KeyRef("live", ALG, optionalEnv("BULLA_GCP_DISABLED_KEY"), KeySettings.of(Map.of()));
     var bind = bind(1);

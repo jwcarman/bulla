@@ -1,1 +1,2 @@
-org.jwcarman.bulla.gcp.GcpKmsKeyWrapper
+org.jwcarman.bulla.gcp.GcpKmsKeyWrapper$Sha256
+org.jwcarman.bulla.gcp.GcpKmsKeyWrapper$Sha384
