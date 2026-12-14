@@ -42,6 +42,14 @@ import org.jwcarman.bulla.KeyUnusableException;
  * </ul>
  *
  * <p>The two distinguishable exceptions carry the SDK's exception as their cause, for operators.
+ *
+ * <p>One limit: the slot's {@code version} picks the URL that {@code decrypt} calls, and nothing
+ * can authenticate it first. A slot whose version was edited to one that doesn't exist (404) or is
+ * disabled (403) is therefore reported as {@link KeyUnusableException}, like a deleted or disabled
+ * key, not as the generic refusal: Key Vault gives both the same answer, and reporting a deleted
+ * key as tampering would hide it from operators. It reveals nothing and opens nothing.
+ *
+ * <p>The SDK has retried a retryable failure (up to 3 times) before it gets here.
  */
 final class AzureErrors {
 

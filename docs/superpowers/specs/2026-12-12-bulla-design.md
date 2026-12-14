@@ -587,7 +587,8 @@ and `ML-KEM-*-SHA256` the same id also names the suite's own KWK derivation abov
 
 Reserved, not in v1: X-Wing, whose id names its draft revision and ends in its slot hash (for
 example `X-WING-DRAFT-11-SHA256`; JDK 25 lacks arbitrary-length SHAKE256; the spec is an
-individual IETF draft). Later modules: `GCP-KMS-SHA256`, `AZURE-KV-AES-GCM-SHA256`.
+individual IETF draft). Add-on modules since: `GCP-KMS-SHA256` (`bulla-gcp-kms`), `AZURE-KV-AES-GCM-SHA256`
+(`bulla-azure-keyvault`).
 
 **OpenBao** is the open-source fork of HashiCorp Vault. Its Transit API is shared with
 Vault, so `bulla-openbao` may also work against Vault, but OpenBao is the supported and

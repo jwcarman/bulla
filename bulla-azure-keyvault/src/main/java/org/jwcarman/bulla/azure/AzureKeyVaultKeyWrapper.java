@@ -19,10 +19,7 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.http.HttpClient;
-import com.azure.core.http.HttpPipeline;
-import com.azure.core.http.HttpPipelineBuilder;
 import com.azure.core.http.jdk.httpclient.JdkHttpClientBuilder;
-import com.azure.core.http.policy.BearerTokenAuthenticationPolicy;
 import com.azure.core.util.Context;
 import com.azure.identity.DefaultAzureCredentialBuilder;
 import com.azure.security.keyvault.keys.cryptography.CryptographyClient;
@@ -32,12 +29,12 @@ import com.azure.security.keyvault.keys.cryptography.models.DecryptResult;
 import com.azure.security.keyvault.keys.cryptography.models.EncryptParameters;
 import com.azure.security.keyvault.keys.cryptography.models.EncryptResult;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
@@ -81,11 +78,14 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * missing role shows on first use as {@link KeyUnusableException}, with Key Vault's answer as the
  * cause.
  *
- * <p><b>Client.</b> The no-arg constructor uses {@code DefaultAzureCredential} and the JDK's HTTP
- * client, both created on first use and kept for the life of the JVM. Each vault host gets one
- * pipeline that asks for a token scoped to its service ({@code https://vault.azure.net/.default},
- * for one) with the credential's own tenant, and does not retry: {@link
- * KeyServiceUnavailableException} is retryable, and an open falls through to the next slot.
+ * <p><b>Client.</b> Each call builds a {@link CryptographyClient} the SDK's standard way, with the
+ * credential and HTTP client, which is cheap and does no I/O, so a slot's version is never kept.
+ * The SDK's pipeline finds the tenant and scope from Key Vault's challenge and retries throttling,
+ * server errors and network failures up to 3 times with backoff (0.8, 1.6 and 3.2 seconds, or the
+ * service's {@code Retry-After}). The no-arg constructor uses {@code DefaultAzureCredential} and
+ * the JDK's HTTP client with a 10-second response timeout, both created on first use and kept for
+ * the life of the JVM; a vault that never answers fails a call in about 46 seconds, as {@link
+ * KeyServiceUnavailableException}, and an open falls through to the next slot.
  *
  * <p>Instances are thread-safe.
  */
@@ -109,7 +109,6 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
 
   private final Supplier<TokenCredential> credential;
   private final Supplier<HttpClient> httpClient;
-  private final Map<String, HttpPipeline> pipelines = new ConcurrentHashMap<>();
 
   /**
    * Creates a wrapper over {@code DefaultAzureCredential} and the JDK's HTTP client, both created
@@ -169,7 +168,10 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
               TAG, nonNull(result.getAuthenticationTag()),
               CIPHERTEXT, nonNull(result.getCipherText()));
       if (version.isEmpty() || !validLengths(fields)) {
-        throw new KeyUnusableException(key.name(), null);
+        throw new KeyUnusableException(
+            key.name(),
+            new IllegalStateException(
+                "Key Vault's encrypt response named another key or had fields of the wrong length"));
       }
       return new NewKwk(
           Kwk.of(kwk),
@@ -252,31 +254,23 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
     }
   }
 
-  /** A client for one key id, with or without a version, over the host's shared pipeline. */
+  /** A fresh client for one key id, with or without a version. */
   private CryptographyClient client(String keyId) {
-    var host = keyId.substring("https://".length(), keyId.indexOf('/', "https://".length()));
-    var pipeline =
-        pipelines.computeIfAbsent(
-            host,
-            h ->
-                new HttpPipelineBuilder()
-                    .httpClient(httpClient.get())
-                    .policies(
-                        new BearerTokenAuthenticationPolicy(
-                            credential.get(),
-                            "https://" + h.substring(h.indexOf('.') + 1) + "/.default"))
-                    .build());
     return new CryptographyClientBuilder()
-        .pipeline(pipeline)
+        .credential(credential.get())
+        .httpClient(httpClient.get())
         .keyIdentifier(keyId)
         .disableKeyCaching()
         .buildClient();
   }
 
-  /** The version id, if {@code kid} is a version of the key {@code keyUrl}. */
+  /**
+   * The version id, if {@code kid} is a version of the key {@code keyUrl}. Key Vault's key names
+   * are case-insensitive and its {@code kid} has the name as stored, so case is ignored.
+   */
   private static Optional<String> versionOf(String keyUrl, String kid) {
     var prefix = keyUrl + "/";
-    if (kid == null || !kid.startsWith(prefix)) {
+    if (kid == null || !kid.regionMatches(true, 0, prefix, 0, prefix.length())) {
       return Optional.empty();
     }
     var id = kid.substring(prefix.length());
@@ -293,20 +287,31 @@ public final class AzureKeyVaultKeyWrapper implements KeyWrapper {
     return bytes == null ? new byte[0] : bytes;
   }
 
-  /** The default credential and HTTP client, created on first use and kept. */
+  /**
+   * The default credential and HTTP client, created on first use and kept. A failure to create them
+   * is an ordinary exception, so the call fails as {@link KeyServiceUnavailableException} and the
+   * next call tries again.
+   */
   static final class Defaults {
 
-    private static final TokenCredential CREDENTIAL = new DefaultAzureCredentialBuilder().build();
-    private static final HttpClient HTTP_CLIENT = new JdkHttpClientBuilder().build();
+    static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(10);
+    private static TokenCredential credential;
+    private static HttpClient httpClient;
 
     private Defaults() {}
 
-    static TokenCredential credential() {
-      return CREDENTIAL;
+    static synchronized TokenCredential credential() {
+      if (credential == null) {
+        credential = new DefaultAzureCredentialBuilder().build();
+      }
+      return credential;
     }
 
-    static HttpClient httpClient() {
-      return HTTP_CLIENT;
+    static synchronized HttpClient httpClient() {
+      if (httpClient == null) {
+        httpClient = new JdkHttpClientBuilder().responseTimeout(RESPONSE_TIMEOUT).build();
+      }
+      return httpClient;
     }
   }
 }

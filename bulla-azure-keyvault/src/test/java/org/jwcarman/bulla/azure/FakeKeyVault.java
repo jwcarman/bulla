@@ -20,6 +20,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.azure.core.credential.AccessToken;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.http.HttpClient;
+import com.azure.core.http.HttpHeaderName;
 import com.azure.core.http.HttpRequest;
 import com.azure.core.http.HttpResponse;
 import com.azure.core.http.jdk.httpclient.JdkHttpClientBuilder;
@@ -38,6 +39,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import javax.crypto.Cipher;
@@ -53,7 +55,8 @@ import reactor.core.publisher.Mono;
  * Premium vault:
  *
  * <ul>
- *   <li>a request without a bearer token: HTTP 401 with the {@code WWW-Authenticate} challenge;
+ *   <li>a request without a bearer token (the SDK's first request to a vault): HTTP 401 with the
+ *       {@code WWW-Authenticate} challenge, whose resource is the host's service domain;
  *   <li>{@code POST /keys/<name>//encrypt} (the SDK's path for the current version) and {@code POST
  *       /keys/<name>/<version>/encrypt} with {@code alg: A256GCM}, {@code value} and {@code aad}:
  *       {@code kid} (with the version), a random 12-byte {@code iv}, a 16-byte {@code tag}, {@code
@@ -81,6 +84,9 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
   static final String CHALLENGE =
       "Bearer authorization=\"https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000\","
           + " resource=\"https://vault.azure.net\"";
+
+  /** The header that carries the host a request was meant for. */
+  private static final String HOST = "x-fake-vault-host";
 
   private static final Pattern FIELD = Pattern.compile("\"(\\w+)\":\"([^\"]*)\"");
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -226,8 +232,12 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
     return jdk.sendSync(local(request), context);
   }
 
+  /** The request, sent to the local server instead, with the host it was meant for. */
   private synchronized HttpRequest local(HttpRequest request) {
-    return request.copy().setUrl("http://127.0.0.1:" + port + request.getUrl().getFile());
+    return request
+        .copy()
+        .setHeader(HttpHeaderName.fromString(HOST), request.getUrl().getHost())
+        .setUrl("http://127.0.0.1:" + port + request.getUrl().getFile());
   }
 
   private void serve(HttpExchange exchange) throws IOException {
@@ -237,8 +247,14 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
     }
     var bytes = reply.body().getBytes(UTF_8);
     exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-    if (reply.status() == 401) {
-      exchange.getResponseHeaders().set("WWW-Authenticate", CHALLENGE);
+    if (reply.status() == 401 && reply.challenge()) {
+      // The resource is the host's service domain, as Key Vault and Managed HSM name it.
+      var host = exchange.getRequestHeaders().getFirst(HOST);
+      exchange
+          .getResponseHeaders()
+          .set(
+              "WWW-Authenticate",
+              CHALLENGE.replace("vault.azure.net", host.substring(host.indexOf('.') + 1)));
     }
     exchange.sendResponseHeaders(reply.status(), bytes.length);
     try (var out = exchange.getResponseBody()) {
@@ -246,18 +262,26 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
     }
   }
 
-  private record Reply(int status, String body) {}
+  private record Reply(int status, String body, boolean challenge) {
+
+    Reply(int status, String body) {
+      this(status, body, false);
+    }
+  }
 
   private synchronized Reply handle(HttpExchange exchange, String json) {
     if (exchange.getRequestHeaders().getFirst("Authorization") == null) {
       return new Reply(
           401,
-          error("Unauthorized", "AKV10000: Request is missing a Bearer, PoP, or MTLS_POP token."));
+          error("Unauthorized", "AKV10000: Request is missing a Bearer, PoP, or MTLS_POP token."),
+          true);
     }
     var path = exchange.getRequestURI().getPath();
     var segments = Arrays.stream(path.split("/")).filter(s -> !s.isEmpty()).toList();
     var body = fields(json);
-    var name = segments.get(1);
+    // Key names are case-insensitive; the kid names the key as stored, on the host asked for.
+    var name = segments.get(1).toLowerCase(Locale.ROOT);
+    var host = exchange.getRequestHeaders().getFirst(HOST);
     var op = segments.getLast();
     requests.add(new Request(op, path, body));
     var key = keys.get(name);
@@ -270,7 +294,7 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
     if (key == null || !key.secrets.containsKey(version)) {
       return new Reply(404, notFound(name, segments));
     }
-    return crypt(op, name + "/" + version, key, body);
+    return crypt(op, "https://" + host + "/keys/" + name + "/" + version, key, body);
   }
 
   private Reply crypt(String op, String kid, Key key, Map<String, String> body) {
@@ -302,8 +326,8 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
     if (scripted != null) {
       return new Reply(200, scripted);
     }
-    var secret = key.secrets.get(kid.substring(kid.indexOf('/') + 1));
-    var fullKid = VAULT + "/keys/" + kid;
+    var secret = key.secrets.get(kid.substring(kid.lastIndexOf('/') + 1));
+
     try {
       if (op.equals("encrypt")) {
         var iv = new byte[12];
@@ -315,7 +339,7 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
         return new Reply(
             200,
             "{\"kid\":\"%s\",\"iv\":\"%s\",\"aad\":\"%s\",\"tag\":\"%s\",\"value\":\"%s\"}"
-                .formatted(fullKid, b64(iv), body.get("aad"), b64(tag), b64(value)));
+                .formatted(kid, b64(iv), body.get("aad"), b64(tag), b64(value)));
       }
       var value = unb64(body.get("value"));
       var tag = unb64(body.get("tag"));
@@ -323,7 +347,7 @@ final class FakeKeyVault implements HttpClient, AutoCloseable {
       System.arraycopy(tag, 0, joined, value.length, tag.length);
       var plaintext =
           gcm(Cipher.DECRYPT_MODE, secret, unb64(body.get("iv")), body.get("aad"), joined);
-      return new Reply(200, "{\"kid\":\"%s\",\"value\":\"%s\"}".formatted(fullKid, b64(plaintext)));
+      return new Reply(200, "{\"kid\":\"%s\",\"value\":\"%s\"}".formatted(kid, b64(plaintext)));
     } catch (GeneralSecurityException | IllegalArgumentException e) {
       return new Reply(
           400, error("BadParameter", "Unable to decrypt specified value with this key."));

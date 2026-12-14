@@ -129,9 +129,12 @@ class AzureKeyVaultKeyWrapperTest {
 
     @Test
     void the_defaults_are_the_default_azure_credential_and_the_jdk_http_client() {
-      assertThat(AzureKeyVaultKeyWrapper.Defaults.credential()).isNotNull();
-      assertThat(AzureKeyVaultKeyWrapper.Defaults.httpClient().getClass().getName())
-          .contains("Jdk");
+      var credential = AzureKeyVaultKeyWrapper.Defaults.credential();
+      var httpClient = AzureKeyVaultKeyWrapper.Defaults.httpClient();
+
+      assertThat(credential).isNotNull().isSameAs(AzureKeyVaultKeyWrapper.Defaults.credential());
+      assertThat(httpClient).isSameAs(AzureKeyVaultKeyWrapper.Defaults.httpClient());
+      assertThat(httpClient.getClass().getName()).contains("Jdk");
       assertThat(new AzureKeyVaultKeyWrapper().alg()).isEqualTo(ALG);
     }
 
@@ -263,15 +266,17 @@ class AzureKeyVaultKeyWrapperTest {
 
     @Test
     void a_credential_that_cannot_get_a_token_is_service_unavailable_with_its_cause() {
-      var failure = new ClientAuthenticationException("no credentials", null);
-      TokenCredential none = context -> Mono.error(failure);
+      TokenCredential none =
+          context -> Mono.error(new ClientAuthenticationException("no credentials", null));
       var broken = new AzureKeyVaultKeyWrapper(none, vault);
       var ref = key(KID);
       var bind = bind(1);
 
       assertThatThrownBy(() -> broken.newKwk(ref, bind))
           .isExactlyInstanceOf(KeyServiceUnavailableException.class)
-          .hasCause(failure);
+          .cause()
+          .isExactlyInstanceOf(ClientAuthenticationException.class)
+          .hasMessage("no credentials");
     }
 
     @Test
@@ -320,7 +325,9 @@ class AzureKeyVaultKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
           .isExactlyInstanceOf(KeyUnusableException.class)
-          .hasNoCause();
+          .cause()
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("named another key");
     }
 
     @ParameterizedTest
@@ -341,6 +348,24 @@ class AzureKeyVaultKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.newKwk(ref, bind))
           .isExactlyInstanceOf(KeyUnusableException.class);
+    }
+
+    @Test
+    void the_key_name_in_the_response_kid_may_differ_in_case() {
+      var created = wrapper.newKwk(key(url("KWK")), bind(1));
+
+      assertThat(created.keyVersion()).contains(vault.currentVersion("kwk"));
+      assertThat(wrapper.recoverKwk(key(url("KWK")), created.fields(), bind(1)).kwk().bytes())
+          .isEqualTo(created.kwk().bytes());
+    }
+
+    @Test
+    void a_managed_hsm_key_asks_for_a_managed_hsm_token() {
+      var ref = key("https://acme-hsm.managedhsm.azure.net/keys/kwk");
+
+      wrapper.newKwk(ref, bind(1));
+
+      assertThat(vault.scopes()).containsOnly("https://managedhsm.azure.net/.default");
     }
 
     @Test
