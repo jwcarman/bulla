@@ -173,6 +173,13 @@ The 0.2.0 notes. The byte format is unchanged, but two key-wrapper ids are renam
   startup with `alg <id> needs the module bulla-bouncycastle` when that module is not on the class
   path, instead of `alg <id> is unknown`. So does a key whose `alg` is `X-WING-DRAFT-11-SHA256`
   or an HQC id (`HQC-128-20261012-SHA256` ... `HQC-256-20261012-SHA256`).
+- The key-service modules share one time budget: 10 seconds per attempt and 30 seconds per
+  call, retries included, so a hung service fails within about 30 seconds and an open falls
+  through to the next slot. Google Cloud KMS's default client now has these bounds (it had about
+  60 seconds a call, and `Decapsulate` had none); Azure Key Vault retries once instead of 3 times
+  (about 21 seconds, from 46); OpenBao now retries once, after 250 milliseconds, on 429, 5xx and
+  network or timeout errors (logins too), with a 10-second deadline per request instead of 30.
+  AWS KMS already had these bounds.
 
 ## [0.1.0] - 2026-12-13
 

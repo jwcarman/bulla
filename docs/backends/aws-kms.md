@@ -214,7 +214,8 @@ The default wrapper builds one `KmsClient` per Region, on first use, with the SD
 credentials chain, the **URL-connection** HTTP client, and explicit timeouts: **10 seconds
 per HTTP attempt** (`apiCallAttemptTimeout`) and **30 seconds per call including retries**
 (`apiCallTimeout`). The SDK has no timeouts by default; these make a slow Region fail as
-`KeyServiceUnavailableException` promptly, so an open falls through to the next slot. These
+`KeyServiceUnavailableException` promptly: a hung service fails a call within about 30
+seconds; Bulla then tries the next slot. These
 clients live for the life of the JVM and are never closed. The SDK's Apache and Netty
 clients are excluded from the module's dependencies: Bulla makes a few small synchronous
 calls and doesn't need them.
