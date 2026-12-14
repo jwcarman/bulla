@@ -75,6 +75,10 @@ envelope whose only slots use them doesn't open under 0.2.0 until it is rewrappe
   48-byte binding hash); the PKCS#11 one runs its KDF with HMAC-SHA384 (`CKM_SHA384_HMAC`) and
   keeps the leftmost 256 bits. `forbid.algs` treats each id separately. There are no SHA-384
   ids for X-Wing, HQC or ChaCha20-Poly1305.
+- **`KeyAlgs` constants for the Google Cloud KMS and Azure Key Vault ids**:
+  `GCP_KMS_AES_256_GCM_SHA256`, `GCP_KMS_AES_256_GCM_SHA384`, `AZURE_KV_AES_256_GCM_SHA256` and
+  `AZURE_KV_AES_256_GCM_SHA384`, so that every key-wrapper id in `bulla-core` and the service
+  modules has one.
 - **`bulla-gcp-kms`: Google Cloud KMS** (`GCP-KMS-AES-256-GCM-SHA256` and `-SHA384`). A Cloud
   KMS symmetric key, named by its crypto key resource name, encrypts each slot's fresh 32-byte
   key-wrapping key with the envelope's binding hash as associated data; `Decrypt` finds the key

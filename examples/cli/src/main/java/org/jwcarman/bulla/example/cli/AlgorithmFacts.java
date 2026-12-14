@@ -162,8 +162,8 @@ record AlgorithmFacts(
     /** One of the new post-quantum asymmetric algorithms: ML-KEM, ML-DSA. */
     POST_QUANTUM("post-quantum"),
     /**
-     * A classical asymmetric algorithm, which a large quantum computer would break. Bulla 0.1.0 has
-     * none; the badge is kept for them.
+     * A classical asymmetric algorithm, which a large quantum computer would break. Bulla 0.2.0
+     * ships none (X-Wing is a hybrid with a post-quantum part); the badge is kept for them.
      */
     CLASSICAL("classical"),
     /** An algorithm this example knows nothing about, from someone else's header. */

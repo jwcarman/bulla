@@ -41,6 +41,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
@@ -140,7 +141,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
      */
     public Sha256() {
       super(
-          "AZURE-KV-AES-256-GCM-SHA256",
+          KeyAlgs.AZURE_KV_AES_256_GCM_SHA256,
           SuiteHash.SHA_256,
           Defaults::credential,
           Defaults::httpClient);
@@ -155,7 +156,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
      */
     public Sha256(TokenCredential credential, HttpClient httpClient) {
       super(
-          "AZURE-KV-AES-256-GCM-SHA256",
+          KeyAlgs.AZURE_KV_AES_256_GCM_SHA256,
           SuiteHash.SHA_256,
           supplied(credential, "credential"),
           supplied(httpClient, "httpClient"));
@@ -171,7 +172,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
      */
     public Sha384() {
       super(
-          "AZURE-KV-AES-256-GCM-SHA384",
+          KeyAlgs.AZURE_KV_AES_256_GCM_SHA384,
           SuiteHash.SHA_384,
           Defaults::credential,
           Defaults::httpClient);
@@ -186,7 +187,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
      */
     public Sha384(TokenCredential credential, HttpClient httpClient) {
       super(
-          "AZURE-KV-AES-256-GCM-SHA384",
+          KeyAlgs.AZURE_KV_AES_256_GCM_SHA384,
           SuiteHash.SHA_384,
           supplied(credential, "credential"),
           supplied(httpClient, "httpClient"));

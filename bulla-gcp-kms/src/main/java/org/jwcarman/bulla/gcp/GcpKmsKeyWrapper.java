@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
@@ -118,7 +119,7 @@ public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper {
     }
 
     Sha256(KmsClient.Factory factory) {
-      super("GCP-KMS-AES-256-GCM-SHA256", SuiteHash.SHA_256, factory);
+      super(KeyAlgs.GCP_KMS_AES_256_GCM_SHA256, SuiteHash.SHA_256, factory);
     }
   }
 
@@ -144,7 +145,7 @@ public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper {
     }
 
     private Sha384(KmsClient.Factory factory) {
-      super("GCP-KMS-AES-256-GCM-SHA384", SuiteHash.SHA_384, factory);
+      super(KeyAlgs.GCP_KMS_AES_256_GCM_SHA384, SuiteHash.SHA_384, factory);
     }
   }
 

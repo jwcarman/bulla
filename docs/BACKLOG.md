@@ -79,9 +79,6 @@ Code:
 - [ ] OpenBao Kubernetes login is tested only against a fake. Task 20 concerns
 - [ ] OpenBao addresses with a path prefix (reverse proxy) are refused; support them? Task 20 concerns
 - [ ] OpenBao: missing-key detection on decrypt depends on OpenBao's error text, and a rewording degrades it to the generic failure. Task 20 concerns
-- [ ] `KeyAlgs` says it holds "the ids of the key-wrapping algorithms Bulla ships" but has no constants for `GCP-KMS-AES-256-GCM-*` or `AZURE-KV-AES-256-GCM-*` (it does for AWS, OpenBao and PKCS#11). Add them, or narrow the Javadoc. Docs audit, 2026-12-14
-- [ ] `BullaProperties.Key.privateKey` Javadoc says "the PKCS#8 private key the JDK produces" for ML-KEM only; X-Wing and HQC take a 32-byte seed under the same setting. Docs audit, 2026-12-14
-- [ ] `AlgorithmFacts.Kind.CLASSICAL` Javadoc in `examples/cli` still says "Bulla 0.1.0 has none". Docs audit, 2026-12-14
 
 Tests:
 

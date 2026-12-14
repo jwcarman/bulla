@@ -54,6 +54,30 @@ public final class KeyAlgs {
    */
   public static final String AWS_KMS_AES_256_GCM_SHA384 = "AWS-KMS-AES-256-GCM-SHA384";
 
+  /**
+   * Google Cloud KMS symmetric keys, which wrap each slot's KWK with AES-256-GCM. Needs the {@code
+   * bulla-gcp-kms} module.
+   */
+  public static final String GCP_KMS_AES_256_GCM_SHA256 = "GCP-KMS-AES-256-GCM-SHA256";
+
+  /**
+   * {@link #GCP_KMS_AES_256_GCM_SHA256} with SHA-384 as the slot hash: for CNSA 2.0. Needs the
+   * {@code bulla-gcp-kms} module.
+   */
+  public static final String GCP_KMS_AES_256_GCM_SHA384 = "GCP-KMS-AES-256-GCM-SHA384";
+
+  /**
+   * Azure Key Vault and Managed HSM keys, which wrap each slot's KWK with AES-256-GCM. Needs the
+   * {@code bulla-azure-keyvault} module.
+   */
+  public static final String AZURE_KV_AES_256_GCM_SHA256 = "AZURE-KV-AES-256-GCM-SHA256";
+
+  /**
+   * {@link #AZURE_KV_AES_256_GCM_SHA256} with SHA-384 as the slot hash: for CNSA 2.0. Needs the
+   * {@code bulla-azure-keyvault} module.
+   */
+  public static final String AZURE_KV_AES_256_GCM_SHA384 = "AZURE-KV-AES-256-GCM-SHA384";
+
   /** OpenBao Transit {@code aes256-gcm96} keys. Needs the {@code bulla-openbao} module. */
   public static final String OPENBAO_AES_256_GCM_SHA256 = "OPENBAO-AES-256-GCM-SHA256";
 

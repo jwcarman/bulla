@@ -171,8 +171,8 @@ public record BullaProperties(
    * @param secret LOCAL-HKDF-SHA256 and LOCAL-HKDF-SHA384: the 32-byte master key, base64. Held as
    *     a String, which cannot be wiped from memory.
    * @param publicKey ML-KEM: the raw FIPS 203 encapsulation key, base64.
-   * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. Omit on writer-only
-   *     services.
+   * @param privateKey ML-KEM: the PKCS#8 private key the JDK produces, base64. X-Wing and HQC: the
+   *     32-byte seed, base64. Omit on writer-only services.
    * @param privateKeyRef ML-KEM or X-Wing: a private key held outside the process, in place of
    *     private-key, such as the key ARN of an AWS KMS ML-KEM key (with bulla-aws-kms) or the key
    *     version name of a Cloud KMS ML-KEM or X-Wing one (with bulla-gcp-kms). Slots are unchanged
