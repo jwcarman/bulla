@@ -56,7 +56,9 @@ TTS = os.environ.get("TTS", "say")
 
 WIDTH, HEIGHT, FONT_SIZE = 1920, 1080, 22
 TYPING = 0.07     # seconds per typed character: close to someone typing on stage
-MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to read it
+MIN_HOLD = 1.0    # seconds after a command before the narration moves on; its output stays up
+MAX_TYPE = 2.0    # seconds a long command takes to type at most: longer ones type faster
+VHS_PACE = 0.76   # VHS types this fraction of its stated time (measured on three renders)
 TAIL = 2.0        # seconds of quiet after each scene's narration
 PAUSE = 0.6       # seconds of silence between sentences: each sentence is voiced on its own
 MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_multilingual_v2")  # eleven_v4 ignores SPEED
@@ -69,42 +71,48 @@ SAY_AS = {"Bulla": "Bulluh", "CBOM": "see-bom", "ML-KEM": "em el kem", "ML-DSA":
 # so the voice and the screen stay together; a beat with no commands just holds the screen.
 # Beats within a scene are PAUSE apart, scenes TAIL apart.
 SCENES = [
-    [("This is Bulla, an envelope-encryption library for Java built for crypto agility: "
-      "changing algorithms by configuration, without rewriting code or losing old data.", []),
-     ("The prompt shows what new records are sealed with. We start on a local key.", ["use"])],
-    [("Write a patient record.", ["write Patient MRN-4471, dob 1984-02-11, dx hypertension"]),
+    [("This is Bulla, an envelope-encryption library for Java built for crypto agility. "
+      "That means you can change algorithms with a configuration change, "
+      "without rewriting code or losing old data.", []),
+     ("Our example is a records service for a clinic, where patient records have to stay private "
+      "for decades.", []),
+     ("Let's try the use command to see what new records are sealed with. Today, it's a local key.",
+      ["use"])],
+    [("A patient record comes in.", ["write Patient MRN-4471, dob 1984-02-11, dx hypertension"]),
      ("Bulla seals it in an envelope that names its own algorithms, right in the header.", []),
      ("Show reads that header without any key, and decrypts nothing.", ["show record-0001"])],
-    [("Now let writers seal with a public key, using ML-KEM, which is post-quantum.",
+    [("Here's the problem. Anyone who copies these records today could open them once quantum "
+      "computers arrive. So let's seal new records with ML-KEM, a post-quantum algorithm.",
       ["use ML-KEM-768-SHA256"]),
-     ("Bulla refuses: anyone holding a public key could write an envelope, "
+     ("Bulla refuses. With a public key, anyone could write a record, "
       "so readers need to know who wrote it.", [])],
-    [("So sign every new envelope with ML-DSA, then make the move again.",
+    [("So we sign every new envelope with ML-DSA, and make the move again.",
       ["sign ML-DSA-65", "use ML-KEM-768-SHA256"]),
-     ("New records are sealed to the ML-KEM public key and signed.",
+     ("The next patient's record is sealed to the ML-KEM public key, and signed.",
       ["write Patient MRN-4472, dob 1990-07-30, dx asthma"])],
-    [("Compare the two envelopes.", ["show"]),
+    [("Let's compare the two envelopes.", ["show"]),
      ("The bars are drawn to scale: the ML-KEM ciphertext and the ML-DSA signature are the real "
       "cost of post-quantum crypto, while the data stays the same size.", [])],
-    [("And the old record still opens, under the same code.", ["read"]),
-     ("There is no migration window.", [])],
-    [("Change the data cipher too. It is still one setting.",
+    [("And the first record still opens, under the same code.", ["read"]),
+     ("No migration window, no outage.", [])],
+    [("While we're at it, let's change the data cipher too. It's one setting.",
       ["use ChaCha20-Poly1305-SHA256", "write Patient MRN-4473, dob 1975-12-02, dx diabetes"]),
-     ("Then ask which records are out of date, and why.", ["list"]),
-     ("Bulla answers for every record.", [])],
-    [("Refresh brings every record up to date, applying the fix each one needs: "
+     ("But the records we already have are still on the old crypto. Which ones, and why?",
+      ["list"]),
+     ("Bulla knows, for every record.", [])],
+    [("Refresh brings them up to date, applying the fix each one needs: "
       "rewrap the key, re-encrypt the data, or re-sign.", ["refresh"]),
-     ("The first record was written before signing was on, "
-      "and Bulla never vouches for a writer on its own.", [])],
+     ("All but one. The first record was written before we signed anything, "
+      "and Bulla won't vouch for a writer on its own.", [])],
     [("A person does, with a reason that goes to the audit log.",
       ["attest record-0001 written before signing; checked against the source chart"]),
-     ("Then refresh can move it, and everything is current.", ["refresh", "list"])],
-    [("Nothing needs the local key any more, so retire it.", ["retire LOCAL-HKDF-SHA256"]),
-     ("Every record still opens.", ["read"])],
-    [("Finally, the question every migration starts with: what is actually protecting our data?",
+     ("Now refresh can move it, and every record is current.", ["refresh", "list"])],
+    [("Nothing needs the old local key any more, so we retire it.", ["retire LOCAL-HKDF-SHA256"]),
+     ("And every record still opens.", ["read"])],
+    [("One question left, the one every auditor asks: what's actually protecting our patients' data?",
       []),
-     ("Bulla answers it with a CycloneDX cryptography bill of materials, a CBOM.", ["cbom"]),
-     ("That is Bulla: crypto you can change.", [])],
+     ("Bulla answers with a CycloneDX cryptography bill of materials, a CBOM.", ["cbom"]),
+     ("That's Bulla: crypto you can change.", [])],
 ]
 
 
@@ -193,7 +201,12 @@ def launcher():
 
 def typing(commands):
     """How long a beat's commands take on screen: each typed, then its output held."""
-    return sum(len(c) * TYPING + MIN_HOLD for c in commands)
+    return sum(typed(c) + MIN_HOLD for c in commands)
+
+
+def typed(command):
+    """How long one command takes to type on screen: TYPING a character, never over MAX_TYPE."""
+    return min(len(command) * TYPING, MAX_TYPE) * VHS_PACE
 
 
 def place(lengths):
@@ -233,7 +246,8 @@ def tape(script, beats, times):
     ]
     for (_, commands, _), (_, span, gap) in zip(beats, times):
         for command in commands:
-            lines += [f"Type {quote(command)}", "Enter", f"Sleep {MIN_HOLD:.2f}s"]
+            speed = round(typed(command) / VHS_PACE / len(command) * 1000)
+            lines += [f"Type@{speed}ms {quote(command)}", "Enter", f"Sleep {MIN_HOLD:.2f}s"]
         lines.append(f"Sleep {span - typing(commands) + gap:.2f}s")
     lines += ["Sleep 1.5s", "Hide", "Type `exit`", "Enter"]
     return "\n".join(lines) + "\n"
@@ -293,7 +307,7 @@ def main():
              str(RUN / "bulla_demo.mp4")])
     (RUN / "settings.txt").write_text(
         f"TTS={'none' if SILENT else TTS}\nvoice={os.environ.get('ELEVENLABS_VOICE_ID', '')}\nmodel={MODEL}\nSPEED={SPEED}\nSTABILITY={STABILITY}\n"
-        f"STYLE={STYLE}\nPAUSE={PAUSE}\nTYPING={TYPING}\nMIN_HOLD={MIN_HOLD}\nTAIL={TAIL}\n")
+        f"STYLE={STYLE}\nPAUSE={PAUSE}\nTYPING={TYPING}\nMIN_HOLD={MIN_HOLD}\nMAX_TYPE={MAX_TYPE}\nTAIL={TAIL}\n")
     print("done:", ", ".join(p.name for p in sorted(RUN.glob("bulla_demo*"))), f"({duration(raw):.0f}s)")
     print("in", RUN)
 
