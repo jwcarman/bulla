@@ -56,6 +56,7 @@ MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to r
 TAIL = 2.0        # seconds of quiet after each scene's narration
 PAUSE = "0.6s"    # ElevenLabs pause between sentences inside a scene (a <break> tag)
 SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
+SAY_AS = {"CBOM": "see-bom"}  # how the voice says a word the captions spell another way
 
 # (narration, commands). An empty command list holds the screen while the narration plays.
 SCENES = [
@@ -91,7 +92,7 @@ SCENES = [
     ("Nothing needs the local key any more, so retire it. Every record still opens.",
      ["retire LOCAL-HKDF-SHA256", "read"]),
     ("Finally, the question every migration starts with: what is actually protecting our data? "
-     "Bulla answers it as a CycloneDX cryptography bill of materials. "
+     "Bulla answers it with a CycloneDX cryptography bill of materials, a CBOM. "
      "That is Bulla: crypto you can change.",
      ["cbom"]),
 ]
@@ -107,9 +108,16 @@ def duration(path):
     return float(out.decode())
 
 
+def pronounced(text):
+    """The narration with each SAY_AS word spelled the way the voice should say it."""
+    for word, sound in SAY_AS.items():
+        text = re.sub(rf"\b{word}\b", sound, text)
+    return text
+
+
 def spoken(text):
-    """The narration as ElevenLabs reads it: a short pause after each sentence."""
-    return re.sub(r"(?<=[.!?])\s+", f' <break time="{PAUSE}" /> ', text)
+    """The narration as ElevenLabs reads it: pronounced, with a short pause after each sentence."""
+    return re.sub(r"(?<=[.!?])\s+", f' <break time="{PAUSE}" /> ', pronounced(text))
 
 
 def synth(text):
@@ -132,7 +140,7 @@ def synth(text):
         return clip
     clip = AUDIO / f"{key}.aiff"
     if not clip.exists():
-        run(["say", "-v", "Samantha", "-r", "170", "-o", str(clip), text])
+        run(["say", "-v", "Samantha", "-r", "170", "-o", str(clip), pronounced(text)])
     return clip
 
 
