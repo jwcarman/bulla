@@ -14,9 +14,9 @@
 # limitations under the License.
 #
 
-# Publishes a GitHub release to Maven Central, then attaches the signed jars and their build
-# provenance to that release. The jars are GPG-signed for Central by the release profile; the
-# same .asc files and a SLSA build provenance attestation (bulla-<version>.intoto.jsonl, a
+# Publishes a GitHub release to Maven Central, then attaches the signed jars, their CycloneDX
+# SBOMs and their build provenance to that release. The jars and SBOMs are GPG-signed for
+# Central by the release profile; the same .asc files and a SLSA build provenance attestation (bulla-<version>.intoto.jsonl, a
 # Sigstore bundle) go on the GitHub release so anyone can verify what was built, by which
 # workflow, from which commit. The attestation is also stored in GitHub's attestation store,
 # where `gh attestation verify` finds it.
@@ -112,12 +112,14 @@ jobs:
           MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_SIGNING_KEY_PASSWORD }}
 
-      # The jars just deployed, and the GPG signatures the release profile made for them, for the
-      # GitHub release and as the subjects of the provenance attestation.
+      # The jars just deployed, each module's CycloneDX SBOM, and the GPG signatures the release
+      # profile made for them, for the GitHub release. Only the jars are subjects of the
+      # provenance attestation; the SBOMs ride along as release assets.
       - name: Collect the signed release files
         run: |
           mkdir -p release-files
           cp ./*/target/*.jar ./*/target/*.jar.asc release-files/
+          cp ./*/target/*-cyclonedx.json ./*/target/*-cyclonedx.json.asc release-files/
           ls -l release-files
 
       - name: Upload the signed release files
@@ -173,7 +175,7 @@ jobs:
     needs: [publish, provenance]
     runs-on: ubuntu-latest
     permissions:
-      # attach the signed jars and the provenance to the release
+      # attach the signed jars, the SBOMs and the provenance to the release
       contents: write
     steps:
       - name: Download the signed release files
@@ -188,7 +190,7 @@ jobs:
           name: provenance
           path: release-files
 
-      - name: Attach the jars, their signatures and the provenance to the release
+      - name: Attach the jars, the SBOMs, their signatures and the provenance to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}

@@ -157,8 +157,9 @@ output; use `openVerified` for anything that fits in memory.
 Releases are built only from `main` by a GitHub Actions workflow whose actions are pinned
 by commit SHA. Each artifact on Maven Central, jars and poms alike, is GPG-signed. Each
 GitHub release carries the jars, their `.asc` signatures and a SLSA build provenance
-attestation (`bulla-<version>.intoto.jsonl`); provenance covers the jars only. To check a
-jar:
+attestation (`bulla-<version>.intoto.jsonl`); provenance covers the jars only. Each module's
+CycloneDX SBOM, `<module>-<version>-cyclonedx.json`, is on Maven Central next to its jar and on
+the GitHub release. To check a jar:
 
 ```bash
 gh attestation verify bulla-core-0.2.0.jar --repo jwcarman/bulla   # build provenance

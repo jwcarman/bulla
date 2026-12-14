@@ -35,13 +35,14 @@
     <!-- The examples build in the reactor so CI, Sonar and versions:set cover them, but they are
          never published: the excludeArtifacts list in the root pom's release profile keeps them
          off Central, and every new example module must be added there. These properties only
-         keep ./mvnw install, sources, javadoc and signing from doing work for artifacts that are
+         keep ./mvnw install, sources, javadoc, the SBOM and signing from doing work for artifacts that are
          never published. -->
     <properties>
         <maven.install.skip>true</maven.install.skip>
         <maven.source.skip>true</maven.source.skip>
         <maven.javadoc.skip>true</maven.javadoc.skip>
         <gpg.skip>true</gpg.skip>
+        <cyclonedx.skip>true</cyclonedx.skip>
     </properties>
 
     <modules>

@@ -9,6 +9,12 @@ version they introduce.
 
 ## [Unreleased]
 
+### Added
+
+- A CycloneDX SBOM for each published module, `<module>-<version>-cyclonedx.json` (test scope
+  excluded), signed and published to Maven Central next to the jar and attached to the GitHub
+  release.
+
 ## [0.2.0] - 2026-12-14
 
 The byte format is unchanged (`headerVersion` 1 / `dataVersion` 1): every new

@@ -15,9 +15,10 @@ Every artifact on Maven Central, jars and poms alike, carries a GPG signature (`
 GitHub release carries the jars (classes, sources and javadoc for each module;
 `bulla-spring-boot-starter` has no code and ships a jar and pom only), their `.asc`
 signatures, and a SLSA build provenance attestation, `bulla-<version>.intoto.jsonl`, that
-records which workflow built them from which commit. Provenance and the release assets
-cover the jars only; the poms (including `bulla-bom` and `bulla-parent`) are signed on Maven
-Central only.
+records which workflow built them from which commit. Each module's CycloneDX SBOM,
+`<module>-<version>-cyclonedx.json`, is published next to its jar on Maven Central and on the
+GitHub release, with its `.asc` signature. Provenance covers the jars only; the poms
+(including `bulla-bom` and `bulla-parent`) are signed on Maven Central only.
 
 Check a jar's provenance with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify),
 which looks the attestation up in GitHub's attestation store:

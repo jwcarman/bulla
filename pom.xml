@@ -83,6 +83,7 @@
         <javadoc.plugin.version>3.12.0</javadoc.plugin.version>
         <source.plugin.version>3.4.0</source.plugin.version>
         <sonatype.plugin.version>0.12.0</sonatype.plugin.version>
+        <cyclonedx.plugin.version>2.9.3</cyclonedx.plugin.version>
         <license.plugin.version>5.1.2</license.plugin.version>
         <jacoco.plugin.version>0.8.16</jacoco.plugin.version>
         <enforcer.plugin.version>3.7.0</enforcer.plugin.version>
@@ -383,6 +384,30 @@ limitations under the License.]]></inlineHeader>
                                 </goals>
                             </execution>
                         </executions>
+                    </plugin>
+                    <!-- A CycloneDX SBOM of each published module's dependencies (test scope
+                         excluded), written to target/ and attached as <artifactId>-<version>-cyclonedx.json,
+                         so it is signed and published to Central next to the jar and the publish
+                         workflow puts it on the GitHub release. The examples set cyclonedx.skip. -->
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <version>${cyclonedx.plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sbom</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>makeBom</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <projectType>library</projectType>
+                            <outputFormat>json</outputFormat>
+                            <outputName>${project.artifactId}-${project.version}-cyclonedx</outputName>
+                            <includeTestScope>false</includeTestScope>
+                        </configuration>
                     </plugin>
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
