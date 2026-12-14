@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Bean;
 
 /**
  * Contributes the {@code GCP-KMS-AES-256-GCM-SHA256} and {@code GCP-KMS-AES-256-GCM-SHA384} key
- * wrappers, and the holder of ML-KEM, X-Wing and ML-DSA private keys in Cloud KMS ({@code
+ * wrappers, and the holder of ML-KEM, X-Wing, ML-DSA and SLH-DSA private keys in Cloud KMS ({@code
  * private-key-ref}), when {@code bulla-gcp-kms} and the Cloud KMS client are on the classpath.
  *
  * <p>Each default creates one client on first use, with Application Default Credentials. For other
@@ -66,7 +66,7 @@ public class GcpKmsAutoConfiguration {
   }
 
   /**
-   * The default holder of ML-KEM, X-Wing and ML-DSA private keys in Cloud KMS.
+   * The default holder of ML-KEM, X-Wing, ML-DSA and SLH-DSA private keys in Cloud KMS.
    *
    * @return a holder over a client created on first use
    */

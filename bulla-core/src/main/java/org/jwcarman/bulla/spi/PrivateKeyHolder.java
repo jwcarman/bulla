@@ -42,6 +42,9 @@ import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
  *
  * <p>Implementations are thread-safe, never print secrets and never keep a call's arguments or
  * results beyond the call.
+ *
+ * <p><b>Provisional.</b> This SPI is new in 0.2.0 and may change in a later release, for example to
+ * pass the key's algorithm to {@link #decapsulate} as {@link #signer} already gets it.
  */
 public interface PrivateKeyHolder {
 
