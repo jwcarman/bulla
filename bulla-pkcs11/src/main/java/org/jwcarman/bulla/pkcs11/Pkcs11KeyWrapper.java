@@ -89,8 +89,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p>Instances are thread-safe.
  */
-public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper
-    permits Pkcs11KeyWrapper.Sha256, Pkcs11KeyWrapper.Sha384 {
+public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper {
 
   private static final String SALT = "salt";
   private static final int SALT_LENGTH = 32;
@@ -240,11 +239,11 @@ public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper
   }
 
   private byte[] kdfInput(byte[] salt, BindHash bind) {
-    var hash = bind.bytes();
-    return ByteBuffer.allocate(prefix.length + salt.length + hash.length + Integer.BYTES)
+    var bound = bind.bytes();
+    return ByteBuffer.allocate(prefix.length + salt.length + bound.length + Integer.BYTES)
         .put(prefix)
         .put(salt)
-        .put(hash)
+        .put(bound)
         .putInt(OUTPUT_BITS)
         .array();
   }

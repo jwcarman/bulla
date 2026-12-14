@@ -351,7 +351,7 @@ class Pkcs11SoftHsmTest {
 
     @Test
     void a_pin_the_token_refuses_after_a_logout_is_never_tried_again()
-        throws LoginException, GeneralSecurityException {
+        throws GeneralSecurityException {
       var good = TokenKey.open(ref(SoftHsm.KEY), Prf.HMAC_SHA256);
       // The token is logged in, so a wrong pin passes startup (see the docs): PKCS#11 login
       // belongs to the process. It is first checked when the login is lost.

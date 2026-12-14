@@ -327,8 +327,9 @@ class Pkcs11KeyWrapperTest {
     void describe_shows_kid_slot_and_key_label_but_never_the_pin_or_library() {
       var description = new Pkcs11KeyWrapper.Sha256().describe(REF);
 
-      assertThat(description).isEqualTo("kid hsm-kid, slot 7, key-label bulla-kek");
-      assertThat(description).doesNotContain(PIN, "libvendor");
+      assertThat(description)
+          .isEqualTo("kid hsm-kid, slot 7, key-label bulla-kek")
+          .doesNotContain(PIN, "libvendor");
     }
   }
 
