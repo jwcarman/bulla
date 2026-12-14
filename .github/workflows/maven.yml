@@ -49,6 +49,11 @@ jobs:
         distribution: 'liberica'
         cache: maven
 
+    # bulla-pkcs11's tests run against a real PKCS#11 token (SoftHSM2), and fail rather than
+    # skip in CI when it is missing.
+    - name: Install SoftHSM2
+      run: sudo apt-get update && sudo apt-get install -y softhsm2
+
     - name: Build with Maven
       run: mvn -Pci -B verify
 

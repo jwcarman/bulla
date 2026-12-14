@@ -82,6 +82,10 @@ jobs:
       # regression seeds too), end-to-end tests in containers included, on exactly what is
       # published: this checkout, at the release version. No secret is in this step's
       # environment, and the signing key has not been imported.
+      # bulla-pkcs11's tests need a PKCS#11 token (SoftHSM2), and fail without it in CI.
+      - name: Install SoftHSM2
+        run: sudo apt-get update && sudo apt-get install -y softhsm2
+
       - name: Test
         run: ./mvnw -B -Pci clean verify
 
