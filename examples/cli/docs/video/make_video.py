@@ -57,11 +57,11 @@ WIDTH, HEIGHT, FONT_SIZE = 1920, 1080, 22
 TYPING = 0.07     # seconds per typed character: close to someone typing on stage
 MIN_HOLD = 3.0    # seconds each command's output stays on screen at least, to read it
 TAIL = 2.0        # seconds of quiet after each scene's narration
-PAUSE = "0.6s"    # ElevenLabs pause between sentences inside a scene (a <break> tag)
+PAUSE = 0.6       # seconds of silence between sentences: each sentence is voiced on its own
 MODEL = "eleven_multilingual_v2"  # the ElevenLabs model
 SPEED = 0.92      # ElevenLabs speaking speed: 1.0 is normal, 0.7 to 1.2 allowed
-STABILITY = 0.35  # ElevenLabs: lower = more emotional range (its default is 0.5)
-STYLE = 0.3       # ElevenLabs: exaggerates the voice's own speaking style (its default is 0)
+STABILITY = 0.5   # ElevenLabs: lower = more emotional range, and more artefacts (its default)
+STYLE = 0.0       # ElevenLabs: exaggerates the voice's own speaking style (its default, off)
 SAY_AS = {"CBOM": "see-bom"}  # how the voice says a word the captions spell another way
 
 # (narration, commands). An empty command list holds the screen while the narration plays.
@@ -121,20 +121,23 @@ def pronounced(text):
     return text
 
 
-def spoken(text):
-    """The narration as ElevenLabs reads it: pronounced, with a short pause after each sentence."""
-    return re.sub(r"(?<=[.!?])\s+", f' <break time="{PAUSE}" /> ', pronounced(text))
+def sentences(text):
+    """A scene's narration split into sentences, each voiced, placed and captioned on its own."""
+    return [p for p in re.split(r"(?<=[.?!])\s+", text) if p]
 
 
 def synth(text):
+    """One sentence's voice clip, cached by everything that changes how it sounds."""
     voice = os.environ.get("ELEVENLABS_VOICE_ID", "")
-    key = hashlib.sha1(f"{TTS}|{voice}|{SPEED}|{STABILITY}|{STYLE}|{spoken(text)}".encode()).hexdigest()[:12]
+    said = pronounced(text)
+    key = hashlib.sha1(
+        f"{TTS}|{voice}|{MODEL}|{SPEED}|{STABILITY}|{STYLE}|{said}".encode()).hexdigest()[:12]
     if TTS == "elevenlabs":
         clip = AUDIO / f"{key}.mp3"
         if not clip.exists():
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
-                data=json.dumps({"text": spoken(text), "model_id": MODEL,
+                data=json.dumps({"text": said, "model_id": MODEL,
                             "voice_settings": {"speed": SPEED, "stability": STABILITY,
                                                "style": STYLE}}).encode(),
                 headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"],
@@ -147,7 +150,7 @@ def synth(text):
         return clip
     clip = AUDIO / f"{key}.aiff"
     if not clip.exists():
-        run(["say", "-v", "Samantha", "-r", "170", "-o", str(clip), pronounced(text)])
+        run(["say", "-v", "Samantha", "-r", "170", "-o", str(clip), said])
     return clip
 
 
@@ -209,17 +212,21 @@ def tape(script, holds):
     return "\n".join(lines) + "\n", starts
 
 
-def captions(starts, holds):
-    """Splits each scene's narration into sentence-sized captions timed across its duration."""
+def place(lengths):
+    """Each sentence's offset in its scene: one after another, PAUSE apart."""
+    offsets, at = [], 0.0
+    for length in lengths:
+        offsets.append(at)
+        at += length + PAUSE
+    return offsets
+
+
+def captions(starts, scenes):
+    """One caption per sentence, shown while it is spoken and through the pause after it."""
     entries = []
-    for (text, _), start, hold in zip(SCENES, starts, holds):
-        parts = [p for p in re.split(r"(?<=[.?!:])\s+", text) if p]
-        total = sum(len(p) for p in parts)
-        at = start
-        for p in parts:
-            span = (hold - TAIL) * len(p) / total
-            entries.append((at, at + span, p))
-            at += span
+    for start, lines in zip(starts, scenes):
+        for text, offset, length, _ in lines:
+            entries.append((start + offset, start + offset + length + PAUSE, text))
     return "".join(f"{i + 1}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n\n"
                    for i, (a, b, t) in enumerate(entries))
 
@@ -231,8 +238,14 @@ def main():
                      "  read -s ELEVENLABS_API_KEY; export ELEVENLABS_API_KEY")
     for d in (RUN, AUDIO, WORK):
         d.mkdir(parents=True, exist_ok=True)
-    clips = [None if SILENT else synth(text) for text, _ in SCENES]
-    holds = [(duration(c) if c else len(t) / 14) + TAIL for c, (t, _) in zip(clips, SCENES)]
+    # Per scene: (sentence, offset, length, clip). Silent runs estimate 14 characters a second.
+    scenes = []
+    for text, _ in SCENES:
+        said = sentences(text)
+        clips = [None if SILENT else synth(t) for t in said]
+        lengths = [duration(c) if c else len(t) / 14 for c, t in zip(clips, said)]
+        scenes.append(list(zip(said, place(lengths), lengths, clips)))
+    holds = [lines[-1][1] + lines[-1][2] + TAIL for lines in scenes]
 
     body, starts = tape(launcher(), holds)
     (RUN / "bulla_demo.tape").write_text(body)
@@ -240,17 +253,19 @@ def main():
     raw = RUN / "raw.mp4"
 
     srt = RUN / "bulla_demo.srt"
-    srt.write_text(captions(starts, holds))
+    srt.write_text(captions(starts, scenes))
     subs = ["-i", str(srt), "-c:s", "mov_text", "-metadata:s:s:0", "language=eng"]
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), *subs,
          "-map", "0:v", "-map", "1", "-c:v", "copy", str(RUN / "bulla_demo_captions_only.mp4")])
     if not SILENT:
+        placed = [(clip, start + offset)
+                  for start, lines in zip(starts, scenes) for _, offset, _, clip in lines]
         inputs, delays = [], []
-        for i, (clip, start) in enumerate(zip(clips, starts)):
+        for i, (clip, at) in enumerate(placed):
             inputs += ["-i", str(clip)]
-            delays.append(f"[{i + 2}:a]adelay={int(start * 1000)}|{int(start * 1000)}[a{i}]")
-        mix = (";".join(delays) + ";" + "".join(f"[a{i}]" for i in range(len(clips)))
-               + f"amix=inputs={len(clips)}:normalize=0[aout]")
+            delays.append(f"[{i + 2}:a]adelay={int(at * 1000)}|{int(at * 1000)}[a{i}]")
+        mix = (";".join(delays) + ";" + "".join(f"[a{i}]" for i in range(len(placed)))
+               + f"amix=inputs={len(placed)}:normalize=0[aout]")
         run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-i", str(srt), *inputs,
              "-filter_complex", mix, "-map", "0:v", "-map", "[aout]", "-map", "1",
              "-c:v", "copy", "-c:a", "aac", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
