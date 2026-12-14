@@ -90,7 +90,6 @@ class TextTest {
 
     assertThat(facts.primitive()).isEqualTo("unknown");
     assertThat(facts.badge()).isEqualTo("unknown");
-    assertThat(facts.quantumLevel()).isNull();
   }
 
   @Test

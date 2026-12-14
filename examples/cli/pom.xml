@@ -36,7 +36,6 @@
         <!-- Only this example uses these. -->
         <jline.version>4.7.1</jline.version>
         <exec.plugin.version>3.8.0</exec.plugin.version>
-        <cyclonedx-core-java.version>13.5.0</cyclonedx-core-java.version>
     </properties>
 
     <!-- Built against the reactor's own version. In your application, import bulla-bom in
@@ -82,7 +81,6 @@
         <dependency>
             <groupId>org.cyclonedx</groupId>
             <artifactId>cyclonedx-core-java</artifactId>
-            <version>${cyclonedx-core-java.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

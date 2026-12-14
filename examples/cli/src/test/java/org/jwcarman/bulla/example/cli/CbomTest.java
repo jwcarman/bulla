@@ -140,13 +140,28 @@ class CbomTest {
       assertThat(bom.get("specVersion").asString()).isEqualTo("1.6");
       assertThat(bom.get("serialNumber").asString()).startsWith("urn:uuid:");
       assertThat(bom.at("/metadata/component/name").asString()).isEqualTo(Workspace.DEPLOYMENT);
-      assertThat(bom.at("/metadata/tools/components/0/name").asString())
-          .isEqualTo("bulla-example-cli");
+      assertThat(bom.at("/metadata/tools/components/0/name").asString()).isEqualTo(Cbom.BULLA_CORE);
       JsonNode core = component(bom, Cbom.BULLA_CORE);
       assertThat(core.get("type").asString()).isEqualTo("library");
       assertThat(core.get("version").asString()).isEqualTo(Cbom.VERSION).isNotBlank();
       assertThat(core.get("purl").asString())
           .isEqualTo("pkg:maven/org.jwcarman.bulla/bulla-core@" + Cbom.VERSION);
+    }
+
+    @Test
+    void the_configuration_part_comes_from_the_library() throws IOException {
+      driver.run("sign ML-DSA-65", "use " + KEM_768, "write one");
+      JsonNode library = JSON.readTree(driver.workspace().bulla().cbom());
+      JsonNode bom = JSON.readTree(cbom());
+
+      for (JsonNode expected : library.get("components")) {
+        JsonNode actual = component(bom, expected.get("bom-ref").asString());
+        assertThat(actual.get("type")).isEqualTo(expected.get("type"));
+        assertThat(actual.get("name")).isEqualTo(expected.get("name"));
+        assertThat(actual.path("cryptoProperties")).isEqualTo(expected.path("cryptoProperties"));
+      }
+      assertThat(bom.at("/metadata/component")).isEqualTo(library.at("/metadata/component"));
+      assertThat(bom.at("/metadata/tools")).isEqualTo(library.at("/metadata/tools"));
     }
 
     @Test
@@ -184,16 +199,6 @@ class CbomTest {
     }
 
     @Test
-    void labels_each_algorithm_symmetric_post_quantum_or_classical() throws IOException {
-      JsonNode bom = JSON.readTree(cbom());
-
-      assertThat(property(component(bom, "algorithm:LOCAL-HKDF-SHA256"), "bulla:kind"))
-          .isEqualTo("symmetric");
-      assertThat(property(component(bom, "algorithm:" + KEM_768), "bulla:kind"))
-          .isEqualTo("post-quantum");
-    }
-
-    @Test
     void describes_each_algorithm_with_its_strength_and_oid() throws IOException {
       JsonNode bom = JSON.readTree(cbom());
 
@@ -205,11 +210,11 @@ class CbomTest {
           .isEqualTo(3);
       assertThat(kem.at("/cryptoProperties/oid").asString()).isEqualTo("2.16.840.1.101.3.4.4.2");
       JsonNode hmac = component(bom, "algorithm:HMAC-SHA256");
-      assertThat(hmac.at("/properties/0/value").asString()).isEqualTo("format");
+      assertThat(property(hmac, "bulla:use")).isEqualTo("format");
     }
 
     @Test
-    void maps_retirement_onto_key_states() throws IOException {
+    void maps_retirement_onto_key_states_and_leaves_forbidden_keys_out() throws IOException {
       driver.run(
           "write one",
           "sign ML-DSA-65",
@@ -219,7 +224,7 @@ class CbomTest {
       JsonNode bom = JSON.readTree(cbom());
 
       assertThat(state(bom, "key:local")).isEqualTo("deactivated");
-      assertThat(state(bom, "key:kem1024")).isEqualTo("suspended");
+      assertThat(hasComponent(bom, "key:kem1024")).isFalse();
       assertThat(state(bom, "key:kem768")).isEqualTo("active");
       assertThat(state(bom, "signer:dsa65")).isEqualTo("active");
       assertThat(
@@ -248,7 +253,8 @@ class CbomTest {
 
       assertThat(records(component(bom, "algorithm:HKDF-SHA256"))).isEqualTo("2");
       assertThat(records(component(bom, "algorithm:HMAC-SHA256"))).isEqualTo("2");
-      assertThat(records(component(bom, "algorithm:AES-256-GCM-SHA256"))).isEqualTo("2");
+      assertThat(records(component(bom, "algorithm:AES-256-GCM"))).isEqualTo("2");
+      assertThat(records(component(bom, "algorithm:ChaCha20-Poly1305-SHA256"))).isEqualTo("2");
     }
 
     @Test
@@ -292,6 +298,15 @@ class CbomTest {
       String json = cbom();
 
       assertThat(KeyFile.leaks(dir, json)).isEmpty();
+    }
+
+    private boolean hasComponent(JsonNode bom, String ref) {
+      for (JsonNode component : bom.get("components")) {
+        if (component.get("bom-ref").asString().equals(ref)) {
+          return true;
+        }
+      }
+      return false;
     }
 
     private String state(JsonNode bom, String ref) {

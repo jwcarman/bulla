@@ -21,14 +21,13 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.jwcarman.bulla.ConfigurationSummary;
-import org.jwcarman.bulla.example.cli.CycloneDx.Bom;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * {@code cbom}: answers the question every migration starts with, what is actually protecting the
@@ -38,6 +37,8 @@ import org.jwcarman.bulla.example.cli.CycloneDx.Bom;
 final class CbomCommand {
 
   static final String FILE = "cbom.json";
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final Workspace ws;
   private final PrintWriter out;
@@ -52,18 +53,22 @@ final class CbomCommand {
   void run() throws IOException {
     ConfigurationSummary summary = ws.bulla().configurationSummary();
     Inventory inventory = Inventory.of(ws.records().all());
-    Bom bom = Cbom.build(summary, inventory, ws.keys(), Instant.now(), UUID.randomUUID());
+    ObjectNode bom = Cbom.build(ws.bulla().cbom(), summary, inventory, ws.keys());
     Path file = ws.dir().resolve(FILE);
-    Files.writeString(file, bom.toJson(), UTF_8);
+    Files.writeString(
+        file,
+        JSON.writerWithDefaultPrettyPrinter().writeValueAsString(bom) + System.lineSeparator(),
+        UTF_8);
 
     long assets =
-        bom.components().stream()
-            .filter(component -> CycloneDx.CRYPTOGRAPHIC_ASSET.equals(component.type()))
+        bom.get("components")
+            .valueStream()
+            .filter(component -> "cryptographic-asset".equals(component.get("type").asString()))
             .count();
     out.println(
         paint.green("  wrote " + ws.dir().getFileName().resolve(FILE))
             + " (CycloneDX "
-            + CycloneDx.SPEC_VERSION
+            + bom.get("specVersion").asString()
             + "): "
             + Text.count(assets, "cryptographic asset"));
     out.println("  protecting " + Text.count(inventory.readable(), "stored record") + ":");
