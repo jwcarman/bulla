@@ -35,8 +35,8 @@
         <module.name>org.jwcarman.bulla.starter</module.name>
     </properties>
 
-    <!-- Local keys and ML-KEM are in bulla-core. Add bulla-aws-kms or bulla-openbao beside the
-         starter to use those backends; each switches on by being on the classpath. -->
+    <!-- Local keys and ML-KEM are in bulla-core. Add bulla-aws-kms, bulla-openbao or bulla-pkcs11
+         beside the starter to use those backends; each switches on by being on the classpath. -->
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>

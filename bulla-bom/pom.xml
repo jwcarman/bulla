@@ -53,6 +53,11 @@
             </dependency>
             <dependency>
                 <groupId>org.jwcarman.bulla</groupId>
+                <artifactId>bulla-pkcs11</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jwcarman.bulla</groupId>
                 <artifactId>bulla-bouncycastle</artifactId>
                 <version>${project.version}</version>
             </dependency>
