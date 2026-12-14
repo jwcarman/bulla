@@ -291,7 +291,11 @@ class BullaBuilderTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"AWS-KMS-SHA256,bulla-aws-kms", "OPENBAO-TRANSIT-SHA256,bulla-openbao"})
+    @CsvSource({
+      "AWS-KMS-SHA256,bulla-aws-kms",
+      "OPENBAO-TRANSIT-SHA256,bulla-openbao",
+      "X-WING-DRAFT-11-SHA256,bulla-bouncycastle"
+    })
     void unknown_alg_names_missing_module(String alg, String module) {
       var builder =
           Bulla.builder().key(key("cloud", alg, "cloud-kid", KeyState.ACTIVE, Optional.empty()));

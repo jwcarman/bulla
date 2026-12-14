@@ -146,7 +146,11 @@ class AlgorithmsTest {
   class Optional_modules {
 
     @ParameterizedTest
-    @CsvSource({"AWS-KMS-SHA256, bulla-aws-kms", "OPENBAO-TRANSIT-SHA256, bulla-openbao"})
+    @CsvSource({
+      "AWS-KMS-SHA256, bulla-aws-kms",
+      "OPENBAO-TRANSIT-SHA256, bulla-openbao",
+      "X-WING-DRAFT-11-SHA256, bulla-bouncycastle"
+    })
     void are_named_for_their_algs(String alg, String module) {
       assertThat(Algorithms.moduleFor(alg)).contains(module);
     }
