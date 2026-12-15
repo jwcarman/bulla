@@ -28,6 +28,7 @@ public final class RefusedException extends BullaException {
 
   private static final String MESSAGE = "envelope could not be opened";
 
+  // Not caught: if anything installed a factory first, this class fails to initialize, loudly.
   static {
     ErrorAccess.installRefused(RefusedException::new);
   }

@@ -56,7 +56,10 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  */
 final class StartupSummary {
 
-  /** The logger the summary is written to. */
+  /**
+   * The logger the summary is written to. It deliberately equals the {@code
+   * org.jwcarman.bulla.config} package name: an existing logger name, kept for compatibility.
+   */
   static final String LOGGER = "org.jwcarman.bulla.config";
 
   private static final System.Logger SUMMARY = System.getLogger(LOGGER);

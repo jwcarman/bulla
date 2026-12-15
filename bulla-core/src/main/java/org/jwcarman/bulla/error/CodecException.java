@@ -28,6 +28,7 @@ public final class CodecException extends BullaException {
 
   private static final long serialVersionUID = 1L;
 
+  // Not caught: if anything installed a factory first, this class fails to initialize, loudly.
   static {
     ErrorAccess.installCodecReturnedNull(CodecException::returnedNull);
   }
