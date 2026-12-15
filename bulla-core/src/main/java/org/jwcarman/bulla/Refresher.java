@@ -41,6 +41,9 @@ import org.jwcarman.bulla.refresh.StaleListener;
  * <p>A refresh never calls the kind's codec, so a sweep survives codec or schema problems. It
  * reports to the {@link StaleListener} only what it left unfixed, as a {@link RefreshLeftover}.
  *
+ * <p>The streamed methods never close the caller's streams; they flush the output on success, and
+ * if they throw after writing, what they wrote is incomplete and must be discarded.
+ *
  * @param <R> the reference type
  */
 public final class Refresher<R> {
@@ -115,8 +118,8 @@ public final class Refresher<R> {
    * new keys before the body is proven), then the body as each frame authenticates; the old
    * signature is verified and the writer rule applied at the end. A failure there ({@link
    * RefusedException}, {@link RejectedWriterException}) throws after output was written: discard
-   * it. Memory use is bounded by the format, whatever the size. Neither stream is closed. The codec
-   * is never called, so any kind refreshes.
+   * it. Memory use is bounded by the format, whatever the size. {@code out} is flushed on success;
+   * neither stream is closed. The codec is never called, so any kind refreshes.
    *
    * <pre>{@code
    * try (InputStream in = blobs.read(id); OutputStream out = blobs.create(tmp)) {
@@ -205,8 +208,10 @@ public final class Refresher<R> {
    * Replaced} holds the new header; store it with the new body, which is always written in its
    * stored form ({@link Body#bytes()}). {@code bodyIn} holds the stored body, which must belong to
    * the header; or, when {@code header} was read off a whole envelope by {@link
-   * Header#fromStream(InputStream)}, the rest of that same stream. A failure at the end throws
-   * after output was written: discard it.
+   * Header#fromStream(InputStream)}, the rest of that same stream. Don't mix the two: a header read
+   * off a whole-envelope stream goes only with the rest of that stream, and a stored header only
+   * with a stored body; a mismatch is refused like any malformed body, without detail. A failure at
+   * the end throws after output was written: discard it. {@code bodyOut} is flushed on success.
    *
    * <pre>{@code
    * Header header = Header.fromText(row.header());

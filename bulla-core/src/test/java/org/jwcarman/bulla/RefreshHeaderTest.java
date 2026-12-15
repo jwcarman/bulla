@@ -192,7 +192,7 @@ class RefreshHeaderTest {
   }
 
   @Nested
-  class Body_required {
+  class Needs_in_memory_refresh {
 
     private final KeyConfig intake = kem("intake", "ML-KEM-768-SHA256", KEM_768);
     private final Bulla service =

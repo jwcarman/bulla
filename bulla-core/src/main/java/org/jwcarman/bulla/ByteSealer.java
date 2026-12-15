@@ -84,11 +84,13 @@ public final class ByteSealer<R> extends Sealer<R, byte[]> {
    * object storage. Otherwise as {@link #seal(Object, OutputStream, BodyWriter)}. The body written
    * is what {@link Body#bytes()} gives, so {@code Envelope.of(header, Body.fromBytes(bodyBytes))}
    * is the envelope {@code seal} would have written; {@link ByteOpener#openBody} opens the two as
-   * they are.
+   * they are. {@code bodyOut} is flushed, never closed.
    *
    * <pre>{@code
-   * Header header = sealer.sealBody(ref, blobs.create(id), body -> Files.copy(source, body));
-   * rows.insert(id, header.text());
+   * try (OutputStream bodyOut = blobs.create(id)) {
+   *   Header header = sealer.sealBody(ref, bodyOut, body -> Files.copy(source, body));
+   *   rows.insert(id, header.text());
+   * }
    * }</pre>
    *
    * @param ref what the value belongs to; the same reference opens it

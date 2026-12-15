@@ -153,11 +153,14 @@ public sealed class Sealer<R, V> permits ByteSealer {
    * called. The new header is written before the body is proven, then each frame once it
    * authenticates, and the new signature only once the old one, if any, has verified. A failure at
    * the end (a signature that does not verify) therefore throws after output was written: discard
-   * it. Memory use is bounded by the format, whatever the size. Neither stream is closed. The audit
-   * record is logged only on success.
+   * it. Memory use is bounded by the format, whatever the size. {@code out} is flushed on success;
+   * neither stream is closed. The audit record is logged only on success.
    *
    * <pre>{@code
-   * Header endorsed = sealer.endorse(ref, in, out, "checked against the partner's export");
+   * try (InputStream in = Files.newInputStream(source);
+   *     OutputStream out = Files.newOutputStream(target)) {
+   *   Header endorsed = sealer.endorse(ref, in, out, "checked against the partner's export");
+   * }
    * }</pre>
    *
    * @param ref what the value belongs to

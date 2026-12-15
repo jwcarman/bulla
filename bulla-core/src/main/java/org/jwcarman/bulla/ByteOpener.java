@@ -32,7 +32,8 @@ import org.jwcarman.bulla.refresh.StaleRead;
  * opener; on top, {@link #open(Object, InputStream, BodyReader)} reads a whole envelope and {@link
  * #openBody(Object, Header, InputStream, BodyReader)} a body stored apart from its header. Only a
  * byte kind streams, because streaming hands bytes past the codec; a value kind's opener has no
- * streamed {@code open}, so that mistake doesn't compile. It is immutable and thread-safe.
+ * streamed {@code open}, so that mistake doesn't compile. A streamed method never closes the
+ * caller's streams. It is immutable and thread-safe.
  *
  * <p>Each frame is authenticated before the reader sees it, and nothing is returned until the whole
  * body, its end and its signature have verified, whatever the reader read. The signature, which
@@ -107,7 +108,11 @@ public final class ByteOpener<R> extends Opener<R, byte[]> {
    * otherwise as {@link #open(Object, InputStream, BodyReader)}. {@code bodyIn} holds the stored
    * body ({@link Body#bytes()}, or what {@link ByteSealer#sealBody} wrote), which must belong to
    * the header; or, when {@code header} was read off a whole envelope by {@link
-   * Header#fromStream(InputStream)}, the rest of that same stream.
+   * Header#fromStream(InputStream)}, the rest of that same stream. Don't mix the two: a header read
+   * off a whole-envelope stream goes only with the rest of that stream, and a stored header (from
+   * {@link Header#fromBytes}, {@link Header#fromText}, {@link ByteSealer#sealBody}, or {@code
+   * fromStream} over a stream holding only a stored header) only with a stored body. A mismatch is
+   * refused like any malformed body, without detail.
    *
    * <pre>{@code
    * Header header = Header.fromStream(in);  // a claim: decide whether to go on

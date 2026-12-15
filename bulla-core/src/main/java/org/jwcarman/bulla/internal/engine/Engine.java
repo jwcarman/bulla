@@ -509,7 +509,8 @@ public final class Engine {
    * before the body is proven, then each frame once it authenticates; the new signature is written
    * only once the old one has verified. A failure at the end (an existing signature that does not
    * verify) therefore throws after output was written, and the caller must discard it. Memory is
-   * bounded by the format, whatever the body's size. Neither stream is closed.
+   * bounded by the format, whatever the body's size. {@code out} is flushed on success; neither
+   * stream is closed.
    *
    * <p>One audit record is logged, only on success, holding {@code label}, the new signature's sid,
    * who the value was signed by before ({@code identity/sid}, {@code unsigned} or {@code dropped
@@ -557,6 +558,7 @@ public final class Engine {
           endorsing.signature(),
           () -> {});
     }
+    out.flush();
     byte[] stored = Containers.detachedHeader(headerBytes);
     audit.endorsed(
         label,
@@ -737,8 +739,8 @@ public final class Engine {
    * one otherwise). A failure at the end, a signature that does not verify ({@link
    * RefusedException}) or a writer {@code rule} does not accept ({@link WriterNotAccepted}),
    * therefore throws after output was written: the caller must discard it. The final frame is held
-   * back until those checks pass. Memory is bounded by the format, whatever the body's size.
-   * Neither stream is closed.
+   * back until those checks pass. Memory is bounded by the format, whatever the body's size. {@code
+   * out} is flushed on success; neither stream is closed.
    *
    * <p>Since new slots are written before the signature is proven, a value signed under a key that
    * requires signatures is never rewrapped here when a sealing key accepts unsigned values: a
@@ -904,6 +906,7 @@ public final class Engine {
           verifyFrames(streams.frames(parsed), unwrapped);
           requireAccepted(rule, unwrapped.provenance());
         }
+        streams.out().flush();
         yield outcome;
       }
       case Decision.Planned planned -> {
@@ -913,6 +916,7 @@ public final class Engine {
             planned.plan().reencrypt()
                 ? reencrypted(authenticated, planned, candidates, frames, streams, atEnd)
                 : copied(authenticated, planned, candidates, frames, streams, atEnd);
+        streams.out().flush();
         yield new RefreshOutcome.Replaced<>(
             Containers.detachedHeader(headerBytes), planned.plan().remaining());
       }

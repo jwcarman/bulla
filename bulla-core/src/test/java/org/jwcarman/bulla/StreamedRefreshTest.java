@@ -32,6 +32,7 @@ import static org.jwcarman.bulla.EngineFixtures.kemWriterOnly;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -420,7 +421,7 @@ class StreamedRefreshTest {
   }
 
   @Nested
-  class Body_required {
+  class Needs_in_memory_refresh {
 
     private final KeyConfig intake = kem("intake", "ML-KEM-768-SHA256", KEM_768);
     private final Bulla service =
@@ -461,6 +462,50 @@ class StreamedRefreshTest {
       var refresher = raw(service);
 
       assertRefused(() -> refreshBody(refresher, forged, CTX));
+    }
+
+    private byte[] forgedWhole(String cipher, Context ctx) {
+      var impostor = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
+      return Ops.seal(
+              builder()
+                  .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
+                  .sealCipher(cipher)
+                  .signer(impostor)
+                  .sealSigner("writer")
+                  .build(),
+              PLAINTEXT,
+              ctx)
+          .bytes();
+    }
+
+    private Opened<byte[]> openWritten(byte[] written) {
+      return Ops.open(service, Envelope.fromBytes(written), CTX);
+    }
+
+    @Test
+    void a_forged_signature_is_refused_by_a_streamed_re_encrypt_and_what_it_wrote_never_opens() {
+      byte[] forged = forgedWhole(Ciphers.CHACHA20_POLY1305, CTX);
+      var refresher = raw(service);
+      var source = new ByteArrayInputStream(forged);
+      var out = new ByteArrayOutputStream();
+
+      assertRefused(() -> refresher.refresh(CTX, source, out));
+      byte[] written = out.toByteArray();
+      assertThat(written).isNotEmpty();
+      assertThatThrownBy(() -> openWritten(written)).isExactlyInstanceOf(RefusedException.class);
+    }
+
+    @Test
+    void a_forged_signature_is_refused_by_a_streamed_move_and_what_it_wrote_never_opens() {
+      byte[] forged = forgedWhole(Ciphers.AES_256_GCM, OTHER_CTX);
+      var refresher = service.refresher(Kind.raw().previously(_ -> OTHER_CTX));
+      var source = new ByteArrayInputStream(forged);
+      var out = new ByteArrayOutputStream();
+
+      assertRefused(() -> refresher.refresh(CTX, source, out));
+      byte[] written = out.toByteArray();
+      assertThat(written).isNotEmpty();
+      assertThatThrownBy(() -> openWritten(written)).isExactlyInstanceOf(RefusedException.class);
     }
   }
 
@@ -633,6 +678,60 @@ class StreamedRefreshTest {
       assertThatThrownBy(() -> sealer.endorse(CTX, in, out, "checked by hand"))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessageContaining("writtenBy(...)");
+    }
+  }
+
+  @Nested
+  class Flushing {
+
+    private static final int BUFFER = 1 << 20;
+
+    @Test
+    void a_streamed_refresh_flushes_its_output_and_never_closes_it() throws IOException {
+      byte[] onA = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
+      Bulla rotated = rotatedTo();
+      var target = new ClosableSink();
+      var buffered = new BufferedOutputStream(target, BUFFER);
+
+      replaced(raw(rotated).refresh(CTX, new ByteArrayInputStream(onA), buffered));
+
+      assertThat(target.closed()).isFalse();
+      assertThat(Ops.open(rotated, Envelope.fromBytes(target.toByteArray()), CTX).value())
+          .isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void a_streamed_refresh_body_flushes_its_output_and_never_closes_it() throws IOException {
+      Ops.Stored stored = Ops.sealBody(builder().key(A).build(), PLAINTEXT, CTX);
+      Bulla rotated = rotatedTo();
+      var target = new ClosableSink();
+      var buffered = new BufferedOutputStream(target, BUFFER);
+
+      Header fresh =
+          replaced(
+              raw(rotated)
+                  .refreshBody(
+                      CTX, stored.header(), new ByteArrayInputStream(stored.body()), buffered));
+
+      assertThat(target.closed()).isFalse();
+      assertThat(Ops.openBody(rotated, fresh, target.toByteArray(), CTX).value())
+          .isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void a_streamed_endorse_flushes_its_output_and_never_closes_it() throws IOException {
+      byte[] unsigned = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
+      Bulla bulla = signedLocal();
+      var target = new ClosableSink();
+      var buffered = new BufferedOutputStream(target, BUFFER);
+
+      bulla
+          .sealer(Kind.raw())
+          .endorse(CTX, new ByteArrayInputStream(unsigned), buffered, "checked by hand");
+
+      assertThat(target.closed()).isFalse();
+      assertThat(Ops.open(bulla, Envelope.fromBytes(target.toByteArray()), CTX).provenance())
+          .isEqualTo(WRITER);
     }
   }
 
