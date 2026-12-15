@@ -508,7 +508,7 @@ class HeaderTest {
       assertThat(header.cipher()).isEqualTo("ENC\u001B[2J");
       assertThat(header.slots().getFirst())
           .extracting(Slot::alg, Slot::kid, Slot::keyVersion)
-          .containsExactly("ALG\r\n", HeaderFixtures.KID, Optional.of("v\\1󠀁"));
+          .containsExactly("ALG\r\n", HeaderFixtures.KID, Optional.of("v\\1\uDB40\uDC01"));
       assertThat(header.signer())
           .get()
           .extracting(Signer::sid, Signer::sigAlg)
@@ -520,11 +520,11 @@ class HeaderTest {
       return Stream.of(
           Arguments.of("x\uD800", "x\\uD800"),
           Arguments.of("x\uDC00", "x\\uDC00"),
-          Arguments.of("x͸", "x\\u0378"),
-          Arguments.of("x", "x\\uE000"),
+          Arguments.of("x\u0378", "x\\u0378"),
+          Arguments.of("x\uE000", "x\\uE000"),
           Arguments.of("x y", "x\\u0020y"),
-          Arguments.of("x y", "x\\u2028y"),
-          Arguments.of("x󰀀", "x\\u{F0000}"));
+          Arguments.of("x\u2028y", "x\\u2028y"),
+          Arguments.of("x\uDB80\uDC00", "x\\u{F0000}"));
     }
 
     @ParameterizedTest(name = "{1}")
@@ -543,9 +543,11 @@ class HeaderTest {
 
     @Test
     void printable_text_is_shown_as_is() {
-      var signer = new Signer("clé=ü-😀/1", "ML-DSA-65", 3325);
+      var signer = new Signer("cl\u00E9=\u00FC-\uD83D\uDE00/1", "ML-DSA-65", 3325);
 
-      assertThat(signer).hasToString("Signer[sid=clé=ü-😀/1, sigAlg=ML-DSA-65, encSigLength=3325]");
+      assertThat(signer)
+          .hasToString(
+              "Signer[sid=cl\u00E9=\u00FC-\uD83D\uDE00/1, sigAlg=ML-DSA-65, encSigLength=3325]");
     }
   }
 
