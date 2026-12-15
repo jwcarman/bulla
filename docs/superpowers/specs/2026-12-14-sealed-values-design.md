@@ -289,7 +289,10 @@ a new kind.
   were sealed under before (hand-built, or from before a context change). It may be called more
   than once; earlier declarations are tried first. See Changing a kind's context.
 
-Validation, when the kind is built (`IllegalArgumentException`): a blank purpose; a blank key;
+Validation, when the kind is built (`IllegalArgumentException`): a blank purpose; a purpose that
+isn't printable (the identifier rule: no whitespace, control, format, separator, surrogate,
+unassigned or private-use characters), is over 128 bytes in UTF-8, or is `raw` (RawKind's label),
+named by rule, never echoed, since a purpose can't be tightened once data exists; a blank key;
 a key declared twice; `purpose` used as a key; more entries than `Context` allows; an empty or
 blank `writtenBy` name; both `writtenBy` and `unsigned`. At every operation: a context or
 previous-context function returning `null`, or a string function returning a blank string, is

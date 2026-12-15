@@ -112,7 +112,7 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * policy have passed, and an attached body (or a detached one, when given) is verified, signature
  * included. A detached header refreshed without its body carries the signature over unread, and
  * leaves a rewrap that must verify it first undone. What a refresh can't fix is reported, never
- * thrown. Vouch runs an vouch-open instead: every check of an open, every frame included, except
+ * thrown. Vouch runs a vouch-open instead: every check of an open, every frame included, except
  * signature policy, which it replaces; it refuses a blank or multi-line reason with an {@link
  * IllegalArgumentException} before anything is parsed or any backend is called.
  *
@@ -496,7 +496,7 @@ public final class Engine {
 
   /**
    * Vouches for an attached envelope (spec "Vouch"): signs it as the signer identity {@code
-   * identity}, asserting a provenance the operator established out of band. It runs an vouch-open
+   * identity}, asserting a provenance the operator established out of band. It runs a vouch-open
    * first, under the first of {@code candidates} the header MAC verifies under (the context it is
    * then sealed under again, so a value found under a previous context stays under it): every check
    * of an open (cipher, slot unwrap, header MAC, commitment, every frame) except signature policy,

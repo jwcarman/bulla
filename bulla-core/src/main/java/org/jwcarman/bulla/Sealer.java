@@ -98,7 +98,7 @@ public final class Sealer<R, V> {
     Objects.requireNonNull(reason, "reason");
     if (!(signAs instanceof SignAs.Identity identity)) {
       throw new IllegalStateException(
-          "this sealer does not sign (" + binding.label() + "), so it cannot vouch");
+          "kind '" + binding.label() + "': this sealer does not sign, so it cannot vouch");
     }
     return Envelope.fromBytes(
         engine.vouch(

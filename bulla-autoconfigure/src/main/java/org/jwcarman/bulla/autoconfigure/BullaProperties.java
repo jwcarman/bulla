@@ -151,8 +151,10 @@ public record BullaProperties(
    *     active; the first is the primary. Defaults to the only active key when there is exactly
    *     one. An empty list is the same as leaving it unset; use open-only for a service that never
    *     seals.
-   * @param signer The name of the signer identity whose signing key signs new envelopes. Required
-   *     when a sealing key requires signatures.
+   * @param signer The default signer: the name of the signer identity that signs values of kinds
+   *     that name no writer (neither writtenBy nor unsigned). Optional: without it such kinds seal
+   *     unsigned, and a sealer that would seal unsigned while a sealing key requires signatures is
+   *     refused when it is created.
    */
   public record Seal(String cipher, @DefaultValue List<String> keys, String signer) {
 

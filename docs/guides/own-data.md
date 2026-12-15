@@ -30,7 +30,11 @@ the class so that the chained calls infer `R`.
 
 **The purpose** is required. It names the kind of value, goes into the context under the key
 `purpose`, and names the kind in errors, logs and metrics. Write it by hand, never derive it from
-a class, field or column name, and never change it once data exists.
+a class, field or column name, and never change it once data exists. Since it can't change
+later, it is checked when the kind is built: it must be printable (letters, digits and
+punctuation such as `acme.plaid-access-token`; no spaces, control, format or other invisible
+characters), at most 128 bytes in UTF-8 (`Kind.MAX_PURPOSE_BYTES`), and not `raw`, which labels
+[raw kinds](bytes-and-streams.md#raw-kinds) in errors, logs, metrics and the vouch audit.
 
 **Context entries** come from the reference, one key per call. Each method takes a different
 function type, so a lambda is never ambiguous:
@@ -63,7 +67,8 @@ default:
 - Neither: the writer signs as the service's default signer (`bulla.seal.signer`) if it has
   one, and readers accept any trusted writer.
 
-Building a kind refuses, with `IllegalArgumentException`, a blank purpose, a blank key, a key
+Building a kind refuses, with `IllegalArgumentException`, a blank, unprintable, over-long or
+`raw` purpose (the message names the rule, never the purpose), a blank key, a key
 declared twice, `purpose` used as a key, more entries than a `Context` allows, an empty or blank
 `writtenBy` name, and a second writer rule (`writtenBy` and `unsigned` together, say). At every
 operation, a context function that returns `null`, or a string function that returns a blank

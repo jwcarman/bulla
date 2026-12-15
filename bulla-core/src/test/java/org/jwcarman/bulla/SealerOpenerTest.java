@@ -471,7 +471,6 @@ class SealerOpenerTest {
 
       assertThat(bulla.sealer(Kind.raw().unsigned())).isNotNull();
       assertThat(bulla.opener(Kind.raw().previously(ctx -> ctx))).isNotNull();
-      assertThat(bulla.sealer(Kind.ofString("raw", Account.class))).isNotNull();
     }
   }
 
@@ -836,6 +835,37 @@ class SealerOpenerTest {
           .hasMessageContaining("'coded'")
           .hasMessageNotContaining(SECRET)
           .hasNoCause();
+    }
+
+    @Test
+    void a_codec_exception_from_the_encoder_is_rethrown_as_it_is() {
+      var thrown = new CodecException("coded", new IllegalStateException());
+      ValueCodec<String> codec =
+          ValueCodec.of(
+              value -> {
+                throw thrown;
+              },
+              bytes -> new String(bytes, UTF_8));
+      var sealer =
+          bulla.sealer(Kind.of("coded", Account.class, codec).contextUuid("id", Account::id));
+
+      assertThatThrownBy(() -> sealer.seal(ACCOUNT, SECRET)).isSameAs(thrown);
+    }
+
+    @Test
+    void a_codec_exception_from_the_decoder_is_rethrown_as_it_is() {
+      var thrown = new CodecException("coded", new IllegalStateException());
+      ValueCodec<String> codec =
+          ValueCodec.of(
+              value -> value.getBytes(UTF_8),
+              bytes -> {
+                throw thrown;
+              });
+      var coded = Kind.of("coded", Account.class, codec).contextUuid("id", Account::id);
+      var envelope = bulla.sealer(coded).seal(ACCOUNT, SECRET);
+      var opener = bulla.opener(coded);
+
+      assertThatThrownBy(() -> opener.open(ACCOUNT, envelope)).isSameAs(thrown);
     }
 
     @Test

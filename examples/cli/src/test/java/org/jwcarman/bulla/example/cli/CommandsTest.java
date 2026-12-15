@@ -570,7 +570,7 @@ class CommandsTest {
     @Test
     void is_refused_without_a_signer() {
       assertThat(driver.run("write one", "attest record-0001 because"))
-          .contains("refused by Bulla: this sealer does not sign");
+          .contains("refused by Bulla: kind 'raw': this sealer does not sign");
     }
 
     @Test
