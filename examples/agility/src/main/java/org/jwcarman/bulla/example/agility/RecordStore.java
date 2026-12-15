@@ -113,7 +113,7 @@ class RecordStore {
   private Path file(String id) {
     var base = directory.toAbsolutePath().normalize();
     var file = base.resolve(id).normalize();
-    if (!base.equals(file.getParent())) {
+    if (!file.startsWith(base) || !base.equals(file.getParent())) {
       throw new IllegalArgumentException("not a record id: " + id);
     }
     return file;

@@ -472,12 +472,12 @@ final class Tampers {
     KeyConfig key = Vectors.keys(signed).getFirst();
     byte[] sigPlain = Envelopes.sigPlain(envelope, key);
     byte[] tooLong = sigPlain.clone();
-    tooLong[1] += 1;
+    tooLong[1] = (byte) (tooLong[1] + 1);
     byte[] shortened = sigPlain.clone();
-    shortened[1] -= 1;
+    shortened[1] = (byte) (shortened[1] - 1);
     byte[] plaintext = signed.hex("plaintext");
     for (int i = 0; i < plaintext.length; i++) {
-      plaintext[i] ^= 0x5A;
+      plaintext[i] = (byte) (plaintext[i] ^ 0x5A);
     }
     return List.of(
         attached(

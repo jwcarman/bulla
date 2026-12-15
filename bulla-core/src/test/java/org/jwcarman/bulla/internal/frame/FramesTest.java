@@ -18,6 +18,7 @@ package org.jwcarman.bulla.internal.frame;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Random;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -36,6 +37,15 @@ class FramesTest {
 
   static final int FRAME = 4096;
   static final int FULL = FRAME + 16;
+
+  /** A nonce prefix drawn once per run, shared so that parameters built twice compare equal. */
+  private static final byte[] PREFIX = randomPrefix();
+
+  private static byte[] randomPrefix() {
+    byte[] prefix = new byte[7];
+    new SecureRandom().nextBytes(prefix);
+    return prefix;
+  }
 
   static FrameParams params(CheckedCipher cipher) {
     return params(cipher, (byte) 7);
@@ -56,7 +66,7 @@ class FramesTest {
   private static FrameParams params(CheckedCipher cipher, byte fill) {
     byte[] key = new byte[32];
     Arrays.fill(key, fill);
-    byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
+    byte[] prefix = PREFIX.clone();
     byte[] commit = new byte[32];
     return new FrameParams(
         cipher, key, prefix, FRAME, FrameSealer.dataAAD(1, cipher.id(), FRAME, prefix, commit));
