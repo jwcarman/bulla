@@ -37,6 +37,7 @@ import org.jwcarman.bulla.internal.header.Field;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
+import org.jwcarman.bulla.internal.header.TextForm;
 import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
 import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
@@ -301,7 +302,7 @@ final class Tampers {
             unsigned,
             "tamper-text-form-padding",
             "The canonical text form with a '=' padding character appended.");
-    padding.remove("envelope").put("text", Envelope.toText(envelope(unsigned)) + "=");
+    padding.remove("envelope").put("text", TextForm.encode(envelope(unsigned)) + "=");
     VectorFile trailingBits =
         fail(
             signed,
@@ -337,7 +338,7 @@ final class Tampers {
     if (envelope.length % 3 == 0) {
       throw new IllegalStateException("a length that is a multiple of 3 has no trailing bits");
     }
-    String text = Envelope.toText(envelope);
+    String text = TextForm.encode(envelope);
     char last = text.charAt(text.length() - 1);
     char tweaked = BASE64URL.charAt(BASE64URL.indexOf(last) | 1);
     if (tweaked == last) {

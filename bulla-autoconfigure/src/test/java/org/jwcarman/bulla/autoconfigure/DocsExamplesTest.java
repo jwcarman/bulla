@@ -218,8 +218,8 @@ class DocsExamplesTest {
       try (var context =
           start("drop-in.yml", Map.of("BULLA_LOCAL_KEY", TestKeys.localSecret()), App.class)) {
         var bulla = context.getBean(Bulla.class);
-        byte[] env = bulla.seal(RECORD, CTX);
-        assertThat(bulla.open(env, CTX).value()).isEqualTo(RECORD);
+        byte[] env = bulla.seal(RECORD, CTX).bytes();
+        assertThat(bulla.open(Envelope.fromBytes(env), CTX).value()).isEqualTo(RECORD);
       }
     }
 
@@ -329,7 +329,7 @@ class DocsExamplesTest {
                           base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
               .sealSigner("orders-api")
               .build();
-      byte[] env = writer.seal(RECORD, CTX);
+      byte[] env = writer.seal(RECORD, CTX).bytes();
       var environment =
           Map.<String, Object>of(
               "BULLA_KEM_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_KEM_768),
@@ -337,8 +337,8 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_DSA_65));
       try (var context = start("ml-kem-reader.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened = bulla.open(env, CTX);
-        var refusal = catchThrowable(() -> bulla.seal(RECORD, CTX));
+        var opened = bulla.open(Envelope.fromBytes(env), CTX);
+        var refusal = catchThrowable(() -> bulla.seal(RECORD, CTX).bytes());
         assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(opened.writer())
             .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
@@ -381,8 +381,8 @@ class DocsExamplesTest {
               "BULLA_LOCAL_KEY", TestKeys.localSecret(),
               "BULLA_LOCAL_KEY_2025", TestKeys.localSecret());
       try (var context = start("policy.yml", environment, App.class, AddOnCipher.class)) {
-        var env = context.getBean(Bulla.class).seal(RECORD, CTX);
-        assertThat(Envelope.header(env).cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
+        var env = context.getBean(Bulla.class).seal(RECORD, CTX).bytes();
+        assertThat(Envelope.fromBytes(env).header().cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
       }
     }
 
@@ -489,10 +489,10 @@ class DocsExamplesTest {
           built::set);
       var bulla = built.get();
 
-      var envelope = bulla.seal(RECORD, CTX);
-      var opened = bulla.open(envelope, CTX);
+      var envelope = bulla.seal(RECORD, CTX).bytes();
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
-      assertThat(Envelope.header(envelope).slots()).hasSize(2);
+      assertThat(Envelope.fromBytes(envelope).header().slots()).hasSize(2);
       assertThat(opened.value()).isEqualTo(RECORD);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
     }

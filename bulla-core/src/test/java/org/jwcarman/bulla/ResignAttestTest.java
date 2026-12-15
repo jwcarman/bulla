@@ -204,7 +204,7 @@ class ResignAttestTest {
 
   @Test
   void the_nonce_tamper_still_parses_and_changes_only_the_nonce_prefix() {
-    byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+    byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
 
     byte[] tampered = Envelopes.tamperedNonce(envelope);
 
@@ -217,7 +217,7 @@ class ResignAttestTest {
   @Nested
   class Resign {
 
-    private final byte[] envelope = signedBy(writer(), "writer").seal(PLAINTEXT, CTX);
+    private final byte[] envelope = signedBy(writer(), "writer").seal(PLAINTEXT, CTX).bytes();
 
     /** The identity {@code writer} after rotating onto a new key; its old key is earlier. */
     private static Identity rotatedWriter(IdentityKey signingKey) {
@@ -236,15 +236,15 @@ class ResignAttestTest {
                   rotatedWriter(ConfigFixtures.signingKey("other-sid", "ML-DSA-65", DSA_65_OTHER)))
               .sealSigner("writer")
               .build();
-      Staleness before = rotated.open(envelope, CTX).staleness();
+      Staleness before = rotated.open(Envelope.fromBytes(envelope), CTX).staleness();
 
-      byte[] resigned = rotated.resign(envelope, CTX);
+      byte[] resigned = rotated.resign(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(before).isEqualTo(new Staleness.Stale(Set.of(Reason.SIGNER)));
       assertOnlySignatureChanged(envelope, resigned);
       assertThat(signature(resigned).sid()).isEqualTo("other-sid");
       assertThat(signatureVerifies(resigned, A, CTX, DSA_65_OTHER.getPublic())).isTrue();
-      Opened<byte[]> opened = rotated.open(resigned, CTX);
+      Opened<byte[]> opened = rotated.open(Envelope.fromBytes(resigned), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(CURRENT);
@@ -255,25 +255,26 @@ class ResignAttestTest {
     void every_resign_uses_a_fresh_salt() {
       var bulla = signedBy(writer(), "writer");
 
-      byte[] once = bulla.resign(envelope, CTX);
-      byte[] twice = bulla.resign(envelope, CTX);
+      byte[] once = bulla.resign(Envelope.fromBytes(envelope), CTX).bytes();
+      byte[] twice = bulla.resign(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(signature(once).sigSalt())
           .isNotEqualTo(signature(twice).sigSalt())
           .isNotEqualTo(signature(envelope).sigSalt());
-      assertThat(bulla.open(twice, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(twice), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
     void resign_calls_no_backend_for_a_new_key() {
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer());
-      byte[] scripted = bulla.sealSigner("writer").build().seal(PLAINTEXT, CTX);
+      byte[] scripted = bulla.sealSigner("writer").build().seal(PLAINTEXT, CTX).bytes();
       var resigner =
           builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
       int sealCalls = backend.newKwkCalls();
 
-      assertThatCode(() -> resigner.resign(scripted, CTX)).doesNotThrowAnyException();
+      assertThatCode(() -> resigner.resign(Envelope.fromBytes(scripted), CTX).bytes())
+          .doesNotThrowAnyException();
       assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
     }
 
@@ -282,20 +283,20 @@ class ResignAttestTest {
       var backend = new ScriptedKeyWrapper();
       var resigner =
           builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
-      byte[] scripted = resigner.seal(PLAINTEXT, CTX);
+      byte[] scripted = resigner.seal(PLAINTEXT, CTX).bytes();
       byte[] badBody = Envelopes.flip(scripted, scripted.length - 1);
       int sealCalls = backend.newKwkCalls();
 
-      assertGeneric(() -> resigner.resign(badBody, CTX));
+      assertGeneric(() -> resigner.resign(Envelope.fromBytes(badBody), CTX).bytes());
       assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
     }
 
     @Test
     void resign_refuses_unsigned() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var bulla = signedBy(writer(), "writer");
 
-      assertThatThrownBy(() -> bulla.resign(unsigned, CTX))
+      assertThatThrownBy(() -> bulla.resign(Envelope.fromBytes(unsigned), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("an unsigned envelope cannot be re-signed; use attest")
           .hasNoCause();
@@ -303,12 +304,12 @@ class ResignAttestTest {
 
     @Test
     void unsigned_is_only_reported_after_the_header_authenticates() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       byte[] tampered = Envelopes.tamperedNonce(unsigned);
       var bulla = signedBy(writer(), "writer");
 
-      assertGeneric(() -> bulla.resign(unsigned, OTHER_CTX));
-      assertGeneric(() -> bulla.resign(tampered, CTX));
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(unsigned), OTHER_CTX).bytes());
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
@@ -316,7 +317,7 @@ class ResignAttestTest {
       var bulla =
           builder().key(A).key(B).sealKeys("a", "b").signer(OTHER).sealSigner("other").build();
 
-      assertGeneric(() -> bulla.resign(envelope, CTX));
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(envelope), CTX).bytes());
     }
 
     @Test
@@ -325,17 +326,17 @@ class ResignAttestTest {
       var bulla =
           builder().key(A).key(B).sealKeys("a", "b").signer(impostor).sealSigner("writer").build();
 
-      assertGeneric(() -> bulla.resign(envelope, CTX));
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(envelope), CTX).bytes());
     }
 
     @Test
     void resign_needs_no_seal_signer_when_the_writer_is_a_signer_identity_here() {
       var bulla = builder().key(A).key(B).sealKeys("a", "b").signer(writer()).build();
 
-      byte[] resigned = bulla.resign(envelope, CTX);
+      byte[] resigned = bulla.resign(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(signature(resigned).sid()).isEqualTo("writer-sid");
-      assertThat(bulla.open(resigned, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(resigned), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -351,23 +352,23 @@ class ResignAttestTest {
               .build();
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
-      assertThatThrownBy(() -> bulla.resign(envelope, CTX))
+      assertThatThrownBy(() -> bulla.resign(Envelope.fromBytes(envelope), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "a signed envelope cannot be re-signed here: its writer is not a signer identity of"
                   + " this service")
           .hasNoCause();
-      assertGeneric(() -> bulla.resign(envelope, OTHER_CTX));
-      assertGeneric(() -> bulla.resign(tampered, CTX));
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(envelope), OTHER_CTX).bytes());
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
     void resign_refuses_a_wrong_context_and_a_detached_header() {
       var bulla = signedBy(writer(), "writer");
-      byte[] detachedHeader = bulla.sealDetached(PLAINTEXT, CTX).header();
+      byte[] detachedHeader = bulla.sealDetached(PLAINTEXT, CTX).header().bytes();
 
-      assertGeneric(() -> bulla.resign(envelope, OTHER_CTX));
-      assertGeneric(() -> bulla.resign(detachedHeader, CTX));
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(envelope), OTHER_CTX).bytes());
+      assertGeneric(() -> bulla.resign(Envelope.fromBytes(detachedHeader), CTX).bytes());
     }
 
     @Test
@@ -376,9 +377,9 @@ class ResignAttestTest {
       var bulla = builder().key(A).key(B).sealKeys("a", "b").signer(identity);
 
       var rotated = bulla.sealSigner("writer").build();
-      byte[] resigned = rotated.resign(envelope, CTX);
+      byte[] resigned = rotated.resign(Envelope.fromBytes(envelope), CTX).bytes();
 
-      assertThat(rotated.open(resigned, CTX).writer())
+      assertThat(rotated.open(Envelope.fromBytes(resigned), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "small-sid", "ML-DSA-44"));
       assertThat(signature(resigned).sigAlg()).isEqualTo("ML-DSA-44");
     }
@@ -387,16 +388,16 @@ class ResignAttestTest {
   @Nested
   class Attest {
 
-    private final byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+    private final byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
     private final Bulla attester = builder().key(A).signer(writer()).sealSigner("writer").build();
 
     @Test
     void attest_signs_unsigned_envelope_and_logs_without_context() throws GeneralSecurityException {
-      byte[] attested = attester.attest(unsigned, CTX, REASON);
+      byte[] attested = attester.attest(Envelope.fromBytes(unsigned), CTX, REASON).bytes();
 
       assertOnlySignatureChanged(unsigned, attested);
       assertThat(signatureVerifies(attested, A, CTX, DSA_65.getPublic())).isTrue();
-      Opened<byte[]> opened = attester.open(attested, CTX);
+      Opened<byte[]> opened = attester.open(Envelope.fromBytes(attested), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(audit.records)
@@ -414,38 +415,42 @@ class ResignAttestTest {
 
     @Test
     void attest_refuses_a_signed_body_shorter_than_its_signature() {
-      byte[] signed = attester.seal(PLAINTEXT, CTX);
+      byte[] signed = attester.seal(PLAINTEXT, CTX).bytes();
       byte[] tooShort = Envelopes.withBody(signed, new byte[100]);
 
-      assertGeneric(() -> attester.attest(tooShort, CTX, REASON));
+      assertGeneric(() -> attester.attest(Envelope.fromBytes(tooShort), CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
     @Test
     void attest_makes_an_unsigned_envelope_open_under_a_required_key() {
       byte[] kemUnsigned =
-          builder().key(withSignatures(KEM, SignaturePolicy.OPTIONAL)).build().seal(PLAINTEXT, CTX);
+          builder()
+              .key(withSignatures(KEM, SignaturePolicy.OPTIONAL))
+              .build()
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var strict = builder().key(KEM).signer(writer()).sealSigner("writer").build();
       assertOpenFails(strict, kemUnsigned, CTX);
 
-      byte[] attested = strict.attest(kemUnsigned, CTX, REASON);
+      byte[] attested = strict.attest(Envelope.fromBytes(kemUnsigned), CTX, REASON).bytes();
 
-      assertThat(strict.open(attested, CTX).writer())
+      assertThat(strict.open(Envelope.fromBytes(attested), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(kids(attested)).containsExactly("k-kid");
     }
 
     @Test
     void attest_replaces_a_removed_signer() {
-      byte[] signed = signedBy(writer(), "writer").seal(PLAINTEXT, CTX);
+      byte[] signed = signedBy(writer(), "writer").seal(PLAINTEXT, CTX).bytes();
       var bulla =
           builder().key(A).key(B).sealKeys("a", "b").signer(OTHER).sealSigner("other").build();
       assertOpenFails(bulla, signed, CTX);
 
-      byte[] attested = bulla.attest(signed, CTX, REASON);
+      byte[] attested = bulla.attest(Envelope.fromBytes(signed), CTX, REASON).bytes();
 
       assertOnlySignatureChanged(signed, attested);
-      assertThat(bulla.open(attested, CTX).writer())
+      assertThat(bulla.open(Envelope.fromBytes(attested), CTX).writer())
           .isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
       assertThat(audit.records)
           .singleElement()
@@ -455,8 +460,8 @@ class ResignAttestTest {
 
     @Test
     void every_attest_uses_a_fresh_salt() {
-      byte[] once = attester.attest(unsigned, CTX, REASON);
-      byte[] twice = attester.attest(once, CTX, REASON);
+      byte[] once = attester.attest(Envelope.fromBytes(unsigned), CTX, REASON).bytes();
+      byte[] twice = attester.attest(Envelope.fromBytes(once), CTX, REASON).bytes();
 
       assertThat(signature(once).sigSalt()).isNotEqualTo(signature(twice).sigSalt());
       assertThat(audit.records).hasSize(2);
@@ -467,14 +472,14 @@ class ResignAttestTest {
       byte[] badLastFrame = Envelopes.flip(unsigned, unsigned.length - 1);
       byte[] truncated = Arrays.copyOf(unsigned, unsigned.length - 1);
 
-      assertGeneric(() -> attester.attest(badLastFrame, CTX, REASON));
-      assertGeneric(() -> attester.attest(truncated, CTX, REASON));
+      assertGeneric(() -> attester.attest(Envelope.fromBytes(badLastFrame), CTX, REASON).bytes());
+      assertGeneric(() -> attester.attest(Envelope.fromBytes(truncated), CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
     @Test
     void attest_refuses_wrong_context() {
-      assertGeneric(() -> attester.attest(unsigned, OTHER_CTX, REASON));
+      assertGeneric(() -> attester.attest(Envelope.fromBytes(unsigned), OTHER_CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
@@ -483,20 +488,21 @@ class ResignAttestTest {
       byte[] tampered = Envelopes.tamperedNonce(unsigned);
       var stranger = builder().key(X).signer(writer()).sealSigner("writer").build();
 
-      assertGeneric(() -> attester.attest(tampered, CTX, REASON));
-      assertGeneric(() -> stranger.attest(unsigned, CTX, REASON));
+      assertGeneric(() -> attester.attest(Envelope.fromBytes(tampered), CTX, REASON).bytes());
+      assertGeneric(() -> stranger.attest(Envelope.fromBytes(unsigned), CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
     @Test
     void attest_calls_no_backend_for_a_new_key() {
       var backend = new ScriptedKeyWrapper();
-      byte[] scripted = builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX);
+      byte[] scripted =
+          builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX).bytes();
       var bulla =
           builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
       int sealCalls = backend.newKwkCalls();
 
-      byte[] attested = bulla.attest(scripted, CTX, REASON);
+      byte[] attested = bulla.attest(Envelope.fromBytes(scripted), CTX, REASON).bytes();
 
       assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
       assertThat(header(attested).slots()).isEqualTo(header(scripted).slots());
@@ -505,10 +511,11 @@ class ResignAttestTest {
     @Test
     void attest_without_a_seal_signer_is_refused_before_any_backend_call() {
       var backend = new ScriptedKeyWrapper();
-      byte[] scripted = builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX);
+      byte[] scripted =
+          builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX).bytes();
       var bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).build();
 
-      assertThatThrownBy(() -> bulla.attest(scripted, CTX, REASON))
+      assertThatThrownBy(() -> bulla.attest(Envelope.fromBytes(scripted), CTX, REASON).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("an envelope cannot be attested without a seal signer")
           .hasNoCause();
@@ -518,7 +525,7 @@ class ResignAttestTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     void a_blank_reason_is_refused(String reason) {
-      assertThatThrownBy(() -> attester.attest(unsigned, CTX, reason))
+      assertThatThrownBy(() -> attester.attest(Envelope.fromBytes(unsigned), CTX, reason).bytes())
           .isExactlyInstanceOf(IllegalArgumentException.class)
           .hasMessage("reason must not be blank")
           .hasNoCause();
@@ -539,7 +546,7 @@ class ResignAttestTest {
           "bom\uFEFF"
         })
     void a_reason_with_control_format_or_separator_characters_is_refused(String reason) {
-      assertThatThrownBy(() -> attester.attest(unsigned, CTX, reason))
+      assertThatThrownBy(() -> attester.attest(Envelope.fromBytes(unsigned), CTX, reason).bytes())
           .isExactlyInstanceOf(IllegalArgumentException.class)
           .hasMessage("reason must be one line without control, format or separator characters")
           .hasNoCause();
@@ -550,7 +557,7 @@ class ResignAttestTest {
     void a_reason_that_imitates_fields_comes_last_and_quoted() {
       String spoof = "ok header=" + "0".repeat(64) + " sid=someone-else";
 
-      byte[] attested = attester.attest(unsigned, CTX, spoof);
+      byte[] attested = attester.attest(Envelope.fromBytes(unsigned), CTX, spoof).bytes();
 
       String line = audit.records.getFirst().getMessage();
       assertThat(line)
@@ -570,7 +577,8 @@ class ResignAttestTest {
 
     @Test
     void quotes_and_backslashes_in_the_reason_are_escaped() {
-      byte[] attested = attester.attest(unsigned, CTX, "said \"done\" \\ \\\"");
+      byte[] attested =
+          attester.attest(Envelope.fromBytes(unsigned), CTX, "said \"done\" \\ \\\"").bytes();
 
       assertThat(audit.records.getFirst().getMessage())
           .endsWith(" out=" + digest(attested) + " reason=\"said \\\"done\\\" \\\\ \\\\\\\"\"");
@@ -578,8 +586,8 @@ class ResignAttestTest {
 
     @Test
     void the_out_digest_matches_the_returned_envelope() {
-      byte[] attested = attester.attest(unsigned, CTX, REASON);
-      byte[] again = attester.attest(attested, CTX, REASON);
+      byte[] attested = attester.attest(Envelope.fromBytes(unsigned), CTX, REASON).bytes();
+      byte[] again = attester.attest(Envelope.fromBytes(attested), CTX, REASON).bytes();
 
       assertThat(audit.records)
           .extracting(LogRecord::getMessage)
@@ -591,12 +599,13 @@ class ResignAttestTest {
     @Test
     void attest_is_refused_when_the_audit_logger_drops_info() {
       var backend = new ScriptedKeyWrapper();
-      byte[] scripted = builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX);
+      byte[] scripted =
+          builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX).bytes();
       var bulla =
           builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
       silenceAudit();
 
-      assertThatThrownBy(() -> bulla.attest(scripted, CTX, REASON))
+      assertThatThrownBy(() -> bulla.attest(Envelope.fromBytes(scripted), CTX, REASON).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("the audit logger org.jwcarman.bulla.audit must allow INFO to attest")
           .hasNoCause();
@@ -610,7 +619,7 @@ class ResignAttestTest {
 
     @Test
     void moves_an_unsigned_envelope_onto_a_required_mlkem_key() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var bulla =
           builder()
               .key(A)
@@ -621,11 +630,17 @@ class ResignAttestTest {
               .build();
       var kemReader = builder().key(KEM).signer(writer()).sealSigner("writer").build();
 
-      byte[] moved = bulla.rewrap(bulla.attest(unsigned, CTX, REASON), CTX);
+      byte[] moved =
+          bulla
+              .rewrap(
+                  Envelope.fromBytes(
+                      bulla.attest(Envelope.fromBytes(unsigned), CTX, REASON).bytes()),
+                  CTX)
+              .bytes();
 
       assertThat(kids(moved)).containsExactly("a-kid", "k-kid");
       assertThat(Envelopes.frames(moved)).isEqualTo(Envelopes.body(unsigned));
-      Opened<byte[]> opened = kemReader.open(moved, CTX);
+      Opened<byte[]> opened = kemReader.open(Envelope.fromBytes(moved), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(audit.records).hasSize(1);
@@ -639,7 +654,7 @@ class ResignAttestTest {
   @Nested
   class Existing_signature {
 
-    private final byte[] envelope = signedBy(writer(), "writer").seal(PLAINTEXT, CTX);
+    private final byte[] envelope = signedBy(writer(), "writer").seal(PLAINTEXT, CTX).bytes();
     private final byte[] forged = BodyForgery.reBody(envelope, CTX, A, flipped(PLAINTEXT));
     private final Bulla trusting =
         builder()
@@ -668,7 +683,7 @@ class ResignAttestTest {
 
     @Test
     void attest_refuses_a_forgery_under_a_trusted_signer() {
-      assertGeneric(() -> trusting.attest(forged, CTX, REASON));
+      assertGeneric(() -> trusting.attest(Envelope.fromBytes(forged), CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
@@ -677,16 +692,16 @@ class ResignAttestTest {
       byte[] flippedTrailer =
           Envelopes.withTrailer(envelope, Envelopes.flip(Envelopes.trailer(envelope), 9));
 
-      assertGeneric(() -> trusting.attest(flippedTrailer, CTX, REASON));
+      assertGeneric(() -> trusting.attest(Envelope.fromBytes(flippedTrailer), CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
     @Test
     void attest_of_an_honest_signed_envelope_still_works() {
-      byte[] attested = trusting.attest(envelope, CTX, REASON);
+      byte[] attested = trusting.attest(Envelope.fromBytes(envelope), CTX, REASON).bytes();
 
       assertOnlySignatureChanged(envelope, attested);
-      Opened<byte[]> opened = trusting.open(attested, CTX);
+      Opened<byte[]> opened = trusting.open(Envelope.fromBytes(attested), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
       assertThat(audit.records).hasSize(1);
@@ -694,9 +709,9 @@ class ResignAttestTest {
 
     @Test
     void an_unknown_signers_envelope_is_attested_unchecked() {
-      byte[] attested = forgetting.attest(forged, CTX, REASON);
+      byte[] attested = forgetting.attest(Envelope.fromBytes(forged), CTX, REASON).bytes();
 
-      Opened<byte[]> opened = forgetting.open(attested, CTX);
+      Opened<byte[]> opened = forgetting.open(Envelope.fromBytes(attested), CTX);
       assertThat(opened.value()).isEqualTo(flipped(PLAINTEXT));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
     }
@@ -704,7 +719,7 @@ class ResignAttestTest {
     @Test
     void a_signer_whose_algorithm_is_forbidden_is_retired_too() {
       var small = ConfigFixtures.signer("small", "small-sid", "ML-DSA-44", DSA_44);
-      byte[] smallSigned = signedBy(small, "small").seal(PLAINTEXT, CTX);
+      byte[] smallSigned = signedBy(small, "small").seal(PLAINTEXT, CTX).bytes();
       byte[] smallForged = BodyForgery.reBody(smallSigned, CTX, A, flipped(PLAINTEXT));
       var bulla =
           builder()
@@ -718,9 +733,10 @@ class ResignAttestTest {
               .build();
       assertOpenFails(bulla, smallSigned, CTX);
 
-      byte[] attested = bulla.attest(smallForged, CTX, REASON);
+      byte[] attested = bulla.attest(Envelope.fromBytes(smallForged), CTX, REASON).bytes();
 
-      assertThat(bulla.open(attested, CTX).value()).isEqualTo(flipped(PLAINTEXT));
+      assertThat(bulla.open(Envelope.fromBytes(attested), CTX).value())
+          .isEqualTo(flipped(PLAINTEXT));
     }
 
     @Test
@@ -736,16 +752,16 @@ class ResignAttestTest {
               .sealSigner("other")
               .build();
 
-      assertGeneric(() -> bulla.attest(envelope, CTX, REASON));
+      assertGeneric(() -> bulla.attest(Envelope.fromBytes(envelope), CTX, REASON).bytes());
       assertThat(audit.records).isEmpty();
     }
 
     @Test
     void a_trusted_signer_whose_signature_length_differs_is_refused_not_dropped() {
-      byte[] toySigned = toySigner(64).seal(PLAINTEXT, CTX);
+      byte[] toySigned = toySigner(64).seal(PLAINTEXT, CTX).bytes();
       var longer = toySigner(100);
 
-      assertGeneric(() -> longer.attest(toySigned, CTX, REASON));
+      assertGeneric(() -> longer.attest(Envelope.fromBytes(toySigned), CTX, REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -767,11 +783,11 @@ class ResignAttestTest {
 
     @Test
     void an_unsigned_envelope_is_attested_as_before() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
 
-      byte[] attested = trusting.attest(unsigned, CTX, REASON);
+      byte[] attested = trusting.attest(Envelope.fromBytes(unsigned), CTX, REASON).bytes();
 
-      assertThat(trusting.open(attested, CTX).writer())
+      assertThat(trusting.open(Envelope.fromBytes(attested), CTX).writer())
           .isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
     }
   }
@@ -779,31 +795,32 @@ class ResignAttestTest {
   @Nested
   class No_automation {
 
-    private final byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+    private final byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
     private final Bulla strict =
         builder().key(A).key(KEM).sealKeys("k").signer(writer()).sealSigner("writer").build();
 
     @Test
     void no_automatic_path_calls_attest() {
-      assertThatThrownBy(() -> strict.rewrap(unsigned, CTX))
+      assertThatThrownBy(() -> strict.rewrap(Envelope.fromBytes(unsigned), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "unsigned envelope cannot be rewrapped onto a key that requires signatures; attest"
                   + " it first")
           .hasNoCause();
-      assertThatThrownBy(() -> strict.reencrypt(unsigned, CTX))
+      assertThatThrownBy(() -> strict.reencrypt(Envelope.fromBytes(unsigned), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "unsigned envelope cannot be reencrypted onto a key that requires signatures;"
                   + " attest it first")
           .hasNoCause();
-      assertThat(strict.open(unsigned, CTX).writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(strict.open(Envelope.fromBytes(unsigned), CTX).writer())
+          .isEqualTo(new Writer.Unsigned());
       assertThat(audit.records).isEmpty();
     }
 
     @Test
     void stale_handling_on_open_never_attests_or_signs() {
-      Opened<byte[]> opened = strict.open(unsigned, CTX);
+      Opened<byte[]> opened = strict.open(Envelope.fromBytes(unsigned), CTX);
 
       assertThat(opened.staleness()).isInstanceOf(Staleness.Stale.class);
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
@@ -815,27 +832,27 @@ class ResignAttestTest {
   class Arguments {
 
     private final Bulla bulla = builder().key(A).signer(writer()).sealSigner("writer").build();
-    private final byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+    private final byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
     @Test
     void resign_refuses_nulls() {
-      assertThatThrownBy(() -> bulla.resign(null, CTX))
+      assertThatThrownBy(() -> bulla.resign(null, CTX).bytes())
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("envelope");
-      assertThatThrownBy(() -> bulla.resign(envelope, null))
+      assertThatThrownBy(() -> bulla.resign(Envelope.fromBytes(envelope), null).bytes())
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("ctx");
     }
 
     @Test
     void attest_refuses_nulls() {
-      assertThatThrownBy(() -> bulla.attest(null, CTX, REASON))
+      assertThatThrownBy(() -> bulla.attest(null, CTX, REASON).bytes())
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("envelope");
-      assertThatThrownBy(() -> bulla.attest(envelope, null, REASON))
+      assertThatThrownBy(() -> bulla.attest(Envelope.fromBytes(envelope), null, REASON).bytes())
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("ctx");
-      assertThatThrownBy(() -> bulla.attest(envelope, CTX, null))
+      assertThatThrownBy(() -> bulla.attest(Envelope.fromBytes(envelope), CTX, null).bytes())
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("reason");
     }

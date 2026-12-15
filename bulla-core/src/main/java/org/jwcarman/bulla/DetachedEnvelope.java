@@ -19,29 +19,19 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * A detached envelope: a small header to store in one place (a database row) and a body to store in
- * another (an object store). Neither opens without the other; changing keys rewrites only the
- * header.
+ * A detached envelope: the {@link DetachedHeader} and the body that belongs to it. The body is the
+ * detached body container, kept as raw bytes (it has no text form). Arrays are copied in and out
+ * and equality is by content.
  *
- * @param header the detached header container; copied in and out
- * @param body the detached body container; copied in and out
+ * @param header the detached header
+ * @param body the detached body bytes
  */
-public record Detached(byte[] header, byte[] body) {
+public record DetachedEnvelope(DetachedHeader header, byte[] body) {
 
-  /** Rejects nulls and copies both parts. */
-  public Detached {
-    header = Objects.requireNonNull(header, "header").clone();
+  /** Rejects nulls and copies the body. */
+  public DetachedEnvelope {
+    Objects.requireNonNull(header, "header");
     body = Objects.requireNonNull(body, "body").clone();
-  }
-
-  /**
-   * Returns a copy of the header.
-   *
-   * @return a new array
-   */
-  @Override
-  public byte[] header() {
-    return header.clone();
   }
 
   /**
@@ -56,21 +46,19 @@ public record Detached(byte[] header, byte[] body) {
 
   @Override
   public boolean equals(Object other) {
-    return other instanceof Detached that && sameAs(that);
-  }
-
-  private boolean sameAs(Detached that) {
-    return Arrays.equals(header, that.header) && Arrays.equals(body, that.body);
+    return other instanceof DetachedEnvelope that
+        && header.equals(that.header)
+        && Arrays.equals(body, that.body);
   }
 
   @Override
   public int hashCode() {
-    return 31 * Arrays.hashCode(header) + Arrays.hashCode(body);
+    return 31 * header.hashCode() + Arrays.hashCode(body);
   }
 
-  /** Prints the lengths only. */
+  /** Prints the lengths only, never the bytes. */
   @Override
   public String toString() {
-    return "Detached[header=" + header.length + " bytes, body=" + body.length + " bytes]";
+    return "DetachedEnvelope[header=" + header + ", body=" + body.length + " bytes]";
   }
 }

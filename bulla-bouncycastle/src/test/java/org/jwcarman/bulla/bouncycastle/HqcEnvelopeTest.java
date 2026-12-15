@@ -115,9 +115,9 @@ class HqcEnvelopeTest {
 
   @Test
   void the_slot_holds_one_8978_byte_kemct() {
-    byte[] envelope = sealer(FULL).seal(PLAINTEXT, CTX);
+    Envelope envelope = sealer(FULL).seal(PLAINTEXT, CTX);
 
-    var slot = Envelope.header(envelope).slots().getFirst();
+    var slot = envelope.header().slots().getFirst();
 
     assertThat(slot.alg()).isEqualTo("HQC-192-20261012-SHA256");
     assertThat(slot.fields()).containsExactly(new HeaderView.FieldView("kemct", 8978));
@@ -126,7 +126,7 @@ class HqcEnvelopeTest {
   @Test
   void a_writer_only_key_seals_but_cannot_open() {
     var writer = sealer(WRITER_ONLY);
-    byte[] envelope = writer.seal(PLAINTEXT, CTX);
+    Envelope envelope = writer.seal(PLAINTEXT, CTX);
 
     assertThat(sealer(FULL).open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     assertThatThrownBy(() -> writer.open(envelope, CTX))
@@ -160,14 +160,14 @@ class HqcEnvelopeTest {
     random.nextBytes(new byte[32]);
     var wrapper = new HqcKeyWrapper.Hqc192().withRandom(random);
     var bulla = builder(FULL).keyWrapper(wrapper).sealSigner("writer").build();
-    byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+    byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
     byte[] ct = Records.hex(VECTOR.get("ct"));
     int at = indexOf(envelope, ct);
     assertThat(at).isPositive();
     envelope[at + 10] ^= 1;
     var opener = sealer(FULL);
 
-    assertThatThrownBy(() -> opener.open(envelope, CTX))
+    assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
@@ -187,20 +187,20 @@ class HqcEnvelopeTest {
             encoder.encodeToString(Arrays.copyOfRange(spki, 22, spki.length)),
             encoder.encodeToString(pair.getPrivate().getEncoded()));
     var sealer = sealer(kem);
-    byte[] original = sealer.seal(PLAINTEXT, CTX);
+    Envelope original = sealer.seal(PLAINTEXT, CTX);
     // The body (every frame and the signature trailer) is the envelope's tail. Its length is that
     // of a detached body of the same plaintext and configuration, less the detached body's
     // six-byte container prefix (spec section 6.1).
     int bodyLength = sealer.sealDetached(PLAINTEXT, CTX).body().length - 6;
     var migrating = builder(kem, FULL).sealKeys("hqc").sealSigner("writer").build();
 
-    byte[] rewrapped = migrating.rewrap(original, CTX);
+    Envelope rewrapped = migrating.rewrap(original, CTX);
 
-    assertThat(Envelope.header(rewrapped).slots())
+    assertThat(rewrapped.header().slots())
         .extracting(HeaderView.SlotView::alg)
         .containsExactly(HqcKeyWrapper.Hqc192.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
-    assertThat(tail(rewrapped, bodyLength)).isEqualTo(tail(original, bodyLength));
+    assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));
     assertThat(sealer(FULL).open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
   }
 

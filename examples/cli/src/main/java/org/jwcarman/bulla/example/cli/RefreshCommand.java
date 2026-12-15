@@ -24,6 +24,7 @@ import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.Staleness;
@@ -161,11 +162,11 @@ final class RefreshCommand {
   /** Applies the fix one record's staleness names, and opens the result to see what is left. */
   private Refreshed refresh(Stored stored) throws IOException {
     Bulla bulla = ws.bulla();
-    byte[] envelope = stored.envelope();
+    Envelope envelope = stored.envelope();
     Context ctx = Workspace.context(stored.id());
     Staleness staleness = bulla.open(envelope, ctx).staleness();
     Fix fix = Fix.of(staleness);
-    byte[] updated =
+    Envelope updated =
         switch (fix) {
           case NONE -> envelope;
           case REWRAP -> bulla.rewrap(envelope, ctx);

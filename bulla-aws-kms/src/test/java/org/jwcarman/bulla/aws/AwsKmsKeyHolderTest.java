@@ -43,6 +43,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -205,9 +206,9 @@ class AwsKmsKeyHolderTest {
 
     @Test
     void a_kms_held_key_opens_what_a_writer_only_key_and_a_kms_signer_sealed() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
 
-      var opened = reader(heldKem()).build().open(envelope, CTX);
+      var opened = reader(heldKem()).build().open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
@@ -219,11 +220,12 @@ class AwsKmsKeyHolderTest {
               .key(heldKem().withSignatures(SignaturePolicy.OPTIONAL))
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, CTX);
+      var envelope = writer.seal(PLAINTEXT, CTX).bytes();
       var reader =
           Bulla.builder().openOnly().key(localKem().withSignatures(SignaturePolicy.OPTIONAL));
 
-      assertThat(reader.build().open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.build().open(Envelope.fromBytes(envelope), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -250,33 +252,33 @@ class AwsKmsKeyHolderTest {
 
     @Test
     void throttling_on_open_is_service_unavailable() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
       var reader = reader(heldKem()).build();
       kms.fail(KEM_ARN, AwsErrorsTest.coded("ThrottlingException", 400));
 
-      assertThatThrownBy(() -> reader.open(envelope, CTX))
+      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
 
     @Test
     void access_denied_on_open_fails_generically() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
       var reader = reader(heldKem()).build();
       kms.fail(KEM_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
 
-      assertThatThrownBy(() -> reader.open(envelope, CTX))
+      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
     @Test
     void a_different_kms_key_fails_generically() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
       var reader = reader(heldKem()).build();
       kms.mlKem(KEM_ARN, kemPair());
 
-      assertThatThrownBy(() -> reader.open(envelope, CTX))
+      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
@@ -372,9 +374,10 @@ class AwsKmsKeyHolderTest {
     void a_signature_input_over_the_4096_byte_raw_limit_verifies() {
       var bulla = sealer().build();
       var big = Context.of("blob", "x".repeat(4000));
-      var envelope = bulla.seal(PLAINTEXT, big);
+      var envelope = bulla.seal(PLAINTEXT, big).bytes();
 
-      assertThat(reader(heldKem()).build().open(envelope, big).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader(heldKem()).build().open(Envelope.fromBytes(envelope), big).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -392,7 +395,7 @@ class AwsKmsKeyHolderTest {
               .sealSigner("writer")
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, big);
+      var envelope = writer.seal(PLAINTEXT, big).bytes();
       var reader =
           Bulla.builder()
               .deployment("live")
@@ -401,7 +404,7 @@ class AwsKmsKeyHolderTest {
               .verifier(verifyOnly())
               .build();
 
-      assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -416,7 +419,7 @@ class AwsKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_ARN, AwsErrorsTest.coded("ThrottlingException", 400));
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX))
+      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("writer");
     }
@@ -426,7 +429,7 @@ class AwsKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX))
+      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
           .isInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("writer");
     }

@@ -50,6 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -164,9 +165,9 @@ class GcpKmsLiveTest {
             List.of(),
             KeySettings.of(Map.of()));
     var bulla = Bulla.builder().key(key).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX);
+    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -216,7 +217,7 @@ class GcpKmsLiveTest {
                 KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey)
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX);
+    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
     // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
     var reader =
         Bulla.builder()
@@ -225,7 +226,7 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   /**
@@ -242,7 +243,7 @@ class GcpKmsLiveTest {
         Bulla.builder()
             .key(xWing(Map.of("public-key", publicKey)).withSignatures(SignaturePolicy.OPTIONAL))
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX);
+    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
     // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
     var reader =
         Bulla.builder()
@@ -251,7 +252,7 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   private static KeyConfig xWing(Map<String, String> settings) {
@@ -300,7 +301,7 @@ class GcpKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(version))))
             .sealSigner("kms")
             .build();
-    var envelope = writer.seal(PLAINTEXT, big);
+    var envelope = writer.seal(PLAINTEXT, big).bytes();
     // Open-only: a verify-only signer can't seal, so a sealing reader would need a seal signer.
     var reader =
         Bulla.builder()
@@ -314,7 +315,7 @@ class GcpKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
   }
 
   /**
@@ -353,7 +354,7 @@ class GcpKmsLiveTest {
                         "kms-sid", SLH_DSA, raw, Optional.empty(), Optional.of(version))))
             .sealSigner("kms")
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX);
+    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
     var reader =
         Bulla.builder()
             .deployment("live")
@@ -365,6 +366,6 @@ class GcpKmsLiveTest {
                     new IdentityKey("kms-sid", SLH_DSA, raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 }

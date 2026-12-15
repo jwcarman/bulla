@@ -107,7 +107,8 @@ class ConnectionController {
   /** What a stored envelope's header says, read without a key. */
   @GetMapping("/connections/{id}/envelope")
   ResponseEntity<EnvelopeView> envelope(@PathVariable long id) {
-    return ResponseEntity.of(connections.envelope(id).map(bytes -> EnvelopeView.of(id, bytes)));
+    return ResponseEntity.of(
+        connections.envelope(id).map(envelope -> EnvelopeView.of(id, envelope)));
   }
 
   /** A stored envelope's bytes, in hex. */
@@ -116,7 +117,10 @@ class ConnectionController {
     return ResponseEntity.of(
         connections
             .envelope(id)
-            .map(bytes -> new EnvelopeBytes(id, bytes.length, HexFormat.of().formatHex(bytes))));
+            .map(envelope -> {
+              byte[] bytes = envelope.bytes();
+              return new EnvelopeBytes(id, bytes.length, HexFormat.of().formatHex(bytes));
+            }));
   }
 
   @PostMapping("/maintenance/refresh")

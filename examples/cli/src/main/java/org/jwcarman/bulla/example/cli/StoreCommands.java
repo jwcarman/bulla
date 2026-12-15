@@ -59,15 +59,15 @@ final class StoreCommands {
     }
     var records = ws.records();
     String id = records.nextId();
-    byte[] envelope = ws.bulla().seal(text.getBytes(UTF_8), Workspace.context(id));
+    Envelope envelope = ws.bulla().seal(text.getBytes(UTF_8), Workspace.context(id));
     records.put(id, envelope);
     out.println(
         "  sealed "
             + paint.cyan(id)
             + ": "
-            + describe(Envelope.header(envelope))
+            + describe(envelope.header())
             + ", "
-            + Text.count(envelope.length, "byte"));
+            + Text.count(envelope.bytes().length, "byte"));
   }
 
   /** Opens every record under its own context, and says which key opened it and who wrote it. */
@@ -163,7 +163,7 @@ final class StoreCommands {
         Text.safe(view.cipher()),
         slots(view),
         signature(view),
-        Text.number(stored.envelope().length),
+        Text.number(stored.envelope().bytes().length),
         status(stored));
   }
 

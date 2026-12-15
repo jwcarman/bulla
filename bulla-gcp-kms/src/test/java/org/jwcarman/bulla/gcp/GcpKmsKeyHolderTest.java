@@ -60,6 +60,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -218,9 +219,9 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void a_kms_held_key_opens_what_a_writer_only_key_and_a_kms_signer_sealed() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
 
-      var opened = reader(heldKem()).build().open(envelope, CTX);
+      var opened = reader(heldKem()).build().open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
@@ -232,11 +233,12 @@ class GcpKmsKeyHolderTest {
               .key(heldKem().withSignatures(SignaturePolicy.OPTIONAL))
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, CTX);
+      var envelope = writer.seal(PLAINTEXT, CTX).bytes();
       var reader =
           Bulla.builder().openOnly().key(localKem().withSignatures(SignaturePolicy.OPTIONAL));
 
-      assertThat(reader.build().open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.build().open(Envelope.fromBytes(envelope), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -252,11 +254,11 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void unavailable_on_open_is_service_unavailable() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
       var reader = reader(heldKem()).build();
       kms.fail(KEM_REF, Code.UNAVAILABLE);
 
-      assertThatThrownBy(() -> reader.open(envelope, CTX))
+      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
@@ -273,11 +275,11 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void a_different_kms_key_fails_generically() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX);
+      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
       var reader = reader(heldKem()).build();
       kms.mlKem(KEM_REF, kemPair());
 
-      assertThatThrownBy(() -> reader.open(envelope, CTX))
+      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
@@ -375,9 +377,10 @@ class GcpKmsKeyHolderTest {
     void a_signature_input_over_4096_bytes_verifies() {
       var bulla = sealer().build();
       var big = Context.of("blob", "x".repeat(4000));
-      var envelope = bulla.seal(PLAINTEXT, big);
+      var envelope = bulla.seal(PLAINTEXT, big).bytes();
 
-      assertThat(reader(heldKem()).build().open(envelope, big).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader(heldKem()).build().open(Envelope.fromBytes(envelope), big).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -395,7 +398,7 @@ class GcpKmsKeyHolderTest {
               .sealSigner("writer")
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, big);
+      var envelope = writer.seal(PLAINTEXT, big).bytes();
       var reader =
           Bulla.builder()
               .deployment("live")
@@ -404,7 +407,7 @@ class GcpKmsKeyHolderTest {
               .verifier(verifyOnly())
               .build();
 
-      assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -487,7 +490,7 @@ class GcpKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_REF, Code.RESOURCE_EXHAUSTED);
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX))
+      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("writer");
     }
@@ -497,7 +500,7 @@ class GcpKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_REF, Code.PERMISSION_DENIED);
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX))
+      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
           .isInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("writer");
     }
@@ -592,7 +595,7 @@ class GcpKmsKeyHolderTest {
               .sealSigner("writer")
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, CTX);
+      var envelope = writer.seal(PLAINTEXT, CTX).bytes();
       var reader =
           Bulla.builder()
               .deployment("prod")
@@ -605,7 +608,7 @@ class GcpKmsKeyHolderTest {
                           "writer-sid", SLH_DSA, SLH_PUBLIC, Optional.empty(), Optional.empty())))
               .build();
 
-      assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test

@@ -288,11 +288,11 @@ class VaultProfileTest {
               "--BULLA_SIGNER_PRIVATE_KEY=" + secrets.get(SIGNER_PRIVATE))) {
         var bulla = writer.getBean(Bulla.class);
         Context ctx = Context.of("connection", "7");
-        byte[] envelope = bulla.seal(TOKEN.getBytes(UTF_8), ctx);
+        Envelope envelope = bulla.seal(TOKEN.getBytes(UTF_8), ctx);
 
         var opened = app.getBean(Bulla.class).open(envelope, ctx);
 
-        assertThat(Envelope.header(envelope).slots())
+        assertThat(envelope.header().slots())
             .extracting(SlotView::kid)
             .containsExactly("vault-kem-2026");
         assertThat(new String(opened.value(), UTF_8)).isEqualTo(TOKEN);
@@ -308,7 +308,7 @@ class VaultProfileTest {
     void seals_to_both_keys_signed_and_opens() {
       long id = connections().create("github", TOKEN);
 
-      HeaderView header = Envelope.header(Envelope.fromText(stored(id)));
+      HeaderView header = Envelope.fromText(stored(id)).header();
 
       assertThat(connections().accessToken(id)).contains(TOKEN);
       assertThat(header.slots())
@@ -320,7 +320,7 @@ class VaultProfileTest {
     @Test
     void either_key_alone_opens_it() {
       long id = connections().create("slack", TOKEN);
-      byte[] envelope = Envelope.fromText(stored(id));
+      Envelope envelope = Envelope.fromText(stored(id));
       Context ctx = Context.of("connection", String.valueOf(id));
       var local = holding(KeyConfig.local("main", "vault-main-2026", secrets.get(MAIN_SECRET)));
       var kem =

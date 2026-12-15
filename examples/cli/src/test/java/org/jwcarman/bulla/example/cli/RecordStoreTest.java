@@ -17,6 +17,7 @@ package org.jwcarman.bulla.example.cli;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,13 +28,22 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /** Stored envelopes, one text file per record. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class RecordStoreTest {
 
-  private static final byte[] ENVELOPE = {1, 2, 3};
+  private static final Envelope ENVELOPE =
+      Bulla.builder()
+          .key(KeyConfig.local("main", "main-2026", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="))
+          .build()
+          .seal(new byte[] {1, 2, 3}, Context.none());
 
   @TempDir Path dir;
   private RecordStore store;
@@ -82,13 +92,24 @@ class RecordStoreTest {
   }
 
   @Test
-  void stores_the_text_form_and_reads_back_the_bytes() throws IOException {
+  void stores_the_text_form_and_reads_back_the_envelope() throws IOException {
     store.put("record-0001", ENVELOPE);
 
     Stored stored = store.find("record-0001").orElseThrow();
     assertThat(stored.text()).startsWith("bulla1.");
-    assertThat(stored.envelope()).containsExactly(ENVELOPE);
+    assertThat(stored.envelope()).isEqualTo(ENVELOPE);
+    assertThat(stored.header()).contains(ENVELOPE.header());
+  }
+
+  @Test
+  void a_stored_text_that_is_not_an_envelope_has_no_header() throws IOException {
+    Files.createDirectories(dir.resolve("envelopes"));
+    Files.writeString(dir.resolve("envelopes/record-0001.bulla"), "bulla1.AQID\n", UTF_8);
+
+    Stored stored = store.find("record-0001").orElseThrow();
+
     assertThat(stored.header()).isEmpty();
+    assertThatThrownBy(stored::envelope).isExactlyInstanceOf(RefusedException.class);
   }
 
   @Test

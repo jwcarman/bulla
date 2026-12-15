@@ -66,9 +66,7 @@ class KeyRotationTest {
   }
 
   private static List<HeaderView> headers(ConfigurableApplicationContext app) {
-    return Apps.storedTokens(app).stream()
-        .map(text -> Envelope.header(Envelope.fromText(text)))
-        .toList();
+    return Apps.storedTokens(app).stream().map(text -> Envelope.fromText(text).header()).toList();
   }
 
   /** The kid of every slot, row by row. */

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jwcarman.bulla.internal.header.TextForm;
 
 /**
  * The checks behind the fuzz targets, shared by the JUnit {@code @FuzzTest} classes ({@link
@@ -70,9 +71,9 @@ final class FuzzChecks {
    * {@link Envelope#header}, {@link Bulla#open} and {@link Envelope#fromText}.
    */
   static void decodeArbitraryBytes(byte[] input) {
-    allowGenericFailure(() -> Envelope.header(input));
-    allowGenericFailure(() -> ATTACHED.bulla.open(input, ATTACHED.ctx));
-    allowGenericFailure(() -> Envelope.fromText(new String(input, StandardCharsets.ISO_8859_1)));
+    allowGenericFailure(() -> Envelopes.view(input));
+    allowGenericFailure(() -> ATTACHED.bulla.open(Envelope.fromBytes(input), ATTACHED.ctx));
+    allowGenericFailure(() -> TextForm.decode(new String(input, StandardCharsets.ISO_8859_1)));
   }
 
   /**
@@ -88,7 +89,7 @@ final class FuzzChecks {
           check(
               ATTACHED.envelope,
               mutate(ATTACHED.envelope, data),
-              bytes -> ATTACHED.bulla.open(bytes, ATTACHED.ctx).value(),
+              bytes -> ATTACHED.bulla.open(Envelope.fromBytes(bytes), ATTACHED.ctx).value(),
               ATTACHED.plaintext);
       case STREAMED ->
           check(
@@ -97,12 +98,12 @@ final class FuzzChecks {
               FuzzChecks::openVerified,
               ATTACHED.plaintext);
       case TEXT -> {
-        byte[] text = Envelope.toText(ATTACHED.envelope).getBytes(StandardCharsets.ISO_8859_1);
+        byte[] text = TextForm.encode(ATTACHED.envelope).getBytes(StandardCharsets.ISO_8859_1);
         check(
             text,
             mutate(text, data),
             bytes -> {
-              byte[] decoded = Envelope.fromText(new String(bytes, StandardCharsets.ISO_8859_1));
+              Envelope decoded = Envelope.fromText(new String(bytes, StandardCharsets.ISO_8859_1));
               return ATTACHED.bulla.open(decoded, ATTACHED.ctx).value();
             },
             ATTACHED.plaintext);
@@ -111,13 +112,21 @@ final class FuzzChecks {
           check(
               DETACHED.header,
               mutate(DETACHED.header, data),
-              bytes -> DETACHED.bulla.openDetached(bytes, DETACHED.body, DETACHED.ctx).value(),
+              bytes ->
+                  DETACHED
+                      .bulla
+                      .openDetached(DetachedHeader.fromBytes(bytes), DETACHED.body, DETACHED.ctx)
+                      .value(),
               DETACHED.plaintext);
       case DETACHED_BODY ->
           check(
               DETACHED.body,
               mutate(DETACHED.body, data),
-              bytes -> DETACHED.bulla.openDetached(DETACHED.header, bytes, DETACHED.ctx).value(),
+              bytes ->
+                  DETACHED
+                      .bulla
+                      .openDetached(DetachedHeader.fromBytes(DETACHED.header), bytes, DETACHED.ctx)
+                      .value(),
               DETACHED.plaintext);
       case TRAILER ->
           check(
@@ -158,35 +167,59 @@ final class FuzzChecks {
   private static void reachDetachedOpens(byte[] input) {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
-    allowGenericFailure(() -> bulla.openDetached(input, DETACHED.body, ctx));
-    allowGenericFailure(() -> bulla.openDetached(DETACHED.header, input, ctx));
-    allowGenericFailure(() -> readAll(bulla.openingDetached(input, stream(DETACHED.body), ctx)));
-    allowGenericFailure(() -> readAll(bulla.openingDetached(DETACHED.header, stream(input), ctx)));
+    allowGenericFailure(
+        () -> bulla.openDetached(DetachedHeader.fromBytes(input), DETACHED.body, ctx));
+    allowGenericFailure(
+        () -> bulla.openDetached(DetachedHeader.fromBytes(DETACHED.header), input, ctx));
+    allowGenericFailure(() ->
+        readAll(
+            bulla.openingDetached(DetachedHeader.fromBytes(input), stream(DETACHED.body), ctx)));
+    allowGenericFailure(() ->
+        readAll(
+            bulla.openingDetached(DetachedHeader.fromBytes(DETACHED.header), stream(input), ctx)));
   }
 
   private static void reachAttachedOperations(byte[] input) {
     Bulla bulla = ATTACHED.bulla;
     Context ctx = ATTACHED.ctx;
-    allowGenericFailure(() -> bulla.open(input, ctx));
+    allowGenericFailure(() -> bulla.open(Envelope.fromBytes(input), ctx));
     allowGenericFailure(() -> readAll(bulla.opening(stream(input), ctx)));
-    allowGenericFailure(() -> bulla.rewrap(input, ctx));
-    allowGenericFailure(
-        () -> bulla.rewrap(input, ctx, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN));
-    allowGenericFailure(() -> bulla.recontext(input, ctx, OTHER_CTX));
-    allowGenericFailure(() -> bulla.reencrypt(input, ctx));
-    allowGenericFailure(() -> bulla.resign(input, ctx));
-    allowGenericFailure(() -> bulla.attest(input, ctx, REASON));
+    allowGenericFailure(() -> bulla.rewrap(Envelope.fromBytes(input), ctx).bytes());
+    allowGenericFailure(() ->
+        bulla
+            .rewrap(
+                Envelope.fromBytes(input), ctx, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN)
+            .bytes());
+    allowGenericFailure(() -> bulla.recontext(Envelope.fromBytes(input), ctx, OTHER_CTX).bytes());
+    allowGenericFailure(() -> bulla.reencrypt(Envelope.fromBytes(input), ctx).bytes());
+    allowGenericFailure(() -> bulla.resign(Envelope.fromBytes(input), ctx).bytes());
+    allowGenericFailure(() -> bulla.attest(Envelope.fromBytes(input), ctx, REASON).bytes());
   }
 
   private static void reachHeaderOperations(byte[] input) {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
-    allowGenericFailure(() -> bulla.rewrapHeader(input, ctx));
-    allowGenericFailure(() -> bulla.rewrapHeader(input, ctx, RewrapOption.DROP_FOREIGN));
-    allowGenericFailure(
-        () -> bulla.rewrapHeader(input, stream(DETACHED.body), ctx, RewrapOption.VERIFY_BODY));
-    allowGenericFailure(
-        () -> bulla.rewrapHeader(DETACHED.header, stream(input), ctx, RewrapOption.VERIFY_BODY));
+    allowGenericFailure(() -> bulla.rewrapHeader(DetachedHeader.fromBytes(input), ctx).bytes());
+    allowGenericFailure(() ->
+        bulla
+            .rewrapHeader(DetachedHeader.fromBytes(input), ctx, RewrapOption.DROP_FOREIGN)
+            .bytes());
+    allowGenericFailure(() ->
+        bulla
+            .rewrapHeader(
+                DetachedHeader.fromBytes(input),
+                stream(DETACHED.body),
+                ctx,
+                RewrapOption.VERIFY_BODY)
+            .bytes());
+    allowGenericFailure(() ->
+        bulla
+            .rewrapHeader(
+                DetachedHeader.fromBytes(DETACHED.header),
+                stream(input),
+                ctx,
+                RewrapOption.VERIFY_BODY)
+            .bytes());
   }
 
   private static InputStream stream(byte[] bytes) {

@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.SeededEngines;
+import org.jwcarman.bulla.internal.header.TextForm;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /**
@@ -98,12 +99,12 @@ final class Vectors {
     }
     if (v.has("header-text")) {
       return bulla.openDetached(
-          Envelope.fromText(v.get("header-text")), Envelope.fromText(v.get("body-text")), ctx);
+          DetachedHeader.fromText(v.get("header-text")), TextForm.decode(v.get("body-text")), ctx);
     }
     if (v.has("header")) {
-      return bulla.openDetached(v.hex("header"), v.hex("body"), ctx);
+      return bulla.openDetached(DetachedHeader.fromBytes(v.hex("header")), v.hex("body"), ctx);
     }
-    return bulla.open(v.hex("envelope"), ctx);
+    return bulla.open(Envelope.fromBytes(v.hex("envelope")), ctx);
   }
 
   /** Re-seals a reproducible vector as an attached envelope. */
@@ -113,7 +114,7 @@ final class Vectors {
   }
 
   /** Re-seals a reproducible vector as a detached header and body. */
-  static Detached resealDetached(VectorFile v) {
+  static DetachedEnvelope resealDetached(VectorFile v) {
     Reseal reseal = new Reseal(v);
     return reseal.check(reseal.engine.sealDetached(v.hex("plaintext"), context(v)));
   }

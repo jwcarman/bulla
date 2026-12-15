@@ -65,19 +65,19 @@ class DetachedTest {
     return copy;
   }
 
-  private Detached streamed(byte[] plaintext) throws IOException {
+  private DetachedEnvelope streamed(byte[] plaintext) throws IOException {
     var sink = new ByteArrayOutputStream();
     DetachedSealing sealing = bulla.sealingDetached(sink, CTX);
-    byte[] header = sealing.header();
+    byte[] header = sealing.header().bytes();
     try (SealingStream body = sealing.body()) {
       body.write(plaintext);
       body.finish();
     }
-    return new Detached(header, sink.toByteArray());
+    return new DetachedEnvelope(DetachedHeader.fromBytes(header), sink.toByteArray());
   }
 
   private byte[] readAll(byte[] header, InputStream body, Context ctx) throws IOException {
-    try (InputStream in = bulla.openingDetached(header, body, ctx)) {
+    try (InputStream in = bulla.openingDetached(DetachedHeader.fromBytes(header), body, ctx)) {
       return in.readAllBytes();
     }
   }
@@ -90,7 +90,7 @@ class DetachedTest {
     void detached_round_trip(int size) {
       byte[] plaintext = plaintext(size);
 
-      Detached detached = bulla.sealDetached(plaintext, CTX);
+      DetachedEnvelope detached = bulla.sealDetached(plaintext, CTX);
 
       assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).value())
           .isEqualTo(plaintext);
@@ -98,9 +98,10 @@ class DetachedTest {
 
     @Test
     void header_and_body_are_the_detached_container_forms() {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
 
-      assertThat(Arrays.copyOf(detached.header(), 6)).containsExactly(0x89, 0x42, 0x55, 0x4C, 1, 1);
+      assertThat(Arrays.copyOf(detached.header().bytes(), 6))
+          .containsExactly(0x89, 0x42, 0x55, 0x4C, 1, 1);
       assertThat(detached.body())
           .hasSize(BODY_PREFIX + 10 + TAG)
           .startsWith(0x89, 0x42, 0x55, 0x4C, 1, 2);
@@ -108,7 +109,7 @@ class DetachedTest {
 
     @Test
     void opened_reports_the_key_that_opened_it() {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
 
       Opened<byte[]> opened = bulla.openDetached(detached.header(), detached.body(), CTX);
 
@@ -118,40 +119,41 @@ class DetachedTest {
 
     @Test
     void detached_body_from_other_envelope_fails() {
-      Detached first = bulla.sealDetached(plaintext(10), CTX);
-      Detached second = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = first.header();
+      DetachedEnvelope first = bulla.sealDetached(plaintext(10), CTX);
+      DetachedEnvelope second = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = first.header().bytes();
       byte[] body = second.body();
 
-      assertGeneric(() -> bulla.openDetached(header, body, CTX));
+      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
     }
 
     @ParameterizedTest(name = "dataVersion {0}")
     @ValueSource(ints = {0, 2, 255})
     void detached_body_with_other_dataVersion_refused(int dataVersion) {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = detached.header();
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = detached.header().bytes();
       byte[] body = withDataVersion(detached.body(), dataVersion);
 
-      assertGeneric(() -> bulla.openDetached(header, body, CTX));
+      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
     }
 
     @Test
     void a_wrong_context_fails() {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = detached.header();
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = detached.header().bytes();
       byte[] body = detached.body();
 
-      assertGeneric(() -> bulla.openDetached(header, body, OTHER_CTX));
+      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, OTHER_CTX));
     }
 
     @Test
     void an_attached_envelope_split_by_hand_opens_detached() {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       byte[] header = Containers.detachedHeader(Containers.parse(envelope).headerBytes());
       byte[] body = Containers.detachedBody(1, Envelopes.body(envelope));
 
-      assertThat(bulla.openDetached(header, body, CTX).value()).isEqualTo(plaintext(10));
+      assertThat(bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX).value())
+          .isEqualTo(plaintext(10));
     }
 
     static Stream<Named<Swap>> swaps() {
@@ -165,12 +167,12 @@ class DetachedTest {
     @ParameterizedTest
     @MethodSource("swaps")
     void each_part_must_be_its_own_container_form(Swap swap) {
-      byte[] attached = bulla.seal(plaintext(10), CTX);
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] attached = bulla.seal(plaintext(10), CTX).bytes();
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
       byte[] header = swap.header(attached, detached);
       byte[] body = swap.body(attached, detached);
 
-      assertGeneric(() -> bulla.openDetached(header, body, CTX));
+      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
     }
   }
 
@@ -181,17 +183,17 @@ class DetachedTest {
     HEADER_AS_BODY,
     ATTACHED_AS_BODY;
 
-    byte[] header(byte[] attached, Detached detached) {
+    byte[] header(byte[] attached, DetachedEnvelope detached) {
       return switch (this) {
         case ATTACHED_AS_HEADER -> attached;
         case BODY_AS_HEADER -> detached.body();
-        case HEADER_AS_BODY, ATTACHED_AS_BODY -> detached.header();
+        case HEADER_AS_BODY, ATTACHED_AS_BODY -> detached.header().bytes();
       };
     }
 
-    byte[] body(byte[] attached, Detached detached) {
+    byte[] body(byte[] attached, DetachedEnvelope detached) {
       return switch (this) {
-        case HEADER_AS_BODY -> detached.header();
+        case HEADER_AS_BODY -> detached.header().bytes();
         case ATTACHED_AS_BODY -> attached;
         case ATTACHED_AS_HEADER, BODY_AS_HEADER -> detached.body();
       };
@@ -207,7 +209,8 @@ class DetachedTest {
 
       DetachedSealing sealing = bulla.sealingDetached(sink, CTX);
 
-      assertThat(Arrays.copyOf(sealing.header(), 6)).containsExactly(0x89, 0x42, 0x55, 0x4C, 1, 1);
+      assertThat(Arrays.copyOf(sealing.header().bytes(), 6))
+          .containsExactly(0x89, 0x42, 0x55, 0x4C, 1, 1);
       assertThat(sink.size()).isZero();
     }
 
@@ -216,8 +219,8 @@ class DetachedTest {
     void a_streamed_detached_envelope_opens_like_an_in_memory_one(int size) throws IOException {
       byte[] plaintext = plaintext(size);
 
-      Detached streamed = streamed(plaintext);
-      Detached sealed = bulla.sealDetached(plaintext, CTX);
+      DetachedEnvelope streamed = streamed(plaintext);
+      DetachedEnvelope sealed = bulla.sealDetached(plaintext, CTX);
 
       assertThat(streamed.body()).hasSameSizeAs(sealed.body());
       assertThat(bulla.openDetached(streamed.header(), streamed.body(), CTX).value())
@@ -228,25 +231,26 @@ class DetachedTest {
     @ValueSource(ints = {0, 1, FRAME_SIZE, 2 * FRAME_SIZE + 1})
     void opening_detached_with_one_byte_reads(int size) throws IOException {
       byte[] plaintext = plaintext(size);
-      Detached detached = bulla.sealDetached(plaintext, CTX);
+      DetachedEnvelope detached = bulla.sealDetached(plaintext, CTX);
 
-      byte[] opened = readAll(detached.header(), new OneByteInputStream(detached.body()), CTX);
+      byte[] opened =
+          readAll(detached.header().bytes(), new OneByteInputStream(detached.body()), CTX);
 
       assertThat(opened).isEqualTo(plaintext);
     }
 
     @Test
     void the_header_is_verified_before_opening_returns() {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = detached.header();
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = detached.header().bytes();
       var body = new ByteArrayInputStream(detached.body());
 
-      assertGeneric(() -> bulla.openingDetached(header, body, OTHER_CTX));
+      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, OTHER_CTX));
     }
 
     @Test
     void a_truncated_body_throws_at_end() throws IOException {
-      Detached detached = bulla.sealDetached(plaintext(2 * FRAME_SIZE), CTX);
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(2 * FRAME_SIZE), CTX);
       byte[] body = detached.body();
       var truncated = new ByteArrayInputStream(Arrays.copyOf(body, body.length - FRAME_SIZE - TAG));
 
@@ -257,27 +261,27 @@ class DetachedTest {
 
     @Test
     void a_body_with_another_data_version_is_refused() {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = detached.header();
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = detached.header().bytes();
       var body = new ByteArrayInputStream(withDataVersion(detached.body(), 2));
 
-      assertGeneric(() -> bulla.openingDetached(header, body, CTX));
+      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, CTX));
     }
 
     @Test
     void an_attached_envelope_is_not_a_body() {
-      byte[] header = bulla.sealDetached(plaintext(10), CTX).header();
-      var body = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX));
+      byte[] header = bulla.sealDetached(plaintext(10), CTX).header().bytes();
+      var body = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
-      assertGeneric(() -> bulla.openingDetached(header, body, CTX));
+      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, CTX));
     }
 
     @Test
     void an_attached_envelope_is_not_a_header() {
-      byte[] attached = bulla.seal(plaintext(10), CTX);
+      byte[] attached = bulla.seal(plaintext(10), CTX).bytes();
       var body = new ByteArrayInputStream(bulla.sealDetached(plaintext(10), CTX).body());
 
-      assertGeneric(() -> bulla.openingDetached(attached, body, CTX));
+      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(attached), body, CTX));
     }
 
     @Test
@@ -294,13 +298,16 @@ class DetachedTest {
       var target = new ClosableSink();
       byte[] header;
       try (DetachedSealing sealing = bulla.sealingDetached(target, CTX)) {
-        header = sealing.header();
+        header = sealing.header().bytes();
         sealing.body().write(plaintext(10));
         sealing.body().finish();
       }
 
       assertThat(target.closed()).isTrue();
-      assertThat(bulla.openDetached(header, target.toByteArray(), CTX).value())
+      assertThat(
+              bulla
+                  .openDetached(DetachedHeader.fromBytes(header), target.toByteArray(), CTX)
+                  .value())
           .isEqualTo(plaintext(10));
     }
 
@@ -309,23 +316,23 @@ class DetachedTest {
       var target = new ClosableSink();
       byte[] header;
       try (DetachedSealing sealing = bulla.sealingDetached(target, CTX)) {
-        header = sealing.header();
+        header = sealing.header().bytes();
         sealing.body().write(plaintext(2 * FRAME_SIZE + 1));
       }
       byte[] body = target.toByteArray();
 
       assertThat(target.closed()).isTrue();
-      assertGeneric(() -> bulla.openDetached(header, body, CTX));
+      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
       assertGeneric(() -> readAll(header, new ByteArrayInputStream(body), CTX));
     }
 
     @Test
     void the_body_source_is_closed_when_the_header_is_refused() {
-      Detached detached = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = detached.header();
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+      byte[] header = detached.header().bytes();
       var body = new OneByteInputStream(detached.body());
 
-      assertGeneric(() -> bulla.openingDetached(header, body, OTHER_CTX));
+      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, OTHER_CTX));
       assertThat(body.closed()).isTrue();
     }
 
@@ -345,79 +352,35 @@ class DetachedTest {
   }
 
   @Nested
-  class Detached_values {
-
-    private final byte[] header = {1, 2, 3};
-    private final byte[] body = {4, 5};
-
-    @Test
-    void parts_are_copied_in_and_out() {
-      var detached = new Detached(header, body);
-      header[0] = 9;
-      detached.body()[0] = 9;
-
-      assertThat(detached.header()).containsExactly(1, 2, 3);
-      assertThat(detached.body()).containsExactly(4, 5);
-    }
-
-    @Test
-    void equality_and_hash_code_are_by_content() {
-      var detached = new Detached(header, body);
-
-      assertThat(detached)
-          .isEqualTo(new Detached(header.clone(), body.clone()))
-          .hasSameHashCodeAs(new Detached(header.clone(), body.clone()))
-          .isNotEqualTo(new Detached(body, body))
-          .isNotEqualTo(new Detached(header, header))
-          .isNotEqualTo("Detached");
-    }
-
-    @Test
-    void to_string_prints_lengths_only() {
-      assertThat(new Detached(new byte[] {0x5A}, new byte[] {0x5B, 0x5C}))
-          .hasToString("Detached[header=1 bytes, body=2 bytes]");
-    }
-
-    @Test
-    void nulls_are_refused() {
-      assertThatThrownBy(() -> new Detached(null, body)).isInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new Detached(header, null)).isInstanceOf(NullPointerException.class);
-    }
-  }
-
-  @Nested
   class Detached_sealing_values {
 
-    private final byte[] header = {1, 2, 3};
+    private final DetachedHeader header = bulla.sealDetached(plaintext(10), CTX).header();
     private final SealingStream body = bulla.sealing(new ByteArrayOutputStream(), CTX);
 
     @Test
-    void the_header_is_copied_in_and_out() {
+    void it_carries_the_header_and_the_body_stream() {
       var sealing = new DetachedSealing(header, body);
-      header[0] = 9;
-      sealing.header()[1] = 9;
 
-      assertThat(sealing.header()).containsExactly(1, 2, 3);
+      assertThat(sealing.header()).isSameAs(header);
       assertThat(sealing.body()).isSameAs(body);
     }
 
     @Test
     void equality_compares_header_content_and_body_identity() {
       var sealing = new DetachedSealing(header, body);
+      var otherBody = bulla.sealing(new ByteArrayOutputStream(), CTX);
 
       assertThat(sealing)
-          .isEqualTo(new DetachedSealing(header.clone(), body))
-          .hasSameHashCodeAs(new DetachedSealing(header.clone(), body))
-          .isNotEqualTo(new DetachedSealing(new byte[] {1}, body))
-          .isNotEqualTo(
-              new DetachedSealing(header, bulla.sealing(new ByteArrayOutputStream(), CTX)))
+          .isEqualTo(new DetachedSealing(DetachedHeader.fromBytes(header.bytes()), body))
+          .hasSameHashCodeAs(new DetachedSealing(DetachedHeader.fromBytes(header.bytes()), body))
+          .isNotEqualTo(new DetachedSealing(header, otherBody))
           .isNotEqualTo("DetachedSealing");
     }
 
     @Test
     void to_string_prints_the_header_length_only() {
-      assertThat(new DetachedSealing(new byte[] {0x5A, 0x5B}, body))
-          .hasToString("DetachedSealing[header=2 bytes]");
+      assertThat(new DetachedSealing(header, body))
+          .hasToString("DetachedSealing[header=" + header + "]");
     }
 
     @Test
@@ -434,6 +397,8 @@ class DetachedTest {
 
     static Stream<Named<Consumer<Bulla>>> nullArguments() {
       byte[] bytes = new byte[1];
+      DetachedHeader header =
+          builder().key(ConfigFixtures.local("a")).build().sealDetached(bytes, CTX).header();
       var source = new ByteArrayInputStream(bytes);
       var target = new ByteArrayOutputStream();
       return Stream.of(
@@ -442,11 +407,11 @@ class DetachedTest {
           named("sealingDetached without target", bulla -> bulla.sealingDetached(null, CTX)),
           named("sealingDetached without context", bulla -> bulla.sealingDetached(target, null)),
           named("openDetached without header", bulla -> bulla.openDetached(null, bytes, CTX)),
-          named("openDetached without body", bulla -> bulla.openDetached(bytes, null, CTX)),
-          named("openDetached without context", bulla -> bulla.openDetached(bytes, bytes, null)),
+          named("openDetached without body", bulla -> bulla.openDetached(header, null, CTX)),
+          named("openDetached without context", bulla -> bulla.openDetached(header, bytes, null)),
           named("openingDetached without header", b -> b.openingDetached(null, source, CTX)),
-          named("openingDetached without body", b -> b.openingDetached(bytes, null, CTX)),
-          named("openingDetached without context", b -> b.openingDetached(bytes, source, null)));
+          named("openingDetached without body", b -> b.openingDetached(header, null, CTX)),
+          named("openingDetached without context", b -> b.openingDetached(header, source, null)));
     }
 
     @ParameterizedTest

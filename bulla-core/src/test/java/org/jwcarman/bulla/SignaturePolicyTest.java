@@ -65,17 +65,17 @@ class SignaturePolicyTest {
 
     @Test
     void unsigned_under_required_refused() {
-      byte[] envelope = unsignedSealer().seal(PLAINTEXT, CTX);
+      byte[] envelope = unsignedSealer().seal(PLAINTEXT, CTX).bytes();
 
       assertOpenFails(requiredOpener(), envelope, CTX);
     }
 
     @Test
     void unsigned_under_optional_opens_as_unsigned() {
-      byte[] envelope = unsignedSealer().seal(PLAINTEXT, CTX);
+      byte[] envelope = unsignedSealer().seal(PLAINTEXT, CTX).bytes();
       var opener = builder().key(A).signer(writer()).build();
 
-      Opened<byte[]> opened = opener.open(envelope, CTX);
+      Opened<byte[]> opened = opener.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
@@ -85,7 +85,8 @@ class SignaturePolicyTest {
     void stripped_signature_refused_even_under_optional() {
       var sealer = signedSealer();
       byte[] stripped =
-          Envelopes.withSignature(sealer.seal(PLAINTEXT, CTX), new SignatureSection.Absent());
+          Envelopes.withSignature(
+              sealer.seal(PLAINTEXT, CTX).bytes(), new SignatureSection.Absent());
 
       assertOpenFails(sealer, stripped, CTX);
     }
@@ -96,9 +97,9 @@ class SignaturePolicyTest {
 
     @Test
     void signed_under_required_opens_as_signed() {
-      byte[] envelope = signedSealer().seal(PLAINTEXT, CTX);
+      byte[] envelope = signedSealer().seal(PLAINTEXT, CTX).bytes();
 
-      Opened<byte[]> opened = requiredOpener().open(envelope, CTX);
+      Opened<byte[]> opened = requiredOpener().open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
@@ -106,8 +107,8 @@ class SignaturePolicyTest {
     @Test
     void a_signature_swapped_in_from_another_envelope_is_refused() {
       var sealer = signedSealer();
-      byte[] envelope = sealer.seal(PLAINTEXT, CTX);
-      var otherSignature = Envelopes.header(sealer.seal(PLAINTEXT, CTX)).signature();
+      byte[] envelope = sealer.seal(PLAINTEXT, CTX).bytes();
+      var otherSignature = Envelopes.header(sealer.seal(PLAINTEXT, CTX).bytes()).signature();
       byte[] swapped = Envelopes.withSignature(envelope, otherSignature);
 
       assertOpenFails(sealer, swapped, CTX);
@@ -115,8 +116,9 @@ class SignaturePolicyTest {
 
     @Test
     void a_signature_added_to_an_unsigned_envelope_is_refused() {
-      var signature = Envelopes.header(signedSealer().seal(PLAINTEXT, CTX)).signature();
-      byte[] added = Envelopes.withSignature(unsignedSealer().seal(PLAINTEXT, CTX), signature);
+      var signature = Envelopes.header(signedSealer().seal(PLAINTEXT, CTX).bytes()).signature();
+      byte[] added =
+          Envelopes.withSignature(unsignedSealer().seal(PLAINTEXT, CTX).bytes(), signature);
 
       assertOpenFails(signedSealer(), added, CTX);
     }
@@ -155,7 +157,7 @@ class SignaturePolicyTest {
     @ParameterizedTest
     @MethodSource("openersThatDoNotTrustTheWriter")
     void untrusted_or_forbidden_signer_refused(Supplier<Bulla> opener) {
-      byte[] envelope = signedSealer().seal(PLAINTEXT, CTX);
+      byte[] envelope = signedSealer().seal(PLAINTEXT, CTX).bytes();
       var bulla = opener.get();
 
       assertOpenFails(bulla, envelope, CTX);
@@ -163,7 +165,7 @@ class SignaturePolicyTest {
 
     @Test
     void signature_from_other_deployment_refused() {
-      byte[] envelope = signedSealer().seal(PLAINTEXT, CTX);
+      byte[] envelope = signedSealer().seal(PLAINTEXT, CTX).bytes();
       var staging =
           Bulla.builder()
               .deployment("staging")
@@ -193,12 +195,12 @@ class SignaturePolicyTest {
 
     @Test
     void policy_follows_the_slot_that_opened() {
-      byte[] requiredFirst = sealer("a", "b").seal(PLAINTEXT, CTX);
-      byte[] optionalFirst = sealer("b", "a").seal(PLAINTEXT, CTX);
+      byte[] requiredFirst = sealer("a", "b").seal(PLAINTEXT, CTX).bytes();
+      byte[] optionalFirst = sealer("b", "a").seal(PLAINTEXT, CTX).bytes();
       var opener = opener();
 
       assertOpenFails(opener, requiredFirst, CTX);
-      Opened<byte[]> opened = opener.open(optionalFirst, CTX);
+      Opened<byte[]> opened = opener.open(Envelope.fromBytes(optionalFirst), CTX);
       assertThat(opened.openedBy().keyName()).isEqualTo("b");
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
     }
@@ -208,7 +210,7 @@ class SignaturePolicyTest {
   class Reader_forgeries {
 
     private final Bulla sealer = signedSealer();
-    private final byte[] envelope = sealer.seal(PLAINTEXT, CTX);
+    private final byte[] envelope = sealer.seal(PLAINTEXT, CTX).bytes();
 
     private byte[] forgeSignature(SignatureSection signature) {
       return Envelopes.forge(envelope, CTX, A, Envelopes.header(envelope).data(), signature);

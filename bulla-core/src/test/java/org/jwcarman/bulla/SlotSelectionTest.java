@@ -61,7 +61,8 @@ class SlotSelectionTest {
         .sealKeys("s1", "s2")
         .keyWrapper(new ScriptedKeyWrapper())
         .build()
-        .seal(PLAINTEXT, CTX);
+        .seal(PLAINTEXT, CTX)
+        .bytes();
   }
 
   /** An opener configured with s1 and s2 on the given backend. */
@@ -82,12 +83,15 @@ class SlotSelectionTest {
               .sealKeys("a", "s")
               .keyWrapper(new ScriptedKeyWrapper())
               .build()
-              .seal(PLAINTEXT, CTX);
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var localOnly = builder().key(LOCAL).build();
       var scriptedOnly = builder().key(scripted).keyWrapper(new ScriptedKeyWrapper()).build();
 
-      assertThat(localOnly.open(envelope, CTX).openedBy().keyName()).isEqualTo("a");
-      assertThat(scriptedOnly.open(envelope, CTX).openedBy().keyName()).isEqualTo("s");
+      assertThat(localOnly.open(Envelope.fromBytes(envelope), CTX).openedBy().keyName())
+          .isEqualTo("a");
+      assertThat(scriptedOnly.open(Envelope.fromBytes(envelope), CTX).openedBy().keyName())
+          .isEqualTo("s");
     }
 
     @Test
@@ -95,7 +99,7 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper();
 
-      Opened<byte[]> opened = scriptedOpener(backend).open(envelope, CTX);
+      Opened<byte[]> opened = scriptedOpener(backend).open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.openedBy().keyName()).isEqualTo("s1");
       assertThat(backend.recoveries()).containsExactly("s1");
@@ -106,7 +110,7 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper().script("s1", UNAVAILABLE);
 
-      Opened<byte[]> opened = scriptedOpener(backend).open(envelope, CTX);
+      Opened<byte[]> opened = scriptedOpener(backend).open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.openedBy().keyName()).isEqualTo("s2");
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
@@ -123,7 +127,7 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper().script("s1", failure);
 
-      Opened<byte[]> opened = scriptedOpener(backend).open(envelope, CTX);
+      Opened<byte[]> opened = scriptedOpener(backend).open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.openedBy().keyName()).isEqualTo("s2");
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
@@ -139,7 +143,7 @@ class SlotSelectionTest {
       var backend = new ScriptedKeyWrapper().script("s1", UNAVAILABLE).script("s2", UNAVAILABLE);
       var opener = scriptedOpener(backend);
 
-      assertThatThrownBy(() -> opener.open(envelope, CTX))
+      assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("'s2'");
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
@@ -160,7 +164,7 @@ class SlotSelectionTest {
       var opener =
           scriptedOpener(new ScriptedKeyWrapper().script("s1", first).script("s2", second));
 
-      assertThatThrownBy(() -> opener.open(envelope, CTX))
+      assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(expected)
           .hasMessageContaining("'s2'");
     }
@@ -189,10 +193,16 @@ class SlotSelectionTest {
       var writerOnly = EngineFixtures.kemWriterOnly("kem", "ML-KEM-768-SHA256", KEM_768);
       var signers = EngineFixtures.writer();
       byte[] envelope =
-          builder().key(full).signer(signers).sealSigner("writer").build().seal(PLAINTEXT, CTX);
+          builder()
+              .key(full)
+              .signer(signers)
+              .sealSigner("writer")
+              .build()
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var opener = builder().key(writerOnly).signer(signers).sealSigner("writer").build();
 
-      assertThatThrownBy(() -> opener.open(envelope, CTX))
+      assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("'kem'");
     }
@@ -210,7 +220,7 @@ class SlotSelectionTest {
       keys.forEach(sealing::key);
       byte[] garbage =
           Envelopes.withSlots(
-              sealing.build().seal(PLAINTEXT, CTX),
+              sealing.build().seal(PLAINTEXT, CTX).bytes(),
               slots -> slots.stream().map(slot -> Envelopes.withEk(slot, new byte[48])).toList());
       var backend = new ScriptedKeyWrapper();
       var opening = builder().keyWrapper(backend).sealKeys("k1");
@@ -271,7 +281,8 @@ class SlotSelectionTest {
               .sealKeys("f", "a")
               .keyWrapper(new ScriptedKeyWrapper())
               .build()
-              .seal(PLAINTEXT, CTX);
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var opener = builder().key(LOCAL).build();
       byte[] tampered =
           Envelopes.withSlots(
@@ -282,7 +293,7 @@ class SlotSelectionTest {
                       0,
                       Envelopes.withEk(slots.get(0), Envelopes.flip(slots.get(0).ek(), 3))));
 
-      assertThat(opener.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(opener.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(opener, tampered, CTX);
     }
 
@@ -296,7 +307,8 @@ class SlotSelectionTest {
               .sealKeys("a", "f")
               .keyWrapper(new ScriptedKeyWrapper())
               .build()
-              .seal(PLAINTEXT, CTX);
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var opener = builder().key(LOCAL).build();
       byte[] stripped = Envelopes.withSlots(envelope, slots -> List.of(slots.get(0)));
 
@@ -360,7 +372,7 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper().script("s1", RECOVER);
 
-      scriptedOpener(backend).open(envelope, CTX);
+      scriptedOpener(backend).open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(backend.newKwkCalls()).isZero();
     }

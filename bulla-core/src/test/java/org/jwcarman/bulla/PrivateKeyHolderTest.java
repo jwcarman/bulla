@@ -90,16 +90,16 @@ class PrivateKeyHolderTest {
 
   @Test
   void a_held_signer_and_a_writer_only_key_seal_what_a_held_key_opens() {
-    var envelope = sealer().build().seal(PLAINTEXT, CTX);
+    var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
 
-    var opened = reader(heldKem()).build().open(envelope, CTX);
+    var opened = reader(heldKem()).build().open(Envelope.fromBytes(envelope), CTX);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
   void a_keys_holder_is_resolved_once_at_startup_and_not_again_on_open() {
-    var envelope = sealer().build().seal(PLAINTEXT, CTX);
+    var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
     var counting = new CountingHolder(holder);
     var reader =
         Bulla.builder()
@@ -111,8 +111,8 @@ class PrivateKeyHolderTest {
             .build();
     var lookups = counting.lookups.get();
 
-    reader.open(envelope, CTX);
-    reader.open(envelope, CTX);
+    reader.open(Envelope.fromBytes(envelope), CTX);
+    reader.open(Envelope.fromBytes(envelope), CTX);
 
     assertThat(lookups).isEqualTo(1);
     assertThat(counting.lookups).hasValue(1);
@@ -187,7 +187,7 @@ class PrivateKeyHolderTest {
 
   @Test
   void a_local_private_key_opens_what_a_held_signer_signed() {
-    var envelope = sealer().build().seal(PLAINTEXT, CTX);
+    var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
     var local =
         KeyConfig.mlKem(
             "kem",
@@ -196,7 +196,8 @@ class PrivateKeyHolderTest {
             b64(rawPublic(KEM)),
             b64(KEM.getPrivate().getEncoded()));
 
-    assertThat(reader(local).build().open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader(local).build().open(Envelope.fromBytes(envelope), CTX).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -312,7 +313,7 @@ class PrivateKeyHolderTest {
     var failure = new KeyServiceUnavailableException("writer", new IllegalStateException("down"));
     holder.fail(failure);
 
-    assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX)).isSameAs(failure);
+    assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes()).isSameAs(failure);
   }
 
   @Test

@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
@@ -178,7 +179,7 @@ class ByteIdentityTest {
     var bulla = Bulla.builder().deployment("test").key(KEY).signer(identity).build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get(cipher + " " + signing));
 
-    var opened = bulla.open(envelope, CTX);
+    var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
     assertThat(opened.value()).isEqualTo(plaintext());
     assertThat(opened.writer())
@@ -210,7 +211,7 @@ class ByteIdentityTest {
             .build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
 
-    assertThat(bulla.open(envelope, CTX).writer())
+    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).writer())
         .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
   }
 }

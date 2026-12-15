@@ -115,7 +115,7 @@ final class Vectors {
     fields.put("plaintext", HEX.formatHex(plaintext));
     var sealer =
         builder(fields, Optional.of(Schemes.privateKey(SIG_ALG))).sealSigner("writer").build();
-    fields.put("envelope", HEX.formatHex(sealer.seal(plaintext, ctx)));
+    fields.put("envelope", HEX.formatHex(sealer.seal(plaintext, ctx).bytes()));
     var text = new StringBuilder();
     text.append("# Bulla format test vector (headerVersion 1, dataVersion 1).\n");
     text.append(

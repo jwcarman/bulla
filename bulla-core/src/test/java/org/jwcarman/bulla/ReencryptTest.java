@@ -77,10 +77,15 @@ class ReencryptTest {
     @Test
     void reencrypt_changes_cipher_and_body() {
       byte[] envelope =
-          builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build().seal(PLAINTEXT, CTX);
+          builder()
+              .key(A)
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
+              .build()
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var bulla = builder().key(A).build();
 
-      byte[] fresh = bulla.reencrypt(envelope, CTX);
+      byte[] fresh = bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
 
       DataSection before = header(envelope).data();
       DataSection after = header(fresh).data();
@@ -89,7 +94,7 @@ class ReencryptTest {
       assertThat(after.commit()).isNotEqualTo(before.commit());
       assertThat(after.noncePrefix()).isNotEqualTo(before.noncePrefix());
       assertThat(Envelopes.body(fresh)).isNotEqualTo(Envelopes.body(envelope));
-      Opened<byte[]> opened = bulla.open(fresh, CTX);
+      Opened<byte[]> opened = bulla.open(Envelope.fromBytes(fresh), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
@@ -97,10 +102,10 @@ class ReencryptTest {
     @Test
     void a_new_data_key_every_time() {
       var bulla = builder().key(A).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      byte[] once = bulla.reencrypt(envelope, CTX);
-      byte[] twice = bulla.reencrypt(envelope, CTX);
+      byte[] once = bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
+      byte[] twice = bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(header(once).data().commit()).isNotEqualTo(header(twice).data().commit());
       assertThat(header(once).data().commit()).isNotEqualTo(header(envelope).data().commit());
@@ -108,13 +113,14 @@ class ReencryptTest {
 
     @Test
     void slots_are_rebuilt_for_the_sealing_keys_only() {
-      byte[] envelope = builder().key(A).key(B).sealKeys("a", "b").build().seal(PLAINTEXT, CTX);
+      byte[] envelope =
+          builder().key(A).key(B).sealKeys("a", "b").build().seal(PLAINTEXT, CTX).bytes();
       var bulla = builder().key(withState(A, KeyState.DECRYPT_ONLY)).key(B).sealKeys("b").build();
 
-      byte[] fresh = bulla.reencrypt(envelope, CTX);
+      byte[] fresh = bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(header(fresh).slots()).extracting(Slot::kid).containsExactly("b-kid");
-      assertThat(bulla.open(fresh, CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(bulla.open(Envelope.fromBytes(fresh), CTX).staleness()).isEqualTo(CURRENT);
     }
 
     static Stream<Arguments> sealFailures() {
@@ -127,7 +133,7 @@ class ReencryptTest {
     @MethodSource("sealFailures")
     void a_key_service_failure_while_wrapping_surfaces_unchanged(
         Outcome outcome, Class<? extends Throwable> expected) {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var backend = new ScriptedKeyWrapper().failOnSeal(outcome);
       var bulla =
           builder()
@@ -137,32 +143,33 @@ class ReencryptTest {
               .keyWrapper(backend)
               .build();
 
-      assertThatThrownBy(() -> bulla.reencrypt(envelope, CTX)).isExactlyInstanceOf(expected);
+      assertThatThrownBy(() -> bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes())
+          .isExactlyInstanceOf(expected);
     }
 
     @Test
     void a_tampered_body_fails_generically() {
       var bulla = builder().key(A).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       byte[] tampered = Envelopes.flip(envelope, envelope.length - 1);
 
-      assertGeneric(() -> bulla.reencrypt(tampered, CTX));
+      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
     void a_wrong_context_fails_generically() {
       var bulla = builder().key(A).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      assertGeneric(() -> bulla.reencrypt(envelope, OTHER_CTX));
+      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(envelope), OTHER_CTX).bytes());
     }
 
     @Test
     void a_detached_header_is_refused() {
       var bulla = builder().key(A).build();
-      byte[] header = bulla.sealDetached(PLAINTEXT, CTX).header();
+      byte[] header = bulla.sealDetached(PLAINTEXT, CTX).header().bytes();
 
-      assertGeneric(() -> bulla.reencrypt(header, CTX));
+      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(header), CTX).bytes());
     }
   }
 
@@ -170,12 +177,12 @@ class ReencryptTest {
   class Foreign_slots {
 
     private final byte[] envelope =
-        builder().key(A).key(X).sealKeys("a", "x").build().seal(PLAINTEXT, CTX);
+        builder().key(A).key(X).sealKeys("a", "x").build().seal(PLAINTEXT, CTX).bytes();
     private final Bulla bulla = builder().key(A).build();
 
     @Test
     void reencrypt_refuses_foreign_slots_without_drop() {
-      assertThatThrownBy(() -> bulla.reencrypt(envelope, CTX))
+      assertThatThrownBy(() -> bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "the envelope has slots for keys not configured here, which a new data key would"
@@ -187,16 +194,17 @@ class ReencryptTest {
     void foreign_slots_are_only_reported_after_the_header_authenticates() {
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
-      assertGeneric(() -> bulla.reencrypt(envelope, OTHER_CTX));
-      assertGeneric(() -> bulla.reencrypt(tampered, CTX));
+      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(envelope), OTHER_CTX).bytes());
+      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
     void drop_foreign_lets_it_through() {
-      byte[] fresh = bulla.reencrypt(envelope, CTX, RewrapOption.DROP_FOREIGN);
+      byte[] fresh =
+          bulla.reencrypt(Envelope.fromBytes(envelope), CTX, RewrapOption.DROP_FOREIGN).bytes();
 
       assertThat(header(fresh).slots()).extracting(Slot::kid).containsExactly("a-kid");
-      assertThat(bulla.open(fresh, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(fresh), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -204,7 +212,7 @@ class ReencryptTest {
   class Signatures {
 
     private final byte[] signed =
-        builder().key(A).signer(writer()).sealSigner("writer").build().seal(PLAINTEXT, CTX);
+        builder().key(A).signer(writer()).sealSigner("writer").build().seal(PLAINTEXT, CTX).bytes();
 
     @Test
     void a_signed_envelope_is_resigned_by_its_identitys_signing_key() {
@@ -215,9 +223,9 @@ class ReencryptTest {
               ConfigFixtures.verifyingKey("writer-sid", "ML-DSA-65", DSA_65));
       var bulla = builder().key(A).signer(rotated).signer(SEALING).sealSigner("sealing").build();
 
-      byte[] fresh = bulla.reencrypt(signed, CTX);
+      byte[] fresh = bulla.reencrypt(Envelope.fromBytes(signed), CTX).bytes();
 
-      assertThat(bulla.open(fresh, CTX).writer())
+      assertThat(bulla.open(Envelope.fromBytes(fresh), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
     }
 
@@ -226,7 +234,7 @@ class ReencryptTest {
       var bulla =
           builder().key(A).verifier(writerVerifier()).signer(OTHER).sealSigner("other").build();
 
-      assertThatThrownBy(() -> bulla.reencrypt(signed, CTX))
+      assertThatThrownBy(() -> bulla.reencrypt(Envelope.fromBytes(signed), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "a signed envelope cannot be reencrypted here: its writer is not a signer identity"
@@ -238,7 +246,7 @@ class ReencryptTest {
     void an_untrusted_signature_fails_generically() {
       var bulla = builder().key(A).signer(OTHER).sealSigner("other").build();
 
-      assertGeneric(() -> bulla.reencrypt(signed, CTX));
+      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(signed), CTX).bytes());
     }
 
     @Test
@@ -250,12 +258,13 @@ class ReencryptTest {
               .sealSigner("writer")
               .sealCipher(Ciphers.CHACHA20_POLY1305)
               .build()
-              .seal(PLAINTEXT, CTX);
+              .seal(PLAINTEXT, CTX)
+              .bytes();
       var bulla = builder().key(A).verifier(writerVerifier()).build();
 
-      assertThat(bulla.open(oldCipher, CTX).staleness())
+      assertThat(bulla.open(Envelope.fromBytes(oldCipher), CTX).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
-      assertThatThrownBy(() -> bulla.reencrypt(oldCipher, CTX))
+      assertThatThrownBy(() -> bulla.reencrypt(Envelope.fromBytes(oldCipher), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "a signed envelope cannot be reencrypted here: its writer is not a signer identity"
@@ -265,17 +274,17 @@ class ReencryptTest {
 
     @Test
     void an_unsigned_envelope_stays_unsigned() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).signer(writer()).sealSigner("writer").build();
 
-      byte[] fresh = bulla.reencrypt(unsigned, CTX);
+      byte[] fresh = bulla.reencrypt(Envelope.fromBytes(unsigned), CTX).bytes();
 
       assertThat(header(fresh).signature()).isEqualTo(new SignatureSection.Absent());
     }
 
     @Test
     void unsigned_onto_a_required_key_is_refused() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var backend = new ScriptedKeyWrapper();
       var bulla =
           builder()
@@ -287,7 +296,7 @@ class ReencryptTest {
               .sealSigner("writer")
               .build();
 
-      assertThatThrownBy(() -> bulla.reencrypt(unsigned, CTX))
+      assertThatThrownBy(() -> bulla.reencrypt(Envelope.fromBytes(unsigned), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "unsigned envelope cannot be reencrypted onto a key that requires signatures;"

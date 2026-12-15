@@ -118,11 +118,11 @@ class StreamingTest {
       byte[] plaintext = plaintext(size);
 
       byte[] streamed = streamed(plaintext, 1000);
-      byte[] sealed = bulla.seal(plaintext, CTX);
+      byte[] sealed = bulla.seal(plaintext, CTX).bytes();
 
       assertThat(streamed).hasSameSizeAs(sealed);
-      assertThat(bulla.open(streamed, CTX).value()).isEqualTo(plaintext);
-      assertThat(bulla.open(sealed, CTX).value()).isEqualTo(plaintext);
+      assertThat(bulla.open(Envelope.fromBytes(streamed), CTX).value()).isEqualTo(plaintext);
+      assertThat(bulla.open(Envelope.fromBytes(sealed), CTX).value()).isEqualTo(plaintext);
     }
 
     @Test
@@ -131,7 +131,7 @@ class StreamingTest {
 
       byte[] streamed = streamed(plaintext, 1);
 
-      assertThat(bulla.open(streamed, CTX).value()).isEqualTo(plaintext);
+      assertThat(bulla.open(Envelope.fromBytes(streamed), CTX).value()).isEqualTo(plaintext);
     }
 
     @Test
@@ -150,7 +150,8 @@ class StreamingTest {
         assertThat(sink.size()).isZero();
         out.finish();
       }
-      assertThat(bulla.open(sink.toByteArray(), CTX).value()).isEqualTo(plaintext(FRAME_SIZE));
+      assertThat(bulla.open(Envelope.fromBytes(sink.toByteArray()), CTX).value())
+          .isEqualTo(plaintext(FRAME_SIZE));
     }
 
     @Test
@@ -165,7 +166,7 @@ class StreamingTest {
           .hasMessage("source failed");
       byte[] partial = sink.toByteArray();
 
-      assertGeneric(() -> bulla.open(partial, CTX));
+      assertGeneric(() -> bulla.open(Envelope.fromBytes(partial), CTX));
       assertGeneric(() -> readAll(new ByteArrayInputStream(partial), CTX));
     }
 
@@ -188,7 +189,8 @@ class StreamingTest {
         wrapper.flush();
         out.finish();
       }
-      assertThat(bulla.open(sink.toByteArray(), CTX).value()).isEqualTo(plaintext);
+      assertThat(bulla.open(Envelope.fromBytes(sink.toByteArray()), CTX).value())
+          .isEqualTo(plaintext);
     }
 
     @Test
@@ -197,7 +199,7 @@ class StreamingTest {
 
       bulla.sealing(sink, CTX).finish();
 
-      assertThat(bulla.open(sink.toByteArray(), CTX).value()).isEmpty();
+      assertThat(bulla.open(Envelope.fromBytes(sink.toByteArray()), CTX).value()).isEmpty();
     }
   }
 
@@ -206,7 +208,7 @@ class StreamingTest {
 
     @Test
     void the_source_is_closed_when_the_header_is_refused() {
-      var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX));
+      var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
       assertGeneric(() -> bulla.opening(source, OTHER_CTX));
       assertThat(source.closed()).isTrue();
@@ -237,7 +239,7 @@ class StreamingTest {
 
     @Test
     void the_source_is_still_open_after_a_successful_call() throws IOException {
-      var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX));
+      var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
       try (var _ = bulla.opening(source, CTX)) {
         assertThat(source.closed()).isFalse();
@@ -253,7 +255,7 @@ class StreamingTest {
     @ValueSource(ints = {0, 1, FRAME_SIZE, FRAME_SIZE + 1, 3 * FRAME_SIZE})
     void opening_with_one_byte_reads(int size) throws IOException {
       byte[] plaintext = plaintext(size);
-      byte[] envelope = bulla.seal(plaintext, CTX);
+      byte[] envelope = bulla.seal(plaintext, CTX).bytes();
 
       assertThat(readAll(new OneByteInputStream(envelope), CTX)).isEqualTo(plaintext);
     }
@@ -269,7 +271,7 @@ class StreamingTest {
 
     @Test
     void the_header_is_verified_before_opening_returns() {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       var source = new ByteArrayInputStream(envelope);
 
       assertGeneric(() -> bulla.opening(source, OTHER_CTX));
@@ -277,7 +279,7 @@ class StreamingTest {
 
     @Test
     void opening_reads_no_body_byte_before_the_first_read() throws IOException {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       var source = new OneByteInputStream(envelope);
 
       try (var _ = bulla.opening(source, CTX)) {
@@ -287,7 +289,7 @@ class StreamingTest {
 
     @Test
     void truncated_stream_throws_at_end() throws IOException {
-      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX);
+      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX).bytes();
       var source = new ByteArrayInputStream(withoutFinalFrame(envelope));
 
       try (InputStream in = bulla.opening(source, CTX)) {
@@ -298,7 +300,7 @@ class StreamingTest {
 
     @Test
     void trailing_data_throws_at_end() throws IOException {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       var source = new ByteArrayInputStream(Arrays.copyOf(envelope, envelope.length + 1));
 
       try (InputStream in = bulla.opening(source, CTX)) {
@@ -308,7 +310,7 @@ class StreamingTest {
 
     @Test
     void a_tampered_frame_fails_on_read_and_keeps_failing() throws IOException {
-      byte[] sealed = bulla.seal(plaintext(10), CTX);
+      byte[] sealed = bulla.seal(plaintext(10), CTX).bytes();
       var source = new ByteArrayInputStream(Envelopes.flip(sealed, bodyStart(sealed) + 3));
 
       try (InputStream in = bulla.opening(source, CTX)) {
@@ -319,7 +321,7 @@ class StreamingTest {
 
     @Test
     void closing_early_closes_the_source() throws IOException {
-      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX);
+      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX).bytes();
       var source = new OneByteInputStream(envelope);
       try (InputStream in = bulla.opening(source, CTX)) {
         assertThat(in.readNBytes(10)).isEqualTo(plaintext(10));
@@ -330,7 +332,7 @@ class StreamingTest {
 
     @Test
     void reordered_frames_fail_on_the_first_read() throws IOException {
-      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX);
+      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX).bytes();
       int body = bodyStart(envelope);
       byte[] swapped = envelope.clone();
       System.arraycopy(envelope, body + FULL, swapped, body, FULL);
@@ -343,7 +345,7 @@ class StreamingTest {
 
     @Test
     void a_duplicated_frame_fails_after_the_genuine_one() throws IOException {
-      byte[] envelope = bulla.seal(plaintext(2 * FRAME_SIZE), CTX);
+      byte[] envelope = bulla.seal(plaintext(2 * FRAME_SIZE), CTX).bytes();
       int body = bodyStart(envelope);
       byte[] duplicated = Arrays.copyOf(envelope, envelope.length + FULL);
       System.arraycopy(envelope, body, duplicated, body + FULL, envelope.length - body);
@@ -365,7 +367,7 @@ class StreamingTest {
     @ParameterizedTest
     @MethodSource("otherForms")
     void only_the_attached_form_opens(UnaryOperator<byte[]> convert) {
-      byte[] other = convert.apply(bulla.seal(plaintext(10), CTX));
+      byte[] other = convert.apply(bulla.seal(plaintext(10), CTX).bytes());
       var source = new ByteArrayInputStream(other);
 
       assertGeneric(() -> bulla.opening(source, CTX));
@@ -379,19 +381,19 @@ class StreamingTest {
     @ValueSource(ints = {0, 1, FRAME_SIZE, 2 * FRAME_SIZE + 1})
     void returns_the_plaintext(int size) {
       byte[] plaintext = plaintext(size);
-      byte[] envelope = bulla.seal(plaintext, CTX);
+      byte[] envelope = bulla.seal(plaintext, CTX).bytes();
 
       Opened<byte[]> opened = bulla.openVerified(new OneByteInputStream(envelope), CTX, size);
 
-      assertThat(opened.value()).isEqualTo(bulla.open(envelope, CTX).value());
-      assertThat(opened.writer()).isEqualTo(bulla.open(envelope, CTX).writer());
+      assertThat(opened.value()).isEqualTo(bulla.open(Envelope.fromBytes(envelope), CTX).value());
+      assertThat(opened.writer()).isEqualTo(bulla.open(Envelope.fromBytes(envelope), CTX).writer());
       assertThat(opened.value()).isEqualTo(plaintext);
     }
 
     @ParameterizedTest(name = "{0} bytes")
     @ValueSource(ints = {1, FRAME_SIZE, FRAME_SIZE + 1, 3 * FRAME_SIZE})
     void openVerified_refuses_over_max(int size) {
-      var source = new ByteArrayInputStream(bulla.seal(plaintext(size), CTX));
+      var source = new ByteArrayInputStream(bulla.seal(plaintext(size), CTX).bytes());
       long max = size - 1L;
 
       assertThatIllegalStateException()
@@ -401,7 +403,7 @@ class StreamingTest {
 
     @Test
     void a_huge_maximum_is_accepted() {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       var source = new ByteArrayInputStream(envelope);
 
       assertThat(bulla.openVerified(source, CTX, Long.MAX_VALUE).value()).isEqualTo(plaintext(10));
@@ -409,7 +411,7 @@ class StreamingTest {
 
     @Test
     void a_negative_maximum_is_refused() {
-      var source = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX));
+      var source = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
       assertThatIllegalArgumentException()
           .isThrownBy(() -> bulla.openVerified(source, CTX, -1))
@@ -418,7 +420,7 @@ class StreamingTest {
 
     @Test
     void a_truncated_envelope_returns_nothing() {
-      byte[] envelope = bulla.seal(plaintext(2 * FRAME_SIZE), CTX);
+      byte[] envelope = bulla.seal(plaintext(2 * FRAME_SIZE), CTX).bytes();
       var source = new ByteArrayInputStream(withoutFinalFrame(envelope));
 
       assertGeneric(() -> bulla.openVerified(source, CTX, Long.MAX_VALUE));
@@ -426,7 +428,7 @@ class StreamingTest {
 
     @Test
     void trailing_data_is_refused() {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       var source = new ByteArrayInputStream(Arrays.copyOf(envelope, envelope.length + 1));
 
       assertGeneric(() -> bulla.openVerified(source, CTX, Long.MAX_VALUE));
@@ -434,14 +436,14 @@ class StreamingTest {
 
     @Test
     void a_wrong_context_is_refused() {
-      var source = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX));
+      var source = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
       assertGeneric(() -> bulla.openVerified(source, OTHER_CTX, 100));
     }
 
     @Test
     void a_detached_header_is_refused() {
-      byte[] header = bulla.sealDetached(plaintext(10), CTX).header();
+      byte[] header = bulla.sealDetached(plaintext(10), CTX).header().bytes();
       var source = new ByteArrayInputStream(header);
 
       assertGeneric(() -> bulla.openVerified(source, CTX, 100));
@@ -449,7 +451,7 @@ class StreamingTest {
 
     @Test
     void reading_stops_once_the_body_is_certainly_too_long() {
-      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX);
+      byte[] envelope = bulla.seal(plaintext(3 * FRAME_SIZE), CTX).bytes();
       var source = new OneByteInputStream(envelope);
       int max = 10;
 
@@ -460,7 +462,7 @@ class StreamingTest {
 
     @Test
     void the_source_is_left_open() {
-      var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX));
+      var source = new OneByteInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
       bulla.openVerified(source, CTX, 100);
 
@@ -469,7 +471,7 @@ class StreamingTest {
 
     @Test
     void a_body_read_failure_surfaces_as_an_unchecked_io_exception() {
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       byte[] header = Arrays.copyOf(envelope, Containers.parse(envelope).bodyOffset());
       InputStream failing =
           new InputStream() {

@@ -91,7 +91,7 @@ class Pkcs11SoftHsmTest {
     void round_trip() {
       var bulla = bulla(hsm.config("hsm"));
 
-      var opened = bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
+      var opened = bulla.open(Envelope.fromBytes(bulla.seal(PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("hsm");
@@ -112,17 +112,18 @@ class Pkcs11SoftHsmTest {
               config.settings());
       var bulla = bulla(key);
 
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
-      assertThat(Envelope.header(envelope).slots().getFirst().alg()).isEqualTo(SoftHsm.ALG_384);
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.fromBytes(envelope).header().slots().getFirst().alg())
+          .isEqualTo(SoftHsm.ALG_384);
     }
 
     @Test
     void the_slot_holds_one_32_byte_salt() {
-      var envelope = bulla(hsm.config("hsm")).seal(PLAINTEXT, CTX);
+      var envelope = bulla(hsm.config("hsm")).seal(PLAINTEXT, CTX).bytes();
 
-      var slot = Envelope.header(envelope).slots().getFirst();
+      var slot = Envelope.fromBytes(envelope).header().slots().getFirst();
 
       assertThat(slot.alg()).isEqualTo(SoftHsm.ALG);
       assertThat(slot.fields())
@@ -162,18 +163,19 @@ class Pkcs11SoftHsmTest {
       // An unsigned body is all frames, and its length depends only on the plaintext's. A
       // detached body container is magic(4) | dataVersion u8 | form u8 | body (format spec).
       var bodyLength = sealer.sealDetached(plaintext, CTX).body().length - DETACHED_BODY_PREFIX;
-      var before = sealer.seal(plaintext, CTX);
+      var before = sealer.seal(plaintext, CTX).bytes();
 
-      var after = bulla.rewrap(before, CTX);
+      var after = bulla.rewrap(Envelope.fromBytes(before), CTX).bytes();
 
       assertThat(bodyLength).isGreaterThan(plaintext.length);
       assertThat(tail(after, bodyLength)).isEqualTo(tail(before, bodyLength));
       assertThat(Arrays.copyOf(after, after.length - bodyLength))
           .isNotEqualTo(Arrays.copyOf(before, before.length - bodyLength));
-      assertThat(Envelope.header(after).slots())
+      assertThat(Envelope.fromBytes(after).header().slots())
           .singleElement()
           .satisfies(slot -> assertThat(slot.alg()).isEqualTo(SoftHsm.ALG));
-      assertThat(bulla(hsm.config("hsm")).open(after, CTX).value()).isEqualTo(plaintext);
+      assertThat(bulla(hsm.config("hsm")).open(Envelope.fromBytes(after), CTX).value())
+          .isEqualTo(plaintext);
     }
 
     @Test
@@ -193,12 +195,12 @@ class Pkcs11SoftHsmTest {
                   new Pkcs11KeyWrapper.Sha256(ref -> TokenKey.open(ref, Prf.HMAC_SHA256), fixed))
               .key(hsm.config("hsm"))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       var at = indexOf(envelope, salt);
       assertThat(at).isNotNegative();
       envelope[at + 7] ^= 0x01;
 
-      assertThatThrownBy(() -> bulla.open(envelope, CTX))
+      assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), CTX))
           .isExactlyInstanceOf(RefusedException.class);
     }
 
@@ -215,10 +217,13 @@ class Pkcs11SoftHsmTest {
     void parallel_opens() throws Exception {
       var bulla = bulla(hsm.config("hsm"));
       var envelopes =
-          IntStream.range(0, 64).mapToObj(i -> bulla.seal(new byte[] {(byte) i}, CTX)).toList();
+          IntStream.range(0, 64)
+              .mapToObj(i -> bulla.seal(new byte[] {(byte) i}, CTX).bytes())
+              .toList();
       List<Callable<byte[]>> opens = new ArrayList<>();
       for (int round = 0; round < 4; round++) {
-        envelopes.forEach(envelope -> opens.add(() -> bulla.open(envelope, CTX).value()));
+        envelopes.forEach(
+            envelope -> opens.add(() -> bulla.open(Envelope.fromBytes(envelope), CTX).value()));
       }
 
       List<Future<byte[]>> results;
@@ -240,7 +245,7 @@ class Pkcs11SoftHsmTest {
       var before = List.of(Security.getProviders());
 
       var bulla = bulla(hsm.config("isolated"));
-      bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
+      bulla.open(Envelope.fromBytes(bulla.seal(PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(List.of(Security.getProviders())).isEqualTo(before);
       assertThat(Security.getProvider("SunPKCS11-Bulla")).isNull();

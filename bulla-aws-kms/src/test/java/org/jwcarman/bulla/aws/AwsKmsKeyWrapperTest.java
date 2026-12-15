@@ -248,10 +248,10 @@ class AwsKmsKeyWrapperTest {
                       List.of(),
                       KeySettings.of(Map.of())))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
-      assertThat(Envelope.header(envelope).slots())
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
     }
@@ -838,8 +838,8 @@ class AwsKmsKeyWrapperTest {
     @Test
     void seal_open_round_trip() {
       var bulla = bulla(_ -> kms, config("prod-aws", EAST, List.of()));
-      var envelope = bulla.seal(PLAINTEXT, CTX);
-      var opened = bulla.open(envelope, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("prod-aws");
@@ -850,9 +850,9 @@ class AwsKmsKeyWrapperTest {
     void falls_through_to_second_region_slot_when_first_throttles() {
       var bulla =
           bulla(_ -> kms, config("east", EAST, List.of()), config("single", SINGLE, List.of()));
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       kms.fail(EAST, AwsErrorsTest.coded("ThrottlingException", 400));
-      var opened = bulla.open(envelope, CTX);
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("single");
@@ -862,11 +862,11 @@ class AwsKmsKeyWrapperTest {
     void every_slot_throttled_is_service_unavailable() {
       var bulla =
           bulla(_ -> kms, config("east", EAST, List.of()), config("single", SINGLE, List.of()));
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       kms.fail(EAST, AwsErrorsTest.coded("ThrottlingException", 400));
       kms.fail(SINGLE, AwsErrorsTest.coded("ThrottlingException", 400));
 
-      assertThatThrownBy(() -> bulla.open(envelope, CTX))
+      assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), CTX))
           .isInstanceOf(KeyServiceUnavailableException.class);
     }
 

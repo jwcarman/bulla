@@ -23,6 +23,7 @@ import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
@@ -91,7 +92,7 @@ final class AttestCommand {
     }
     var collector = new Collector();
     Logger.getLogger(Workspace.AUDIT_LOGGER).addHandler(collector);
-    byte[] attested;
+    Envelope attested;
     try {
       attested = ws.bulla().attest(stored.envelope(), Workspace.context(stored.id()), words[1]);
     } finally {

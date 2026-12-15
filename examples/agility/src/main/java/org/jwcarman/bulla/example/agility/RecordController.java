@@ -84,8 +84,7 @@ class RecordController {
   @PostMapping(path = "/records", consumes = MediaType.TEXT_PLAIN_VALUE)
   ResponseEntity<Created> create(@RequestBody String text) throws IOException {
     var id =
-        store.add(
-            newId -> Envelope.toText(bulla.seal(text.getBytes(UTF_8), RecordStore.context(newId))));
+        store.add(newId -> bulla.seal(text.getBytes(UTF_8), RecordStore.context(newId)).text());
     return ResponseEntity.created(URI.create("/records/" + id)).body(new Created(id));
   }
 
@@ -132,8 +131,8 @@ class RecordController {
    * The entry names of the keys an envelope's slots are for. The header is unauthenticated, so this
    * is for display only; the envelope has just been opened, which authenticates it.
    */
-  private List<String> keys(byte[] envelope) {
-    return Envelope.header(envelope).slots().stream()
+  private List<String> keys(Envelope envelope) {
+    return envelope.header().slots().stream()
         .map(SlotView::kid)
         .map(kid -> entryNames.getOrDefault(kid, kid))
         .toList();

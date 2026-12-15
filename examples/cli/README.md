@@ -73,7 +73,7 @@ DEMO_TYPING=0 ./mvnw -q -pl examples/cli exec:java -Dexec.args="--script example
 own scripts the same way: one command per line, `#` for comments. The story:
 
 1. **A local key.** The first record is sealed with a local master key and AES-256-GCM-SHA256.
-   `show` draws its header, read without any key: Bulla's own `Envelope.header`.
+   `show` draws its header, read without any key: Bulla's own `Envelope.header()`.
 2. **`use ML-KEM-768-SHA256`, refused.** An ML-KEM key seals with a public key, so anyone holding it
    could write an envelope. Bulla requires writer signatures for such a key and refuses the
    configuration until there is a signer.

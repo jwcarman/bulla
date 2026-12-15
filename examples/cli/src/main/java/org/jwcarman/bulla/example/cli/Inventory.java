@@ -30,7 +30,7 @@ import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
  * What the stored envelopes' headers say they use, counted in records: key algorithms, keys,
- * ciphers, signature schemes and signers. Headers are read with {@code Envelope.header}, without
+ * ciphers, signature schemes and signers. Headers are read with {@code Envelope.header()}, without
  * any key, so this is unauthenticated: right for an inventory and for planning a migration, never
  * for deciding whether to trust a record.
  *

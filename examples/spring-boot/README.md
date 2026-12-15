@@ -51,7 +51,7 @@ Run the `curl` commands below in another terminal. The outputs assume a fresh de
 `rm -rf examples/spring-boot/target/demo-db` and start it again.
 
 **1. Store a token, and look at its envelope.** The envelope view is Bulla's own header
-inspection (`Envelope.header`), read without any key: one slot per key, the signer, the
+inspection (`Envelope.header()`), read without any key: one slot per key, the signer, the
 size. It holds no key material and no plaintext, and none of it is authenticated until the
 envelope is opened.
 

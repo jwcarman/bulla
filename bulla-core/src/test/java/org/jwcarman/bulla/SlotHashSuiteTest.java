@@ -97,7 +97,7 @@ class SlotHashSuiteTest {
     @Test
     void sends_a_48_byte_bind_hash_of_the_slot_id() throws GeneralSecurityException {
       var wrapper = new Sha384KeyWrapper();
-      byte[] envelope = with384(wrapper).key(SLOT_384).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = with384(wrapper).key(SLOT_384).build().seal(PLAINTEXT, CTX).bytes();
 
       byte[] expected = sha384(Labels.label("key1/bind"), slotId(Envelopes.header(envelope)));
       assertThat(wrapper.binds()).containsExactly(BindHash.of(expected));
@@ -106,7 +106,8 @@ class SlotHashSuiteTest {
     @Test
     void wraps_the_data_key_with_hkdf_sha384_over_the_slot_id_digest()
         throws GeneralSecurityException {
-      byte[] envelope = with384(new Sha384KeyWrapper()).key(SLOT_384).build().seal(PLAINTEXT, CTX);
+      byte[] envelope =
+          with384(new Sha384KeyWrapper()).key(SLOT_384).build().seal(PLAINTEXT, CTX).bytes();
       Header header = Envelopes.header(envelope);
       Slot slot = header.slots().getFirst();
       byte[] slotId = slotId(header);
@@ -137,10 +138,10 @@ class SlotHashSuiteTest {
     @Test
     void with_a_sha256_data_suite_opens() {
       var bulla = with384(new Sha384KeyWrapper()).key(SLOT_384).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(32);
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -150,10 +151,10 @@ class SlotHashSuiteTest {
               .key(SLOT_384)
               .sealCipher(Ciphers.AES_256_GCM_SHA384)
               .build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(48);
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -163,10 +164,10 @@ class SlotHashSuiteTest {
     @Test
     void with_a_sha384_data_suite_opens() {
       var bulla = builder().key(LOCAL).sealCipher(Ciphers.AES_256_GCM_SHA384).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(48);
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -183,29 +184,36 @@ class SlotHashSuiteTest {
 
     static Stream<Arguments> operations() {
       return Stream.of(
-          Arguments.of("reencrypt", (UnaryOperator<byte[]>) e -> SEALER.reencrypt(e, CTX), CTX),
+          Arguments.of(
+              "reencrypt",
+              (UnaryOperator<byte[]>) e -> SEALER.reencrypt(Envelope.fromBytes(e), CTX).bytes(),
+              CTX),
           Arguments.of(
               "recontext",
-              (UnaryOperator<byte[]>) e -> SEALER.recontext(e, CTX, OTHER_CTX),
+              (UnaryOperator<byte[]>)
+                  e -> SEALER.recontext(Envelope.fromBytes(e), CTX, OTHER_CTX).bytes(),
               OTHER_CTX),
           Arguments.of(
-              "attest", (UnaryOperator<byte[]>) e -> SIGNING.attest(e, CTX, "migration"), CTX));
+              "attest",
+              (UnaryOperator<byte[]>)
+                  e -> SIGNING.attest(Envelope.fromBytes(e), CTX, "migration").bytes(),
+              CTX));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("operations")
     void keep_the_slot_and_open(String name, UnaryOperator<byte[]> operation, Context ctx) {
-      byte[] changed = operation.apply(SEALER.seal(PLAINTEXT, CTX));
+      byte[] changed = operation.apply(SEALER.seal(PLAINTEXT, CTX).bytes());
 
       assertThat(Envelopes.header(changed).slots())
           .extracting(Slot::alg)
           .containsExactly(Sha384KeyWrapper.ALG);
-      assertThat(SIGNING.open(changed, ctx).value()).isEqualTo(PLAINTEXT);
+      assertThat(SIGNING.open(Envelope.fromBytes(changed), ctx).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
     void a_streaming_open() throws IOException {
-      byte[] envelope = SEALER.seal(PLAINTEXT, CTX);
+      byte[] envelope = SEALER.seal(PLAINTEXT, CTX).bytes();
 
       try (InputStream in = SEALER.opening(new ByteArrayInputStream(envelope), CTX)) {
         assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
@@ -214,7 +222,7 @@ class SlotHashSuiteTest {
 
     @Test
     void a_detached_open() {
-      Detached detached = SEALER.sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = SEALER.sealDetached(PLAINTEXT, CTX);
 
       assertThat(SEALER.openDetached(detached.header(), detached.body(), CTX).value())
           .isEqualTo(PLAINTEXT);
@@ -226,17 +234,17 @@ class SlotHashSuiteTest {
 
     @Test
     void moves_a_sha256_slot_to_a_sha384_slot_without_touching_the_body() {
-      byte[] envelope = builder().key(LOCAL).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(LOCAL).build().seal(PLAINTEXT, CTX).bytes();
       var both = with384(new Sha384KeyWrapper()).key(LOCAL).key(SLOT_384).sealKeys("s").build();
 
-      byte[] rewrapped = both.rewrap(envelope, CTX);
+      byte[] rewrapped = both.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
       assertThat(Envelopes.header(rewrapped).slots())
           .extracting(Slot::alg)
           .containsExactly(Sha384KeyWrapper.ALG);
       var only384 = with384(new Sha384KeyWrapper()).key(SLOT_384).build();
-      assertThat(only384.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(only384.open(Envelope.fromBytes(rewrapped), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -245,7 +253,8 @@ class SlotHashSuiteTest {
 
     @Test
     void a_slot_opened_under_the_wrong_declared_hash_fails() {
-      byte[] envelope = with384(new Sha384KeyWrapper()).key(SLOT_384).build().seal(PLAINTEXT, CTX);
+      byte[] envelope =
+          with384(new Sha384KeyWrapper()).key(SLOT_384).build().seal(PLAINTEXT, CTX).bytes();
       var misdeclared = with384(Sha384KeyWrapper.declaring256()).key(SLOT_384).build();
 
       assertOpenFails(misdeclared, envelope, CTX);
@@ -255,7 +264,7 @@ class SlotHashSuiteTest {
     void a_commit_of_the_wrong_length_is_refused_before_any_backend_call() {
       var wrapper = new Sha384KeyWrapper();
       var bulla = with384(wrapper).key(SLOT_384).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       Header h = Envelopes.header(envelope);
       DataSection d = h.data();
       var data =
@@ -277,7 +286,7 @@ class SlotHashSuiteTest {
     void a_header_mac_of_the_wrong_length_is_refused_before_any_backend_call() {
       var wrapper = new Sha384KeyWrapper();
       var bulla = with384(wrapper).key(SLOT_384).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       Header h = Envelopes.header(envelope);
       byte[] resized =
           Envelopes.withHeader(
@@ -296,7 +305,7 @@ class SlotHashSuiteTest {
     @Test
     void a_tampered_sha384_slot_fails() {
       var bulla = with384(new Sha384KeyWrapper()).key(SLOT_384).build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       byte[] tampered =
           Envelopes.withSlots(
               envelope,

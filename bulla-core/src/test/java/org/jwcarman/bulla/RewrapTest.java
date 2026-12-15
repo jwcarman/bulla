@@ -167,7 +167,8 @@ class RewrapTest {
     return sealer
         .sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7")
         .build()
-        .seal(PLAINTEXT, CTX);
+        .seal(PLAINTEXT, CTX)
+        .bytes();
   }
 
   @Nested
@@ -175,7 +176,7 @@ class RewrapTest {
 
     @Test
     void rewrap_local_to_mlkem_to_scripted_keeps_body_and_signature_bytes() {
-      byte[] local = signedLocal().seal(PLAINTEXT, CTX);
+      byte[] local = signedLocal().seal(PLAINTEXT, CTX).bytes();
       var toKem = builder().key(A).key(KEM).sealKeys("k").signer(writer()).sealSigner("writer");
       var toScripted =
           builder()
@@ -188,15 +189,15 @@ class RewrapTest {
 
       var scripted = toScripted.build();
 
-      byte[] onKem = toKem.build().rewrap(local, CTX);
-      byte[] onScripted = scripted.rewrap(onKem, CTX);
+      byte[] onKem = toKem.build().rewrap(Envelope.fromBytes(local), CTX).bytes();
+      byte[] onScripted = scripted.rewrap(Envelope.fromBytes(onKem), CTX).bytes();
 
       assertThat(kids(onKem)).containsExactly("k-kid");
       assertThat(kids(onScripted)).containsExactly("s-kid");
       assertDataUntouched(local, onKem);
       assertDataUntouched(local, onScripted);
       assertThat(header(local).signature()).isInstanceOf(SignatureSection.Present.class);
-      Opened<byte[]> opened = scripted.open(onScripted, CTX);
+      Opened<byte[]> opened = scripted.open(Envelope.fromBytes(onScripted), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(opened.openedBy().keyName()).isEqualTo("s");
@@ -205,25 +206,27 @@ class RewrapTest {
 
     @Test
     void adding_seal_key_then_rewrap_adds_slot_without_touching_body() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).key(B).sealKeys("a", "b").build();
 
-      byte[] rewrapped = bulla.rewrap(envelope, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(kids(rewrapped)).containsExactly("a-kid", "b-kid");
       assertDataUntouched(envelope, rewrapped);
-      assertThat(bulla.open(rewrapped, CTX).staleness()).isEqualTo(CURRENT);
-      assertThat(builder().key(B).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(builder().key(B).build().open(Envelope.fromBytes(rewrapped), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void slots_already_present_for_sealing_keys_are_rewrapped_too() {
       var sealer = builder().key(SCRIPTED).key(B).sealKeys("s", "b");
-      byte[] envelope = sealer.keyWrapper(new ScriptedKeyWrapper()).build().seal(PLAINTEXT, CTX);
+      byte[] envelope =
+          sealer.keyWrapper(new ScriptedKeyWrapper()).build().seal(PLAINTEXT, CTX).bytes();
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(SCRIPTED).key(B).sealKeys("s", "b").keyWrapper(backend).build();
 
-      byte[] rewrapped = bulla.rewrap(envelope, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(backend.recoveries()).containsExactly("s");
       assertThat(backend.newKwkCalls()).isEqualTo(1);
@@ -249,12 +252,13 @@ class RewrapTest {
     @ParameterizedTest
     @MethodSource("droppingA")
     void slots_that_are_not_for_current_or_foreign_keys_are_dropped(Bulla bulla) {
-      byte[] envelope = builder().key(A).key(B).sealKeys("a", "b").build().seal(PLAINTEXT, CTX);
+      byte[] envelope =
+          builder().key(A).key(B).sealKeys("a", "b").build().seal(PLAINTEXT, CTX).bytes();
 
-      byte[] rewrapped = bulla.rewrap(envelope, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(kids(rewrapped)).containsExactly("b-kid");
-      assertThat(bulla.open(rewrapped, CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).staleness()).isEqualTo(CURRENT);
     }
 
     static Stream<Arguments> sealFailures() {
@@ -267,22 +271,23 @@ class RewrapTest {
     @MethodSource("sealFailures")
     void a_key_service_failure_while_wrapping_surfaces_unchanged(
         Outcome outcome, Class<? extends Throwable> expected) {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var backend = new ScriptedKeyWrapper().failOnSeal(outcome);
       var bulla = builder().key(A).key(SCRIPTED).sealKeys("s").keyWrapper(backend).build();
 
-      assertThatThrownBy(() -> bulla.rewrap(envelope, CTX)).isExactlyInstanceOf(expected);
+      assertThatThrownBy(() -> bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes())
+          .isExactlyInstanceOf(expected);
     }
 
     @Test
     void the_header_mac_is_recomputed_for_the_same_context() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).key(B).sealKeys("b").build();
 
-      byte[] rewrapped = bulla.rewrap(envelope, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
       assertThat(header(rewrapped).hdrMac()).isNotEqualTo(header(envelope).hdrMac());
-      assertThat(bulla.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(bulla, rewrapped, OTHER_CTX);
     }
   }
@@ -291,12 +296,12 @@ class RewrapTest {
   class Foreign_slots {
 
     private final byte[] envelope =
-        builder().key(X).key(A).key(Y).sealKeys("x", "a", "y").build().seal(PLAINTEXT, CTX);
+        builder().key(X).key(A).key(Y).sealKeys("x", "a", "y").build().seal(PLAINTEXT, CTX).bytes();
     private final Bulla bulla = builder().key(A).key(C).sealKeys("c", "a").build();
 
     @Test
     void rewrap_keeps_foreign_slot_bytes() {
-      byte[] rewrapped = bulla.rewrap(envelope, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
       List<Slot> before = header(envelope).slots();
       assertThat(header(rewrapped).slots())
@@ -304,17 +309,20 @@ class RewrapTest {
           .containsExactly("c-kid", "a-kid", "x-kid", "y-kid");
       assertThat(header(rewrapped).slots().subList(2, 4))
           .containsExactly(before.getFirst(), before.getLast());
-      assertThat(builder().key(X).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
-      assertThat(builder().key(Y).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(builder().key(X).build().open(Envelope.fromBytes(rewrapped), CTX).value())
+          .isEqualTo(PLAINTEXT);
+      assertThat(builder().key(Y).build().open(Envelope.fromBytes(rewrapped), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void rewrap_drop_foreign_removes_them() {
-      byte[] rewrapped = bulla.rewrap(envelope, CTX, RewrapOption.DROP_FOREIGN);
+      byte[] rewrapped =
+          bulla.rewrap(Envelope.fromBytes(envelope), CTX, RewrapOption.DROP_FOREIGN).bytes();
 
       assertThat(kids(rewrapped)).containsExactly("c-kid", "a-kid");
       assertOpenFails(builder().key(X).build(), rewrapped, CTX);
-      assertThat(bulla.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -324,8 +332,8 @@ class RewrapTest {
       byte[] tampered = Envelopes.tamperedNonce(full);
       var rewrapper = builder().key(eight.getFirst()).key(C).sealKeys("k0", "c").build();
 
-      assertGeneric(() -> rewrapper.rewrap(full, OTHER_CTX));
-      assertGeneric(() -> rewrapper.rewrap(tampered, CTX));
+      assertGeneric(() -> rewrapper.rewrap(Envelope.fromBytes(full), OTHER_CTX).bytes());
+      assertGeneric(() -> rewrapper.rewrap(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
@@ -341,14 +349,18 @@ class RewrapTest {
               .keyWrapper(backend)
               .build();
 
-      assertThatThrownBy(() -> rewrapper.rewrap(full, CTX))
+      assertThatThrownBy(() -> rewrapper.rewrap(Envelope.fromBytes(full), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "the rewrapped envelope would have 9 slots, more than 8; drop the slots for keys"
                   + " not configured here with RewrapOption.DROP_FOREIGN")
           .hasNoCause();
       assertThat(backend.newKwkCalls()).isZero();
-      assertThat(kids(rewrapper.rewrap(full, CTX, RewrapOption.DROP_FOREIGN)))
+      assertThat(
+              kids(
+                  rewrapper
+                      .rewrap(Envelope.fromBytes(full), CTX, RewrapOption.DROP_FOREIGN)
+                      .bytes()))
           .containsExactly("k0-kid", "s-kid");
     }
   }
@@ -358,7 +370,7 @@ class RewrapTest {
 
     @Test
     void rewrap_unsigned_onto_required_refused() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var backend = new ScriptedKeyWrapper();
       var bulla =
           builder()
@@ -370,7 +382,7 @@ class RewrapTest {
               .sealSigner("writer")
               .build();
 
-      assertThatThrownBy(() -> bulla.rewrap(unsigned, CTX))
+      assertThatThrownBy(() -> bulla.rewrap(Envelope.fromBytes(unsigned), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "unsigned envelope cannot be rewrapped onto a key that requires signatures; attest"
@@ -381,7 +393,7 @@ class RewrapTest {
 
     @Test
     void unsigned_onto_required_is_only_reported_after_the_header_authenticates() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       byte[] tampered = Envelopes.tamperedNonce(unsigned);
       var bulla =
           builder()
@@ -393,62 +405,64 @@ class RewrapTest {
               .sealSigner("writer")
               .build();
 
-      assertGeneric(() -> bulla.rewrap(unsigned, OTHER_CTX));
-      assertGeneric(() -> bulla.rewrap(tampered, CTX));
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(unsigned), OTHER_CTX).bytes());
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
     void a_verify_only_service_rewraps_a_signed_envelope_and_keeps_the_signature() {
-      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).key(B).sealKeys("b").signer(writer()).build();
 
-      byte[] rewrapped = bulla.rewrap(signed, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(signed), CTX).bytes();
 
       assertThat(kids(rewrapped)).containsExactly("b-kid");
       assertDataUntouched(signed, rewrapped);
-      assertThat(bulla.open(rewrapped, CTX).writer())
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
     void an_unsigned_envelope_moves_onto_optional_keys_and_stays_unsigned() {
-      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       var bulla =
           builder().key(A).key(B).sealKeys("b").signer(writer()).sealSigner("writer").build();
 
-      byte[] rewrapped = bulla.rewrap(unsigned, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(unsigned), CTX).bytes();
 
       assertThat(header(rewrapped).signature()).isEqualTo(new SignatureSection.Absent());
-      assertThat(bulla.open(rewrapped, CTX).writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).writer())
+          .isEqualTo(new Writer.Unsigned());
     }
 
     @Test
     void a_signature_a_configured_signer_did_not_make_is_carried_over_but_never_opens() {
-      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX).bytes();
       var stranger = ConfigFixtures.signer("other", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
       var bulla = builder().key(A).key(B).sealKeys("b").signer(stranger).build();
 
-      byte[] rewrapped = bulla.rewrap(signed, CTX);
+      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(signed), CTX).bytes();
 
       assertDataUntouched(signed, rewrapped);
-      assertGeneric(() -> bulla.open(rewrapped, CTX));
+      assertGeneric(() -> bulla.open(Envelope.fromBytes(rewrapped), CTX));
     }
 
     @Test
     void verifying_the_body_checks_the_signature_too() {
-      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX).bytes();
       var stranger = ConfigFixtures.signer("other", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
       var bulla = builder().key(A).key(B).sealKeys("b").signer(stranger).build();
-      assertGeneric(() -> bulla.rewrap(signed, CTX, RewrapOption.VERIFY_BODY));
+      assertGeneric(
+          () -> bulla.rewrap(Envelope.fromBytes(signed), CTX, RewrapOption.VERIFY_BODY).bytes());
     }
 
     @Test
     void a_signature_from_an_unconfigured_signer_fails_generically() {
-      byte[] signed = signedLocal().seal(PLAINTEXT, CTX);
+      byte[] signed = signedLocal().seal(PLAINTEXT, CTX).bytes();
       var stranger = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
       var bulla = builder().key(A).key(B).sealKeys("b").signer(stranger).build();
 
-      assertGeneric(() -> bulla.rewrap(signed, CTX));
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(signed), CTX).bytes());
     }
   }
 
@@ -456,39 +470,53 @@ class RewrapTest {
   class Detached_headers {
 
     private final Bulla sealer = builder().key(A).build();
-    private final Detached detached = sealer.sealDetached(PLAINTEXT, CTX);
+    private final DetachedEnvelope detached = sealer.sealDetached(PLAINTEXT, CTX);
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
 
     @Test
     void rewrap_does_not_read_detached_body() {
       byte[] rewrapped;
       try (var body = new UntouchableStream()) {
-        rewrapped = bulla.rewrapHeader(detached.header(), body, CTX);
+        rewrapped = bulla.rewrapHeader(detached.header(), body, CTX).bytes();
 
         assertThat(body.touched).isFalse();
       }
       assertThat(Envelopes.header(rewrapped).slots())
           .extracting(Slot::kid)
           .containsExactly("b-kid");
-      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(
+              bulla.openDetached(DetachedHeader.fromBytes(rewrapped), detached.body(), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void the_header_alone_can_be_rewrapped() {
-      byte[] rewrapped = bulla.rewrapHeader(detached.header(), CTX);
+      byte[] rewrapped = bulla.rewrapHeader(detached.header(), CTX).bytes();
 
-      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(
+              bulla.openDetached(DetachedHeader.fromBytes(rewrapped), detached.body(), CTX).value())
+          .isEqualTo(PLAINTEXT);
       assertThat(Envelopes.header(rewrapped).data())
-          .isEqualTo(Envelopes.header(detached.header()).data());
+          .isEqualTo(Envelopes.header(detached.header().bytes()).data());
     }
 
     @Test
     void foreign_slots_of_a_detached_header_can_be_dropped() {
       byte[] twoSlots =
-          builder().key(A).key(X).sealKeys("a", "x").build().sealDetached(PLAINTEXT, CTX).header();
+          builder()
+              .key(A)
+              .key(X)
+              .sealKeys("a", "x")
+              .build()
+              .sealDetached(PLAINTEXT, CTX)
+              .header()
+              .bytes();
 
-      byte[] kept = bulla.rewrapHeader(twoSlots, CTX);
-      byte[] dropped = bulla.rewrapHeader(twoSlots, CTX, RewrapOption.DROP_FOREIGN);
+      byte[] kept = bulla.rewrapHeader(DetachedHeader.fromBytes(twoSlots), CTX).bytes();
+      byte[] dropped =
+          bulla
+              .rewrapHeader(DetachedHeader.fromBytes(twoSlots), CTX, RewrapOption.DROP_FOREIGN)
+              .bytes();
 
       assertThat(Envelopes.header(kept).slots())
           .extracting(Slot::kid)
@@ -498,13 +526,19 @@ class RewrapTest {
 
     @Test
     void verify_body_and_drop_foreign_combine_on_a_detached_header() {
-      Detached twoSlots =
+      DetachedEnvelope twoSlots =
           builder().key(A).key(X).sealKeys("a", "x").build().sealDetached(PLAINTEXT, CTX);
       byte[] rewrapped;
       try (var body = new OneByteInputStream(twoSlots.body())) {
         rewrapped =
-            bulla.rewrapHeader(
-                twoSlots.header(), body, CTX, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN);
+            bulla
+                .rewrapHeader(
+                    twoSlots.header(),
+                    body,
+                    CTX,
+                    RewrapOption.VERIFY_BODY,
+                    RewrapOption.DROP_FOREIGN)
+                .bytes();
 
         assertThat(body.remaining()).isZero();
       }
@@ -512,27 +546,32 @@ class RewrapTest {
       assertThat(Envelopes.header(rewrapped).slots())
           .extracting(Slot::kid)
           .containsExactly("b-kid");
-      assertThat(bulla.openDetached(rewrapped, twoSlots.body(), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(
+              bulla.openDetached(DetachedHeader.fromBytes(rewrapped), twoSlots.body(), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void verify_body_reads_the_whole_body_and_leaves_it_open() {
       byte[] rewrapped;
       try (var body = new OneByteInputStream(detached.body())) {
-        rewrapped = bulla.rewrapHeader(detached.header(), body, CTX, RewrapOption.VERIFY_BODY);
+        rewrapped =
+            bulla.rewrapHeader(detached.header(), body, CTX, RewrapOption.VERIFY_BODY).bytes();
 
         assertThat(body.remaining()).isZero();
         assertThat(body.closed()).isFalse();
       }
-      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(
+              bulla.openDetached(DetachedHeader.fromBytes(rewrapped), detached.body(), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     static Stream<Named<byte[]>> wrongBodies() {
       Bulla sealer = builder().key(A).build();
-      Detached detached = sealer.sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = sealer.sealDetached(PLAINTEXT, CTX);
       return Stream.of(
           named("a body from another envelope", sealer.sealDetached(PLAINTEXT, CTX).body()),
-          named("an attached envelope", sealer.seal(PLAINTEXT, CTX)),
+          named("an attached envelope", sealer.seal(PLAINTEXT, CTX).bytes()),
           named("an empty body", new byte[0]),
           named("a tampered body", Envelopes.flip(detached.body(), detached.body().length - 1)));
     }
@@ -540,18 +579,22 @@ class RewrapTest {
     @ParameterizedTest
     @MethodSource("wrongBodies")
     void verify_body_refuses_a_body_that_does_not_open(byte[] wrong) {
-      byte[] header = detached.header();
+      byte[] header = detached.header().bytes();
       var body = new ByteArrayInputStream(wrong);
-      assertGeneric(() -> bulla.rewrapHeader(header, body, CTX, RewrapOption.VERIFY_BODY));
+      assertGeneric(() ->
+          bulla
+              .rewrapHeader(DetachedHeader.fromBytes(header), body, CTX, RewrapOption.VERIFY_BODY)
+              .bytes());
     }
 
     @Test
     void a_failing_body_prefix_read_is_unchecked() {
-      byte[] header = detached.header();
+      byte[] header = detached.header().bytes();
       var options = RewrapOption.VERIFY_BODY;
 
       try (var body = new FailingStream()) {
-        assertThatThrownBy(() -> bulla.rewrapHeader(header, body, CTX, options))
+        assertThatThrownBy(() ->
+                bulla.rewrapHeader(DetachedHeader.fromBytes(header), body, CTX, options).bytes())
             .isExactlyInstanceOf(UncheckedIOException.class)
             .hasRootCauseMessage("disk on fire");
       }
@@ -559,11 +602,12 @@ class RewrapTest {
 
     @Test
     void a_body_read_failing_mid_frames_is_unchecked() {
-      byte[] header = detached.header();
+      byte[] header = detached.header().bytes();
       var options = RewrapOption.VERIFY_BODY;
 
       try (var body = new FailingAfter(detached.body(), 100)) {
-        assertThatThrownBy(() -> bulla.rewrapHeader(header, body, CTX, options))
+        assertThatThrownBy(() ->
+                bulla.rewrapHeader(DetachedHeader.fromBytes(header), body, CTX, options).bytes())
             .isExactlyInstanceOf(UncheckedIOException.class)
             .hasRootCauseMessage("disk on fire");
       }
@@ -571,16 +615,16 @@ class RewrapTest {
 
     @Test
     void an_attached_envelope_is_not_a_detached_header() {
-      byte[] attached = sealer.seal(PLAINTEXT, CTX);
+      byte[] attached = sealer.seal(PLAINTEXT, CTX).bytes();
 
-      assertGeneric(() -> bulla.rewrapHeader(attached, CTX));
+      assertGeneric(() -> bulla.rewrapHeader(DetachedHeader.fromBytes(attached), CTX).bytes());
     }
 
     @Test
     void a_detached_header_is_not_an_attached_envelope() {
-      byte[] header = detached.header();
+      byte[] header = detached.header().bytes();
 
-      assertGeneric(() -> bulla.rewrap(header, CTX));
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(header), CTX).bytes());
     }
   }
 
@@ -588,24 +632,31 @@ class RewrapTest {
   class Verifying_the_body {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+    private final byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
     private final byte[] tampered = Envelopes.flip(envelope, envelope.length - 1);
 
     @Test
     void rewrap_verify_body_reads_and_detects_tampered_body() {
       var options = RewrapOption.VERIFY_BODY;
 
-      assertThatCode(() -> bulla.rewrap(tampered, CTX)).doesNotThrowAnyException();
-      assertGeneric(() -> bulla.rewrap(tampered, CTX, options));
+      assertThatCode(() -> bulla.rewrap(Envelope.fromBytes(tampered), CTX).bytes())
+          .doesNotThrowAnyException();
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(tampered), CTX, options).bytes());
     }
 
     @Test
     void verify_body_accepts_an_intact_body() {
       byte[] rewrapped =
-          bulla.rewrap(envelope, CTX, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN);
+          bulla
+              .rewrap(
+                  Envelope.fromBytes(envelope),
+                  CTX,
+                  RewrapOption.VERIFY_BODY,
+                  RewrapOption.DROP_FOREIGN)
+              .bytes();
 
       assertDataUntouched(envelope, rewrapped);
-      assertThat(bulla.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(rewrapped), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -613,40 +664,46 @@ class RewrapTest {
   class Refusals {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+    private final byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
 
     @Test
     void a_wrong_context_fails_generically() {
-      assertGeneric(() -> bulla.rewrap(envelope, OTHER_CTX));
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(envelope), OTHER_CTX).bytes());
     }
 
     @Test
     void a_tampered_header_fails_generically() {
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
-      assertGeneric(() -> bulla.rewrap(tampered, CTX));
+      assertGeneric(() -> bulla.rewrap(Envelope.fromBytes(tampered), CTX).bytes());
     }
 
     @Test
     void no_usable_slot_fails_generically() {
       var stranger = builder().key(C).build();
 
-      assertGeneric(() -> stranger.rewrap(envelope, CTX));
+      assertGeneric(() -> stranger.rewrap(Envelope.fromBytes(envelope), CTX).bytes());
     }
 
     @Test
     void nulls_are_refused() {
-      assertThatThrownBy(() -> bulla.rewrap(envelope, CTX, (RewrapOption[]) null))
+      assertThatThrownBy(
+              () -> bulla.rewrap(Envelope.fromBytes(envelope), CTX, (RewrapOption[]) null).bytes())
           .isInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> bulla.rewrapHeader(envelope, null, CTX))
+      DetachedHeader header = builder().key(A).build().sealDetached(PLAINTEXT, CTX).header();
+
+      assertThatThrownBy(() -> bulla.rewrapHeader(header, null, CTX).bytes())
           .isInstanceOf(NullPointerException.class);
     }
 
     @Test
     void verify_body_without_the_body_is_refused() {
-      byte[] header = builder().key(A).build().sealDetached(PLAINTEXT, CTX).header();
+      byte[] header = builder().key(A).build().sealDetached(PLAINTEXT, CTX).header().bytes();
 
-      assertThatThrownBy(() -> bulla.rewrapHeader(header, CTX, RewrapOption.VERIFY_BODY))
+      assertThatThrownBy(() ->
+              bulla
+                  .rewrapHeader(DetachedHeader.fromBytes(header), CTX, RewrapOption.VERIFY_BODY)
+                  .bytes())
           .isExactlyInstanceOf(IllegalArgumentException.class)
           .hasMessage("VERIFY_BODY needs the body; pass it to rewrapHeader with the body")
           .hasNoCause();
@@ -678,13 +735,13 @@ class RewrapTest {
      */
     private Opened<byte[]> laundered(byte[] forged) {
       byte[] dek = Envelopes.dek(forged, intake);
-      byte[] rewrapped = service.rewrap(forged, CTX);
-      return service.open(Envelopes.stripped(rewrapped, CTX, dek), CTX);
+      byte[] rewrapped = service.rewrap(Envelope.fromBytes(forged), CTX).bytes();
+      return service.open(Envelope.fromBytes(Envelopes.stripped(rewrapped, CTX, dek)), CTX);
     }
 
     @Test
     void is_never_moved_onto_a_key_that_accepts_unsigned_envelopes() {
-      byte[] forged = forger().seal(EVIL, CTX);
+      byte[] forged = forger().seal(EVIL, CTX).bytes();
 
       assertGeneric(() -> laundered(forged));
     }
@@ -699,20 +756,20 @@ class RewrapTest {
 
     @Test
     void a_genuine_envelope_is_verified_and_moved() {
-      byte[] genuine = writerToIntake().seal(EVIL, CTX);
+      byte[] genuine = writerToIntake().seal(EVIL, CTX).bytes();
 
-      byte[] rewrapped = service.rewrap(genuine, CTX);
+      byte[] rewrapped = service.rewrap(Envelope.fromBytes(genuine), CTX).bytes();
 
       assertThat(kids(rewrapped)).containsExactly("a-kid");
-      assertThat(service.open(rewrapped, CTX).writer())
+      assertThat(service.open(Envelope.fromBytes(rewrapped), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
     void a_detached_header_alone_is_refused_because_the_signature_needs_the_body() {
-      byte[] header = writerToIntake().sealDetached(EVIL, CTX).header();
+      byte[] header = writerToIntake().sealDetached(EVIL, CTX).header().bytes();
 
-      assertThatThrownBy(() -> service.rewrapHeader(header, CTX))
+      assertThatThrownBy(() -> service.rewrapHeader(DetachedHeader.fromBytes(header), CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "the envelope's key requires signatures and a sealing key does not, so its"
@@ -723,27 +780,32 @@ class RewrapTest {
 
     @Test
     void a_detached_header_with_its_body_is_verified_and_moved() {
-      Detached genuine = writerToIntake().sealDetached(EVIL, CTX);
-      Detached forged = forger().sealDetached(EVIL, CTX);
+      DetachedEnvelope genuine = writerToIntake().sealDetached(EVIL, CTX);
+      DetachedEnvelope forged = forger().sealDetached(EVIL, CTX);
       var genuineBody = new ByteArrayInputStream(genuine.body());
       var forgedBody = new ByteArrayInputStream(forged.body());
-      byte[] forgedHeader = forged.header();
+      byte[] forgedHeader = forged.header().bytes();
 
-      byte[] rewrapped = service.rewrapHeader(genuine.header(), genuineBody, CTX);
+      byte[] rewrapped = service.rewrapHeader(genuine.header(), genuineBody, CTX).bytes();
 
-      assertThat(service.openDetached(rewrapped, genuine.body(), CTX).writer())
+      assertThat(
+              service
+                  .openDetached(DetachedHeader.fromBytes(rewrapped), genuine.body(), CTX)
+                  .writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
-      assertGeneric(() -> service.rewrapHeader(forgedHeader, forgedBody, CTX));
+      assertGeneric(() ->
+          service.rewrapHeader(DetachedHeader.fromBytes(forgedHeader), forgedBody, CTX).bytes());
     }
 
     @Test
     void the_body_is_not_read_when_every_sealing_key_requires_signatures() {
       var strict =
           builder().key(intake).sealKeys("intake").signer(writer()).sealSigner("writer").build();
-      byte[] header = forger().sealDetached(EVIL, CTX).header();
+      byte[] header = forger().sealDetached(EVIL, CTX).header().bytes();
       var body = new UntouchableStream();
 
-      assertThat(strict.rewrapHeader(header, body, CTX)).isNotEmpty();
+      assertThat(strict.rewrapHeader(DetachedHeader.fromBytes(header), body, CTX).bytes())
+          .isNotEmpty();
       assertThat(body.touched).isFalse();
     }
   }

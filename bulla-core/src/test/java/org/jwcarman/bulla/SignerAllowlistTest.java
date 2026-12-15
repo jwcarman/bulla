@@ -59,8 +59,8 @@ class SignerAllowlistTest {
           .signer(writer())
           .sealSigner("writer")
           .build();
-  private static final byte[] ATTACHED = SEALER.seal(PLAINTEXT, CTX);
-  private static final Detached DETACHED = SEALER.sealDetached(PLAINTEXT, CTX);
+  private static final Envelope ATTACHED = SEALER.seal(PLAINTEXT, CTX);
+  private static final DetachedEnvelope DETACHED = SEALER.sealDetached(PLAINTEXT, CTX);
 
   /** A reader configuration that must refuse the writer's signature, and its own backend. */
   private record Reader(String name, UnaryOperator<BullaBuilder> signers) {
@@ -104,7 +104,8 @@ class SignerAllowlistTest {
       List.of(
           new Route("open", b -> b.open(ATTACHED, CTX)),
           new Route("openDetached", b -> b.openDetached(DETACHED.header(), DETACHED.body(), CTX)),
-          new Route("opening", b -> readAll(b.opening(new ByteArrayInputStream(ATTACHED), CTX))),
+          new Route(
+              "opening", b -> readAll(b.opening(new ByteArrayInputStream(ATTACHED.bytes()), CTX))),
           new Route(
               "openingDetached",
               b ->
@@ -113,7 +114,7 @@ class SignerAllowlistTest {
                           DETACHED.header(), new ByteArrayInputStream(DETACHED.body()), CTX))),
           new Route(
               "openVerified",
-              b -> b.openVerified(new ByteArrayInputStream(ATTACHED), CTX, Long.MAX_VALUE)),
+              b -> b.openVerified(new ByteArrayInputStream(ATTACHED.bytes()), CTX, Long.MAX_VALUE)),
           new Route("rewrap", b -> b.rewrap(ATTACHED, CTX)),
           new Route(
               "rewrap with body check", b -> b.rewrap(ATTACHED, CTX, RewrapOption.VERIFY_BODY)),
@@ -165,10 +166,11 @@ class SignerAllowlistTest {
     @Test
     void an_unsigned_envelope_reaches_the_backend() {
       var backend = new ScriptedKeyWrapper();
-      byte[] unsigned = builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX);
+      byte[] unsigned =
+          builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX).bytes();
       Bulla bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).build();
 
-      assertThat(bulla.open(unsigned, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(Envelope.fromBytes(unsigned), CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s");
     }
   }

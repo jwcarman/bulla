@@ -119,7 +119,7 @@ class OpenBaoProfileTest {
 
     assertThat(token).isEqualTo(new OpenedToken(TOKEN, WriterView.UNSIGNED));
     assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
-    assertThat(Envelope.header(Envelope.fromText(stored)).slots())
+    assertThat(Envelope.fromText(stored).header().slots())
         .extracting(SlotView::alg, SlotView::kid)
         .containsExactly(tuple("OPENBAO-AES-256-GCM-SHA256", "bao-example-2026"));
   }
