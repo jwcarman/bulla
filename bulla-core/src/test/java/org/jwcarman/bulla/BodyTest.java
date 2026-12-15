@@ -50,6 +50,18 @@ class BodyTest {
     }
 
     @Test
+    void different_bodies_are_not_equal() {
+      assertThat(sealed().body()).isNotEqualTo(sealed().body());
+    }
+
+    @Test
+    void a_body_never_equals_its_bytes_or_its_text() {
+      Body body = sealed().body();
+
+      assertThat(body).isNotEqualTo(body.bytes()).isNotEqualTo(body.text());
+    }
+
+    @Test
     void bytes_are_the_stored_body_container() {
       Envelope env = sealed();
 

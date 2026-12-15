@@ -127,7 +127,7 @@ public final class ErrorAccess {
     }
   }
 
-  private static void initialize(Class<?> type) {
+  static void initialize(Class<?> type) {
     try {
       Class.forName(type.getName(), true, type.getClassLoader());
     } catch (ClassNotFoundException e) {

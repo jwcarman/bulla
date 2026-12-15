@@ -477,7 +477,9 @@ class CbomTest {
       "X-WING-DRAFT-11-SHA256, projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1,"
           + " gcp-kms",
       "ML-KEM-768-SHA256, openbao:transit/keys/k/versions/1, openbao",
-      "ML-KEM-768-SHA256, local:kem, unknown"
+      "ML-KEM-768-SHA256, local:kem, unknown",
+      "ML-KEM-768-SHA256, arn:aws:secretsmanager:us-east-1:111122223333:secret:k, unknown",
+      "ML-KEM-768-SHA256, projects/p/secrets/k/versions/1, unknown"
     })
     void comes_from_the_ref_or_else_the_algorithm(String alg, String ref, String custody) {
       assertThat(Cbom.custody(alg, Optional.ofNullable(ref))).isEqualTo(custody);
