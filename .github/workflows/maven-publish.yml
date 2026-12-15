@@ -24,7 +24,8 @@ name: Publish package to the Maven Central Repository
 
 on:
   release:
-    types: [created]
+    types:
+      - created
 
 permissions:
   contents: read
@@ -172,7 +173,9 @@ jobs:
           retention-days: 7
 
   attach:
-    needs: [publish, provenance]
+    needs:
+      - publish
+      - provenance
     runs-on: ubuntu-latest
     permissions:
       # attach the signed jars, the SBOMs and the provenance to the release

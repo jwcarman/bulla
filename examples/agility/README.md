@@ -232,7 +232,8 @@ needs an account, its credentials, and the module on the classpath (`bulla-aws-k
 ```yaml
 bulla:
   seal:
-    keys: [ gcp ]
+    keys:
+      - gcp
   keys:
     aws:
       alg: AWS-KMS-AES-256-GCM-SHA256
@@ -249,7 +250,8 @@ key forbidden by its kid:
 ```yaml
 bulla:
   forbid:
-    keys: [ arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab ]
+    keys:
+      - arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
 ```
 
 The CBOM's custody goes from `aws-kms` to `gcp-kms`. See [AWS KMS](../../docs/backends/aws-kms.md)

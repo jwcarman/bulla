@@ -17,7 +17,8 @@
 # changes in application.yml.
 bulla:
   seal:
-    keys: [ next ]                      # new envelopes are sealed with the new key
+    keys:                               # new envelopes are sealed with the new key
+      - next
   keys:
     main:
       state: decrypt-only               # still opens old envelopes, never seals; reported stale

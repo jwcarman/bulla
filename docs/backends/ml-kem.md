@@ -99,7 +99,8 @@ A sealing service for an ML-KEM key therefore needs a signer:
 bulla:
   deployment: prod
   seal:
-    keys: [ intake-kem ]
+    keys:
+      - intake-kem
     signer: api-svc
   signers:
     api-svc:

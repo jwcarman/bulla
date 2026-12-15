@@ -19,7 +19,8 @@
 # still opens.
 bulla:
   seal:
-    keys: [ hsm ]
+    keys:
+      - hsm
   keys:
     hsm:
       alg: PKCS11-SP800-108-HMAC-SHA256
@@ -29,4 +30,5 @@ bulla:
       key-label: agility-kek
       pin: ${BULLA_PKCS11_PIN}                  # DEV ONLY: the token's user PIN
   forbid:
-    keys: [ openbao ]                           # by kid, not entry name: here they are the same
+    keys:                                       # by kid, not entry name: here they are the same
+      - openbao

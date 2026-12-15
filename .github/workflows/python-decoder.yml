@@ -21,7 +21,8 @@ name: Python decoder
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - "main"
     paths:
       - 'tools/bulla-py/**'
       - 'bulla-core/src/test/resources/vectors/**'
@@ -33,7 +34,8 @@ on:
       - opened
       - synchronize
       - reopened
-    branches: [ "main" ]
+    branches:
+      - "main"
     paths:
       - 'tools/bulla-py/**'
       - 'bulla-core/src/test/resources/vectors/**'

@@ -91,9 +91,18 @@ or in [OpenBao Transit](backends/openbao.md#held-ml-dsa-signing-keys).
 ## Moving existing data onto the profile
 
 Existing envelopes keep opening as long as their cipher is allowed. While data still uses
-another cipher, list it too, for example
-`allow.ciphers: [ AES-256-GCM-SHA384, AES-256-GCM-SHA256 ]`, and drop it once a refresh sweep has
-moved everything. A refresh applies both moves below as needed, in one call:
+another cipher, list it too under `allow.ciphers` (here `AES-256-GCM-SHA256` beside
+`AES-256-GCM-SHA384`), and drop it once a refresh sweep has moved everything:
+
+```yaml
+bulla:
+  allow:
+    ciphers:
+      - AES-256-GCM-SHA384
+      - AES-256-GCM-SHA256              # until the sweep is done
+```
+
+A refresh applies both moves below as needed, in one call:
 
 - **Slots:** a [rewrap](operations.md#rewrap) replaces the slots with ones for the current `seal.keys`, so data
   protected by a SHA-256 slot moves onto `ML-KEM-1024-SHA384` without touching the data.

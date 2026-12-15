@@ -1,6 +1,8 @@
 bulla:
   seal:
-    keys: [ orders, orders-dr ]         # every new envelope gets a slot for each; first is primary
+    keys:                               # every new envelope gets a slot for each; first is primary
+      - orders
+      - orders-dr
   keys:
     orders:                             # a multi-Region key, called through this Region's replica
       alg: AWS-KMS-AES-256-GCM-SHA256
