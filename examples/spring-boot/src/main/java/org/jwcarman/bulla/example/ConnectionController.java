@@ -58,8 +58,8 @@ class ConnectionController {
    */
   record OpenedToken(String accessToken, WriterView writer) {
 
-    static OpenedToken of(Opened opened) {
-      return new OpenedToken(new String(opened.bytes(), UTF_8), WriterView.of(opened.writer()));
+    static OpenedToken of(Opened<byte[]> opened) {
+      return new OpenedToken(new String(opened.value(), UTF_8), WriterView.of(opened.writer()));
     }
   }
 

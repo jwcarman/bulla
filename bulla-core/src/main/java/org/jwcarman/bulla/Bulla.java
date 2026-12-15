@@ -32,8 +32,8 @@ import org.jwcarman.bulla.internal.engine.Policy;
  * immutable and safe to share between threads.
  *
  * <p>An instance built {@linkplain BullaBuilder#openOnly() open-only} opens envelopes and never
- * produces one: every seal and maintenance operation throws {@link IllegalStateException}, and so
- * does {@link Opened#staleness()} on what it opens.
+ * produces one: every seal and maintenance operation throws {@link IllegalStateException}, and what
+ * it opens reports {@link Staleness.Unmeasured}.
  */
 public final class Bulla {
 
@@ -143,7 +143,7 @@ public final class Bulla {
    * @throws KeyUnusableException if every usable slot failed and the last one tried was unusable,
    *     with no slot failing for any other reason
    */
-  public Opened open(byte[] envelope, Context ctx) {
+  public Opened<byte[]> open(byte[] envelope, Context ctx) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     return engine.open(envelope, ctx);
@@ -236,7 +236,7 @@ public final class Bulla {
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    */
-  public Opened openDetached(byte[] header, byte[] body, Context ctx) {
+  public Opened<byte[]> openDetached(byte[] header, byte[] body, Context ctx) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
@@ -325,7 +325,7 @@ public final class Bulla {
    * @throws KeyUnusableException as for {@link #open}
    * @throws UncheckedIOException if reading fails
    */
-  public Opened openVerified(InputStream source, Context ctx, long maxBytes) {
+  public Opened<byte[]> openVerified(InputStream source, Context ctx, long maxBytes) {
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(ctx, "ctx");
     if (maxBytes < 0) {

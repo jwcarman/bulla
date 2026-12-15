@@ -182,7 +182,7 @@ class BodySignatureTest {
 
       byte[] forged = BodyForgery.reBody(envelope, CTX, KEY, other(THREE_FRAMES));
 
-      assertThat(bulla.open(forged, CTX).bytes()).isEqualTo(other(THREE_FRAMES));
+      assertThat(bulla.open(forged, CTX).value()).isEqualTo(other(THREE_FRAMES));
     }
   }
 
@@ -217,7 +217,7 @@ class BodySignatureTest {
       var bulla = unsigned(cipher);
       byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX);
 
-      byte[] opened = bulla.open(BodyForgery.keepTags(envelope, KEY, true), CTX).bytes();
+      byte[] opened = bulla.open(BodyForgery.keepTags(envelope, KEY, true), CTX).value();
 
       assertThat(opened).hasSize(ONE_FRAME).isNotEqualTo(plaintext(ONE_FRAME));
     }
@@ -284,7 +284,7 @@ class BodySignatureTest {
       byte[] graftedBack = Envelopes.withSealedTrailer(envelope, KEY, siblingPlain);
 
       assertThat(plain).isNotEqualTo(siblingPlain);
-      assertThat(bulla.open(sibling, next).bytes()).isEqualTo(plaintext(THREE_FRAMES));
+      assertThat(bulla.open(sibling, next).value()).isEqualTo(plaintext(THREE_FRAMES));
       assertOpenFails(bulla, graftedOntoSibling, next);
       assertOpenFails(bulla, graftedBack, CTX);
     }
@@ -392,9 +392,9 @@ class BodySignatureTest {
     void the_writers_exact_content_forwarded_onto_another_key_opens_as_signed() {
       byte[] envelope = writer.seal(plaintext(ONE_FRAME), CTX);
 
-      Opened opened = otherReader.open(forwarder.rewrap(envelope, CTX), CTX);
+      Opened<byte[]> opened = otherReader.open(forwarder.rewrap(envelope, CTX), CTX);
 
-      assertThat(opened.bytes()).isEqualTo(plaintext(ONE_FRAME));
+      assertThat(opened.value()).isEqualTo(plaintext(ONE_FRAME));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
@@ -741,7 +741,7 @@ class BodySignatureTest {
       byte[] envelope = out.toByteArray();
 
       assertThat(Envelopes.trailer(envelope)).hasSize(2 + 3309 + 16);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(THREE_FRAMES));
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(THREE_FRAMES));
     }
   }
 
@@ -773,11 +773,11 @@ class BodySignatureTest {
     void each_re_signs_a_genuine_body_over_its_real_hash() {
       Context next = Context.of("table", "patients", "id", "43");
 
-      assertThat(bulla.open(bulla.resign(envelope, CTX), CTX).bytes())
+      assertThat(bulla.open(bulla.resign(envelope, CTX), CTX).value())
           .isEqualTo(plaintext(THREE_FRAMES));
-      assertThat(bulla.open(bulla.recontext(envelope, CTX, next), next).bytes())
+      assertThat(bulla.open(bulla.recontext(envelope, CTX, next), next).value())
           .isEqualTo(plaintext(THREE_FRAMES));
-      assertThat(bulla.open(bulla.reencrypt(envelope, CTX), CTX).bytes())
+      assertThat(bulla.open(bulla.reencrypt(envelope, CTX), CTX).value())
           .isEqualTo(plaintext(THREE_FRAMES));
     }
   }

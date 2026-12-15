@@ -38,7 +38,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -51,7 +50,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.ScriptedKeyWrapper.Outcome;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
@@ -67,7 +65,7 @@ class RewrapTest {
   private static final KeyConfig Y = ConfigFixtures.local("y");
   private static final KeyConfig KEM = kem("k", "ML-KEM-768-SHA256", KEM_768);
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
-  private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
+  private static final Staleness CURRENT = new Staleness.Current();
 
   private static void assertGeneric(ThrowingCallable call) {
     assertThatThrownBy(call)
@@ -198,10 +196,10 @@ class RewrapTest {
       assertDataUntouched(local, onKem);
       assertDataUntouched(local, onScripted);
       assertThat(header(local).signature()).isInstanceOf(SignatureSection.Present.class);
-      Opened opened = scripted.open(onScripted, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = scripted.open(onScripted, CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
-      assertThat(opened.keyName()).isEqualTo("s");
+      assertThat(opened.openedBy().keyName()).isEqualTo("s");
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -215,7 +213,7 @@ class RewrapTest {
       assertThat(kids(rewrapped)).containsExactly("a-kid", "b-kid");
       assertDataUntouched(envelope, rewrapped);
       assertThat(bulla.open(rewrapped, CTX).staleness()).isEqualTo(CURRENT);
-      assertThat(builder().key(B).build().open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(builder().key(B).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -284,7 +282,7 @@ class RewrapTest {
       byte[] rewrapped = bulla.rewrap(envelope, CTX);
 
       assertThat(header(rewrapped).hdrMac()).isNotEqualTo(header(envelope).hdrMac());
-      assertThat(bulla.open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(bulla, rewrapped, OTHER_CTX);
     }
   }
@@ -306,8 +304,8 @@ class RewrapTest {
           .containsExactly("c-kid", "a-kid", "x-kid", "y-kid");
       assertThat(header(rewrapped).slots().subList(2, 4))
           .containsExactly(before.getFirst(), before.getLast());
-      assertThat(builder().key(X).build().open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
-      assertThat(builder().key(Y).build().open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(builder().key(X).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(builder().key(Y).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -316,7 +314,7 @@ class RewrapTest {
 
       assertThat(kids(rewrapped)).containsExactly("c-kid", "a-kid");
       assertOpenFails(builder().key(X).build(), rewrapped, CTX);
-      assertThat(bulla.open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -472,14 +470,14 @@ class RewrapTest {
       assertThat(Envelopes.header(rewrapped).slots())
           .extracting(Slot::kid)
           .containsExactly("b-kid");
-      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
     void the_header_alone_can_be_rewrapped() {
       byte[] rewrapped = bulla.rewrapHeader(detached.header(), CTX);
 
-      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(Envelopes.header(rewrapped).data())
           .isEqualTo(Envelopes.header(detached.header()).data());
     }
@@ -514,7 +512,7 @@ class RewrapTest {
       assertThat(Envelopes.header(rewrapped).slots())
           .extracting(Slot::kid)
           .containsExactly("b-kid");
-      assertThat(bulla.openDetached(rewrapped, twoSlots.body(), CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.openDetached(rewrapped, twoSlots.body(), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -526,7 +524,7 @@ class RewrapTest {
         assertThat(body.remaining()).isZero();
         assertThat(body.closed()).isFalse();
       }
-      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.openDetached(rewrapped, detached.body(), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     static Stream<Named<byte[]>> wrongBodies() {
@@ -607,7 +605,7 @@ class RewrapTest {
           bulla.rewrap(envelope, CTX, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN);
 
       assertDataUntouched(envelope, rewrapped);
-      assertThat(bulla.open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -678,7 +676,7 @@ class RewrapTest {
      * envelopes, then the forger strips the signature and recomputes the MAC under the data key
      * they chose (read back here through intake's private key only for brevity).
      */
-    private Opened laundered(byte[] forged) {
+    private Opened<byte[]> laundered(byte[] forged) {
       byte[] dek = Envelopes.dek(forged, intake);
       byte[] rewrapped = service.rewrap(forged, CTX);
       return service.open(Envelopes.stripped(rewrapped, CTX, dek), CTX);

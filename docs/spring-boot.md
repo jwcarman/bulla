@@ -68,7 +68,7 @@ class PatientStore {
   }
 
   byte[] read(String id, byte[] envelope) {
-    return bulla.open(envelope, Context.of("table", "patients", "id", id)).bytes();
+    return bulla.open(envelope, Context.of("table", "patients", "id", id)).value();
   }
 }
 ```

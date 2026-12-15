@@ -94,7 +94,7 @@ class PrivateKeyHolderTest {
 
     var opened = reader(heldKem()).build().open(envelope, CTX);
 
-    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -196,7 +196,7 @@ class PrivateKeyHolderTest {
             b64(rawPublic(KEM)),
             b64(KEM.getPrivate().getEncoded()));
 
-    assertThat(reader(local).build().open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader(local).build().open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test

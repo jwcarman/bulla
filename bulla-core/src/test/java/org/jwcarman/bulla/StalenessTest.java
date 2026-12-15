@@ -28,7 +28,6 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.Staleness.Reason;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -37,7 +36,7 @@ class StalenessTest {
   private static final byte[] PLAINTEXT = {4, 5, 6};
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig B = ConfigFixtures.local("b");
-  private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
+  private static final Staleness CURRENT = new Staleness.Current();
 
   /** The identity {@code writer} after rotating: a new signing key, and the old one as earlier. */
   private static Identity rotatedWriter() {
@@ -74,9 +73,9 @@ class StalenessTest {
       var opener =
           builder().key(key).keyWrapper(new ScriptedKeyWrapper().versions("1", "7")).build();
 
-      Opened opened = opener.open(sealer.seal(PLAINTEXT, CTX), CTX);
+      Opened<byte[]> opened = opener.open(sealer.seal(PLAINTEXT, CTX), CTX);
 
-      assertThat(opened.keyVersion()).contains("7");
+      assertThat(opened.openedBy().keyVersion()).contains("7");
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -132,30 +131,27 @@ class StalenessTest {
   class Stale {
 
     @Test
-    void old_cipher_is_stale_reencrypt() {
+    void old_cipher_is_stale() {
       var sealer = builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       var opener = builder().key(A).build();
 
-      assertThat(staleness(sealer, opener))
-          .isEqualTo(new Staleness(true, Fix.REENCRYPT, Set.of(Reason.CIPHER)));
+      assertThat(staleness(sealer, opener)).isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
     }
 
     @Test
-    void missing_seal_key_slot_is_stale_rewrap() {
+    void missing_seal_key_slot_is_stale() {
       var sealer = builder().key(A).build();
       var opener = builder().key(A).key(B).sealKeys("a", "b").build();
 
-      assertThat(staleness(sealer, opener))
-          .isEqualTo(new Staleness(true, Fix.REWRAP, Set.of(Reason.SLOT_SET)));
+      assertThat(staleness(sealer, opener)).isEqualTo(new Staleness.Stale(Set.of(Reason.SLOT_SET)));
     }
 
     @Test
-    void a_slot_for_a_configured_key_no_longer_sealed_with_is_stale_rewrap() {
+    void a_slot_for_a_configured_key_no_longer_sealed_with_is_stale() {
       var sealer = builder().key(A).key(B).sealKeys("a", "b").build();
       var opener = builder().key(A).key(B).sealKeys("a").build();
 
-      assertThat(staleness(sealer, opener))
-          .isEqualTo(new Staleness(true, Fix.REWRAP, Set.of(Reason.SLOT_SET)));
+      assertThat(staleness(sealer, opener)).isEqualTo(new Staleness.Stale(Set.of(Reason.SLOT_SET)));
     }
 
     @Test
@@ -163,32 +159,30 @@ class StalenessTest {
       var sealer = builder().key(A).build();
       var opener = builder().key(withState(A, KeyState.DECRYPT_ONLY)).key(B).sealKeys("b").build();
 
-      Opened opened = opener.open(sealer.seal(PLAINTEXT, CTX), CTX);
+      Opened<byte[]> opened = opener.open(sealer.seal(PLAINTEXT, CTX), CTX);
 
-      assertThat(opened.keyName()).isEqualTo("a");
+      assertThat(opened.openedBy().keyName()).isEqualTo("a");
       assertThat(opened.staleness())
-          .isEqualTo(
-              new Staleness(true, Fix.REWRAP, Set.of(Reason.DECRYPT_ONLY_KEY, Reason.SLOT_SET)));
+          .isEqualTo(new Staleness.Stale(Set.of(Reason.DECRYPT_ONLY_KEY, Reason.SLOT_SET)));
     }
 
     @Test
-    void a_slot_for_a_forbidden_key_is_stale_rewrap() {
+    void a_slot_for_a_forbidden_key_is_stale() {
       var sealer = builder().key(A).key(B).sealKeys("a", "b").build();
       var opener = builder().key(A).forbidKid("b-kid").build();
 
       assertThat(staleness(sealer, opener))
-          .isEqualTo(new Staleness(true, Fix.REWRAP, Set.of(Reason.DECRYPT_ONLY_KEY)));
+          .isEqualTo(new Staleness.Stale(Set.of(Reason.DECRYPT_ONLY_KEY)));
     }
 
     @Test
-    void a_value_signed_by_an_earlier_key_of_the_identity_is_stale_resign() {
+    void a_value_signed_by_an_earlier_key_of_the_identity_is_stale() {
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
       var opener = builder().key(A).signer(rotatedWriter()).sealSigner("writer").build();
 
       var opened = opener.open(sealer.seal(PLAINTEXT, CTX), CTX);
 
-      assertThat(opened.staleness())
-          .isEqualTo(new Staleness(true, Fix.RESIGN, Set.of(Reason.SIGNER)));
+      assertThat(opened.staleness()).isEqualTo(new Staleness.Stale(Set.of(Reason.SIGNER)));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
@@ -197,12 +191,11 @@ class StalenessTest {
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
       var opener = builder().key(A).signer(rotatedWriter()).build();
 
-      assertThat(staleness(sealer, opener))
-          .isEqualTo(new Staleness(true, Fix.RESIGN, Set.of(Reason.SIGNER)));
+      assertThat(staleness(sealer, opener)).isEqualTo(new Staleness.Stale(Set.of(Reason.SIGNER)));
     }
 
     @Test
-    void reencrypt_wins_when_every_fix_is_needed() {
+    void every_reason_is_reported_together() {
       var sealer =
           builder()
               .key(A)
@@ -220,13 +213,11 @@ class StalenessTest {
               .build();
 
       assertThat(staleness(sealer, opener))
-          .isEqualTo(
-              new Staleness(
-                  true, Fix.REENCRYPT, Set.of(Reason.CIPHER, Reason.SLOT_SET, Reason.SIGNER)));
+          .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER, Reason.SLOT_SET, Reason.SIGNER)));
     }
 
     @Test
-    void rewrap_comes_before_resign() {
+    void slot_and_signer_reasons_are_reported_together() {
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
       var opener =
           builder()
@@ -238,7 +229,7 @@ class StalenessTest {
               .build();
 
       assertThat(staleness(sealer, opener))
-          .isEqualTo(new Staleness(true, Fix.REWRAP, Set.of(Reason.SLOT_SET, Reason.SIGNER)));
+          .isEqualTo(new Staleness.Stale(Set.of(Reason.SLOT_SET, Reason.SIGNER)));
     }
   }
 }

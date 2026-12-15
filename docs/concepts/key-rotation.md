@@ -70,16 +70,21 @@ identity that wrote it, so when that writer is not one of this service's signer 
 reencrypt refuses it rather than drop the signature. Open the result again to see what is
 left.
 
-The report is `Opened.staleness()`: `stale()`, the `fix()` (`NONE`, `REWRAP`, `REENCRYPT`
-or `RESIGN`) and every `reasons()` (`CIPHER`, `SLOT_SET`, `DECRYPT_ONLY_KEY`, `SIGNER`).
+The report is `Opened.staleness()`: `Current`, `Stale` with every reason (`CIPHER`,
+`SLOT_SET`, `DECRYPT_ONLY_KEY`, `SIGNER`, `CONTEXT`) or `Unmeasured`.
 
 ```java
-Opened opened = bulla.open(env, ctx);
-switch (opened.staleness().fix()) {
-  case NONE -> { }
-  case REWRAP -> store(bulla.rewrap(env, ctx));
-  case REENCRYPT -> store(bulla.reencrypt(env, ctx));
-  case RESIGN -> store(bulla.resign(env, ctx));
+Opened<byte[]> opened = bulla.open(env, ctx);
+if (opened.staleness() instanceof Staleness.Stale stale) {
+  Set<Staleness.Reason> reasons = stale.reasons();
+  if (reasons.contains(Staleness.Reason.CIPHER)) {
+    store(bulla.reencrypt(env, ctx));
+  } else if (reasons.contains(Staleness.Reason.SLOT_SET)
+      || reasons.contains(Staleness.Reason.DECRYPT_ONLY_KEY)) {
+    store(bulla.rewrap(env, ctx));
+  } else if (reasons.contains(Staleness.Reason.SIGNER)) {
+    store(bulla.resign(env, ctx));
+  }
 }
 ```
 

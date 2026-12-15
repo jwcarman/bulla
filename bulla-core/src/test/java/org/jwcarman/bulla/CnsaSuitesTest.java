@@ -58,7 +58,7 @@ class CnsaSuitesTest {
     assertThat(header.data().commit()).hasSize(hashLength);
     assertThat(header.hdrMac()).hasSize(hashLength);
     assertThat(header.slots()).extracting(Slot::alg).containsExactly(alg);
-    assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -111,7 +111,7 @@ class CnsaSuitesTest {
         .extracting(Slot::alg)
         .containsExactly(KeyAlgs.ML_KEM_1024_SHA384);
     var only384 = signing().key(KEM_384).build();
-    assertThat(only384.open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(only384.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -125,6 +125,6 @@ class CnsaSuitesTest {
     Header header = Envelopes.header(moved);
     assertThat(header.data().commit()).hasSize(48);
     assertThat(header.hdrMac()).hasSize(48);
-    assertThat(bulla.open(moved, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(moved, CTX).value()).isEqualTo(PLAINTEXT);
   }
 }

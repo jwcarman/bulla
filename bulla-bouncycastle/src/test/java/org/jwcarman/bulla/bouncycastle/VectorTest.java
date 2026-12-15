@@ -56,7 +56,7 @@ class VectorTest {
 
     var opened = Vectors.opener(fields).open(HEX.parseHex(fields.get("envelope")), ctx);
 
-    assertThat(opened.bytes()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
+    assertThat(opened.value()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
     assertThat(opened.writer())
         .isEqualTo(
             new Writer.Signed(

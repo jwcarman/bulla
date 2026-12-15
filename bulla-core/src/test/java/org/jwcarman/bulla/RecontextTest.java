@@ -76,8 +76,8 @@ class RecontextTest {
       assertThat(header(moved).signature()).isEqualTo(new SignatureSection.Absent());
       assertThat(Envelopes.body(moved)).isEqualTo(Envelopes.body(envelope));
       assertOpenFails(bulla, moved, CTX);
-      assertThat(bulla.open(moved, OTHER_CTX).bytes()).isEqualTo(PLAINTEXT);
-      assertThat(builder().key(X).build().open(moved, OTHER_CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(moved, OTHER_CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(builder().key(X).build().open(moved, OTHER_CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(backend.newKwkCalls()).isZero();
     }
 
@@ -110,9 +110,9 @@ class RecontextTest {
       byte[] moved = bulla.recontext(envelope, CTX, OTHER_CTX);
 
       assertThat(signature(moved).sid()).isEqualTo("other-sid");
-      Opened opened = bulla.open(moved, OTHER_CTX);
+      Opened<byte[]> opened = bulla.open(moved, OTHER_CTX);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertOpenFails(builder().key(A).verifier(writerVerifier()).build(), moved, OTHER_CTX);
     }
 

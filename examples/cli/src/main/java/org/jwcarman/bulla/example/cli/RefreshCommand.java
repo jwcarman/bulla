@@ -27,16 +27,15 @@ import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.Staleness;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
  * {@code refresh}: brings every stale record up to date with the fix its staleness report names, as
- * the Spring Boot example's refresh does. Each record is opened (authenticated), its {@code
- * Staleness.fix()} applied ({@code rewrap}, {@code reencrypt} or {@code resign}), and the result
- * opened again to see whether anything is left: a rewrap keeps the old signature, so a record can
- * need a resign on the next pass. Run it until nothing is still stale; only then is an old key no
- * longer needed.
+ * the Spring Boot example's refresh does. Each record is opened (authenticated), its {@code Fix}
+ * chosen from its staleness reasons applied ({@code rewrap}, {@code reencrypt} or {@code resign}),
+ * and the result opened again to see whether anything is left: a rewrap keeps the old signature, so
+ * a record can need a resign on the next pass. Run it until nothing is still stale; only then is an
+ * old key no longer needed.
  */
 final class RefreshCommand {
 
@@ -53,7 +52,7 @@ final class RefreshCommand {
   }
 
   /** What refreshing one record did. */
-  private record Refreshed(Staleness staleness, boolean stillStale) {}
+  private record Refreshed(Staleness staleness, Fix fix, boolean stillStale) {}
 
   /**
    * Why Bulla refused to move a record. Re-encrypting or rewrapping changes what a signature
@@ -90,7 +89,7 @@ final class RefreshCommand {
     for (Stored stored : all) {
       try {
         Refreshed refreshed = refresh(stored);
-        applied.merge(refreshed.staleness().fix(), 1, Integer::sum);
+        applied.merge(refreshed.fix(), 1, Integer::sum);
         stillStale += refreshed.stillStale() ? 1 : 0;
         out.println("  " + stored.id() + "  " + outcome(refreshed));
       } catch (BullaException e) {
@@ -165,27 +164,27 @@ final class RefreshCommand {
     byte[] envelope = stored.envelope();
     Context ctx = Workspace.context(stored.id());
     Staleness staleness = bulla.open(envelope, ctx).staleness();
+    Fix fix = Fix.of(staleness);
     byte[] updated =
-        switch (staleness.fix()) {
+        switch (fix) {
           case NONE -> envelope;
           case REWRAP -> bulla.rewrap(envelope, ctx);
           case REENCRYPT -> bulla.reencrypt(envelope, ctx);
           case RESIGN -> bulla.resign(envelope, ctx);
         };
-    if (staleness.fix() == Fix.NONE) {
-      return new Refreshed(staleness, false);
+    if (fix == Fix.NONE) {
+      return new Refreshed(staleness, fix, false);
     }
     ws.records().put(stored.id(), updated);
-    return new Refreshed(staleness, bulla.open(updated, ctx).staleness().stale());
+    return new Refreshed(
+        staleness, fix, bulla.open(updated, ctx).staleness() instanceof Staleness.Stale);
   }
 
   private String outcome(Refreshed refreshed) {
-    Staleness staleness = refreshed.staleness();
-    if (!staleness.stale()) {
+    if (!(refreshed.staleness() instanceof Staleness.Stale stale)) {
       return paint.faint("current");
     }
-    String done =
-        paint.green(verb(staleness.fix()) + " (" + StoreCommands.reasons(staleness) + ")");
+    String done = paint.green(verb(refreshed.fix()) + " (" + StoreCommands.reasons(stale) + ")");
     return refreshed.stillStale() ? done + paint.yellow(", still stale") : done;
   }
 

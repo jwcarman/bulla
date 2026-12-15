@@ -88,7 +88,7 @@ final class FuzzChecks {
           check(
               ATTACHED.envelope,
               mutate(ATTACHED.envelope, data),
-              bytes -> ATTACHED.bulla.open(bytes, ATTACHED.ctx).bytes(),
+              bytes -> ATTACHED.bulla.open(bytes, ATTACHED.ctx).value(),
               ATTACHED.plaintext);
       case STREAMED ->
           check(
@@ -103,7 +103,7 @@ final class FuzzChecks {
             mutate(text, data),
             bytes -> {
               byte[] decoded = Envelope.fromText(new String(bytes, StandardCharsets.ISO_8859_1));
-              return ATTACHED.bulla.open(decoded, ATTACHED.ctx).bytes();
+              return ATTACHED.bulla.open(decoded, ATTACHED.ctx).value();
             },
             ATTACHED.plaintext);
       }
@@ -111,13 +111,13 @@ final class FuzzChecks {
           check(
               DETACHED.header,
               mutate(DETACHED.header, data),
-              bytes -> DETACHED.bulla.openDetached(bytes, DETACHED.body, DETACHED.ctx).bytes(),
+              bytes -> DETACHED.bulla.openDetached(bytes, DETACHED.body, DETACHED.ctx).value(),
               DETACHED.plaintext);
       case DETACHED_BODY ->
           check(
               DETACHED.body,
               mutate(DETACHED.body, data),
-              bytes -> DETACHED.bulla.openDetached(DETACHED.header, bytes, DETACHED.ctx).bytes(),
+              bytes -> DETACHED.bulla.openDetached(DETACHED.header, bytes, DETACHED.ctx).value(),
               DETACHED.plaintext);
       case TRAILER ->
           check(
@@ -219,7 +219,7 @@ final class FuzzChecks {
 
   private static byte[] openVerified(byte[] bytes) {
     try (InputStream in = new ByteArrayInputStream(bytes)) {
-      return ATTACHED.bulla.openVerified(in, ATTACHED.ctx, MAX_PLAINTEXT).bytes();
+      return ATTACHED.bulla.openVerified(in, ATTACHED.ctx, MAX_PLAINTEXT).value();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -92,7 +92,7 @@ class DetachedTest {
 
       Detached detached = bulla.sealDetached(plaintext, CTX);
 
-      assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).bytes())
+      assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).value())
           .isEqualTo(plaintext);
     }
 
@@ -110,9 +110,9 @@ class DetachedTest {
     void opened_reports_the_key_that_opened_it() {
       Detached detached = bulla.sealDetached(plaintext(10), CTX);
 
-      Opened opened = bulla.openDetached(detached.header(), detached.body(), CTX);
+      Opened<byte[]> opened = bulla.openDetached(detached.header(), detached.body(), CTX);
 
-      assertThat(opened.keyName()).isEqualTo("a");
+      assertThat(opened.openedBy().keyName()).isEqualTo("a");
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
     }
 
@@ -151,7 +151,7 @@ class DetachedTest {
       byte[] header = Containers.detachedHeader(Containers.parse(envelope).headerBytes());
       byte[] body = Containers.detachedBody(1, Envelopes.body(envelope));
 
-      assertThat(bulla.openDetached(header, body, CTX).bytes()).isEqualTo(plaintext(10));
+      assertThat(bulla.openDetached(header, body, CTX).value()).isEqualTo(plaintext(10));
     }
 
     static Stream<Named<Swap>> swaps() {
@@ -220,7 +220,7 @@ class DetachedTest {
       Detached sealed = bulla.sealDetached(plaintext, CTX);
 
       assertThat(streamed.body()).hasSameSizeAs(sealed.body());
-      assertThat(bulla.openDetached(streamed.header(), streamed.body(), CTX).bytes())
+      assertThat(bulla.openDetached(streamed.header(), streamed.body(), CTX).value())
           .isEqualTo(plaintext);
     }
 
@@ -300,7 +300,7 @@ class DetachedTest {
       }
 
       assertThat(target.closed()).isTrue();
-      assertThat(bulla.openDetached(header, target.toByteArray(), CTX).bytes())
+      assertThat(bulla.openDetached(header, target.toByteArray(), CTX).value())
           .isEqualTo(plaintext(10));
     }
 

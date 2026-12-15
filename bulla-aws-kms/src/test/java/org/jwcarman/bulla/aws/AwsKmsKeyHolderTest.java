@@ -209,7 +209,7 @@ class AwsKmsKeyHolderTest {
 
       var opened = reader(heldKem()).build().open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -223,7 +223,7 @@ class AwsKmsKeyHolderTest {
       var reader =
           Bulla.builder().openOnly().key(localKem().withSignatures(SignaturePolicy.OPTIONAL));
 
-      assertThat(reader.build().open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader.build().open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -374,7 +374,7 @@ class AwsKmsKeyHolderTest {
       var big = Context.of("blob", "x".repeat(4000));
       var envelope = bulla.seal(PLAINTEXT, big);
 
-      assertThat(reader(heldKem()).build().open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader(heldKem()).build().open(envelope, big).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -401,7 +401,7 @@ class AwsKmsKeyHolderTest {
               .verifier(verifyOnly())
               .build();
 
-      assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test

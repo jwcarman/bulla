@@ -91,7 +91,7 @@ class SlhDsaEnvelopeTest {
 
     var opened = BULLA.open(envelope, CTX);
 
-    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(SIGNED);
   }
 
@@ -156,7 +156,7 @@ class SlhDsaEnvelopeTest {
 
     var opened = reader.open(writer.seal(PLAINTEXT, CTX), CTX);
 
-    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", alg));
   }
 
@@ -182,7 +182,7 @@ class SlhDsaEnvelopeTest {
 
     var opened = BULLA.openDetached(detached.header(), detached.body(), CTX);
 
-    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(SIGNED);
   }
 

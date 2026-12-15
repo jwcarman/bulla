@@ -67,12 +67,12 @@ class ConcurrencyTest {
         for (int round = 0; round < ROUNDS; round++) {
           var ctx = Context.of("thread", thread, "round", Integer.toString(round));
           byte[] plaintext = ("value " + thread + "/" + round).getBytes(UTF_8);
-          Opened own = bulla.open(bulla.seal(plaintext, ctx), ctx);
-          Opened common = bulla.open(shared, sharedContext);
-          if (Arrays.equals(own.bytes(), plaintext)
-              && Arrays.equals(common.bytes(), sharedPlaintext)
-              && !own.staleness().stale()
-              && own.keyName().equals("kem")
+          Opened<byte[]> own = bulla.open(bulla.seal(plaintext, ctx), ctx);
+          Opened<byte[]> common = bulla.open(shared, sharedContext);
+          if (Arrays.equals(own.value(), plaintext)
+              && Arrays.equals(common.value(), sharedPlaintext)
+              && own.staleness() instanceof Staleness.Current
+              && own.openedBy().keyName().equals("kem")
               && own.writer() instanceof Writer.Signed) {
             successes++;
           }

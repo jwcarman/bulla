@@ -143,7 +143,7 @@ class OpenOnlyTest {
 
       var reader = Bulla.builder().openOnly().key(key).build();
 
-      assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -319,7 +319,7 @@ class OpenOnlyTest {
 
       var reader = openOnlyLocal().key(other).forbidKid("a-kid").build();
 
-      assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -350,7 +350,7 @@ class OpenOnlyTest {
 
       var reader = openOnlyLocal().allowCipher(Ciphers.CHACHA20_POLY1305).build();
 
-      assertThat(reader.open(chacha, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(chacha, CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(reader, gcm, CTX);
     }
 
@@ -367,11 +367,11 @@ class OpenOnlyTest {
     void opens_a_signed_envelope_from_a_separate_writer() {
       byte[] envelope = writer().seal(PLAINTEXT, CTX);
 
-      Opened opened = reader().open(envelope, CTX);
+      Opened<byte[]> opened = reader().open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", WRITER_SID, DSA_ALG));
-      assertThat(opened.keyName()).isEqualTo("intake");
+      assertThat(opened.openedBy().keyName()).isEqualTo("intake");
     }
 
     @Test
@@ -415,9 +415,9 @@ class OpenOnlyTest {
     void opens_detached_envelopes() {
       Detached detached = writer().sealDetached(PLAINTEXT, CTX);
 
-      Opened opened = reader().openDetached(detached.header(), detached.body(), CTX);
+      Opened<byte[]> opened = reader().openDetached(detached.header(), detached.body(), CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -444,7 +444,7 @@ class OpenOnlyTest {
       byte[] envelope = writer().seal(PLAINTEXT, CTX);
       var source = new ByteArrayInputStream(envelope);
 
-      assertThat(reader().openVerified(source, CTX, 1024).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(reader().openVerified(source, CTX, 1024).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -457,12 +457,11 @@ class OpenOnlyTest {
     }
 
     @Test
-    void reports_no_staleness_since_there_is_no_seal_configuration_to_measure_it_against() {
-      Opened opened = reader().open(writer().seal(PLAINTEXT, CTX), CTX);
+    void
+        reports_staleness_as_unmeasured_since_there_is_no_seal_configuration_to_measure_it_against() {
+      Opened<byte[]> opened = reader().open(writer().seal(PLAINTEXT, CTX), CTX);
 
-      assertThatThrownBy(opened::staleness)
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(OPEN_ONLY);
+      assertThat(opened.staleness()).isEqualTo(new Staleness.Unmeasured());
     }
   }
 

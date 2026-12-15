@@ -158,7 +158,7 @@ class SignerAllowlistTest {
       var backend = new ScriptedKeyWrapper();
       Bulla bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).build();
 
-      assertThat(bulla.open(ATTACHED, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(ATTACHED, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s");
     }
 
@@ -168,7 +168,7 @@ class SignerAllowlistTest {
       byte[] unsigned = builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX);
       Bulla bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).build();
 
-      assertThat(bulla.open(unsigned, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(unsigned, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s");
     }
   }

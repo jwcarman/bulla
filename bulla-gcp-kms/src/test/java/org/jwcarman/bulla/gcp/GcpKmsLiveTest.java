@@ -166,7 +166,7 @@ class GcpKmsLiveTest {
     var bulla = Bulla.builder().key(key).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
-    assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -225,7 +225,7 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   /**
@@ -251,7 +251,7 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   private static KeyConfig xWing(Map<String, String> settings) {
@@ -314,7 +314,7 @@ class GcpKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
   }
 
   /**
@@ -365,6 +365,6 @@ class GcpKmsLiveTest {
                     new IdentityKey("kms-sid", SLH_DSA, raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 }

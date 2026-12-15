@@ -100,7 +100,7 @@ class TamperTest {
         tampered[i] ^= xor;
         assertGenericFailure(bulla, tampered, ctx);
       }
-      assertThat(bulla.open(envelope, ctx).bytes()).isEqualTo(twoSlot.hex("plaintext"));
+      assertThat(bulla.open(envelope, ctx).value()).isEqualTo(twoSlot.hex("plaintext"));
     }
 
     @Test
@@ -210,7 +210,7 @@ class TamperTest {
           new Tampers.Forger(unsigned)
               .forge(envelope, h.data(), h.slots().getFirst().fields(), Envelopes.body(envelope));
 
-      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).bytes())
+      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).value())
           .isEqualTo(unsigned.hex("plaintext"));
     }
 
@@ -225,7 +225,7 @@ class TamperTest {
       byte[] forged = forger.forgeSlots(envelope, h.data(), drafts, Envelopes.body(envelope));
 
       assertThat(Envelopes.header(forged).slots()).hasSize(8);
-      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).bytes())
+      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).value())
           .isEqualTo(unsigned.hex("plaintext"));
     }
 
@@ -265,7 +265,7 @@ class TamperTest {
               .all().stream().filter(v -> v.name().equals(name)).findFirst().orElseThrow();
       VectorFile vector = undo.apply(tampered.copy());
 
-      assertThat(Vectors.open(vector).bytes()).isEqualTo(vector.hex("plaintext"));
+      assertThat(Vectors.open(vector).value()).isEqualTo(vector.hex("plaintext"));
     }
   }
 }

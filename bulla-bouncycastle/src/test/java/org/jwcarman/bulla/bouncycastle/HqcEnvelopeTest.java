@@ -109,7 +109,7 @@ class HqcEnvelopeTest {
 
     var opened = bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
 
-    assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+    assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", SIG_ALG));
   }
 
@@ -128,7 +128,7 @@ class HqcEnvelopeTest {
     var writer = sealer(WRITER_ONLY);
     byte[] envelope = writer.seal(PLAINTEXT, CTX);
 
-    assertThat(sealer(FULL).open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     assertThatThrownBy(() -> writer.open(envelope, CTX))
         .isExactlyInstanceOf(KeyUnusableException.class)
         .hasMessageContaining("'hqc'");
@@ -201,7 +201,7 @@ class HqcEnvelopeTest {
         .containsExactly(HqcKeyWrapper.Hqc192.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped, bodyLength)).isEqualTo(tail(original, bodyLength));
-    assertThat(sealer(FULL).open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   private static byte[] tail(byte[] bytes, int length) {

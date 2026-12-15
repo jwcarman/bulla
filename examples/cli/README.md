@@ -85,7 +85,7 @@ own scripts the same way: one command per line, `#` for comments. The story:
 4. **`use ChaCha20-Poly1305-SHA256`.** The data cipher changes too. `list` shows what each header
    names, and opens every record to report its staleness: which records are out of date,
    why, and which operation fixes each.
-5. **`refresh`.** Each stale record gets the fix its `Staleness` names: `rewrap`,
+5. **`refresh`.** Each stale record gets the fix its `Staleness` reasons call for: `rewrap`,
    `reencrypt` or `resign`. The first record is unsigned, and Bulla never vouches for who
    wrote a record on its own, so refresh leaves it. `attest` signs it on your word, with a
    reason that goes to Bulla's audit log, and shows that audit record on screen; the next

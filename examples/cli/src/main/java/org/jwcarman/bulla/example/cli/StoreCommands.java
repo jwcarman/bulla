@@ -80,14 +80,14 @@ final class StoreCommands {
     int failed = 0;
     for (Stored stored : all) {
       try {
-        Opened opened = ws.bulla().open(stored.envelope(), Workspace.context(stored.id()));
+        Opened<byte[]> opened = ws.bulla().open(stored.envelope(), Workspace.context(stored.id()));
         out.println(
             "  "
                 + paint.cyan(stored.id())
                 + "  "
                 + opener(opened)
                 + paint.faint("  -> ")
-                + Text.safe(new String(opened.bytes(), UTF_8)));
+                + Text.safe(new String(opened.value(), UTF_8)));
       } catch (BullaException e) {
         failed++;
         out.println(paint.red("  " + stored.id() + "  " + DOES_NOT_OPEN + ": " + e.getMessage()));
@@ -169,9 +169,12 @@ final class StoreCommands {
 
   private String status(Stored stored) {
     try {
-      Staleness staleness =
-          ws.bulla().open(stored.envelope(), Workspace.context(stored.id())).staleness();
-      return staleness.stale() ? "stale: " + fixName(staleness) : "current";
+      return switch (ws.bulla()
+          .open(stored.envelope(), Workspace.context(stored.id()))
+          .staleness()) {
+        case Staleness.Stale stale -> "stale: " + fixName(stale);
+        case Staleness.Current _, Staleness.Unmeasured _ -> "current";
+      };
     } catch (BullaException _) {
       return DOES_NOT_OPEN;
     }
@@ -187,12 +190,12 @@ final class StoreCommands {
   }
 
   /** The fix and the reasons: {@code reencrypt (cipher, slot set)}. */
-  static String fixName(Staleness staleness) {
-    return words(staleness.fix().name()) + " (" + reasons(staleness) + ")";
+  static String fixName(Staleness.Stale staleness) {
+    return words(Fix.of(staleness).name()) + " (" + reasons(staleness) + ")";
   }
 
   /** Why it is stale: {@code cipher, slot set}. */
-  static String reasons(Staleness staleness) {
+  static String reasons(Staleness.Stale staleness) {
     return staleness.reasons().stream()
         .map(reason -> words(reason.name()))
         .collect(Collectors.joining(", "));
@@ -213,13 +216,13 @@ final class StoreCommands {
     return header.signer().map(SignerView::sigAlg).map(Text::safe).orElse(UNSIGNED);
   }
 
-  private String opener(Opened opened) {
+  private String opener(Opened<byte[]> opened) {
     String key =
         ws.keys().keys().stream()
-            .filter(config -> config.name().equals(opened.keyName()))
+            .filter(config -> config.name().equals(opened.openedBy().keyName()))
             .map(KeyConfig::alg)
             .findFirst()
-            .orElse(opened.keyName());
+            .orElse(opened.openedBy().keyName());
     String writer =
         switch (opened.writer()) {
           case Writer.Signed(_, var sid, var sigAlg) -> "signed by " + sid + " (" + sigAlg + ")";

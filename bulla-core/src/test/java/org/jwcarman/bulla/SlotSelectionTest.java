@@ -86,8 +86,8 @@ class SlotSelectionTest {
       var localOnly = builder().key(LOCAL).build();
       var scriptedOnly = builder().key(scripted).keyWrapper(new ScriptedKeyWrapper()).build();
 
-      assertThat(localOnly.open(envelope, CTX).keyName()).isEqualTo("a");
-      assertThat(scriptedOnly.open(envelope, CTX).keyName()).isEqualTo("s");
+      assertThat(localOnly.open(envelope, CTX).openedBy().keyName()).isEqualTo("a");
+      assertThat(scriptedOnly.open(envelope, CTX).openedBy().keyName()).isEqualTo("s");
     }
 
     @Test
@@ -95,9 +95,9 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper();
 
-      Opened opened = scriptedOpener(backend).open(envelope, CTX);
+      Opened<byte[]> opened = scriptedOpener(backend).open(envelope, CTX);
 
-      assertThat(opened.keyName()).isEqualTo("s1");
+      assertThat(opened.openedBy().keyName()).isEqualTo("s1");
       assertThat(backend.recoveries()).containsExactly("s1");
     }
 
@@ -106,10 +106,10 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper().script("s1", UNAVAILABLE);
 
-      Opened opened = scriptedOpener(backend).open(envelope, CTX);
+      Opened<byte[]> opened = scriptedOpener(backend).open(envelope, CTX);
 
-      assertThat(opened.keyName()).isEqualTo("s2");
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("s2");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
     }
 
@@ -123,9 +123,9 @@ class SlotSelectionTest {
       byte[] envelope = sealTwoScripted();
       var backend = new ScriptedKeyWrapper().script("s1", failure);
 
-      Opened opened = scriptedOpener(backend).open(envelope, CTX);
+      Opened<byte[]> opened = scriptedOpener(backend).open(envelope, CTX);
 
-      assertThat(opened.keyName()).isEqualTo("s2");
+      assertThat(opened.openedBy().keyName()).isEqualTo("s2");
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
     }
   }
@@ -282,7 +282,7 @@ class SlotSelectionTest {
                       0,
                       Envelopes.withEk(slots.get(0), Envelopes.flip(slots.get(0).ek(), 3))));
 
-      assertThat(opener.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opener.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(opener, tampered, CTX);
     }
 

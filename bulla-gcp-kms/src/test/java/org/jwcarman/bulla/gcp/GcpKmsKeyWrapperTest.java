@@ -173,7 +173,7 @@ class GcpKmsKeyWrapperTest {
               .build();
       var envelope = bulla.seal(PLAINTEXT, CTX);
 
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(Envelope.header(envelope).slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
@@ -605,8 +605,8 @@ class GcpKmsKeyWrapperTest {
       var envelope = bulla.seal(PLAINTEXT, CTX);
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("prod-gcp");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("prod-gcp");
     }
 
     @Test
@@ -623,8 +623,8 @@ class GcpKmsKeyWrapperTest {
 
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("europe");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("europe");
     }
   }
 }

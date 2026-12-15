@@ -24,6 +24,7 @@ import java.lang.System.Logger.Level;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Staleness;
 import org.springframework.stereotype.Component;
 
 /**
@@ -86,7 +87,7 @@ class Migration {
   private boolean migrate(String id) throws IOException {
     var ctx = RecordStore.context(id);
     var envelope = Envelope.fromText(store.read(id).orElseThrow());
-    if (!bulla.open(envelope, ctx).staleness().stale()) {
+    if (!(bulla.open(envelope, ctx).staleness() instanceof Staleness.Stale)) {
       return false;
     }
     store.replace(id, Envelope.toText(bulla.rewrap(envelope, ctx, VERIFY_BODY, DROP_FOREIGN)));

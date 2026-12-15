@@ -81,7 +81,7 @@ on seal and again on open:
 
 ```java
 byte[] env = bulla.seal(record, Context.of("table", "patients", "id", id));
-byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
+byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).value();
 ```
 
 `open` verifies everything (header, key commitment, signature policy and every frame)
@@ -121,7 +121,7 @@ byte[] seal(String recordId, byte[] value) {
 }
 
 byte[] open(String recordId, byte[] envelope) {
-  return bulla.open(envelope, Context.of("record", recordId)).bytes();
+  return bulla.open(envelope, Context.of("record", recordId)).value();
 }
 ```
 
@@ -154,7 +154,7 @@ Bulla bulla =
 
 Context ctx = Context.of("record", recordId);
 byte[] envelope = bulla.seal(value, ctx);
-byte[] opened = bulla.open(envelope, ctx).bytes();
+byte[] opened = bulla.open(envelope, ctx).value();
 ```
 
 `"main"` is the entry name, yours to rename; `"main-2026"` is the `kid`, stored in every

@@ -22,7 +22,6 @@ import java.util.stream.Collectors;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Staleness;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.internal.header.Header;
@@ -42,8 +41,7 @@ import org.jwcarman.bulla.internal.header.Slot;
  *       by verifier identities, and unsigned values, are never signer-stale.
  * </ul>
  *
- * <p>Key versions never count. The fix is {@code REENCRYPT} for a cipher change (it also rebuilds
- * the slots and re-signs), else {@code REWRAP} for a slot problem, else {@code RESIGN}.
+ * <p>Key versions never count.
  */
 final class StaleCheck {
 
@@ -71,7 +69,7 @@ final class StaleCheck {
     if (writer instanceof Writer.Signed signed && signedByEarlierKey(policy, signed)) {
       reasons.add(Reason.SIGNER);
     }
-    return new Staleness(!reasons.isEmpty(), fix(reasons), reasons);
+    return reasons.isEmpty() ? new Staleness.Current() : new Staleness.Stale(reasons);
   }
 
   private static boolean signedByEarlierKey(Policy policy, Writer.Signed signed) {
@@ -79,15 +77,5 @@ final class StaleCheck {
         .trustedSigner(signed.sid())
         .filter(key -> key.signerIdentity() && !key.signingKey())
         .isPresent();
-  }
-
-  private static Fix fix(Set<Reason> reasons) {
-    if (reasons.contains(Reason.CIPHER)) {
-      return Fix.REENCRYPT;
-    }
-    if (reasons.contains(Reason.SLOT_SET) || reasons.contains(Reason.DECRYPT_ONLY_KEY)) {
-      return Fix.REWRAP;
-    }
-    return reasons.contains(Reason.SIGNER) ? Fix.RESIGN : Fix.NONE;
   }
 }

@@ -75,10 +75,10 @@ class SignaturePolicyTest {
       byte[] envelope = unsignedSealer().seal(PLAINTEXT, CTX);
       var opener = builder().key(A).signer(writer()).build();
 
-      Opened opened = opener.open(envelope, CTX);
+      Opened<byte[]> opened = opener.open(envelope, CTX);
 
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -98,7 +98,7 @@ class SignaturePolicyTest {
     void signed_under_required_opens_as_signed() {
       byte[] envelope = signedSealer().seal(PLAINTEXT, CTX);
 
-      Opened opened = requiredOpener().open(envelope, CTX);
+      Opened<byte[]> opened = requiredOpener().open(envelope, CTX);
 
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
@@ -198,8 +198,8 @@ class SignaturePolicyTest {
       var opener = opener();
 
       assertOpenFails(opener, requiredFirst, CTX);
-      Opened opened = opener.open(optionalFirst, CTX);
-      assertThat(opened.keyName()).isEqualTo("b");
+      Opened<byte[]> opened = opener.open(optionalFirst, CTX);
+      assertThat(opened.openedBy().keyName()).isEqualTo("b");
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
     }
   }

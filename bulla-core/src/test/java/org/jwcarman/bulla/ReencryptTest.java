@@ -41,7 +41,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.ScriptedKeyWrapper.Outcome;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Header;
@@ -59,7 +58,7 @@ class ReencryptTest {
       ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
   private static final Identity SEALING =
       ConfigFixtures.signer("sealing", "sealing-sid", "ML-DSA-44", DSA_44);
-  private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
+  private static final Staleness CURRENT = new Staleness.Current();
 
   private static void assertGeneric(ThrowingCallable call) {
     assertThatThrownBy(call)
@@ -90,8 +89,8 @@ class ReencryptTest {
       assertThat(after.commit()).isNotEqualTo(before.commit());
       assertThat(after.noncePrefix()).isNotEqualTo(before.noncePrefix());
       assertThat(Envelopes.body(fresh)).isNotEqualTo(Envelopes.body(envelope));
-      Opened opened = bulla.open(fresh, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = bulla.open(fresh, CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -197,7 +196,7 @@ class ReencryptTest {
       byte[] fresh = bulla.reencrypt(envelope, CTX, RewrapOption.DROP_FOREIGN);
 
       assertThat(header(fresh).slots()).extracting(Slot::kid).containsExactly("a-kid");
-      assertThat(bulla.open(fresh, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(fresh, CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -255,7 +254,7 @@ class ReencryptTest {
       var bulla = builder().key(A).verifier(writerVerifier()).build();
 
       assertThat(bulla.open(oldCipher, CTX).staleness())
-          .isEqualTo(new Staleness(true, Fix.REENCRYPT, Set.of(Reason.CIPHER)));
+          .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
       assertThatThrownBy(() -> bulla.reencrypt(oldCipher, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(

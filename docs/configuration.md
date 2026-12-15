@@ -258,8 +258,8 @@ On an open-only service:
 
 Every operation that produces an envelope (`seal` and its streaming and detached forms,
 `rewrap`, `rewrapHeader`, `recontext`, `reencrypt`, `resign`, `attest`) throws
-`IllegalStateException("this Bulla instance is open-only")`, and so does
-`Opened.staleness()`: staleness is measured against seal configuration, which an open-only
+`IllegalStateException("this Bulla instance is open-only")`. What an open returns reports
+`Staleness.Unmeasured`: staleness is measured against seal configuration, which an open-only
 service doesn't have. Every open, and `Envelope.header()`, works as usual. In plain Java,
 call `openOnly()` on the builder.
 

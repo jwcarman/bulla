@@ -200,7 +200,7 @@ class AzureKeyVaultKeyWrapperTest {
               .build();
       var envelope = bulla.seal(PLAINTEXT, CTX);
 
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(Envelope.header(envelope).slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
@@ -688,8 +688,8 @@ class AzureKeyVaultKeyWrapperTest {
       var envelope = bulla.seal(PLAINTEXT, CTX);
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("prod-azure");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("prod-azure");
     }
 
     @Test
@@ -723,8 +723,8 @@ class AzureKeyVaultKeyWrapperTest {
 
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("west");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("west");
     }
   }
 }
