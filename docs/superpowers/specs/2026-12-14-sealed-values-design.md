@@ -99,6 +99,12 @@ Anti-goals (would make this a failure even if it works):
 
 Also rejected:
 
+- **A separate `bulla-values` module depending on the codec library's `codec-core`.** It kept
+  core free of the dependency, but sealers and openers then couldn't be methods on `Bulla` (the
+  modules would depend on each other), so they needed a separate factory, and Bulla's releases
+  would follow the codec library's. A two-method codec interface in core avoids all three.
+- **Moving the layer into core with `codec-core` as a dependency.** Core would lose its
+  property of having no runtime dependencies, which matters for a crypto library.
 - **A separate `Binding`** (purpose and context) with the codec chosen per sealer or opener:
   the codec is part of the stored format just like the context, so it belongs in the one
   description.
@@ -128,27 +134,26 @@ Also rejected:
 ```java
 // shared by writer and reader
 public static final SealedKind<QuoteRef, Quote> PRICE =
-    SealedKind.of("quote-price", QuoteRef.class, codecs.create(Quote.class))
+    SealedKind.of("quote-price", QuoteRef.class, QUOTE_CODEC)
         .context("tenant", QuoteRef::tenantId)
         .context("id", QuoteRef::id);
 
 // writer
-SealedValues values = SealedValues.of(bulla);
-Sealer<QuoteRef, Quote> sealer = values.sealer(PRICE);
+Sealer<QuoteRef, Quote> sealer = bulla.sealer(PRICE);
 SealedEnvelope sealed = sealer.seal(ref, quote);
 cache.put(key, sealed.text());
 
 // reader
-Opener<QuoteRef, Quote> opener = values.opener(PRICE).signedBy("pricing-svc");
+Opener<QuoteRef, Quote> opener = bulla.opener(PRICE).signedBy("pricing-svc");
 Quote quote = opener.open(ref, SealedEnvelope.fromText(cache.get(key)));
 ```
 
-The new types live in a new module, **`bulla-values`**, which depends on `bulla-core` and on
-`org.jwcarman.codec:codec-core` (no runtime dependencies of its own). `bulla-core` stays free
-of the codec dependency, which is why sealers and openers come from `SealedValues` rather than
-from methods on `Bulla`. The signer changes (identities with keys, the `signers`/`verifiers`
-split, lineage and the per-call signer policy) are in `bulla-core` and `bulla-autoconfigure`,
-because both the layer and the core API need them.
+Everything lives in **`bulla-core`**, which keeps its property of having no runtime
+dependencies: values are encoded through a small codec interface of Bulla's own (see Codecs),
+not through an external codec library. The signer changes (identities with keys, the
+`signers`/`verifiers` split, lineage and the per-call signer policy) are also in `bulla-core`,
+with their binding in `bulla-autoconfigure`, because both the layer and the existing core API
+need them. Package placement (`org.jwcarman.bulla` or a subpackage) is left to the builder.
 
 ## `SealedKind<R, V>`: the description
 
@@ -159,7 +164,7 @@ constant that writer and reader both build from, and that can live in a small sh
   has when it wants the value back (a tenant and an id). It is deliberately not the object that
   contains the value: a reader usually holds only the identity. An entity can serve as `R` when
   that is convenient.
-- **`V`, the value type,** with a `Codec<V>` from `codec-core`.
+- **`V`, the value type,** with a `ValueCodec<V>` (see Codecs).
 - **Purpose:** required, the first argument. It names the kind of value
   (`plaid-access-token`) and must never change once data exists. It is written by the user,
   never derived from a class, field or column name, so refactors and column renames cannot
@@ -208,17 +213,15 @@ wrapping attached-envelope bytes:
 Today's `Envelope` utility class is unchanged. Detached and streamed values stay on the core
 API.
 
-## `SealedValues`, `Sealer<R, V>` and `Opener<R, V>`: the operations
+## `Sealer<R, V>` and `Opener<R, V>`: the operations
 
-`SealedValues.of(bulla)` wraps one configured `Bulla` and is the factory for everything else:
+Built from a description by the configured `Bulla`:
 
-- `values.sealer(kind)` returns a `Sealer` with `seal`, `refresh` and `adopt`.
-- `values.opener(kind)` returns an `Opener` with `open`.
+- `bulla.sealer(kind)` returns a `Sealer` with `seal`, `refresh` and `adopt`.
+- `bulla.opener(kind)` returns an `Opener` with `open`.
 
-An application creates one `SealedValues` per `Bulla` (the Spring starter provides it as a
-bean). A service that both writes and reads builds both from the same description. All three
-types are immutable apart from `SealedValues`'s record of kinds it has seen, and all are
-thread-safe; configuration methods on sealers and openers return new instances.
+A service that both writes and reads builds both from the same description. Sealers and openers
+are immutable and thread-safe; configuration methods return new instances.
 
 **Seal:** encodes with the codec, builds the context from the reference, and seals through core
 with the sealer's signer policy (below).
@@ -228,11 +231,10 @@ which core enforces during authentication. Only after a successful open does it 
 `onStale` (if set and the value is stale) and then decode. A refused value is never decoded or
 reported to `onStale`.
 
-**Duplicate kinds:** a `SealedValues` refuses to create a sealer or opener for a kind whose
-purpose it has already seen with a different set of context keys or a different codec
-instance, since two such kinds produce interchangeable envelopes. The message names the
-purpose. (Two separate `SealedValues` over one `Bulla` don't see each other's kinds; the docs
-say to create one.)
+**Duplicate kinds:** a `Bulla` refuses to create a sealer or opener for a kind whose purpose it
+has already seen with a different set of context keys or a different codec instance, since two
+such kinds produce interchangeable envelopes. The message names the purpose. The record of
+kinds seen is the only mutable state this adds to `Bulla`, and it is thread-safe.
 
 **Codec errors:**
 
@@ -241,8 +243,8 @@ say to create one.)
   messages (Jackson's especially) can quote the input. It is reachable only after full
   authentication, so it is not an oracle.
 - An encoding failure on seal is reported the same way.
-- The codec library's `TransientCodecException` passes through unchanged, since it is not a
-  statement about the value.
+- There is no pass-through for transient codec failures: core knows no codec library's
+  exception types, so every codec exception is reported this way.
 
 ## Signers and verifiers
 
@@ -525,7 +527,7 @@ Values sealed before this layer existed (Ledgerless's `table`/`column`/`id` cont
 **Reading during the migration.** An opener can be given a legacy context for the duration:
 
 ```java
-Opener<TokenRef, String> tokens = values.opener(TOKEN)
+Opener<TokenRef, String> tokens = bulla.opener(TOKEN)
     .legacyContext(ref -> Context.of("table", "items", "column", "token", "id", ref.id()));
 ```
 
@@ -554,7 +556,7 @@ opener's `legacyContext`.
 ### Stale-read notification, on the opener
 
 ```java
-Opener<UploadRef, Upload> uploads = values.opener(UPLOAD)
+Opener<UploadRef, Upload> uploads = bulla.opener(UPLOAD)
     .onStale((ref, staleness) -> staleReads.increment(staleness.fix().name()));
 ```
 
@@ -587,26 +589,34 @@ Opener<UploadRef, Upload> uploads = values.opener(UPLOAD)
 
 ## Codecs
 
-`SealedKind` takes a `Codec<V>` from `codec-core`. `bulla-values` ships two: `String` as UTF-8
-and `byte[]` as-is, so its release doesn't wait on a codec release; they can move into
-`codec-core` later without changing Bulla's API. `SealedKind.ofString(purpose, R)` and
-`ofBytes` use them.
+Core defines its own two-method codec interface, so it depends on no codec library:
+
+```java
+public interface ValueCodec<V> {
+  byte[] encode(V value);
+  V decode(byte[] bytes);
+}
+```
+
+- Core ships `ValueCodec.utf8()` (`String` as UTF-8) and `ValueCodec.bytes()` (`byte[]`,
+  copied). `SealedKind.ofString(purpose, R)` and `ofBytes` use them.
+- `ValueCodec.of(encoder, decoder)` builds one from two functions, so any codec library adapts
+  in one line with no adapter module, for example
+  `ValueCodec.of(codec::encode, codec::decode)` for the `org.jwcarman.codec` library's
+  `Codec<V>`.
+- Duplicate-kind detection compares codec instances, so the docs say to build each kind's codec
+  once (a constant beside the kind), not per call.
 
 The docs say plainly that a codec is a storage format: once data exists, it changes only
-through a migration, or by using `codec-versioned`, which writes a version marker inside the
-plaintext and decodes by it.
+through a migration, or by using a codec that writes a version marker inside the plaintext and
+decodes by it (such as the codec library's `codec-versioned`).
 
 ## Spring
 
-- The starter depends on `bulla-values`, so adding the starter is enough. (`codec-core` comes
-  with it and has no runtime dependencies.) The auto-configuration provides a `SealedValues`
-  bean for the `Bulla` bean, conditional on the class being present, so an application that
-  excludes the module still starts.
+- The starter needs nothing new for the layer: applications build sealers and openers from the
+  `Bulla` bean, typically as `@Bean`s. No properties for kinds, sealers or openers.
 - It binds the new `signers` and `verifiers` sections, with their `keys` lists, and refuses
   `source:` as described.
-- No properties for kinds, sealers or openers: applications build them from the `SealedValues`
-  bean, typically as `@Bean`s, with a `CodecFactory` bean from the codec starter supplying
-  codecs where the codec starter is present.
 
 ## Errors at a glance
 
@@ -690,5 +700,7 @@ From the second review:
   are refused before any slot when the policy requires a signature; key types clone their
   bytes.
 
-Also new: `SealedValues` as the factory (core can't depend on the layer), and the starter
-bringing `bulla-values` along.
+Also new: the layer lives in `bulla-core` with Bulla's own `ValueCodec` interface, so
+`bulla.sealer(kind)` and `bulla.opener(kind)` work directly and core keeps no runtime
+dependencies. The separate `bulla-values` module, its dependency on the codec library, and the
+`TransientCodecException` pass-through are gone.
