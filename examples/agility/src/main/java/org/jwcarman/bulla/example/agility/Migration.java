@@ -93,6 +93,7 @@ class Migration {
       return switch (refresher.refresh(id, envelope, DROP_FOREIGN_SLOTS)) {
         case Refreshed.Unchanged<Envelope>() -> Outcome.CURRENT;
         case Refreshed.Updated<Envelope>(var fresh) -> {
+          // Real sweeps compare-and-set the write: see spring-boot's ConnectionService.replace.
           store.replace(id, fresh.text());
           yield Outcome.MOVED;
         }

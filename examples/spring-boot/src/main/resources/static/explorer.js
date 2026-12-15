@@ -151,7 +151,7 @@ async function refresh() {
   if (ok) {
     say('ok', `Refreshed ${data.checked}: ${data.updated} updated, ${data.unchanged} unchanged, `
       + `${data.partial + data.blocked} with reasons left, ${data.rejected} rejected, `
-      + `${data.refused} unreadable.`);
+      + `${data.refused} unreadable, ${data.changedMeanwhile} changed meanwhile.`);
   } else {
     say('bad', 'The refresh failed: a key service may be out of reach (see the README).');
   }

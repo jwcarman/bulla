@@ -32,8 +32,8 @@ So:
 - **Rewraps keep signatures valid.** Rewrap changes only key slots, and the body and the
   signature are carried over unchanged.
 - `deployment` stops envelopes moving between environments (staging to production, say).
-- The context is signed, so a re-context must be re-signed by a trusted signer on the
-  service doing it.
+- The context is signed, so moving a value to another context re-signs it, within the
+  writer's own identity.
 
 ## Sign-then-encrypt
 
@@ -73,16 +73,16 @@ the algorithm) or unsigned.
 bulla:
   deployment: prod
   seal:
-    signer: api-svc
+    signer: acme.api-svc
   signers:                                # identities this service signs as
-    api-svc:
+    acme.api-svc:
       keys:
         - sid: api-svc-2026
           alg: ML-DSA-65
           public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
           private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: this key signs
   verifiers:                              # identities whose signatures this service accepts
-    pricing-svc:
+    acme.pricing-svc:
       keys:
         - sid: pricing-svc-2026
           alg: ML-DSA-65
@@ -94,7 +94,7 @@ private key and signs; its other keys are earlier keys, public keys only, whose 
 reported stale and re-signed with the signing key, so a value keeps its writer. A verifier
 is an identity whose values this service only accepts, never re-signs. To rotate a signing
 key, add the new key to the identity (with the private key) and keep the old one, public key
-only: see [the configuration reference](../configuration.md#bullasignersname-and-bullaverifiersname).
+only: see [Rotating a signing key](key-rotation.md#rotating-a-signing-key).
 
 Like a key's `kid`, a key's `sid` is explicit and permanent, and belongs to one identity.
 In place of `private-key`, `private-key-ref` names a signing key held outside the process,
@@ -117,7 +117,7 @@ bulla:
   deployment: prod
   open-only: true                         # no seal settings, no signers
   verifiers:
-    api-svc:
+    acme.api-svc:
       keys:
         - sid: api-svc-2026
           alg: ML-DSA-65
@@ -149,33 +149,48 @@ SLH-DSA with the empty context, hedged with fresh randomness. Keys are base64 in
 raw encodings: the public key `PK.seed || PK.root` and the private key
 `SK.seed || SK.prf || PK.seed || PK.root`.
 
+## Who writes a kind
+
+A [kind](../guides/own-data.md) states who writes it, and that one declaration governs both
+sides:
+
+- `.writtenBy("acme.api-svc")`: the writer signs as that identity, and readers accept only it. An
+  unsigned value, or one signed by any other trusted writer, is refused when the header is read,
+  before any key service is called, with the same `RefusedException` as an untrusted signer.
+- `.unsigned()`: the writer never signs. Readers accept unsigned values as far as the opening key's
+  policy allows, and still accept signed values from any trusted writer.
+- Neither: the writer signs as `bulla.seal.signer`, if set, and readers accept any trusted writer.
+
+Under `optional`, a kind's `writtenBy` is what makes a reader insist on a writer: the opening
+key's policy alone would accept an unsigned value. See
+[One writer, other readers](../guides/writer-and-readers.md).
+
 ## Operations that touch signatures
 
-- [`rewrap`](../operations.md#rewrap) keeps an existing signature. It usually reads no
-  body, so it checks that the signer is trusted but carries the signature over without
-  verifying it; with `RewrapOption.VERIFY_BODY` it verifies it too, and it always does when
-  the opening key requires signatures and a sealing key does not. Rewrapping an
-  **unsigned** envelope onto a key that requires signatures is refused.
-- A [`recontext`](../operations.md#recontext) re-signs a signed envelope over the new
-  context with the signing key of the identity that wrote it, and is refused when that
-  writer is not one of this service's signer identities. It reads the body and first
-  verifies the existing signature, so a changed body is refused.
-- [`reencrypt`](../operations.md#reencrypt) re-signs with the writer identity's signing
-  key, but only if the existing signature verified under a trusted signer. A signed envelope
-  is refused when its writer is not one of this service's signer identities, and an unsigned
-  one is refused onto a key that requires signatures.
-- [`resign`](../operations.md#resign) is for planned signer or algorithm rotation: it moves a
-  value signed by an earlier key of a signer identity onto that identity's signing key. It
-  re-signs only an envelope whose existing signature verifies under a trusted,
-  non-forbidden signer, over the body as stored, and refuses an unsigned one.
-- [`attest`](../operations.md#attest) signs unsigned data whose provenance you have
-  established some other way. It checks everything an open does except signature policy,
-  every frame included, and logs an audit record on `org.jwcarman.bulla.audit` naming the
-  signer, the reason and digests of the input and output headers. It signs anything that is
-  MAC-valid under the context, so the reason and that record are the only control.
+- A [rewrap](../operations.md#rewrap) keeps an existing signature: it covers the data, the
+  context and the body, not the slots. A refresh verifies the signature over the body before it
+  rewraps an attached value. A header refreshed without its body carries the signature over
+  unverified (every reader still checks it on open), except that a signed value whose opening key
+  requires signatures can't move onto a sealing key that doesn't until the body is passed
+  (`BodyRequired`). Rewrapping an **unsigned** value onto a key that requires signatures is never
+  done (`UnsignedValue`).
+- A [context move](../operations.md#context-move) re-signs a signed value over the new context,
+  and a [re-encrypt](../operations.md#re-encrypt) re-signs its new body, both with the signing key
+  of the identity that wrote it, after verifying the existing signature.
+- A [re-sign](../operations.md#re-sign) is for planned signing-key or algorithm rotation: it
+  moves a value signed by an earlier key of a signer identity onto that identity's signing key.
+- Each of those re-signs **only within the writer's identity**: a value whose writer is not one
+  of this service's signer identities is left with `OutsideIdentity`, and an unsigned value stays
+  unsigned. Re-signing never changes who a value claims to be from.
+- [`vouch`](../operations.md#vouch) signs a value as this sealer's identity whoever wrote it, for
+  data whose provenance you have established some other way. It checks everything an open does
+  except the kind's writer rule and signature policy, every frame included, and logs an audit
+  record on `org.jwcarman.bulla.audit` naming the kind, the signer, the previous writer, the
+  reason and digests of the input and output headers. It signs anything that is MAC-valid under
+  the context, so the reason and that record are the only control.
 
-Bulla never signs or attests data it has not authenticated, and no library automation ever
-attests.
+Bulla never signs or vouches for data it has not authenticated, and no library automation ever
+vouches.
 
 ## Limits
 

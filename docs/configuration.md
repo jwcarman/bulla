@@ -14,14 +14,17 @@ bulla:
   deployment: prod                       # bound into signatures
   seal:
     cipher: AES-256-GCM-SHA256
-    keys: [ prod-aws, dr-kem ]           # one slot per key; first is the primary
-    signer: api-svc                      # a signer identity; required if a sealing key requires signatures
+    keys:                                # one slot per key; first is the primary
+      - prod-aws
+      - dr-kem
+    signer: acme.api-svc                 # the default signer; required if a sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
       alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234   # stored in headers
       call-as: arn:aws:kms:us-east-2:111122223333:key/mrk-1234 # what Bulla calls (Region)
-      equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234 ]
+      equivalents:
+        - arn:aws:kms:us-west-2:111122223333:key/mrk-1234
       signatures: optional
     intake-kem:
       alg: ML-KEM-768-SHA256
@@ -40,7 +43,7 @@ bulla:
       secret: ${BULLA_LOCAL_2025}
       state: decrypt-only                # opens, never seals; urgent-stale
   signers:                               # identities this service signs as
-    api-svc:
+    acme.api-svc:
       keys:
         - sid: api-svc-2026              # the signing key
           alg: ML-DSA-65
@@ -50,16 +53,19 @@ bulla:
           alg: ML-DSA-65
           public-key: ${API_SVC_2025_PUBLIC_KEY}
   verifiers:                             # identities whose signatures this service accepts
-    pricing-svc:
+    acme.pricing-svc:
       keys:
         - sid: pricing-svc-2026
           alg: ML-DSA-65
           public-key: ${PRICING_SVC_PUBLIC_KEY}
   allow:
-    ciphers: [ ]                         # exactly these data ciphers; unset = every built-in
+    ciphers:                             # exactly these data ciphers; unset = every built-in
+      - AES-256-GCM-SHA256
   forbid:
-    keys: [ ]
-    algs: [ ]
+    keys:                                # by kid: envelopes using them never open
+      - local-2024
+    algs:                                # key-wrapping and signature algorithm ids
+      - ML-DSA-44
 ```
 
 Only `bulla.keys` is required. Everything else has a default.
@@ -74,7 +80,7 @@ secret.
 `bulla.deployment`
 :   The environment name (`prod`, `staging`). Bound into every
     [writer signature](concepts/signatures.md), so a signed envelope can't move between
-    deployments. Required only when signers are configured.
+    deployments. Required when any signer or verifier identity is configured.
 
 `bulla.open-only`
 :   `true` for a service that only opens envelopes and never seals one. Default `false`. See
@@ -97,8 +103,10 @@ What **new** data uses. None of these may be set on an
     same as leaving it unset.
 
 `signer`
-:   The signer (entry name under `bulla.signers`) that signs new envelopes. Required if any
-    sealing key requires signatures.
+:   The **default signer**: the identity (a name under `bulla.signers`) that signs values of
+    kinds that name no writer, neither `writtenBy` nor `unsigned`. A kind's `writtenBy` picks its
+    own signer identity instead, and an `unsigned` kind is never signed. Required if any sealing
+    key requires signatures. A verifier can't be the default signer.
 
 ## `bulla.keys.<name>`
 
@@ -158,33 +166,41 @@ Backend settings
 
 A signer or verifier is an **identity**: a name and a list of keys. `bulla.signers` lists the
 identities this service signs as; `bulla.verifiers` lists the identities whose signatures it
-accepts, such as another service that writes values this one opens. An identity name appears
-once across both sections, and a `sid` belongs to one identity. When a signed value is opened,
+accepts, such as another service that writes values this one opens. The trust list is every key
+of every identity in both sections: a service trusts its own signers' keys without repeating
+them under `verifiers`. An identity name appears once across both sections, and a `sid` belongs
+to one identity, so no key belongs to two identities. When a signed value is opened,
 `Writer.Signed` names the identity, the `sid` and the scheme that signed it.
+
+Identity names are what a kind's [`writtenBy`](guides/writer-and-readers.md) refers to, so
+across services they are a shared contract: the writer's `signers.acme.pricing-svc` and its
+readers' `verifiers.acme.pricing-svc`. A shared kind binds to whatever each service's
+configuration calls that name, so use **qualified names** (`acme.pricing-svc`) for identities
+used across teams. A name with a dot is an ordinary map key in YAML, as above.
 
 `keys`
 :   The identity's keys, at least one. A signer's list has exactly one key with
     `private-key` or `private-key-ref`: its **signing key**, which signs new values. Its
     other keys are earlier keys, public keys only: values they signed still open, are
-    reported signer-stale, and are re-signed with the signing key by
-    [resign](operations.md#resign) and its kin. A verifier's keys are public keys only; its
-    values are never signer-stale.
+    reported signer-stale, and are [re-signed](operations.md#re-sign) with the signing key by
+    a refresh. A verifier's keys are public keys only; its values are never signer-stale.
 
 `source`
 :   Reserved for loading an identity's keys from elsewhere. Setting it fails startup: key
     sources are not supported yet.
 
 Rotating a signing key means adding a key to the identity: make the new key the one with
-the private key and keep the old key, public key only, in the list. Pointing `seal.signer`
-at a new signer entry instead creates a new identity, and the old identity's values are
-never re-signed.
+the private key and keep the old key, public key only, in the list
+([Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key) has every step).
+Pointing `seal.signer` at a new signer entry instead creates a new identity, and the old
+identity's values are never re-signed.
 
 ```yaml
 bulla:
   seal:
-    signer: api-svc
+    signer: acme.api-svc
   signers:
-    api-svc:
+    acme.api-svc:
       keys:
         - sid: api-svc-2027              # new: signs from now on
           alg: ML-DSA-65
@@ -199,7 +215,9 @@ Each key has these settings:
 
 `sid`
 :   The signer id stored in signed envelopes. Explicit and permanent, like `kid`. At most
-    255 bytes, with the same character rules as `kid`.
+    255 bytes, with the same character rules as `kid`. Never point an existing `sid` at a
+    different public key: that is a trust change, and every value the old key signed then fails
+    to open exactly like a tampered one.
 
 `alg`
 :   The signature scheme: `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (built in), or an add-on
@@ -228,7 +246,8 @@ Each key has these settings:
 The 0.2 form, with `sid`, `alg`, `public-key`, `private-key` or `private-key-ref` directly
 under `bulla.signers.<name>`, fails startup and says where each entry moves: under
 `bulla.verifiers.<name>.keys` if it is another service whose values this service accepts,
-or into the `keys` of one of this service's signers if it is an earlier key of that signer.
+or into the `keys` of one of this service's signers if it is an earlier key of that signer. See
+[Migrating from 0.2](migrating-from-0.2.md#configuration) for a before and after.
 
 ## Open-only services
 
@@ -256,12 +275,12 @@ On an open-only service:
   the refusal names those keys,
 - every other check is unchanged.
 
-Every operation that produces an envelope (`seal` and its streaming and detached forms,
-`rewrap`, `rewrapHeader`, `recontext`, `reencrypt`, `resign`, `attest`) throws
-`IllegalStateException("this Bulla instance is open-only")`. What an open returns reports
-`Staleness.Unmeasured`: staleness is measured against seal configuration, which an open-only
-service doesn't have. Every open, and `Envelope.header()`, works as usual. In plain Java,
-call `openOnly()` on the builder.
+Creating anything that produces an envelope (a sealer, a stream sealer, a refresher or a reader
+refresher) fails with a `ConfigurationException` naming the kind. What an open returns reports
+`Staleness.Unmeasured()`: staleness is measured against seal configuration, which an open-only
+service doesn't have, so it never calls a [stale listener](guides/keeping-values-current.md#the-stale-listener)
+(configuring one is still accepted). Openers, stream openers and `Envelope.header()` work as
+usual. In plain Java, call `openOnly()` on the builder.
 
 ## `bulla.allow`
 
@@ -303,8 +322,12 @@ that differs from a known id only in case (`ml-kem-768-sha256`). The refusal nev
 entry. Unknown ids are still allowed, for example to forbid an add-on before it is ever
 installed.
 
-Forbidding strands data. Retire a key through `decrypt-only` and rewrap first. To stop
-trusting a signer, remove its entry from `bulla.signers`: its envelopes no longer open.
+Forbidding strands data. Retire a key through `decrypt-only` and refresh first. To stop
+trusting a signing key, remove it from its identity: values it signed no longer open.
+
+Never change a `kid`'s `secret` (or a KMS `kid`'s key) in place: the old values then fail to open
+exactly like tampered ones, with the same `RefusedException`. Add a new key with a new `kid`
+instead, and [rotate](concepts/key-rotation.md).
 
 ## `bulla.openbao`
 
@@ -344,12 +367,14 @@ Bulla validates the whole configuration at startup and fails fast with a
 - master keys are exactly 32 bytes,
 - `seal.signer` is set if a sealing key requires signatures (unless open-only),
 - `deployment` is set when signers or verifiers are configured,
+- an open-only service has no `signers` and no seal settings,
 - identity names are unique across signers and verifiers, and every `sid` belongs to one
   identity,
 - every signer has exactly one key with a private key, and its `alg` is not forbidden;
   no verifier key has one,
 - every identity key's `alg` is known, its keys decode, and a private key matches its
   public key,
+- no identity sets `source` (reserved for key sources, not supported yet),
 - `seal.cipher` is an allowed cipher (unless open-only),
 - every `allow.ciphers` entry is a known cipher id,
 - every allowed add-on cipher passes a self-test,

@@ -41,6 +41,11 @@ The first build compiles Bulla and the example inside Docker, so it takes a few 
 first start the app makes the SoftHSM token and its key, on the `tokens` volume, so they survive
 every restart below. The records are on the `records` volume.
 
+> [!NOTE]
+> Records written by an earlier version of this example don't open: a record's kind now puts its
+> purpose in the context, so a record sealed without it no longer authenticates. If the `records`
+> volume still holds such records, run `docker compose down -v` first to clear them.
+
 The commands below use `curl`. Those that read the CBOM use [`jq`](https://jqlang.org/) to pick
 out the keys; without it, `grep -o '"bulla:custody"[^}]*'` shows each key's custody instead.
 

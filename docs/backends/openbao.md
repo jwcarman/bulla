@@ -250,7 +250,9 @@ slot whose `ciphertext` is not `vault:v<N>:` followed by base64 is refused befor
 
 The key version Bulla reports (`Opened.openedBy().keyVersion()`) is the `<N>` of the ciphertext's
 prefix: the Transit key version that wrapped it. Rotating the Transit key never makes data
-stale on its own; rewrap to move envelopes onto the newest version.
+stale on its own; refresh with `RefreshOption.ALWAYS_REWRAP` to move envelopes onto the newest
+version, selecting only the rows still on an older one
+([Options](../guides/keeping-values-current.md#options)).
 
 ### Associated data
 

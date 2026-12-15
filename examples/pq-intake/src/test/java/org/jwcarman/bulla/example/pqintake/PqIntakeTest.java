@@ -81,6 +81,15 @@ class PqIntakeTest {
   private static final String READER_SECRET = "pq-intake/reader";
   private static final String TEXT = "Water main leaking under 4th and Elm since Monday";
 
+  /**
+   * The submission kind as a forger who doesn't sign would declare it: the same purpose and
+   * context, so its envelopes are bound exactly as the intake's are, but unsigned.
+   */
+  private static final Kind<Long, String> UNSIGNED_SUBMISSION =
+      Kind.ofString(SubmissionStore.SUBMISSION.purpose(), Long.class)
+          .contextLong("submission", Long::longValue)
+          .unsigned();
+
   @Container static final OpenBaoContainer OPENBAO = new OpenBaoContainer();
 
   @TempDir static Path keys;
@@ -148,15 +157,6 @@ class PqIntakeTest {
     return KeyConfig.mlKemWriterOnly(
         "submissions", KeyAlgs.ML_KEM_768, KID, intakeKeys.get(Keys.KEM_PUBLIC));
   }
-
-  /**
-   * The submission kind as a forger who doesn't sign would declare it: the same purpose and
-   * context, so its envelopes are bound exactly as the intake's are, but unsigned.
-   */
-  private static final Kind<Long, String> UNSIGNED_SUBMISSION =
-      Kind.ofString(SubmissionStore.SUBMISSION.purpose(), Long.class)
-          .contextLong("submission", Long::longValue)
-          .unsigned();
 
   /** A forger that seals with the public key and signs, as "intake", with a key of its own. */
   private static long forgeSignedBy(Identity signer) throws IOException {

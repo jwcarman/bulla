@@ -50,6 +50,9 @@ configuration change:
   key layer. A multi-gigabyte value is never re-encrypted to change keys.
 - **Policy, not code.** Configuration says what new data uses, what old data may still use
   (and is reported stale), and what is refused.
+- **One way in.** A kind declares a value's purpose, context, encoding and writer once, shared
+  by writer and readers; sealers, openers and refreshers do the rest. Staleness is reported by
+  default, and keeping values current is one call.
 - **Safe by default.** A fresh data key per value, key commitment, framed streaming with
   truncation detection, context binding, optional writer signatures for post-quantum KEMs,
   and one generic error for every failed check.
@@ -136,9 +139,10 @@ byte[] opened = bulla.opener(Kind.raw()).open(ctx, envelope);
 ```
 
 The envelope opens only under the same context: copied into another patient's row, it
-refuses to open. Every failed check is one `RefusedException` with one message.
-See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for ML-KEM keys,
-signers and policy.
+refuses to open. Every failed check is one `RefusedException` with one message. `Kind.raw()`
+takes a context you build yourself; a typed kind builds it from a reference, as below.
+See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for kinds, ML-KEM
+keys, signers and policy.
 
 ## Quick start (Spring Boot)
 
@@ -155,12 +159,23 @@ bulla:
       secret: ${BULLA_LOCAL_KEY}        # 32 random bytes, base64, from the environment
 ```
 
-Inject `Bulla`, and name the record each value belongs to:
+Declare each kind of value once: its purpose, the reference it belongs to, the context built
+from that reference, and who writes it. Then seal and open through the `Bulla` bean:
 
 ```java
-Envelope env = bulla.seal(record, Context.of("table", "patients", "id", id));
-byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).value();
+static final Kind<Long, String> DIAGNOSIS =
+    Kind.ofString("acme.patient-diagnosis", Long.class)
+        .contextLong("patient", Long::longValue)
+        .unsigned();
+
+Envelope env = bulla.sealer(DIAGNOSIS).seal(patientId, diagnosis);
+String opened = bulla.opener(DIAGNOSIS).open(patientId, env);
 ```
+
+Opening reports stale values (sealed under a key or cipher you are moving away from) without
+being asked, and `bulla.refresher(DIAGNOSIS).refresh(patientId, env)` brings one up to date in
+one call. See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for the
+whole flow, and [Migrating from 0.2](docs/migrating-from-0.2.md) if you are upgrading.
 
 See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.
 For a runnable application to copy from, with a sealed database column, key rotation and

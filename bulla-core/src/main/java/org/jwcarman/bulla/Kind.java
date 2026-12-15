@@ -100,6 +100,11 @@ public final class Kind<R, V> {
   /**
    * A kind of {@code String} values, stored as UTF-8 ({@link ValueCodec#utf8()}).
    *
+   * @param purpose names the kind of value; must not be blank
+   * @param referenceType the reference class, so chained calls infer {@code R}
+   * @param <R> the reference type
+   * @return the kind, trusting any writer, with only {@code purpose} in its context
+   * @throws IllegalArgumentException if the purpose is blank
    * @see #of(String, Class, ValueCodec)
    */
   public static <R> Kind<R, String> ofString(String purpose, Class<R> referenceType) {
@@ -110,6 +115,11 @@ public final class Kind<R, V> {
    * A kind of {@code byte[]} values ({@link ValueCodec#bytes()}). Only byte kinds stream, so a
    * value too large to hold in memory is declared this way from the start.
    *
+   * @param purpose names the kind of value; must not be blank
+   * @param referenceType the reference class, so chained calls infer {@code R}
+   * @param <R> the reference type
+   * @return the kind, trusting any writer, with only {@code purpose} in its context
+   * @throws IllegalArgumentException if the purpose is blank
    * @see #of(String, Class, ValueCodec)
    */
   public static <R> Kind<R, byte[]> ofBytes(String purpose, Class<R> referenceType) {
@@ -146,6 +156,8 @@ public final class Kind<R, V> {
    * Adds a context entry read from the reference. A function returning {@code null} or a blank
    * string is refused when the context is built.
    *
+   * @param key the entry's key; not blank, not {@code purpose}, not already declared
+   * @param value reads the entry's value from the reference
    * @return the new kind
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
@@ -156,6 +168,8 @@ public final class Kind<R, V> {
   /**
    * Adds a context entry holding a UUID from the reference, in its standard lowercase form.
    *
+   * @param key the entry's key; not blank, not {@code purpose}, not already declared
+   * @param value reads the UUID from the reference; must not return {@code null}
    * @return the new kind
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
@@ -166,6 +180,8 @@ public final class Kind<R, V> {
   /**
    * Adds a context entry holding a {@code long} from the reference, in decimal.
    *
+   * @param key the entry's key; not blank, not {@code purpose}, not already declared
+   * @param value reads the number from the reference
    * @return the new kind
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
@@ -176,6 +192,8 @@ public final class Kind<R, V> {
   /**
    * Adds a context entry holding an {@code int} from the reference, in decimal.
    *
+   * @param key the entry's key; not blank, not {@code purpose}, not already declared
+   * @param value reads the number from the reference
    * @return the new kind
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
@@ -226,27 +244,47 @@ public final class Kind<R, V> {
         Collections.unmodifiableList(functions));
   }
 
-  /** The purpose, which names this kind in the context, errors, logs and metrics. */
+  /**
+   * The purpose, which names this kind in the context, errors, logs and metrics.
+   *
+   * @return the purpose
+   */
   public String purpose() {
     return purpose;
   }
 
-  /** The reference class. */
+  /**
+   * The reference class.
+   *
+   * @return the class of {@code R}
+   */
   public Class<R> referenceType() {
     return referenceType;
   }
 
-  /** The codec. */
+  /**
+   * The codec.
+   *
+   * @return the codec that turns values into bytes and back
+   */
   public ValueCodec<V> codec() {
     return codec;
   }
 
-  /** Who writes this kind's values. */
+  /**
+   * Who writes this kind's values.
+   *
+   * @return the writer rule
+   */
   public WriterRule writerRule() {
     return writerRule;
   }
 
-  /** Whether any previous context is declared. */
+  /**
+   * Whether any previous context is declared.
+   *
+   * @return {@code true} if {@link #previously(Function)} was called
+   */
   public boolean hasPrevious() {
     return !previous.isEmpty();
   }

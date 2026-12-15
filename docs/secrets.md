@@ -234,6 +234,38 @@ ECS task definition's `secrets`, a systemd credential), not from a file in the r
 Environment variables are visible to everything in the process and, on many platforms, to
 anyone who can inspect it; mounted files are easier to contain.
 
+## A committed development key
+
+For local development and tests, a key committed to the repository is convenient, and safe if
+production can never use it. Put it in a profile of its own, marked as such, with a `kid` that
+says so:
+
+```yaml
+# application-dev.yml: DEV ONLY. This key is public; nothing it seals is secret.
+bulla:
+  keys:
+    main:
+      alg: LOCAL-HKDF-SHA256
+      kid: dev-only-2026
+      secret: 3q2+7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+```
+
+Then forbid that `kid` in production's own configuration, so a value sealed with it never opens
+there, and the dev key can't seal there even if the dev profile is switched on by mistake:
+
+```yaml
+# application-prod.yml
+bulla:
+  forbid:
+    keys:
+      - dev-only-2026
+```
+
+Never reuse a `kid` for another secret, in development or anywhere else. A `kid` names one
+secret for good: give it a new secret and every value sealed with the old one fails to open,
+exactly like a tampered value, with the same `RefusedException`. The same holds for a `sid` and
+its public key.
+
 ## Without Spring
 
 Fetch the values with your secrets manager's SDK, then build the configuration from them.

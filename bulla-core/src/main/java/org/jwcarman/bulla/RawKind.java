@@ -85,17 +85,29 @@ public final class RawKind {
     return new RawKind(writerRule, Collections.unmodifiableList(functions));
   }
 
-  /** Who writes these values. */
+  /**
+   * Who writes these values.
+   *
+   * @return the writer rule
+   */
   public WriterRule writerRule() {
     return writerRule;
   }
 
-  /** Whether any previous context is declared. */
+  /**
+   * Whether any previous context is declared.
+   *
+   * @return {@code true} if {@link #previously(Function)} was called
+   */
   public boolean hasPrevious() {
     return !previous.isEmpty();
   }
 
-  /** The label naming raw kinds in errors, logs and metrics: {@code raw}. */
+  /**
+   * The label naming raw kinds in errors, logs and metrics.
+   *
+   * @return {@code raw}
+   */
   public String label() {
     return LABEL;
   }

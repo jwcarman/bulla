@@ -9,8 +9,64 @@ version they introduce.
 
 ## [Unreleased]
 
+Bulla's public API is replaced by kinds, sealers, openers and refreshers: one way in, for typed
+values and raw bytes alike. The byte format is unchanged (`headerVersion` 1 / `dataVersion` 1):
+every envelope 0.2.0 wrote opens under the same context. Pre-1.0, the old API is removed, not
+deprecated. [Migrating from 0.2](docs/migrating-from-0.2.md) says where each call and setting
+goes.
+
 ### Added
 
+- **Kinds.** `Kind<R, V>` declares one kind of value once, for writer and readers alike: its
+  purpose (put into the context under `purpose`), its reference type `R`, its codec, its context
+  entries (`context`, `contextUuid`, `contextLong`, `contextInt`, each read from the reference),
+  who writes it (`writtenBy(identities...)` or `unsigned()`), and the contexts its values were
+  sealed under before (`previously`). `Kind.ofString` and `Kind.ofBytes` use the built-in codecs.
+  A purpose names one kind per `Bulla`. `Kind.raw()` returns a `RawKind`, for bytes under a
+  context the caller builds, labelled `raw`.
+- **`ValueCodec<V>`** (`encode`, `decode`; `utf8()`, `bytes()`, `of(encoder, decoder)`), with
+  `CodecException`, which carries the purpose and the cause's class name only.
+- **`Bulla.sealer`, `opener`, `refresher`, `readerRefresher`, `streamSealer` and
+  `streamOpener`**, each for a `Kind` or a `RawKind`. `Sealer` has `seal` and `vouch`; `Opener`
+  has `open` (the value) and `openDetailed` (`Opened<V>`); `Refresher` has `refresh` and
+  `refreshHeader`; `StreamSealer` has `sealing`, `sealDetached` and `sealingDetached`;
+  `StreamOpener` has `opening`, `openingDetached`, `openDetached` and `openVerified`. Each is
+  immutable and thread-safe, and each configuration mistake fails when it is created, with a
+  `ConfigurationException` naming the purpose.
+- **`refresh`** brings a value up to the current seal policy in one pass, choosing the fixes
+  itself (a context move, a rewrap, a re-encrypt, a re-sign), and returns `Refreshed<E>`:
+  `Unchanged`, `Updated`, `Partial`, `Blocked` or `Rejected`. What it couldn't fix is a list of
+  `Remaining(reason, obstacle)`, with `Obstacle` one of `OutsideIdentity`, `UnsignedValue`,
+  `NeedsReseal`, `BodyRequired`, `ForeignSlots` and `SlotLimit`. `RefreshOption` has
+  `DROP_FOREIGN_SLOTS` and `ALWAYS_REWRAP` (rewraps even a current value, onto each sealing key's
+  current version). `refreshHeader` does the same for a detached header, with or without its body.
+- **`readerRefresher`**, for a reader meant to refresh a kind someone else writes, such as an
+  ML-KEM reader holding the private key; its sealing keys and cipher must be the writer's, which
+  it logs at creation.
+- **Stale reads are reported by default.** A `Bulla` has one `StaleListener`
+  (`BullaBuilder.staleListener`), called with a `StaleRead(purpose, stale, writer)` on every
+  accepted open of a stale value. Without one, Bulla logs a count per purpose and reason on the
+  `org.jwcarman.bulla.stale` logger, at most one line a minute; `StaleListener.ignore()` turns
+  reporting off. The startup summary has a `stale reads:` line (`logged`, `reported to <class>`,
+  `ignored` or `not measured (open-only)`), and the actuator endpoint a `staleReads` field.
+- **The starter counts stale reads in Micrometer**, in the counter `bulla.stale.reads`, tagged
+  `purpose` and `reason` (the `Staleness.Reason` name in lower case), when Micrometer and a
+  `MeterRegistry` bean are present. An application `StaleListener` bean replaces it; two need one
+  marked `@Primary`.
+- **Previous contexts.** A value that authenticates only under one of its kind's previous
+  contexts opens, is stale with `Reason.CONTEXT`, and is moved by `refresh`. A kind with previous
+  contexts logs a reminder, once per purpose, to remove them when the sweep is done.
+- **Writer rules.** An opener for a `writtenBy` kind accepts only those identities, refusing any
+  other writer, and unsigned values, before any key service is called. `refresh` reports a value
+  from a writer the kind doesn't accept as `Rejected(writer)`, after verifying it.
+- Documentation: guides for [your own data](docs/guides/own-data.md),
+  [one writer and other readers](docs/guides/writer-and-readers.md),
+  [bytes and streams](docs/guides/bytes-and-streams.md),
+  [keeping values current](docs/guides/keeping-values-current.md) and
+  [changing a kind's context](docs/guides/changing-context.md); a
+  [Migrating from 0.2](docs/migrating-from-0.2.md) page; signing-key rotation, routine and after a
+  compromise, in [Key Rotation](docs/concepts/key-rotation.md); a committed development key recipe
+  in [Where secrets live](docs/secrets.md).
 - A CycloneDX 1.6 CBOM of the configuration, `Bulla.cbom()`, served at `/actuator/bulla/cbom` as
   `application/vnd.cyclonedx+json`: a selector on the existing `bulla` endpoint with its access and
   exposure. `bulla.cbom.include-key-refs` (default `false`), or `CbomOption.INCLUDE_KEY_REFS` in plain Java,
@@ -30,33 +86,36 @@ version they introduce.
   key is required. The check runs after every `BullaBuilderCustomizer`, so keys added by a
   customizer alone still count.
 - `BullaConfigurationException` is now `ConfigurationException` and `EnvelopeOpenException` is now
-  `RefusedException`.
+  `RefusedException`. Every Bulla exception is a `BullaException`.
 - Signers are identities with key lists. `SignerConfig` is replaced by `Identity` (a name and a
   list of `IdentityKey`s) and `IdentityKey` (`verifying`, `signing` and `held` factories); with the
   starter, `bulla.signers.<name>.keys[]` takes `sid`, `alg`, `public-key` and `private-key` or
   `private-key-ref` per key. A signer has exactly one key with private material, its signing key;
   its other keys are earlier keys. The 0.2 flat form (`bulla.signers.<name>.sid` and the rest) fails
-  startup with a message that says where each entry moves.
+  startup with a message that says where each entry moves. `sealSigner` names an identity, the
+  default signer for kinds with no `writtenBy`.
 - `bulla.verifiers.<name>.keys[]` (`BullaBuilder.verifier(Identity)`) lists the identities whose
   signatures this service accepts, public keys only. An open-only service lists its writers there
   and refuses `bulla.signers`. Identity names are unique across both sections, and a `sid` belongs
   to one identity. `source` is reserved on both and refused for now.
 - `Writer.Signed` gains the writer's identity: `Writer.Signed(identity, sid, alg)`.
 - A value is signer-stale (`Reason.SIGNER`) exactly when an earlier key of one of this service's
-  signer identities signed it, and resign, recontext and reencrypt re-sign it with that identity's
-  signing key, never `seal.signer`'s. Values a verifier identity signed are never signer-stale; a
-  signed value whose writer is not a signer identity here is refused by those operations.
-- The startup summary, the `bulla` actuator endpoint and the CBOM list every identity key with its
-  identity: `ConfigurationSummary.Signer` gains `identity` and `section` (in place of `name`) and
-  the roles `sign` and `earlier`; a CBOM signer's `bom-ref` is `signer:<sid>`.
+  signer identities signed it, and `refresh` re-signs it with that identity's signing key, never
+  another identity's. Values a verifier identity signed are never signer-stale; a fix that must
+  re-sign a value whose writer is not a signer identity here is left with `OutsideIdentity`.
+- `Bulla.configurationSummary()` is now `Bulla.summary()`. The startup summary, the `bulla`
+  actuator endpoint and the CBOM list every identity key with its identity:
+  `ConfigurationSummary.Signer` gains `identity` and `section` (in place of `name`) and the roles
+  `sign` and `earlier`; a CBOM signer's `bom-ref` is `signer:<sid>`. The summary says, for each
+  signer identity, the key it signs with and the keys whose values it re-signs.
 - `Staleness` is a sealed interface: `Current()`, `Stale(reasons)` (a non-empty set of `Reason`)
   and `Unmeasured()`, which an open-only service reports in place of the old throwing accessor.
-  `Staleness.Fix` and `stale()` are gone: `Staleness` says what is wrong, and callers decide what to
-  do from the reasons. `Reason` gains `CONTEXT` (nothing reports it yet).
+  `Staleness.Fix` and `stale()` are gone: `Staleness` says what is wrong, and `refresh` decides
+  what to do. `Reason` gains `CONTEXT`.
 - `Opened` is generic, `Opened<V>(value, writer, staleness, openedBy)`, with the key that opened
   the envelope in a new `OpenedBy(keyName, keyVersion)`; `bytes()`, `keyName()` and `keyVersion()`
-  are gone. The `byte[]`-returning opens return `Opened<byte[]>`, whose array is handed over fresh
-  and is not copied, so two of them are equal only if they share the array.
+  are gone. An `Opened<byte[]>`'s array is handed over fresh and is not copied, so two of them are
+  equal only if they share the array.
 - `Envelope` is a value: an immutable wrapper over attached-envelope bytes with `text()`, `bytes()`
   and `header()`, rebuilt by `Envelope.fromText` / `Envelope.fromBytes`, which parse eagerly and
   decode strictly. Malformed input, a detached header and a detached body are refused with
@@ -65,10 +124,31 @@ version they introduce.
 - `DetachedHeader` is the same value type for a detached header, `DetachedEnvelope(header, body)`
   replaces `Detached`, and `DetachedSealing` carries a `DetachedHeader`. A detached body is plain
   bytes and has no text form.
-- `Bulla` takes and returns these types where it used envelope bytes: `seal`, `open`, `rewrap`,
-  `recontext`, `reencrypt`, `resign` and `attest` use `Envelope`; `sealDetached` returns a
-  `DetachedEnvelope`; `openDetached`, `openingDetached` and `rewrapHeader` take (and
-  `rewrapHeader` returns) a `DetachedHeader`.
+- An opening stream is an `OpeningStream`, whose `result()` is `StreamResult.Unfinished()` until
+  it has been read to its end and `StreamResult.Finished(writer, staleness, openedBy)` after.
+- On an open-only service, creating a sealer, stream sealer or refresher fails with a
+  `ConfigurationException`, where 0.2's operations threw `IllegalStateException` on use.
+- `attest` is now `Sealer.vouch(ref, envelope, reason)`: it signs as the sealer's identity, and its
+  audit record names the kind and the previous writer
+  (`vouch kind="…" sid=… previous=… header=… out=… reason="…"`).
+- The examples (spring-boot, pq-intake, cli and agility) use kinds, sealers, openers and
+  refreshers. The agility example's records now carry their kind's purpose in their context, so
+  records written by an earlier version of it don't open (`docker compose down -v` clears them).
+
+### Removed
+
+- `Bulla.seal`, `open`, `sealDetached`, `sealing`, `sealingDetached`, `openDetached`, `opening`,
+  `openingDetached` and `openVerified`: use a sealer, an opener, a stream sealer or a stream
+  opener for a kind or `Kind.raw()`.
+- `Bulla.rewrap`, `rewrapHeader`, `recontext`, `reencrypt` and `resign`, and `RewrapOption`
+  (`VERIFY_BODY`, `DROP_FOREIGN`): `Refresher.refresh` and `refreshHeader` choose and apply the
+  fixes, with `RefreshOption`. A kind-wide context change is `.previously(...)` plus `refresh`;
+  moving one value to another reference is a raw refresher with the old context as previous.
+  A re-encrypt with the cipher unchanged is an open and a seal.
+- `Bulla.attest`: use `Sealer.vouch`.
+- `Bulla.configurationSummary()`: use `Bulla.summary()`.
+- `SignerConfig`, `Staleness.Fix`, `Detached`, and `IllegalStateException`s from fix operations
+  that couldn't proceed (now `Obstacle`s in `Refreshed`).
 
 ### Behaviour changes
 
@@ -76,6 +156,13 @@ version they introduce.
   identity: the old identity's values are never signer-stale and never re-signed. To rotate, add
   the new key to the identity's `keys` (with the private key) and keep the old key, public key only,
   as an earlier key.
+- `refresh` always verifies an attached value's body and signature before it changes anything;
+  0.2's `rewrap` read only the header unless asked with `VERIFY_BODY`. That costs a full read of
+  large attached values. A detached header refreshed without its body still reads only the header.
+- Re-signing keeps a value's identity: 0.2's `resign` and `reencrypt` signed with `seal.signer`;
+  `refresh` re-signs only with the identity that owns the writer's key, and only `vouch` signs as
+  someone else.
+- Opening reports stale values by default (logged, or counted in Micrometer with the starter).
 
 ## [0.2.0] - 2026-12-14
 

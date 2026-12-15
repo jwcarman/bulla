@@ -1,10 +1,24 @@
 # Context
 
-A **context** names what a value belongs to: `table`, `id`, `patient`. You supply it on
-seal and again on open, and an envelope only opens under the context it was sealed with.
+A **context** names what a value belongs to: a purpose, a tenant, an id. It is used on seal
+and again on open, and an envelope only opens under the context it was sealed with.
+
+A [kind](../guides/own-data.md) builds it for you from the value's reference, with its purpose
+under the key `purpose`, so writer and reader can't build it differently:
 
 ```java
-Context ctx = Context.of("table", "patients", "id", id);
+static final Kind<PatientRef, String> DIAGNOSIS =
+    Kind.ofString("acme.patient-diagnosis", PatientRef.class)
+        .contextUuid("tenant", PatientRef::tenantId)
+        .contextUuid("patient", PatientRef::patientId)
+        .unsigned();
+// the context for a reference: {patient=…, purpose=acme.patient-diagnosis, tenant=…}
+```
+
+A [raw kind](../guides/bytes-and-streams.md#raw-kinds) takes a context you build yourself:
+
+```java
+Context ctx = Context.of("purpose", "acme.upload", "file", fileId);
 ```
 
 ## Why bind context
@@ -23,8 +37,8 @@ binds it once, uniformly, in the header MAC, which is keyed from the data key. S
   plain text to CloudTrail, so patient ids there would leak),
 - every backend behaves the same, including asymmetric keys and vaults that accept no
   associated data at all,
-- changing the context touches no slot: a [`recontext`](../operations.md#recontext) only
-  recomputes the header MAC.
+- changing the context touches no slot: a [context move](../operations.md#context-move) only
+  recomputes the header MAC (and re-signs a signed value).
 
 Backends receive a per-envelope *binding hash* instead, which ties each slot to its
 envelope and links nothing between envelopes. See [Key Backends](../backends/index.md).
@@ -42,9 +56,13 @@ envelope and links nothing between envelopes. See [Key Backends](../backends/ind
 ## Choosing a context
 
 - Use **logical names**, not table or column names that a schema migration might change.
-  Changing a context later means a re-context of every envelope.
+  Changing a context later means declaring the old one with `.previously(...)` and moving every
+  value with a refresh sweep; see [Changing a kind's context](../guides/changing-context.md).
 - If your deployment has several tenants or trust domains, put a tenant or domain entry in
   the context. See [Security](../security.md#accepted-limits).
 - Bulla does not detect **rollback**: someone with write access can replace a record's
   envelope with an older genuine envelope for the same context. If you need freshness, put a
-  version in the context.
+  version in the context: on the reference, read by a `contextLong` entry, say.
+- Context comes only from the reference: never from request-scoped, thread-local or ambient
+  state, which a reader can't reconstruct. Bulla can't enforce this, so keep context functions
+  pure.
