@@ -61,6 +61,7 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  */
 public final class BullaBuilder {
 
+  private static final String KEY_PREFIX = "key '";
   private static final String IS_UNKNOWN = " is unknown";
   private static final String PRIVATE_KEY = "private-key";
   private static final String PRIVATE_KEY_REF = "private-key-ref";
@@ -418,7 +419,7 @@ public final class BullaBuilder {
     for (KeyConfig key : keys) {
       if (!canOpen(refs.get(key), wrapperFor(key, algorithms))) {
         throw new ConfigurationException(
-            "key '"
+            KEY_PREFIX
                 + key.name()
                 + "': a writer-only key can neither seal nor open in an open-only configuration");
       }
@@ -440,7 +441,7 @@ public final class BullaBuilder {
     try {
       return wrapper.canOpen(key);
     } catch (RuntimeException _) {
-      throw new ConfigurationException("key '" + key.name() + "': validation failed");
+      throw new ConfigurationException(KEY_PREFIX + key.name() + "': validation failed");
     }
   }
 
@@ -564,13 +565,13 @@ public final class BullaBuilder {
           wrapper::checkAvailable);
       algorithms.wrapperHash(wrapper.alg()).checkAvailable();
       if (!names.add(key.name())) {
-        throw new ConfigurationException("key '" + key.name() + "': name is used twice");
+        throw new ConfigurationException(KEY_PREFIX + key.name() + "': name is used twice");
       }
       var kids = kidsByAlg.computeIfAbsent(key.alg(), _ -> new HashSet<>());
       checkKid(key, key.kid(), "kid", kids);
       if (!key.equivalents().isEmpty() && !wrapper.allowsEquivalents()) {
         throw new ConfigurationException(
-            "key '" + key.name() + "': equivalents are not allowed for alg " + key.alg());
+            KEY_PREFIX + key.name() + "': equivalents are not allowed for alg " + key.alg());
       }
       for (String equivalent : key.equivalents()) {
         checkKid(key, equivalent, "an equivalent kid", kids);
@@ -579,7 +580,7 @@ public final class BullaBuilder {
       if (wrapper.sealsWithPublicKey()
           && key.signatures().orElse(SignaturePolicy.REQUIRED) == SignaturePolicy.OPTIONAL) {
         warnings.add(
-            "key '"
+            KEY_PREFIX
                 + key.name()
                 + "' has signatures OPTIONAL: anyone holding its public key can plant data");
       }
@@ -590,15 +591,21 @@ public final class BullaBuilder {
   private static void checkKid(KeyConfig key, String kid, String setting, Set<String> seen) {
     if (!Identifiers.isPrintable(kid)) {
       throw new ConfigurationException(
-          "key '" + key.name() + "': " + setting + " " + Identifiers.NOT_PRINTABLE);
+          KEY_PREFIX + key.name() + "': " + setting + " " + Identifiers.NOT_PRINTABLE);
     }
     if (kid.getBytes(UTF_8).length > MAX_KID_BYTES) {
       throw new ConfigurationException(
-          "key '" + key.name() + "': " + setting + " is longer than " + MAX_KID_BYTES + " bytes");
+          KEY_PREFIX
+              + key.name()
+              + "': "
+              + setting
+              + " is longer than "
+              + MAX_KID_BYTES
+              + " bytes");
     }
     if (!seen.add(kid)) {
       throw new ConfigurationException(
-          "key '" + key.name() + "': " + setting + " is used twice for alg " + key.alg());
+          KEY_PREFIX + key.name() + "': " + setting + " is used twice for alg " + key.alg());
     }
   }
 
@@ -607,7 +614,7 @@ public final class BullaBuilder {
         .wrapper(key.alg())
         .orElseThrow(() ->
             new ConfigurationException(
-                "key '"
+                KEY_PREFIX
                     + key.name()
                     + "': "
                     + Algorithms.moduleFor(key.alg())
@@ -638,7 +645,7 @@ public final class BullaBuilder {
       throw new ConfigurationException(
           message.contains(named) ? message : "key " + named + ": " + message, e.getCause());
     } catch (RuntimeException _) {
-      throw new ConfigurationException("key '" + key.name() + "': validation failed");
+      throw new ConfigurationException(KEY_PREFIX + key.name() + "': validation failed");
     }
   }
 
@@ -707,7 +714,7 @@ public final class BullaBuilder {
     } else if (!signing.isEmpty()) {
       throw new ConfigurationException(
           label
-              + "key '"
+              + KEY_PREFIX
               + signing.getFirst().sid()
               + "' has "
               + PRIVATE_KEY
@@ -717,9 +724,8 @@ public final class BullaBuilder {
     }
     var trusted = new ArrayList<TrustedSigner>();
     for (IdentityKey key : identity.keys()) {
-      var keyLabel = label + "key '" + key.sid() + "': ";
-      var signingKey = key.hasPrivateMaterial();
-      trusted.add(trust(name, signer, signingKey, key, keyLabel, algorithms, checked, held));
+      var keyLabel = label + KEY_PREFIX + key.sid() + "': ";
+      trusted.add(trust(name, signer, key, keyLabel, algorithms, checked, held));
     }
     return trusted;
   }
@@ -765,12 +771,12 @@ public final class BullaBuilder {
   private static TrustedSigner trust(
       String identity,
       boolean signerIdentity,
-      boolean signingKey,
       IdentityKey key,
       String label,
       Algorithms algorithms,
       Set<String> checked,
       PrivateKeyHolders held) {
+    var signingKey = key.hasPrivateMaterial();
     var scheme =
         algorithms
             .scheme(key.alg())

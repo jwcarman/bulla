@@ -59,6 +59,7 @@ public final class Kind<R, V> {
   public static final int MAX_PURPOSE_BYTES = 128;
 
   private static final String PURPOSE_KEY = "purpose";
+  private static final String VALUE = "value";
   private static final RawKind RAW = new RawKind();
 
   private final String purpose;
@@ -97,7 +98,7 @@ public final class Kind<R, V> {
    *     #MAX_PURPOSE_BYTES} bytes in UTF-8, or {@code raw}
    */
   public static <R, V> Kind<R, V> of(String purpose, Class<R> referenceType, ValueCodec<V> codec) {
-    Objects.requireNonNull(purpose, "purpose");
+    Objects.requireNonNull(purpose, PURPOSE_KEY);
     Objects.requireNonNull(referenceType, "referenceType");
     Objects.requireNonNull(codec, "codec");
     checkPurpose(purpose);
@@ -156,7 +157,7 @@ public final class Kind<R, V> {
    * @throws IllegalArgumentException if the key or value is invalid, or the context is full
    */
   public Kind<R, V> context(String key, String value) {
-    Objects.requireNonNull(value, "value");
+    Objects.requireNonNull(value, VALUE);
     if (value.isBlank()) {
       throw new IllegalArgumentException(
           "kind '" + purpose + "': context '" + key + "' has a blank value");
@@ -174,7 +175,7 @@ public final class Kind<R, V> {
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
   public Kind<R, V> context(String key, Function<R, String> value) {
-    return withEntry(new Text<>(key, Objects.requireNonNull(value, "value")));
+    return withEntry(new Text<>(key, Objects.requireNonNull(value, VALUE)));
   }
 
   /**
@@ -186,7 +187,7 @@ public final class Kind<R, V> {
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
   public Kind<R, V> contextUuid(String key, Function<R, UUID> value) {
-    return withEntry(new UuidEntry<>(key, Objects.requireNonNull(value, "value")));
+    return withEntry(new UuidEntry<>(key, Objects.requireNonNull(value, VALUE)));
   }
 
   /**
@@ -198,7 +199,7 @@ public final class Kind<R, V> {
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
   public Kind<R, V> contextLong(String key, ToLongFunction<R> value) {
-    return withEntry(new LongEntry<>(key, Objects.requireNonNull(value, "value")));
+    return withEntry(new LongEntry<>(key, Objects.requireNonNull(value, VALUE)));
   }
 
   /**
@@ -210,7 +211,7 @@ public final class Kind<R, V> {
    * @throws IllegalArgumentException if the key is invalid or the context is full
    */
   public Kind<R, V> contextInt(String key, ToIntFunction<R> value) {
-    return withEntry(new IntEntry<>(key, Objects.requireNonNull(value, "value")));
+    return withEntry(new IntEntry<>(key, Objects.requireNonNull(value, VALUE)));
   }
 
   /**

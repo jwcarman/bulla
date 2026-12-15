@@ -66,7 +66,7 @@ class StaleListenerTest {
     return builder().key(A).key(B).sealKeys("b");
   }
 
-  private void record(StaleRead read) {
+  private void recordRead(StaleRead read) {
     events.add("stale");
     reads.add(read);
   }
@@ -80,7 +80,7 @@ class StaleListenerTest {
 
     @Test
     void is_called_once_per_stale_open_before_decoding() {
-      var bulla = rotated().staleListener(StaleListenerTest.this::record).build();
+      var bulla = rotated().staleListener(StaleListenerTest.this::recordRead).build();
       var opener = bulla.opener(token);
 
       assertThat(opener.open(ACCOUNT, stale())).isEqualTo(SECRET);

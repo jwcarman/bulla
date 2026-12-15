@@ -384,8 +384,10 @@ class StartupSummaryTest {
 
       assertThat(summary())
           .contains(
-              "\n  default signer: none (kinds without writtenBy cannot seal: key 'a' requires"
-                  + " signatures)\n");
+              """
+
+                default signer: none (kinds without writtenBy cannot seal: key 'a' requires signatures)
+              """);
     }
 
     @Test

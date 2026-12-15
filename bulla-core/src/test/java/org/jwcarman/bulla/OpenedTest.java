@@ -72,8 +72,7 @@ class OpenedTest {
       var sameArray = new Opened<>(array, new Writer.Unsigned(), CURRENT, OPENED_BY);
       var copy = new Opened<>(array.clone(), new Writer.Unsigned(), CURRENT, OPENED_BY);
 
-      assertThat(same).isEqualTo(sameArray);
-      assertThat(same).isNotEqualTo(copy);
+      assertThat(same).isEqualTo(sameArray).isNotEqualTo(copy);
     }
 
     @Test
@@ -142,10 +141,11 @@ class OpenedTest {
     @Test
     void a_stale_value_needs_a_reason() {
       var none = Set.<Reason>of();
+      var noneEnum = EnumSet.noneOf(Reason.class);
 
       assertThatThrownBy(() -> new Staleness.Stale(none))
           .isInstanceOf(IllegalArgumentException.class);
-      assertThatThrownBy(() -> new Staleness.Stale(EnumSet.noneOf(Reason.class)))
+      assertThatThrownBy(() -> new Staleness.Stale(noneEnum))
           .isInstanceOf(IllegalArgumentException.class);
     }
 

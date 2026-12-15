@@ -45,6 +45,7 @@ import org.jwcarman.bulla.internal.engine.StaleLog;
 public final class Bulla {
 
   private static final String OPTIONS = "options";
+  private static final String KIND_PREFIX = "kind '";
 
   private final Policy policy;
   private final Algorithms algorithms;
@@ -368,7 +369,7 @@ public final class Bulla {
   private static void requireBytes(Kind<?, byte[]> kind) {
     if (!ValueCodec.bytes().equals(kind.codec())) {
       throw new ConfigurationException(
-          "kind '"
+          KIND_PREFIX
               + kind.purpose()
               + "': streams bypass the codec, so they need a kind whose codec is"
               + " ValueCodec.bytes(), as Kind.ofBytes gives");
@@ -384,14 +385,13 @@ public final class Bulla {
    */
   private List<String> refreshing(String label, WriterRule rule) {
     requireSealingFor(label, "a refresher");
-    if (rule instanceof WriterRule.WrittenBy writtenBy
-        && writtenBy.identities().stream()
-            .noneMatch(name -> policy.signingKeyOf(name).isPresent())) {
+    if (rule instanceof WriterRule.WrittenBy(var identities)
+        && identities.stream().noneMatch(name -> policy.signingKeyOf(name).isPresent())) {
       throw new ConfigurationException(
-          "kind '"
+          KIND_PREFIX
               + label
               + "' is written by "
-              + quoted(writtenBy.identities())
+              + quoted(identities)
               + ", none of which is a signer identity of this service, so refreshing would move"
               + " another writer's values onto this service's sealing keys and cipher; if those"
               + " are the writer's, create the refresher with readerRefresher");
@@ -413,19 +413,20 @@ public final class Bulla {
   private void requireSealingFor(String label, String what) {
     if (policy.openOnly()) {
       throw new ConfigurationException(
-          "kind '" + label + "': " + what + " cannot be created on an open-only Bulla");
+          KIND_PREFIX + label + "': " + what + " cannot be created on an open-only Bulla");
     }
   }
 
   private void logRefresher(String label) {
     warnings.log(
-        Level.INFO, "kind '" + label + "': refresher moves values onto " + sealPolicyDescription());
+        Level.INFO,
+        KIND_PREFIX + label + "': refresher moves values onto " + sealPolicyDescription());
   }
 
   private void logReaderRefresher(String label) {
     warnings.log(
         Level.WARNING,
-        "kind '"
+        KIND_PREFIX
             + label
             + "': reader refresher moves values onto this service's "
             + sealPolicyDescription()
@@ -464,7 +465,7 @@ public final class Bulla {
               .findFirst();
       if (requiring.isPresent()) {
         throw new ConfigurationException(
-            "kind '"
+            KIND_PREFIX
                 + label
                 + "' would be sealed unsigned ("
                 + (rule instanceof WriterRule.Unsigned
@@ -493,12 +494,12 @@ public final class Bulla {
     String listed = quoted(writtenBy.identities());
     throw new ConfigurationException(
         signers.isEmpty()
-            ? "kind '"
+            ? KIND_PREFIX
                 + label
                 + "' is written by "
                 + listed
                 + ", none of which is a signer identity of this service; a sealer signs as one"
-            : "kind '"
+            : KIND_PREFIX
                 + label
                 + "' is written by "
                 + listed
@@ -515,17 +516,17 @@ public final class Bulla {
    * @throws ConfigurationException naming the label and the identities
    */
   private List<String> unconfiguredWriters(String label, WriterRule rule) {
-    if (!(rule instanceof WriterRule.WrittenBy writtenBy)) {
+    if (!(rule instanceof WriterRule.WrittenBy(var identities))) {
       return List.of();
     }
     List<String> unconfigured =
-        writtenBy.identities().stream().filter(name -> !policy.hasIdentity(name)).toList();
-    if (unconfigured.size() == writtenBy.identities().size()) {
+        identities.stream().filter(name -> !policy.hasIdentity(name)).toList();
+    if (unconfigured.size() == identities.size()) {
       throw new ConfigurationException(
-          "kind '"
+          KIND_PREFIX
               + label
               + "' is written by "
-              + quoted(writtenBy.identities())
+              + quoted(identities)
               + ", none of which is configured here as a signer or verifier identity");
     }
     return unconfigured;
@@ -535,7 +536,7 @@ public final class Bulla {
     for (String name : unconfigured) {
       warnings.log(
           Level.WARNING,
-          "kind '"
+          KIND_PREFIX
               + label
               + "': writtenBy identity '"
               + name
@@ -552,7 +553,7 @@ public final class Bulla {
     Kind<?, ?> seen = purposes.putIfAbsent(purpose, kind);
     if (seen != null && !seen.equals(kind)) {
       throw new ConfigurationException(
-          "kind '"
+          KIND_PREFIX
               + purpose
               + "': another kind with this purpose is already in use here; a purpose names one"
               + " kind, so declare each kind once, as a constant");
@@ -560,7 +561,7 @@ public final class Bulla {
     if (kind.hasPrevious() && warnedPrevious.add(purpose)) {
       warnings.log(
           Level.WARNING,
-          "kind '"
+          KIND_PREFIX
               + purpose
               + "' declares a previous context, whose weaker binding still opens values; remove it"
               + " once a refresh sweep reports nothing stale with CONTEXT");

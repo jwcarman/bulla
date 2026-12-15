@@ -42,11 +42,13 @@ public record OpenResult(byte[] plaintext, Writer writer, Staleness staleness, O
   /** Compares the plaintext by content. */
   @Override
   public boolean equals(Object other) {
-    return other instanceof OpenResult that
-        && Arrays.equals(plaintext, that.plaintext)
-        && writer.equals(that.writer)
-        && staleness.equals(that.staleness)
-        && openedBy.equals(that.openedBy);
+    return other
+            instanceof
+            OpenResult(var thatPlaintext, var thatWriter, var thatStaleness, var thatOpenedBy)
+        && Arrays.equals(plaintext, thatPlaintext)
+        && writer.equals(thatWriter)
+        && staleness.equals(thatStaleness)
+        && openedBy.equals(thatOpenedBy);
   }
 
   @Override

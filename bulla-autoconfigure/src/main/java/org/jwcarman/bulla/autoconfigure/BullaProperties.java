@@ -471,12 +471,13 @@ public record BullaProperties(
     }
 
     /**
-     * Stands for a single value; the value itself is not kept.
+     * Stands for a single value, which is kept as the one entry {@code value}; that a source is set
+     * at all is what matters, as it is refused.
      *
-     * @param value the value, unused
+     * @param value the value
      */
     public Source(String value) {
-      // Only that source is set matters: it is refused.
+      put("value", value);
     }
   }
 

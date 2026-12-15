@@ -96,13 +96,12 @@ public final class Sealer<R, V> {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(envelope, "envelope");
     Objects.requireNonNull(reason, "reason");
-    if (!(signAs instanceof SignAs.Identity identity)) {
+    if (!(signAs instanceof SignAs.Identity(var signer))) {
       throw new IllegalStateException(
           "kind '" + binding.label() + "': this sealer does not sign, so it cannot vouch");
     }
     return Envelope.fromBytes(
-        engine.vouch(
-            envelope.bytes(), binding.candidates(ref), identity.name(), binding.label(), reason));
+        engine.vouch(envelope.bytes(), binding.candidates(ref), signer, binding.label(), reason));
   }
 
   /** Names the kind; never anything else. */
