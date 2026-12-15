@@ -31,6 +31,31 @@ version they introduce.
   customizer alone still count.
 - `BullaConfigurationException` is now `ConfigurationException` and `EnvelopeOpenException` is now
   `RefusedException`.
+- Signers are identities with key lists. `SignerConfig` is replaced by `Identity` (a name and a
+  list of `IdentityKey`s) and `IdentityKey` (`verifying`, `signing` and `held` factories); with the
+  starter, `bulla.signers.<name>.keys[]` takes `sid`, `alg`, `public-key` and `private-key` or
+  `private-key-ref` per key. A signer has exactly one key with private material, its signing key;
+  its other keys are earlier keys. The 0.2 flat form (`bulla.signers.<name>.sid` and the rest) fails
+  startup with a message that says where each entry moves.
+- `bulla.verifiers.<name>.keys[]` (`BullaBuilder.verifier(Identity)`) lists the identities whose
+  signatures this service accepts, public keys only. An open-only service lists its writers there
+  and refuses `bulla.signers`. Identity names are unique across both sections, and a `sid` belongs
+  to one identity. `source` is reserved on both and refused for now.
+- `Writer.Signed` gains the writer's identity: `Writer.Signed(identity, sid, alg)`.
+- A value is signer-stale (`Reason.SIGNER`) exactly when an earlier key of one of this service's
+  signer identities signed it, and resign, recontext and reencrypt re-sign it with that identity's
+  signing key, never `seal.signer`'s. Values a verifier identity signed are never signer-stale; a
+  signed value whose writer is not a signer identity here is refused by those operations.
+- The startup summary, the `bulla` actuator endpoint and the CBOM list every identity key with its
+  identity: `ConfigurationSummary.Signer` gains `identity` and `section` (in place of `name`) and
+  the roles `sign` and `earlier`; a CBOM signer's `bom-ref` is `signer:<sid>`.
+
+### Behaviour changes
+
+- Rotating a signer by pointing `seal.signer` at a new `bulla.signers` entry now creates a new
+  identity: the old identity's values are never signer-stale and never re-signed. To rotate, add
+  the new key to the identity's `keys` (with the private key) and keep the old key, public key only,
+  as an earlier key.
 
 ## [0.2.0] - 2026-12-14
 

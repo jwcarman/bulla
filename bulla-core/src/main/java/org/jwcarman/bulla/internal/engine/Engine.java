@@ -471,14 +471,15 @@ public final class Engine {
    * Re-contexts an attached envelope (spec sections 9 and 10): authenticates the header under
    * {@code oldCtx}, then reseals it under {@code newCtx}. Every slot, the data section and the body
    * are kept byte for byte, so no backend is called. A signed envelope is re-signed over {@code
-   * newCtx} by the current seal signer with a fresh salt; an unsigned one stays unsigned.
+   * newCtx} by the signing key of the signer identity that owns its writer's sid, with a fresh
+   * salt; an unsigned one stays unsigned.
    *
    * @param envelope the attached envelope
    * @param oldCtx the context it was sealed with
    * @param newCtx the context to bind
    * @return the re-contexted envelope
    * @throws RefusedException for any malformed, unauthentic or refused envelope
-   * @throws IllegalStateException if the envelope is signed and no seal signer is configured
+   * @throws IllegalStateException if the envelope is signed by a key of no signer identity here
    */
   public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
     policy.requireSealing();
@@ -486,20 +487,21 @@ public final class Engine {
   }
 
   /**
-   * Re-signs an attached envelope with the current seal signer (spec section 9), for planned signer
-   * or algorithm rotation. The header is authenticated exactly as on open, so the existing
-   * signature must verify under a trusted, non-forbidden signer, over the body as it stands: every
-   * frame is read and the old signature checked before anything is replaced. Every slot, the data
-   * section and the frames are kept byte for byte, so no backend is called; the new signature,
-   * under a fresh salt, covers the same data section, context and a hash of the frames, and the
-   * header MAC is recomputed.
+   * Re-signs an attached envelope with the signing key of the signer identity that owns its
+   * writer's sid (spec section 9), for planned key or algorithm rotation. The header is
+   * authenticated exactly as on open, so the existing signature must verify under a trusted,
+   * non-forbidden signer, over the body as it stands: every frame is read and the old signature
+   * checked before anything is replaced. Every slot, the data section and the frames are kept byte
+   * for byte, so no backend is called; the new signature, under a fresh salt, covers the same data
+   * section, context and a hash of the frames, and the header MAC is recomputed.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
    * @return the re-signed envelope
    * @throws RefusedException for any malformed, unauthentic or refused envelope, including one
    *     whose signature does not verify under a trusted, non-forbidden signer
-   * @throws IllegalStateException if the envelope is unsigned, or no seal signer is configured
+   * @throws IllegalStateException if the envelope is unsigned, or signed by a key of no signer
+   *     identity here
    */
   public byte[] resign(byte[] envelope, Context ctx) {
     policy.requireSealing();
@@ -664,8 +666,9 @@ public final class Engine {
   /**
    * Re-encrypts an attached envelope under the current policy (spec sections 9 and 10): a full,
    * verified open, then a seal of the same plaintext with a new data key and nonce prefix, the
-   * current cipher, frame size and sealing keys. A signed envelope is re-signed by the current seal
-   * signer; an unsigned one stays unsigned. Every refusal happens before the body is decrypted.
+   * current cipher, frame size and sealing keys. A signed envelope is re-signed by its writer's
+   * signer identity; an unsigned one stays unsigned. Every refusal happens before the body is
+   * decrypted.
    *
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
@@ -674,7 +677,7 @@ public final class Engine {
    * @throws RefusedException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if foreign slots would be lost without {@link
    *     RewrapOption#DROP_FOREIGN}, an unsigned envelope would go onto a key that requires
-   *     signatures, or a signed envelope has no seal signer to re-sign it
+   *     signatures, or a signed envelope's writer is no signer identity here
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, RewrapOption... options) {
     policy.requireSealing();
@@ -813,18 +816,22 @@ public final class Engine {
 
   /**
    * How an operation that changes signed content signs it again: an unsigned envelope stays
-   * unsigned; a signed one, whose signature has verified, is signed by the current seal signer.
+   * unsigned; a signed one, whose signature has verified, is signed by the signing key of the
+   * signer identity that owns its writer's sid. Re-signing never crosses identities.
    */
   private Signing resigning(SignatureSection signature, String operation) {
-    if (signature instanceof SignatureSection.Absent) {
+    if (!(signature instanceof SignatureSection.Present present)) {
       return (_, _, _, _) -> Footer.unsigned();
     }
     TrustedSigner signer =
         policy
-            .sealSigner()
+            .identityOf(present.sid())
+            .flatMap(policy::signingKeyOf)
             .orElseThrow(() ->
                 new IllegalStateException(
-                    "a signed envelope cannot be " + operation + " without a seal signer"));
+                    "a signed envelope cannot be "
+                        + operation
+                        + " here: its writer is not a signer identity of this service"));
     return (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
   }
 
@@ -947,7 +954,9 @@ public final class Engine {
               pendingSignature(header, ctxBytes, cipher.suiteHash());
           Writer writer =
               pending
-                  .<Writer>map(p -> new Writer.Signed(p.section().sid(), p.section().sigAlg()))
+                  .<Writer>map(p ->
+                      new Writer.Signed(
+                          p.signer().identity(), p.section().sid(), p.section().sigAlg()))
                   .orElseGet(() -> unsigned(selection.key()));
           return new Unwrapped(header, cipher, selection.copy(), writer, pending);
         });

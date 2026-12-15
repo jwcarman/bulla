@@ -55,8 +55,13 @@ bulla:
       signatures: required
   signers:
     intake:
-      sid: intake-2026
-      alg: ML-DSA-65
+      keys:
+        # A list binds from one source as a whole, so the key's settings stay here and its key
+        # material comes from KV by name.
+        - sid: intake-2026
+          alg: ML-DSA-65
+          public-key: ${intake-signer.public-key}
+          private-key: ${intake-signer.private-key}
 
 # DEV ONLY: the read-only bulla actuator endpoint (GET /actuator/bulla) shows what Bulla uses,
 # redacted: never a secret. It is off by default and takes both of these opt-ins. In production

@@ -24,7 +24,6 @@ import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.SignerConfig;
 
 /**
  * {@code use} and {@code sign}: the one-line configuration changes. Each builds a new {@code Bulla}
@@ -148,7 +147,8 @@ final class SetupCommands {
   }
 
   private String signing(String scheme) {
-    String sid = ws.keys().signerFor(scheme).map(SignerConfig::sid).orElseThrow();
+    String sid =
+        ws.keys().signerFor(scheme).map(signer -> DemoKeys.signingKey(signer).sid()).orElseThrow();
     return "signed with " + scheme + " by " + sid + " (deployment " + Workspace.DEPLOYMENT + ")";
   }
 

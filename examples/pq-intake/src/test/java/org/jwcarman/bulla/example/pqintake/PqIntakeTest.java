@@ -41,11 +41,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -147,7 +147,7 @@ class PqIntakeTest {
   }
 
   /** A forger that seals with the public key and signs with a key of its own. */
-  private static long forgeSignedBy(SignerConfig signer) throws IOException {
+  private static long forgeSignedBy(Identity signer) throws IOException {
     var forger =
         Bulla.builder()
             .deployment(DEPLOYMENT)
@@ -266,7 +266,7 @@ class PqIntakeTest {
               .returnResult(Read.class)
               .getResponseBody();
 
-      assertThat(read).isEqualTo(new Read(id, TEXT, new Writer.Signed(SID, "ML-DSA-65")));
+      assertThat(read).isEqualTo(new Read(id, TEXT, new Writer.Signed("intake", SID, "ML-DSA-65")));
     }
 
     @Test
@@ -308,9 +308,11 @@ class PqIntakeTest {
         throws GeneralSecurityException, IOException {
       var strangers = List.of(Keys.stranger("mallory-2026"), Keys.stranger(SID));
 
-      for (SignerConfig stranger : strangers) {
+      for (Identity stranger : strangers) {
         long id = forgeSignedBy(stranger);
-        assertThat(refused(id)).as(stranger.sid()).isEqualTo(new Refusal(REFUSAL));
+        assertThat(refused(id))
+            .as(stranger.keys().getFirst().sid())
+            .isEqualTo(new Refusal(REFUSAL));
       }
     }
 
@@ -447,7 +449,10 @@ class PqIntakeTest {
 
       for (String file : List.of("intake.yml", "reader.yml")) {
         var yaml = new ClassPathResource(file).getContentAsString(UTF_8);
-        assertThat(yaml).as(file).doesNotContain("secret:", "private-key:", "public-key:");
+        assertThat(yaml).as(file).doesNotContain("secret:");
+        assertThat(yaml.lines().filter(line -> line.contains("-key:")))
+            .as(file)
+            .allSatisfy(line -> assertThat(line).contains("${intake-signer."));
         assertThat(generated).allSatisfy(value -> assertThat(yaml).doesNotContain(value));
       }
     }

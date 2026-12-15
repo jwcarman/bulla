@@ -7,8 +7,9 @@ bulla:
       kid: intake-2026                  # the writer's kid
       public-key: ${BULLA_KEM_PUBLIC_KEY}       # raw FIPS 203 encapsulation key, base64
       private-key: ${BULLA_KEM_PRIVATE_KEY}     # PKCS#8, base64; only readers hold it
-  signers:
+  verifiers:                            # identities whose signatures this service accepts
     orders-api:
-      sid: orders-api-2026              # the writer's sid
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # the writer's public key; no private key here
+      keys:
+        - sid: orders-api-2026          # the writer's sid
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # the writer's public key; no private key here

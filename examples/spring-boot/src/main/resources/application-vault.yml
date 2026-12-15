@@ -16,7 +16,8 @@
 # The vault profile: OpenBao as a secrets manager. Spring Cloud Vault imports the KV v2 secret
 # secret/bulla-example, which holds every key below that is not written here: the local master
 # secret, the ML-KEM private key and the ML-DSA signer's private key (and, because compose
-# generates them, the two public keys). This file holds no key material.
+# generates them, the two public keys; the signer's two as app-signer.*, which its key list names).
+# This file holds no key material.
 spring:
   config:
     import: "vault://secret/${spring.application.name}"
@@ -47,5 +48,10 @@ bulla:
       kid: vault-kem-2026
   signers:
     app:
-      sid: example-app-2026
-      alg: ML-DSA-65
+      keys:
+        # A list binds from one source as a whole, so the key's settings stay here and its key
+        # material comes from KV by name.
+        - sid: example-app-2026
+          alg: ML-DSA-65
+          public-key: ${app-signer.public-key}
+          private-key: ${app-signer.private-key}

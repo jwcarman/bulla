@@ -32,7 +32,7 @@ record WriterView(boolean signed, String sid, String scheme) {
   /** The verified writer of an opened envelope. */
   static WriterView of(Writer writer) {
     return switch (writer) {
-      case Writer.Signed(var sid, var sigAlg) -> new WriterView(true, sid, sigAlg);
+      case Writer.Signed(_, var sid, var alg) -> new WriterView(true, sid, alg);
       case Writer.Unsigned() -> UNSIGNED;
     };
   }

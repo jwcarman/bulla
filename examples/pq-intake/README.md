@@ -137,7 +137,8 @@ key. The fingerprints differ every run:
 ```
 Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   key 'submissions': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
-  signer 'intake': role seal, sid 'intake-2026', alg ML-DSA-65, public-key sha256:03cfbe19…95d9
+  signer 'intake': sids 'intake-2026'; signs with 'intake-2026'
+  sid 'intake-2026' of 'intake': role seal, alg ML-DSA-65, public-key sha256:03cfbe19…95d9
 ```
 
 **4. Start the reader,** in another terminal, with its own token:
@@ -146,13 +147,15 @@ Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SH
 VAULT_TOKEN=pq-reader-dev-token ./mvnw -pl examples/pq-intake spring-boot:run -Preader
 ```
 
-It is open-only: its key opens, its signer only verifies, and it has no seal settings at all.
+It is open-only: its key opens, it lists the intake under `verifiers` (public key only), and it
+has no seal settings at all.
 The two fingerprints are the intake's:
 
 ```
 Bulla configuration: deployment 'pq-intake', mode open-only
   key 'submissions': role open, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8'
-  signer 'intake': role verify, sid 'intake-2026', alg ML-DSA-65, public-key sha256:03cfbe19…95d9
+  verifier 'intake': sids 'intake-2026'
+  sid 'intake-2026' of 'intake': role verify, alg ML-DSA-65, public-key sha256:03cfbe19…95d9
 ```
 
 **5. Submit something,** in the third terminal:
@@ -194,12 +197,12 @@ curl -s localhost:8081/actuator/bulla
 
 ```bash
 curl -s localhost:8082/submissions/1
-# {"id":1,"text":"The night shift skips the cold-chain log at the Elm St depot","writer":{"sid":"intake-2026","sigAlg":"ML-DSA-65"}}
+# {"id":1,"text":"The night shift skips the cold-chain log at the Elm St depot","writer":{"identity":"intake","sid":"intake-2026","alg":"ML-DSA-65"}}
 
 curl -s localhost:8082/actuator/bulla
 # {"header":{"deployment":"pq-intake","mode":"open-only"},
 #  "keys":[{"name":"submissions","role":"open",...}],
-#  "signers":[{"name":"intake","role":"verify","sid":"intake-2026",...}],...}
+#  "signers":[{"identity":"intake","section":"verifiers","role":"verify","sid":"intake-2026",...}],...}
 ```
 
 **8. Copy an envelope onto another id.** Anyone who can write to the store can do this. The
@@ -262,7 +265,7 @@ the last line deletes it.
 | Endpoint | What it does |
 |---|---|
 | `POST :8081/submissions` | The intake. `{"text": "…"}` → 201 `{"id": 1}`; 400 if the text is missing or blank |
-| `GET :8082/submissions/{id}` | The reader. `{"id": 1, "text": "…", "writer": {"sid": "intake-2026", "sigAlg": "ML-DSA-65"}}`; 404 if there is no such submission, 422 `{"error": "envelope could not be opened"}` if it doesn't open |
+| `GET :8082/submissions/{id}` | The reader. `{"id": 1, "text": "…", "writer": {"identity": "intake", "sid": "intake-2026", "alg": "ML-DSA-65"}}`; 404 if there is no such submission, 422 `{"error": "envelope could not be opened"}` if it doesn't open |
 | `GET :8081/actuator/bulla`, `GET :8082/actuator/bulla` | What each application's Bulla uses, redacted: never a secret |
 
 The intake takes a JSON body, which a form on another site can't send, so no page elsewhere

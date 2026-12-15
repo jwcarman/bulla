@@ -17,6 +17,7 @@ package org.jwcarman.bulla;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.DSA_65;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65_OTHER;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.withState;
@@ -37,6 +38,19 @@ class StalenessTest {
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig B = ConfigFixtures.local("b");
   private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
+
+  /** The identity {@code writer} after rotating: a new signing key, and the old one as earlier. */
+  private static Identity rotatedWriter() {
+    return Identity.of(
+        "writer",
+        ConfigFixtures.signingKey("writer-next", "ML-DSA-65", DSA_65_OTHER),
+        ConfigFixtures.verifyingKey("writer-sid", "ML-DSA-65", DSA_65));
+  }
+
+  /** Another service's identity, signing with its own key pair under its own sid. */
+  private static Identity partner() {
+    return ConfigFixtures.signer("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER);
+  }
 
   private static Staleness staleness(Bulla sealer, Bulla opener) {
     return opener.open(sealer.seal(PLAINTEXT, CTX), CTX).staleness();
@@ -78,6 +92,29 @@ class StalenessTest {
     void a_signed_envelope_is_not_stale_where_nothing_signs_new_data() {
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
       var opener = builder().key(A).signer(writer()).build();
+
+      assertThat(staleness(sealer, opener)).isEqualTo(CURRENT);
+    }
+
+    @Test
+    void a_value_signed_by_a_verifier_identity_is_never_signer_stale() {
+      var sealer = builder().key(A).signer(partner()).sealSigner("partner").build();
+      var opener =
+          builder()
+              .key(A)
+              .signer(writer())
+              .sealSigner("writer")
+              .verifier(
+                  ConfigFixtures.verifyOnly("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER))
+              .build();
+
+      assertThat(staleness(sealer, opener)).isEqualTo(CURRENT);
+    }
+
+    @Test
+    void a_value_signed_by_another_signer_identitys_signing_key_is_not_signer_stale() {
+      var sealer = builder().key(A).signer(partner()).sealSigner("partner").build();
+      var opener = builder().key(A).signer(writer()).signer(partner()).sealSigner("writer").build();
 
       assertThat(staleness(sealer, opener)).isEqualTo(CURRENT);
     }
@@ -144,10 +181,21 @@ class StalenessTest {
     }
 
     @Test
-    void another_current_signer_is_stale_resign() {
-      var other = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
+    void a_value_signed_by_an_earlier_key_of_the_identity_is_stale_resign() {
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
-      var opener = builder().key(A).signer(writer()).signer(other).sealSigner("other").build();
+      var opener = builder().key(A).signer(rotatedWriter()).sealSigner("writer").build();
+
+      var opened = opener.open(sealer.seal(PLAINTEXT, CTX), CTX);
+
+      assertThat(opened.staleness())
+          .isEqualTo(new Staleness(true, Fix.RESIGN, Set.of(Reason.SIGNER)));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+    }
+
+    @Test
+    void an_earlier_key_is_signer_stale_even_where_nothing_signs_new_data() {
+      var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
+      var opener = builder().key(A).signer(rotatedWriter()).build();
 
       assertThat(staleness(sealer, opener))
           .isEqualTo(new Staleness(true, Fix.RESIGN, Set.of(Reason.SIGNER)));
@@ -155,7 +203,6 @@ class StalenessTest {
 
     @Test
     void reencrypt_wins_when_every_fix_is_needed() {
-      var other = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
       var sealer =
           builder()
               .key(A)
@@ -168,9 +215,8 @@ class StalenessTest {
               .key(A)
               .key(B)
               .sealKeys("a", "b")
-              .signer(writer())
-              .signer(other)
-              .sealSigner("other")
+              .signer(rotatedWriter())
+              .sealSigner("writer")
               .build();
 
       assertThat(staleness(sealer, opener))
@@ -181,16 +227,14 @@ class StalenessTest {
 
     @Test
     void rewrap_comes_before_resign() {
-      var other = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
       var opener =
           builder()
               .key(A)
               .key(B)
               .sealKeys("a", "b")
-              .signer(writer())
-              .signer(other)
-              .sealSigner("other")
+              .signer(rotatedWriter())
+              .sealSigner("writer")
               .build();
 
       assertThat(staleness(sealer, opener))

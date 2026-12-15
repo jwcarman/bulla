@@ -18,6 +18,7 @@ package org.jwcarman.bulla.autoconfigure;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -39,14 +40,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.ConfigurationSummary.Signer;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.aws.AwsKmsKeyHolder;
 import org.jwcarman.bulla.aws.AwsKmsKeyWrapper;
@@ -96,6 +99,10 @@ class BullaAutoConfigurationTest {
                 "bulla.keys.main.secret=" + SECRET));
     values.addAll(List.of(more));
     return values.toArray(String[]::new);
+  }
+
+  private static String[] concat(String[] first, String... more) {
+    return Stream.concat(Stream.of(first), Stream.of(more)).toArray(String[]::new);
   }
 
   private static Throwable rootCause(AssertableApplicationContext context) {
@@ -178,16 +185,154 @@ class BullaAutoConfigurationTest {
   }
 
   @Nested
+  class Identities {
+
+    private static final String[] SIGNER_WITH_AN_EARLIER_KEY = {
+      "bulla.deployment=prod",
+      "bulla.seal.signer=vault",
+      "bulla.signers.vault.keys[0].sid=vault-2026",
+      "bulla.signers.vault.keys[0].alg=ML-DSA-65",
+      "bulla.signers.vault.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+      "bulla.signers.vault.keys[0].private-key=" + TestKeys.seed(TestKeys.ML_DSA_65),
+      "bulla.signers.vault.keys[1].sid=vault-2025",
+      "bulla.signers.vault.keys[1].alg=ML-DSA-65",
+      "bulla.signers.vault.keys[1].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65_EARLIER),
+      "bulla.verifiers.pricing.keys[0].sid=pricing-2026",
+      "bulla.verifiers.pricing.keys[0].alg=ML-DSA-65",
+      "bulla.verifiers.pricing.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65_EARLIER)
+    };
+
+    @Test
+    void signers_and_verifiers_bind_as_identities_with_key_lists() {
+      runner
+          .withPropertyValues(localKey(SIGNER_WITH_AN_EARLIER_KEY))
+          .run(context -> {
+            var properties = context.getBean(BullaProperties.class);
+            var vault = properties.signers().get("vault").toIdentity("vault");
+            assertThat(vault.keys())
+                .extracting(IdentityKey::sid)
+                .containsExactly("vault-2026", "vault-2025");
+            assertThat(vault.keys().get(1).hasPrivateMaterial()).isFalse();
+            var pricing = properties.verifiers().get("pricing").toIdentity("pricing");
+            assertThat(pricing.keys()).extracting(IdentityKey::sid).containsExactly("pricing-2026");
+            var summary = context.getBean(Bulla.class).configurationSummary();
+            assertThat(summary.signers())
+                .extracting(Signer::identity, Signer::sid, Signer::role)
+                .containsExactly(
+                    tuple("vault", "vault-2026", "seal"),
+                    tuple("vault", "vault-2025", "earlier"),
+                    tuple("pricing", "pricing-2026", "verify"));
+          });
+    }
+
+    @Test
+    void a_signed_value_reports_the_identity_that_wrote_it() {
+      runner
+          .withPropertyValues(localKey(SIGNER_WITH_AN_EARLIER_KEY))
+          .run(context -> {
+            var bulla = context.getBean(Bulla.class);
+            var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+            assertThat(opened.writer())
+                .isEqualTo(new Writer.Signed("vault", "vault-2026", "ML-DSA-65"));
+          });
+    }
+
+    static Stream<Arguments> sources() {
+      return Stream.of(
+          Arguments.of("bulla.signers.vault.source.type=x509", "signer 'vault'"),
+          Arguments.of("bulla.verifiers.pricing.source.type=x509", "verifier 'pricing'"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sources")
+    void a_source_is_refused_as_not_supported_yet(String source, String label) {
+      runner
+          .withPropertyValues(localKey(concat(SIGNER_WITH_AN_EARLIER_KEY, source)))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootCause(context))
+                .isInstanceOf(ConfigurationException.class)
+                .hasMessage(
+                    label
+                        + ": source: key sources are not supported yet; list the keys under keys");
+          });
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "sid=api-2026",
+          "alg=ML-DSA-65",
+          "public-key=AAAA",
+          "private-key=AAAA",
+          "private-key-ref=arn:aws:kms:us-east-1:111122223333:key/x"
+        })
+    void a_0_2_flat_signer_setting_is_refused_with_the_migration_message(String setting) {
+      runner
+          .withPropertyValues(localKey("bulla.deployment=prod", "bulla.signers.api." + setting))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootCause(context))
+                .isInstanceOf(ConfigurationException.class)
+                .hasMessage(
+                    "signer 'api': bulla.signers.api.sid, alg, public-key, private-key and"
+                        + " private-key-ref were replaced in 0.3 by a list of keys under"
+                        + " bulla.signers.api.keys: if `api` is another service whose values this"
+                        + " service accepts, move it to `bulla.verifiers.api.keys`; if it is an"
+                        + " earlier key of one of this service's signers, add it to that signer's"
+                        + " `keys`.");
+          });
+    }
+
+    @Test
+    void an_identity_without_keys_is_refused() {
+      var empty = new BullaProperties.Verifier(List.of(), null);
+
+      assertThatThrownBy(() -> empty.toIdentity("pricing"))
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessage("verifier 'pricing': keys must list at least one key");
+    }
+
+    @Test
+    void a_verifier_key_with_a_private_key_is_refused_by_the_builder() {
+      runner
+          .withPropertyValues(
+              localKey(
+                  concat(
+                      SIGNER_WITH_AN_EARLIER_KEY,
+                      "bulla.verifiers.pricing.keys[0].private-key="
+                          + TestKeys.seed(TestKeys.ML_DSA_65_EARLIER))))
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(rootCause(context))
+                .isInstanceOf(ConfigurationException.class)
+                .hasMessageContaining("verifier 'pricing': key 'pricing-2026' has private-key");
+          });
+    }
+
+    @Test
+    void neither_identity_shows_a_key_in_to_string() {
+      var seed = TestKeys.seed(TestKeys.ML_DSA_65);
+      var key = new BullaProperties.IdentityKeyEntry("s", "ML-DSA-65", "AAAA", seed, "ref");
+      var signer = new BullaProperties.Signer(List.of(key), null, null, null, null, seed, null);
+
+      assertThat(signer.toString()).doesNotContain(seed, "AAAA", "ref");
+      assertThat(new BullaProperties.Verifier(List.of(key), null).toString())
+          .doesNotContain(seed, "AAAA", "ref");
+    }
+  }
+
+  @Nested
   class Startup_failures {
 
     static Stream<Arguments> bad_configurations() {
       var dsaPublic = TestKeys.rawPublic(TestKeys.ML_DSA_65);
       var dsaSeed = TestKeys.seed(TestKeys.ML_DSA_65);
       String[] signer = {
-        "bulla.signers.api.sid=api-2026",
-        "bulla.signers.api.alg=ML-DSA-65",
-        "bulla.signers.api.public-key=" + dsaPublic,
-        "bulla.signers.api.private-key=" + dsaSeed
+        "bulla.signers.api.keys[0].sid=api-2026",
+        "bulla.signers.api.keys[0].alg=ML-DSA-65",
+        "bulla.signers.api.keys[0].public-key=" + dsaPublic,
+        "bulla.signers.api.keys[0].private-key=" + dsaSeed
       };
       return Stream.of(
           Arguments.of(
@@ -240,44 +385,40 @@ class BullaAutoConfigurationTest {
                       "bulla.deployment=prod",
                       "bulla.seal.signer=api",
                       "bulla.forbid.algs=ML-DSA-65")),
-              "seal.signer: signer 'api' is forbidden"),
+              "signer 'api': signing key 'api-2026' uses alg ML-DSA-65, which is forbidden"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=" + dsaPublic),
-              "signer 'api': sid is required"),
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=" + dsaPublic),
+              "signer 'api': keys[0].sid is required"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.public-key=" + dsaPublic),
-              "signer 'api': alg is required"),
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].public-key=" + dsaPublic),
+              "signer 'api': keys[0].alg is required"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65"),
-              "signer 'api': public-key is required"),
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65"),
+              "signer 'api': keys[0].public-key is required"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=not*base64"),
-              "signer 'api': public-key is not valid base64"),
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=not*base64"),
+              "signer 'api': keys[0].public-key is not valid base64"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=" + dsaPublic,
-                  "bulla.signers.api.private-key=not*base64"),
-              "signer 'api': private-key is not valid base64"));
-    }
-
-    private static String[] concat(String[] first, String... more) {
-      return Stream.concat(Stream.of(first), Stream.of(more)).toArray(String[]::new);
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=" + dsaPublic,
+                  "bulla.signers.api.keys[0].private-key=not*base64"),
+              "signer 'api': keys[0].private-key is not valid base64"));
     }
 
     @ParameterizedTest
@@ -315,26 +456,26 @@ class BullaAutoConfigurationTest {
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=" + dsaPublic,
-                  "bulla.signers.api.private-key=${" + UNSET + "}"),
-              "signer 'api': private-key"),
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=" + dsaPublic,
+                  "bulla.signers.api.keys[0].private-key=${" + UNSET + "}"),
+              "signer 'api': keys[0].private-key"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=" + dsaPublic,
-                  "bulla.signers.api.private-key-ref=${" + UNSET + "}"),
-              "signer 'api': private-key-ref"),
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=" + dsaPublic,
+                  "bulla.signers.api.keys[0].private-key-ref=${" + UNSET + "}"),
+              "signer 'api': keys[0].private-key-ref"),
           Arguments.of(
               localKey(
                   "bulla.deployment=prod",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=${" + UNSET + "}"),
-              "signer 'api': public-key"));
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=${" + UNSET + "}"),
+              "signer 'api': keys[0].public-key"));
     }
 
     @ParameterizedTest
@@ -377,10 +518,10 @@ class BullaAutoConfigurationTest {
               "bulla.keys.main.kid=main-2026",
               "bulla.keys.main.secret=" + secret,
               "bulla.deployment=prod",
-              "bulla.signers.api.sid=api-2026",
-              "bulla.signers.api.alg=ML-DSA-65",
-              "bulla.signers.api.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
-              "bulla.signers.api.private-key=" + seed)
+              "bulla.signers.api.keys[0].sid=api-2026",
+              "bulla.signers.api.keys[0].alg=ML-DSA-65",
+              "bulla.signers.api.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+              "bulla.signers.api.keys[0].private-key=" + seed)
           .run(context -> {
             assertThat(context).hasFailed();
             for (Throwable t = context.getStartupFailure(); t != null; t = t.getCause()) {
@@ -404,9 +545,10 @@ class BullaAutoConfigurationTest {
                   "bulla.keys.intake.kid=intake-2026",
                   "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
                   "bulla.keys.intake.private-key=" + TestKeys.pkcs8(TestKeys.ML_KEM_768),
-                  "bulla.signers.intake.sid=intake-app-2026",
-                  "bulla.signers.intake.alg=ML-DSA-65",
-                  "bulla.signers.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65)));
+                  "bulla.verifiers.intake.keys[0].sid=intake-app-2026",
+                  "bulla.verifiers.intake.keys[0].alg=ML-DSA-65",
+                  "bulla.verifiers.intake.keys[0].public-key="
+                      + TestKeys.rawPublic(TestKeys.ML_DSA_65)));
       values.addAll(List.of(more));
       return values.toArray(String[]::new);
     }
@@ -423,12 +565,13 @@ class BullaAutoConfigurationTest {
                   "intake-2026",
                   TestKeys.rawPublic(TestKeys.ML_KEM_768)))
           .signer(
-              new SignerConfig(
+              Identity.of(
                   "intake",
-                  "intake-app-2026",
-                  "ML-DSA-65",
-                  base64.decode(TestKeys.rawPublic(TestKeys.ML_DSA_65)),
-                  Optional.of(base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
+                  IdentityKey.signing(
+                      "intake-app-2026",
+                      "ML-DSA-65",
+                      base64.decode(TestKeys.rawPublic(TestKeys.ML_DSA_65)),
+                      base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
           .sealSigner("intake")
           .build();
     }
@@ -443,7 +586,7 @@ class BullaAutoConfigurationTest {
             var opened = bulla.open(env, CTX);
             assertThat(opened.bytes()).isEqualTo(RECORD);
             assertThat(opened.writer())
-                .isEqualTo(new Writer.Signed("intake-app-2026", "ML-DSA-65"));
+                .isEqualTo(new Writer.Signed("intake", "intake-app-2026", "ML-DSA-65"));
             assertThatThrownBy(() -> bulla.seal(RECORD, CTX))
                 .isExactlyInstanceOf(IllegalStateException.class)
                 .hasMessage("this Bulla instance is open-only");
@@ -603,15 +746,16 @@ class BullaAutoConfigurationTest {
               "bulla.keys.kem.kid=kem-2026",
               "bulla.keys.kem.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
               "bulla.keys.kem.private-key-ref=" + TestKeyHolder.KEM_REF,
-              "bulla.signers.api.sid=api-2026",
-              "bulla.signers.api.alg=ML-DSA-65",
-              "bulla.signers.api.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
-              "bulla.signers.api.private-key-ref=" + TestKeyHolder.DSA_REF,
+              "bulla.signers.api.keys[0].sid=api-2026",
+              "bulla.signers.api.keys[0].alg=ML-DSA-65",
+              "bulla.signers.api.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+              "bulla.signers.api.keys[0].private-key-ref=" + TestKeyHolder.DSA_REF,
               "bulla.seal.signer=api")
           .withBean(TestKeyHolder.class, TestKeyHolder::new)
           .run(context -> {
             var signer = context.getBean(BullaProperties.class).signers().get("api");
-            assertThat(signer.toConfig("api").privateKeyRef()).contains(TestKeyHolder.DSA_REF);
+            assertThat(signer.toIdentity("api").keys().getFirst().privateKeyRef())
+                .contains(TestKeyHolder.DSA_REF);
             var bulla = context.getBean(Bulla.class);
             byte[] env = bulla.seal(RECORD, CTX);
             assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
@@ -838,10 +982,10 @@ class BullaAutoConfigurationTest {
                   "bulla.keys.kem.alg=ML-KEM-768-SHA256",
                   "bulla.keys.kem.kid=kem",
                   "bulla.keys.kem.private-key=kem-private-secret",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=" + publicKey,
-                  "bulla.signers.api.private-key=" + seed))
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=" + publicKey,
+                  "bulla.signers.api.keys[0].private-key=" + seed))
           .withBean(Bulla.class, () -> Bulla.builder().key(TestConfigs.local("x", SECRET)).build())
           .run(context -> {
             var text = context.getBean(BullaProperties.class).toString();

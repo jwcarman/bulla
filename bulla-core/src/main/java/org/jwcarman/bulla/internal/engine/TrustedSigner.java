@@ -17,43 +17,59 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.Objects;
 import java.util.Optional;
-import org.jwcarman.bulla.SignerConfig;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
- * A configured signer with its keys decoded once by its scheme at startup.
+ * One configured key of an identity, with its keys decoded once by its scheme at startup.
  *
- * @param config the configuration entry
+ * @param identity the name of the identity that owns the key
+ * @param signerIdentity whether that identity is under {@code signers} (this service signs as it),
+ *     rather than under {@code verifiers}
+ * @param signingKey whether this key holds the private material its identity signs with
+ * @param key the configured key
  * @param maxSignatureLength the scheme's longest signature, read once
  * @param verifier verifies with the public key
- * @param signer signs with the private key; empty for a verify-only signer
+ * @param signer signs with the private key; present exactly when {@code signingKey} is
  */
 public record TrustedSigner(
-    SignerConfig config,
+    String identity,
+    boolean signerIdentity,
+    boolean signingKey,
+    IdentityKey key,
     int maxSignatureLength,
     SignatureScheme.Verifier verifier,
     Optional<SignatureScheme.Signer> signer) {
 
   /** Rejects nulls. */
   public TrustedSigner {
-    Objects.requireNonNull(config, "config");
+    Objects.requireNonNull(identity, "identity");
+    Objects.requireNonNull(key, "key");
     Objects.requireNonNull(verifier, "verifier");
     Objects.requireNonNull(signer, "signer");
   }
 
   /** The signer id. */
   public String sid() {
-    return config.sid();
+    return key.sid();
   }
 
   /** The signature scheme id. */
   public String alg() {
-    return config.alg();
+    return key.alg();
   }
 
   /** Prints the configuration only; never anything a scheme's objects might hold. */
   @Override
   public String toString() {
-    return "TrustedSigner[" + config + "]";
+    return "TrustedSigner[identity="
+        + identity
+        + ", signerIdentity="
+        + signerIdentity
+        + ", signingKey="
+        + signingKey
+        + ", "
+        + key
+        + "]";
   }
 }

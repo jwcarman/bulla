@@ -31,6 +31,7 @@ import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
@@ -77,7 +78,8 @@ public final class BullaBuilder {
   private final List<String> sealKeys = new ArrayList<>();
   private String sealSigner;
   private final List<KeyConfig> keys = new ArrayList<>();
-  private final List<SignerConfig> signers = new ArrayList<>();
+  private final List<Identity> signers = new ArrayList<>();
+  private final List<Identity> verifiers = new ArrayList<>();
   private final List<KeyWrapper> wrappers = new ArrayList<>();
   private final List<DataCipher> dataCiphers = new ArrayList<>();
   private final List<SignatureScheme> schemes = new ArrayList<>();
@@ -91,8 +93,8 @@ public final class BullaBuilder {
   }
 
   /**
-   * Names the deployment, which is bound into every signature. Required when signers are
-   * configured.
+   * Names the deployment, which is bound into every signature. Required when any identity (signer
+   * or verifier) is configured.
    *
    * @param deployment the name, at most 255 UTF-8 bytes
    * @return this builder
@@ -148,14 +150,14 @@ public final class BullaBuilder {
   }
 
   /**
-   * Names the signer for new envelopes. Required when a sealing key requires signatures; not
-   * allowed in an open-only configuration.
+   * Names the signer identity whose signing key signs new envelopes. Required when a sealing key
+   * requires signatures; not allowed in an open-only configuration.
    *
-   * @param name a configured signer name
+   * @param identityName the name of an identity configured with {@link #signer(Identity)}
    * @return this builder
    */
-  public BullaBuilder sealSigner(String name) {
-    this.sealSigner = Objects.requireNonNull(name, "name");
+  public BullaBuilder sealSigner(String identityName) {
+    this.sealSigner = Objects.requireNonNull(identityName, "identityName");
     return this;
   }
 
@@ -163,10 +165,11 @@ public final class BullaBuilder {
    * Makes the configuration open-only: it opens envelopes and never seals one, for a reader such as
    * a service that holds an ML-KEM private key and only the public keys of the writers it trusts.
    *
-   * <p>No sealing key or seal signer is resolved, so no key needs to be {@code ACTIVE} and signers
-   * need only their public keys. The seal settings ({@link #sealKeys}, {@link #sealSigner} and
-   * {@link #sealCipher}) must not be set, every key must be able to open (a writer-only key is
-   * refused), and at least one key must not be forbidden. Every other check is unchanged.
+   * <p>No sealing key or seal signer is resolved, so no key needs to be {@code ACTIVE}. The seal
+   * settings ({@link #sealKeys}, {@link #sealSigner} and {@link #sealCipher}) and signer identities
+   * ({@link #signer(Identity)}) must not be set: the writers it trusts are {@link
+   * #verifier(Identity) verifiers}. Every key must be able to open (a writer-only key is refused),
+   * and at least one key must not be forbidden. Every other check is unchanged.
    *
    * <p>On the instance built, every operation that produces an envelope (seal in each form, rewrap,
    * re-context, reencrypt, resign and attest) throws {@link IllegalStateException}, and {@link
@@ -192,13 +195,30 @@ public final class BullaBuilder {
   }
 
   /**
-   * Adds a trusted signer.
+   * Adds an identity this service signs as. Exactly one of its keys carries private material
+   * ({@code privateKey} or {@code privateKeyRef}) and signs; the others are earlier keys of the
+   * same identity, whose values are reported stale and re-signed with the signing key. Every key is
+   * trusted for verifying. {@link #build()} refuses an identity with no signing key or more than
+   * one, and one whose signing key's algorithm is forbidden.
    *
-   * @param signer the signer
+   * @param identity the identity
    * @return this builder
    */
-  public BullaBuilder signer(SignerConfig signer) {
-    signers.add(Objects.requireNonNull(signer, "signer"));
+  public BullaBuilder signer(Identity identity) {
+    signers.add(Objects.requireNonNull(identity, "identity"));
+    return this;
+  }
+
+  /**
+   * Adds an identity whose signatures this service accepts: public keys only. {@link #build()}
+   * refuses a key with private material. A service trusts its own signer identities' keys without
+   * repeating them here.
+   *
+   * @param identity the identity
+   * @return this builder
+   */
+  public BullaBuilder verifier(Identity identity) {
+    verifiers.add(Objects.requireNonNull(identity, "identity"));
     return this;
   }
 
@@ -308,7 +328,7 @@ public final class BullaBuilder {
     checkForbiddenIds(algorithms);
     var refs = new LinkedHashMap<KeyConfig, KeyRef>();
     var warnings = checkKeys(algorithms, held, refs);
-    var trusted = checkSigners(algorithms, held);
+    var trusted = checkIdentities(algorithms, held);
     checkDeployment();
     var forbidden = new Forbidden(forbidKids, forbidAlgs);
     var policy =
@@ -338,7 +358,7 @@ public final class BullaBuilder {
     var enabled = enabledCiphers(algorithms);
     checkSealCipher(algorithms, enabled);
     var sealKeyConfigs = resolveSealKeys(forbidden);
-    var signer = resolveSealSigner(sealKeyConfigs, forbidden, trusted, algorithms);
+    var signer = resolveSealSigner(sealKeyConfigs, trusted, algorithms);
     return new Policy(
         deployment,
         refs,
@@ -387,7 +407,7 @@ public final class BullaBuilder {
   /**
    * A reader that can open nothing would start and then refuse every envelope: refuse it at
    * startup. Every key forbidden opens nothing; nor does a set of keys that all require signatures
-   * with no trusted, non-forbidden signer to verify one.
+   * with no verifier key, not forbidden, to verify one.
    */
   private void checkSomethingOpens(Policy policy) {
     var openable =
@@ -402,13 +422,18 @@ public final class BullaBuilder {
       var names =
           openable.stream().map(key -> "'" + key.name() + "'").collect(Collectors.joining(", "));
       throw new ConfigurationException(
-          "open-only: a trusted signer's public key must be configured because "
+          "open-only: a verifier's public key must be configured because "
               + (openable.size() == 1 ? "key " + names + " requires" : "keys " + names + " require")
               + " signatures");
     }
   }
 
   private void refuseSealSettings() {
+    if (!signers.isEmpty()) {
+      throw new ConfigurationException(
+          "open-only: signers must not be set; configure the identities whose signatures this"
+              + " service accepts under verifiers");
+    }
     refuseIfSet(!sealKeys.isEmpty(), "seal.keys");
     refuseIfSet(sealSigner != null, "seal.signer");
     refuseIfSet(sealCipherSet, "seal.cipher");
@@ -427,7 +452,10 @@ public final class BullaBuilder {
     return new Algorithms.Names(
         keys.stream().map(KeyConfig::alg).collect(Collectors.toSet()),
         cipherIds,
-        signers.stream().map(SignerConfig::alg).collect(Collectors.toSet()));
+        identities()
+            .flatMap(identity -> identity.keys().stream())
+            .map(IdentityKey::alg)
+            .collect(Collectors.toSet()));
   }
 
   /**
@@ -574,75 +602,164 @@ public final class BullaBuilder {
     }
   }
 
-  private List<TrustedSigner> checkSigners(Algorithms algorithms, PrivateKeyHolders held) {
+  private Stream<Identity> identities() {
+    return Stream.concat(signers.stream(), verifiers.stream());
+  }
+
+  /**
+   * Checks every identity, signers first, and returns every key of every identity as a trusted
+   * signer. Names are unique across both sections, and sids across all identities.
+   */
+  private List<TrustedSigner> checkIdentities(Algorithms algorithms, PrivateKeyHolders held) {
     var names = new HashSet<String>();
-    var sids = new HashSet<String>();
+    var owners = new HashMap<String, String>();
     var trusted = new ArrayList<TrustedSigner>();
     var checked = new HashSet<String>();
-    for (SignerConfig signer : signers) {
-      if (!Identifiers.isPrintable(signer.name())) {
-        throw new ConfigurationException("a signer name " + Identifiers.NOT_PRINTABLE);
-      }
-      if (signer.name().getBytes(UTF_8).length > MAX_STR8_BYTES) {
-        throw new ConfigurationException("signer name is longer than " + MAX_STR8_BYTES + " bytes");
-      }
-      var label = "signer '" + signer.name() + "': ";
-      if (signer.sid().getBytes(UTF_8).length > MAX_STR8_BYTES) {
-        throw new ConfigurationException(label + "sid is longer than " + MAX_STR8_BYTES + " bytes");
-      }
-      if (!Identifiers.isPrintable(signer.sid())) {
-        throw new ConfigurationException(label + "sid " + Identifiers.NOT_PRINTABLE);
-      }
-      if (!names.add(signer.name())) {
-        throw new ConfigurationException(label + "name is used twice");
-      }
-      if (!sids.add(signer.sid())) {
-        throw new ConfigurationException(label + "sid is used twice");
-      }
-      trusted.add(trust(signer, label, algorithms, checked, held));
+    for (Identity identity : signers) {
+      trusted.addAll(checkIdentity(identity, true, names, owners, algorithms, checked, held));
+    }
+    for (Identity identity : verifiers) {
+      trusted.addAll(checkIdentity(identity, false, names, owners, algorithms, checked, held));
     }
     return trusted;
   }
 
-  // Each scheme decodes its own keys once, at startup, so a misconfigured verify-only signer fails
+  private List<TrustedSigner> checkIdentity(
+      Identity identity,
+      boolean signer,
+      Set<String> names,
+      Map<String, String> owners,
+      Algorithms algorithms,
+      Set<String> checked,
+      PrivateKeyHolders held) {
+    var section = signer ? "signer" : "verifier";
+    var name = identity.name();
+    if (!Identifiers.isPrintable(name)) {
+      throw new ConfigurationException("a " + section + " name " + Identifiers.NOT_PRINTABLE);
+    }
+    if (name.getBytes(UTF_8).length > MAX_STR8_BYTES) {
+      throw new ConfigurationException(
+          section + " name is longer than " + MAX_STR8_BYTES + " bytes");
+    }
+    var label = section + " '" + name + "': ";
+    if (!names.add(name)) {
+      throw new ConfigurationException(
+          label
+              + "the name is used twice; an identity name appears once across signers and"
+              + " verifiers");
+    }
+    for (IdentityKey key : identity.keys()) {
+      checkSid(key.sid(), label);
+      var owner = owners.putIfAbsent(key.sid(), name);
+      if (owner != null) {
+        throw new ConfigurationException(
+            label
+                + "sid '"
+                + key.sid()
+                + "' is used twice"
+                + (owner.equals(name) ? "" : ", also by identity '" + owner + "'")
+                + "; a sid belongs to one identity");
+      }
+    }
+    var signing = identity.keys().stream().filter(IdentityKey::hasPrivateMaterial).toList();
+    if (signer) {
+      checkSigningKey(identity, signing, label);
+    } else if (!signing.isEmpty()) {
+      throw new ConfigurationException(
+          label
+              + "key '"
+              + signing.getFirst().sid()
+              + "' has "
+              + PRIVATE_KEY
+              + " or "
+              + PRIVATE_KEY_REF
+              + "; verifiers take public keys only");
+    }
+    var trusted = new ArrayList<TrustedSigner>();
+    for (IdentityKey key : identity.keys()) {
+      var keyLabel = label + "key '" + key.sid() + "': ";
+      var signingKey = key.hasPrivateMaterial();
+      trusted.add(trust(name, signer, signingKey, key, keyLabel, algorithms, checked, held));
+    }
+    return trusted;
+  }
+
+  private static void checkSid(String sid, String label) {
+    if (sid.getBytes(UTF_8).length > MAX_STR8_BYTES) {
+      throw new ConfigurationException(label + "sid is longer than " + MAX_STR8_BYTES + " bytes");
+    }
+    if (!Identifiers.isPrintable(sid)) {
+      throw new ConfigurationException(label + "sid " + Identifiers.NOT_PRINTABLE);
+    }
+  }
+
+  /**
+   * A signer identity signs with exactly one key, whose algorithm is not forbidden. Earlier keys
+   * may use a forbidden algorithm: that is how one is retired.
+   */
+  private void checkSigningKey(Identity identity, List<IdentityKey> signing, String label) {
+    if (signing.size() != 1) {
+      var sids =
+          (signing.isEmpty() ? identity.keys() : signing)
+              .stream().map(key -> "'" + key.sid() + "'").collect(Collectors.joining(", "));
+      throw new ConfigurationException(
+          label
+              + "exactly one key must have "
+              + PRIVATE_KEY
+              + " or "
+              + PRIVATE_KEY_REF
+              + (signing.isEmpty()
+                  ? ", but none of sids " + sids + " has"
+                  : "; sids " + sids + " all have"));
+    }
+    var key = signing.getFirst();
+    if (forbidAlgs.contains(key.alg())) {
+      throw new ConfigurationException(
+          label + "signing key '" + key.sid() + "' uses alg " + key.alg() + ", which is forbidden");
+    }
+  }
+
+  // Each scheme decodes its own keys once, at startup, so a misconfigured verifying key fails
   // here rather than on every open. A private key is further checked against the public key by
   // signing a fixed message and verifying it, which catches a pair from two different key pairs.
   private static TrustedSigner trust(
-      SignerConfig signer,
+      String identity,
+      boolean signerIdentity,
+      boolean signingKey,
+      IdentityKey key,
       String label,
       Algorithms algorithms,
       Set<String> checked,
       PrivateKeyHolders held) {
     var scheme =
         algorithms
-            .scheme(signer.alg())
+            .scheme(key.alg())
             .orElseThrow(() ->
                 new ConfigurationException(
                     label
                         + "alg "
-                        + signer.alg()
-                        + Algorithms.schemeModuleFor(signer.alg())
+                        + key.alg()
+                        + Algorithms.schemeModuleFor(key.alg())
                             .map(module -> " needs the module " + module)
                             .orElse(IS_UNKNOWN)));
     checkAvailableOnce(
         checked,
         "signature scheme",
-        signer.alg(),
-        "remove the signers that use it",
+        key.alg(),
+        "remove the identity keys that use it",
         scheme::checkAvailable);
-    var invalid = " is not a valid " + signer.alg() + " key";
-    var verifier =
-        decode(() -> scheme.verifier(signer.publicKey()), label + "public-key" + invalid);
+    var invalid = " is not a valid " + key.alg() + " key";
+    var verifier = decode(() -> scheme.verifier(key.publicKey()), label + "public-key" + invalid);
     var signing =
-        signer.privateKeyRef().isEmpty()
-            ? signer
-                .privateKey()
-                .map(key -> decode(() -> scheme.signer(key), label + PRIVATE_KEY + invalid))
-            : Optional.of(held(signer, label, held));
-    int maxSignatureLength = algorithms.maxSignatureLength(signer.alg());
-    var isHeld = signer.privateKeyRef().isPresent();
-    signing.ifPresent(key -> probe(key, verifier, maxSignatureLength, label, isHeld));
-    return new TrustedSigner(signer, maxSignatureLength, verifier, signing);
+        key.privateKeyRef().isEmpty()
+            ? key.privateKey()
+                .map(bytes -> decode(() -> scheme.signer(bytes), label + PRIVATE_KEY + invalid))
+            : Optional.of(held(identity, key, label, held));
+    int maxSignatureLength = algorithms.maxSignatureLength(key.alg());
+    var isHeld = key.privateKeyRef().isPresent();
+    signing.ifPresent(found -> probe(found, verifier, maxSignatureLength, label, isHeld));
+    return new TrustedSigner(
+        identity, signerIdentity, signingKey, key, maxSignatureLength, verifier, signing);
   }
 
   /**
@@ -650,12 +767,12 @@ public final class BullaBuilder {
    * reason as the cause; any other failure (the key service unreachable, say) as unchecked.
    */
   private static SignatureScheme.Signer held(
-      SignerConfig signer, String label, PrivateKeyHolders held) {
-    if (signer.privateKey().isPresent()) {
+      String identity, IdentityKey key, String label, PrivateKeyHolders held) {
+    if (key.privateKey().isPresent()) {
       throw new ConfigurationException(
           label + "set " + PRIVATE_KEY + " or " + PRIVATE_KEY_REF + ", not both");
     }
-    var ref = signer.privateKeyRef().orElseThrow();
+    var ref = key.privateKeyRef().orElseThrow();
     PrivateKeyHolder holder;
     try {
       holder = held.holder(ref);
@@ -663,11 +780,10 @@ public final class BullaBuilder {
       throw new ConfigurationException(label + e.getMessage());
     }
     try {
-      return Objects.requireNonNull(
-          holder.signer(signer.name(), ref, signer.alg(), signer.publicKey()));
+      return Objects.requireNonNull(holder.signer(identity, ref, key.alg(), key.publicKey()));
     } catch (ConfigurationException e) {
       throw new ConfigurationException(
-          label + PRIVATE_KEY_REF + " cannot sign with " + signer.alg(), e);
+          label + PRIVATE_KEY_REF + " cannot sign with " + key.alg(), e);
     } catch (Exception e) {
       // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
       // A holder that looks the key up (and could not) is not refusing the alg: say so.
@@ -712,8 +828,9 @@ public final class BullaBuilder {
   }
 
   private void checkDeployment() {
-    if (!signers.isEmpty() && deployment.isBlank()) {
-      throw new ConfigurationException("deployment must be set when signers are configured");
+    if ((!signers.isEmpty() || !verifiers.isEmpty()) && deployment.isBlank()) {
+      throw new ConfigurationException(
+          "deployment must be set when signers or verifiers are configured");
     }
     if (deployment.getBytes(UTF_8).length > MAX_STR8_BYTES) {
       throw new ConfigurationException("deployment is longer than " + MAX_STR8_BYTES + " bytes");
@@ -820,10 +937,7 @@ public final class BullaBuilder {
   }
 
   private Optional<TrustedSigner> resolveSealSigner(
-      List<KeyConfig> sealKeyConfigs,
-      Forbidden forbidden,
-      List<TrustedSigner> trusted,
-      Algorithms algorithms) {
+      List<KeyConfig> sealKeyConfigs, List<TrustedSigner> trusted, Algorithms algorithms) {
     if (sealSigner == null) {
       var needsSigner =
           sealKeyConfigs.stream()
@@ -839,20 +953,21 @@ public final class BullaBuilder {
       }
       return Optional.empty();
     }
+    if (verifiers.stream().anyMatch(identity -> identity.name().equals(sealSigner))) {
+      throw new ConfigurationException(
+          "seal.signer: '" + sealSigner + "' is a verifier; only an identity under signers signs");
+    }
+    // A signer identity's signing key is never forbidden: checkSigningKey refused that already.
     var signer =
         trusted.stream()
-            .filter(candidate -> candidate.config().name().equals(sealSigner))
+            .filter(candidate ->
+                candidate.signerIdentity()
+                    && candidate.signingKey()
+                    && candidate.identity().equals(sealSigner))
             .findFirst()
             .orElseThrow(() ->
                 new ConfigurationException(
                     "seal.signer: '" + sealSigner + "' is not a configured signer"));
-    if (signer.signer().isEmpty()) {
-      throw new ConfigurationException(
-          "seal.signer: signer '" + sealSigner + "' has no private-key");
-    }
-    if (forbidden.algs().contains(signer.alg())) {
-      throw new ConfigurationException("seal.signer: signer '" + sealSigner + "' is forbidden");
-    }
     return Optional.of(signer);
   }
 }

@@ -20,8 +20,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
+import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
@@ -51,14 +51,14 @@ public final class SeededEngines {
    * @param enc the built-in data cipher id
    * @param frameSize the frame size
    * @param sealKeys the keys that get a slot, in slot order
-   * @param sealSigner the writer signer, if any; it must hold its private key
+   * @param sealSigner the writer signer identity, if any; its one key must hold its private key
    */
   public record Sealing(
       String deployment,
       String enc,
       int frameSize,
       List<KeyConfig> sealKeys,
-      Optional<SignerConfig> sealSigner) {}
+      Optional<Identity> sealSigner) {}
 
   private SeededEngines() {}
 
@@ -102,9 +102,13 @@ public final class SeededEngines {
     return new Engine(policy, algorithms, seeds.engine());
   }
 
-  private static TrustedSigner trusted(SignerConfig config, Algorithms algorithms) {
+  private static TrustedSigner trusted(Identity identity, Algorithms algorithms) {
+    var config = identity.keys().getFirst();
     SignatureScheme scheme = algorithms.scheme(config.alg()).orElseThrow();
     return new TrustedSigner(
+        identity.name(),
+        true,
+        true,
         config,
         scheme.maxSignatureLength(),
         scheme.verifier(config.publicKey()),

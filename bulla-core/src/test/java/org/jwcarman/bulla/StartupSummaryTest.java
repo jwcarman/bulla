@@ -68,6 +68,7 @@ class StartupSummaryTest {
   private static final KeyPair KEM_768 = ConfigFixtures.pair("ML-KEM-768");
   private static final KeyPair KEM_1024 = ConfigFixtures.pair("ML-KEM-1024");
   private static final KeyPair DSA_65 = ConfigFixtures.pair(SignatureSchemes.ML_DSA_65);
+  private static final KeyPair DSA_65_OLD = ConfigFixtures.pair(SignatureSchemes.ML_DSA_65);
   private static final KeyPair DSA_87 = ConfigFixtures.pair(SignatureSchemes.ML_DSA_87);
   private static final KeyPair DSA_44 = ConfigFixtures.pair(SignatureSchemes.ML_DSA_44);
 
@@ -178,7 +179,11 @@ class StartupSummaryTest {
 
   /** The full sealing configuration: every key role, signer role and policy list. */
   private static BullaBuilder everything() {
-    var api = ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65);
+    var api =
+        Identity.of(
+            "api",
+            ConfigFixtures.signingKey("api-2026", SignatureSchemes.ML_DSA_65, DSA_65),
+            ConfigFixtures.verifyingKey("api-2025", SignatureSchemes.ML_DSA_65, DSA_65_OLD));
     var partner =
         ConfigFixtures.verifyOnly("partner", "partner-2026", SignatureSchemes.ML_DSA_44, DSA_44);
     var revoked =
@@ -195,8 +200,8 @@ class StartupSummaryTest {
         .key(local("old", "old-2025", secretBytes(2)).withState(KeyState.DECRYPT_ONLY))
         .key(local("gone", "gone-2024", secretBytes(3)))
         .signer(api)
-        .signer(partner)
-        .signer(revoked)
+        .verifier(partner)
+        .verifier(revoked)
         .sealKeys("main", "dr")
         .sealSigner("api")
         .forbidKid("gone-2024")
@@ -295,13 +300,17 @@ class StartupSummaryTest {
                       + " description 'kid old-2025'",
                   "  key 'gone': role forbidden, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid gone-2024'",
-                  "  signer 'api': role seal, sid 'api-2026', alg ML-DSA-65, public-key "
+                  "  signer 'api': sids 'api-2026', 'api-2025'; signs with 'api-2026'; re-signs"
+                      + " values from 'api-2025'",
+                  "  sid 'api-2026' of 'api': role seal, alg ML-DSA-65, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_65)),
-                  "  signer 'partner': role verify, sid 'partner-2026', alg ML-DSA-44,"
-                      + " public-key "
+                  "  sid 'api-2025' of 'api': role earlier, alg ML-DSA-65, public-key "
+                      + fingerprint(ConfigFixtures.rawPublic(DSA_65_OLD)),
+                  "  verifier 'partner': sids 'partner-2026'",
+                  "  sid 'partner-2026' of 'partner': role verify, alg ML-DSA-44, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_44)),
-                  "  signer 'revoked': role forbidden, sid 'revoked-2025', alg ML-DSA-87,"
-                      + " public-key "
+                  "  verifier 'revoked': sids 'revoked-2025'",
+                  "  sid 'revoked-2025' of 'revoked': role forbidden, alg ML-DSA-87, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_87)),
                   "  allow.ciphers: ChaCha20-Poly1305-SHA256, TOY-CIPHER",
                   "  forbid.keys: 1 (kids not shown)",
@@ -350,7 +359,7 @@ class StartupSummaryTest {
           .openOnly()
           .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
           .key(local("old", "old-2025", secretBytes(4)).withState(KeyState.DECRYPT_ONLY))
-          .signer(writer)
+          .verifier(writer)
           .build();
 
       assertThat(summary())
@@ -363,8 +372,8 @@ class StartupSummaryTest {
                       + "'",
                   "  key 'old': role decrypt-only, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid old-2025'",
-                  "  signer 'writer': role verify, sid 'writer-2026', alg ML-DSA-65,"
-                      + " public-key "
+                  "  verifier 'writer': sids 'writer-2026'",
+                  "  sid 'writer-2026' of 'writer': role verify, alg ML-DSA-65, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(DSA_65))));
     }
 
@@ -558,13 +567,14 @@ class StartupSummaryTest {
       Bulla.builder()
           .deployment("prod")
           .key(ConfigFixtures.local("k',role"))
-          .signer(signer)
+          .verifier(signer)
           .build();
 
       assertThat(summary())
           .contains(
               "  key 'k\\',role': role seal,",
-              "  signer 's\\',role': role verify, sid 'sid\\',alg:x\\\\', alg ML-DSA-65");
+              "  verifier 's\\',role': sids 'sid\\',alg:x\\\\'",
+              "  sid 'sid\\',alg:x\\\\' of 's\\',role': role verify, alg ML-DSA-65");
     }
   }
 
@@ -600,18 +610,28 @@ class StartupSummaryTest {
           .containsExactly(
               new Signer(
                   "api",
+                  "signers",
                   "seal",
                   "api-2026",
                   SignatureSchemes.ML_DSA_65,
                   fingerprint(ConfigFixtures.rawPublic(DSA_65))),
               new Signer(
+                  "api",
+                  "signers",
+                  "earlier",
+                  "api-2025",
+                  SignatureSchemes.ML_DSA_65,
+                  fingerprint(ConfigFixtures.rawPublic(DSA_65_OLD))),
+              new Signer(
                   "partner",
+                  "verifiers",
                   "verify",
                   "partner-2026",
                   SignatureSchemes.ML_DSA_44,
                   fingerprint(ConfigFixtures.rawPublic(DSA_44))),
               new Signer(
                   "revoked",
+                  "verifiers",
                   "forbidden",
                   "revoked-2025",
                   SignatureSchemes.ML_DSA_87,
@@ -833,11 +853,12 @@ class StartupSummaryTest {
               .openOnly()
               .key(local("old", "old-2025", otherSecret).withState(KeyState.DECRYPT_ONLY))
               .key(kemPair("intake", KeyAlgs.ML_KEM_768, "intake-2026", KEM_768))
-              .signer(ConfigFixtures.signer("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65))
+              .verifier(
+                  ConfigFixtures.verifyOnly("api", "api-2026", SignatureSchemes.ML_DSA_65, DSA_65))
               .build();
 
       var text = summary();
-      assertThat(text).contains("mode open-only", "key 'intake'", "signer 'api'");
+      assertThat(text).contains("mode open-only", "key 'intake'", "verifier 'api'");
       assertNoSecret(text);
       assertNoSecret(bulla.configurationSummary().toString());
     }

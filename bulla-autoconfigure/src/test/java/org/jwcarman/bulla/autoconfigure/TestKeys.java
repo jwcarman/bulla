@@ -34,6 +34,8 @@ final class TestKeys {
   /** One ML-DSA-65 pair for the whole run: generating pairs is slow. */
   static final KeyPair ML_DSA_65 = pair("ML-DSA-65");
 
+  static final KeyPair ML_DSA_65_EARLIER = pair("ML-DSA-65");
+
   /** One ML-KEM-768-SHA256 pair for the whole run. */
   static final KeyPair ML_KEM_768 = pair("ML-KEM-768");
 

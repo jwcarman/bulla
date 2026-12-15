@@ -89,7 +89,7 @@ class OpenOnlyTest {
         .deployment(DEPLOYMENT)
         .openOnly()
         .key(READER_KEY)
-        .signer(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65))
+        .verifier(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65))
         .build();
   }
 
@@ -112,10 +112,7 @@ class OpenOnlyTest {
           Arguments.of(
               named("seal keys", (UnaryOperator<BullaBuilder>) b -> b.sealKeys("a")), "seal.keys"),
           Arguments.of(
-              named(
-                  "a seal signer",
-                  (UnaryOperator<BullaBuilder>)
-                      b -> b.signer(EngineFixtures.writer()).sealSigner(WRITER)),
+              named("a seal signer", (UnaryOperator<BullaBuilder>) b -> b.sealSigner(WRITER)),
               "seal.signer"),
           Arguments.of(
               named(
@@ -154,7 +151,7 @@ class OpenOnlyTest {
       var key = withSignatures(LOCAL, SignaturePolicy.REQUIRED);
       var signer = ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65);
 
-      var reader = Bulla.builder().deployment(DEPLOYMENT).openOnly().key(key).signer(signer);
+      var reader = Bulla.builder().deployment(DEPLOYMENT).openOnly().key(key).verifier(signer);
 
       assertThat(reader.build().policy().openOnly()).isTrue();
     }
@@ -165,7 +162,7 @@ class OpenOnlyTest {
 
       assertRefused(
           builder,
-          "open-only: a trusted signer's public key must be configured because key 'a' requires"
+          "open-only: a verifier's public key must be configured because key 'a' requires"
               + " signatures");
     }
 
@@ -179,7 +176,7 @@ class OpenOnlyTest {
 
       assertRefused(
           builder,
-          "open-only: a trusted signer's public key must be configured because keys 'a', 'intake'"
+          "open-only: a verifier's public key must be configured because keys 'a', 'intake'"
               + " require signatures");
     }
 
@@ -196,11 +193,11 @@ class OpenOnlyTest {
                   .deployment(DEPLOYMENT)
                   .openOnly()
                   .key(READER_KEY)
-                  .signer(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65)));
+                  .verifier(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65)));
 
       assertRefused(
           builder,
-          "open-only: a trusted signer's public key must be configured because key 'intake'"
+          "open-only: a verifier's public key must be configured because key 'intake'"
               + " requires signatures");
     }
 
@@ -220,7 +217,7 @@ class OpenOnlyTest {
 
       assertRefused(
           builder,
-          "open-only: a trusted signer's public key must be configured because key 'b' requires"
+          "open-only: a verifier's public key must be configured because key 'b' requires"
               + " signatures");
     }
 
@@ -277,18 +274,18 @@ class OpenOnlyTest {
     }
 
     @Test
-    void a_signer_with_a_private_key_is_still_accepted_as_a_verifier() {
-      var reader =
+    void a_signer_identity_is_refused_pointing_to_verifiers() {
+      var builder =
           Bulla.builder()
               .deployment(DEPLOYMENT)
               .openOnly()
               .key(READER_KEY)
-              .signer(EngineFixtures.writer())
-              .build();
-      byte[] envelope = writer().seal(PLAINTEXT, CTX);
+              .signer(EngineFixtures.writer());
 
-      assertThat(reader.open(envelope, CTX).writer())
-          .isEqualTo(new Writer.Signed(WRITER_SID, DSA_ALG));
+      assertRefused(
+          builder,
+          "open-only: signers must not be set; configure the identities whose signatures this"
+              + " service accepts under verifiers");
     }
 
     @Test
@@ -326,14 +323,14 @@ class OpenOnlyTest {
     }
 
     @Test
-    void deployment_is_still_required_when_signers_are_configured() {
+    void deployment_is_still_required_when_verifiers_are_configured() {
       var builder =
           Bulla.builder()
               .openOnly()
               .key(READER_KEY)
-              .signer(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65));
+              .verifier(ConfigFixtures.verifyOnly(WRITER, WRITER_SID, DSA_ALG, DSA_65));
 
-      assertRefused(builder, "deployment must be set when signers are configured");
+      assertRefused(builder, "deployment must be set when signers or verifiers are configured");
     }
 
     @Test
@@ -373,7 +370,7 @@ class OpenOnlyTest {
       Opened opened = reader().open(envelope, CTX);
 
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed(WRITER_SID, DSA_ALG));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", WRITER_SID, DSA_ALG));
       assertThat(opened.keyName()).isEqualTo("intake");
     }
 
@@ -395,7 +392,7 @@ class OpenOnlyTest {
       assertOpenFails(reader(), envelope, CTX);
     }
 
-    static Stream<Named<SignerConfig>> forgers() {
+    static Stream<Named<Identity>> forgers() {
       return Stream.of(
           named(
               "a stranger under its own sid",
@@ -407,7 +404,7 @@ class OpenOnlyTest {
 
     @ParameterizedTest
     @MethodSource("forgers")
-    void refuses_an_envelope_forged_with_the_public_key(SignerConfig forger) {
+    void refuses_an_envelope_forged_with_the_public_key(Identity forger) {
       var forgery = builder().key(WRITER_KEY).signer(forger).sealSigner(WRITER).build();
       byte[] envelope = forgery.seal(PLAINTEXT, CTX);
 

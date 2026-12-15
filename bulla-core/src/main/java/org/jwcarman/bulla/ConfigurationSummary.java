@@ -40,7 +40,8 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  *
  * @param header the deployment, the mode and the seal settings
  * @param keys one entry per configured key, in configuration order
- * @param signers one entry per configured signer, in configuration order
+ * @param signers one entry per key of each identity: signer identities first, then verifier
+ *     identities, each in configuration order with its keys in order
  * @param restrictions the allow and forbid lists
  */
 public record ConfigurationSummary(
@@ -54,7 +55,7 @@ public record ConfigurationSummary(
    *
    * @param header the deployment, the mode and the seal settings
    * @param keys one entry per configured key, in configuration order
-   * @param signers one entry per configured signer, in configuration order
+   * @param signers one entry per key of each identity, signers first, in configuration order
    * @param restrictions the allow and forbid lists
    * @throws NullPointerException naming the part that is {@code null}
    */
@@ -90,15 +91,21 @@ public record ConfigurationSummary(
   public record Key(String name, String role, String alg, String signatures, String description) {}
 
   /**
-   * One configured signer.
+   * One key of a configured identity.
    *
-   * @param name the signer's name
-   * @param role {@code seal} (it signs new envelopes), {@code verify} or {@code forbidden}
+   * @param identity the name of the identity that owns the key
+   * @param section {@code signers} (an identity this service signs as) or {@code verifiers} (one
+   *     whose signatures it accepts)
+   * @param role {@code seal} (the signing key of the identity that signs new envelopes), {@code
+   *     sign} (the signing key of another signer identity), {@code earlier} (an earlier key of a
+   *     signer identity: its values are signer-stale and re-signed with the signing key), {@code
+   *     verify} (a key of a verifier identity) or {@code forbidden} (its alg is forbidden)
    * @param sid the signer id
    * @param alg the signature scheme id
    * @param publicKey the public key's fingerprint
    */
-  public record Signer(String name, String role, String sid, String alg, String publicKey) {}
+  public record Signer(
+      String identity, String section, String role, String sid, String alg, String publicKey) {}
 
   /**
    * The allow and forbid lists, each sorted.

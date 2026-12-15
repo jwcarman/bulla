@@ -70,7 +70,7 @@ final class InventoryCommands {
     for (Signer signer : summary.signers()) {
       signers.add(
           List.of(
-              Text.safe(signer.name()),
+              Text.safe(signer.identity()),
               Text.safe(signer.alg()),
               signer.role(),
               String.valueOf(inventory.signedBy(signer.sid())),

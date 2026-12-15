@@ -25,6 +25,7 @@ import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
+import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -96,7 +97,8 @@ class SignerAllowlistTest {
           new Reader(
               "sigAlg not the configured scheme",
               b -> b.signer(ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-44", DSA_44))),
-          new Reader("forbidden signature alg", b -> b.signer(writer()).forbidAlg("ML-DSA-65")));
+          new Reader(
+              "forbidden signature alg", b -> b.verifier(writerVerifier()).forbidAlg("ML-DSA-65")));
 
   private static final List<Route> ROUTES =
       List.of(

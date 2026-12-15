@@ -57,9 +57,14 @@ Write them as one JSON object, generated where it is stored (a throwaway contain
 example does with its `GenerateVaultSecrets.java`), and delete the file afterwards:
 
 ```bash
-# bulla-secrets.json: {"bulla.keys.main.secret": "<base64>", "bulla.signers.app.private-key": "<base64>"}
+# bulla-secrets.json: {"bulla.keys.main.secret": "<base64>", "app-signer.private-key": "<base64>"}
 bao kv put -mount=secret orders-api @bulla-secrets.json
 ```
+
+A signer's keys are a list, and Spring Boot binds a list from one property source as a
+whole, so keep each signer's `keys` in `application.yml` and store only its key material,
+under a name of your own that the list refers to:
+`private-key: ${app-signer.private-key}`.
 
 Prefer the JSON form to `bao kv put ... bulla.keys.main.secret=@main.b64`: that form stores
 the file byte for byte, including the newline `openssl rand -base64 32 > main.b64` ends it
@@ -163,7 +168,8 @@ Spring Boot 4.2. On Spring Boot 4.0.x:
 ```yaml
 spring:
   config:
-    # A JSON secret: {"bulla.keys.main.secret": "...", "bulla.signers.app.private-key": "..."}
+    # A JSON secret: {"bulla.keys.main.secret": "...", "app-signer.private-key": "..."}
+    # (the signer's keys list stays in application.yml: private-key: ${app-signer.private-key})
     import: "aws-secretsmanager:/orders-api/bulla"
     # or, one SecureString parameter per setting, named after the property:
     #   /orders-api/bulla/secret -> ?prefix=bulla.keys.main.
@@ -248,12 +254,13 @@ Bulla bulla =
                 kemPublicKey, // not secret: configuration is fine
                 secrets.fetch("bulla/kem-private-key")))
         .signer(
-            new SignerConfig(
+            Identity.of(
                 "app",
-                "app-2026",
-                SignatureSchemes.ML_DSA_65,
-                base64.decode(signerPublicKey), // not secret
-                Optional.of(base64.decode(secrets.fetch("bulla/app-seed")))))
+                IdentityKey.signing(
+                    "app-2026",
+                    SignatureSchemes.ML_DSA_65,
+                    base64.decode(signerPublicKey), // not secret
+                    base64.decode(secrets.fetch("bulla/app-seed")))))
         .sealKeys("main", "kem")
         .sealSigner("app")
         .build();

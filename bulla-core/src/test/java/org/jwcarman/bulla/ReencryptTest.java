@@ -18,6 +18,8 @@ package org.jwcarman.bulla;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.DSA_44;
+import static org.jwcarman.bulla.EngineFixtures.DSA_65;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65_OTHER;
 import static org.jwcarman.bulla.EngineFixtures.OPEN_FAILURE;
 import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
@@ -26,6 +28,7 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.withState;
 import static org.jwcarman.bulla.EngineFixtures.writer;
+import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import java.util.Set;
 import java.util.stream.Stream;
@@ -52,8 +55,10 @@ class ReencryptTest {
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig B = ConfigFixtures.local("b");
   private static final KeyConfig X = ConfigFixtures.local("x");
-  private static final SignerConfig OTHER =
+  private static final Identity OTHER =
       ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
+  private static final Identity SEALING =
+      ConfigFixtures.signer("sealing", "sealing-sid", "ML-DSA-44", DSA_44);
   private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
 
   private static void assertGeneric(ThrowingCallable call) {
@@ -203,22 +208,30 @@ class ReencryptTest {
         builder().key(A).signer(writer()).sealSigner("writer").build().seal(PLAINTEXT, CTX);
 
     @Test
-    void a_signed_envelope_is_resigned_by_the_current_signer() {
-      var bulla = builder().key(A).signer(writer()).signer(OTHER).sealSigner("other").build();
+    void a_signed_envelope_is_resigned_by_its_identitys_signing_key() {
+      var rotated =
+          Identity.of(
+              "writer",
+              ConfigFixtures.signingKey("other-sid", "ML-DSA-65", DSA_65_OTHER),
+              ConfigFixtures.verifyingKey("writer-sid", "ML-DSA-65", DSA_65));
+      var bulla = builder().key(A).signer(rotated).signer(SEALING).sealSigner("sealing").build();
 
       byte[] fresh = bulla.reencrypt(signed, CTX);
 
       assertThat(bulla.open(fresh, CTX).writer())
-          .isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
     }
 
     @Test
-    void a_signed_envelope_needs_a_seal_signer() {
-      var bulla = builder().key(A).signer(writer()).build();
+    void a_signed_envelope_from_a_verifier_identity_is_not_resigned_by_another() {
+      var bulla =
+          builder().key(A).verifier(writerVerifier()).signer(OTHER).sealSigner("other").build();
 
       assertThatThrownBy(() -> bulla.reencrypt(signed, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("a signed envelope cannot be reencrypted without a seal signer")
+          .hasMessage(
+              "a signed envelope cannot be reencrypted here: its writer is not a signer identity"
+                  + " of this service")
           .hasNoCause();
     }
 
@@ -230,7 +243,7 @@ class ReencryptTest {
     }
 
     @Test
-    void a_stale_cipher_on_a_service_without_a_seal_signer_reports_reencrypt_that_is_refused() {
+    void a_stale_cipher_on_a_value_this_service_cannot_re_sign_reports_reencrypt_that_is_refused() {
       byte[] oldCipher =
           builder()
               .key(A)
@@ -239,13 +252,15 @@ class ReencryptTest {
               .sealCipher(Ciphers.CHACHA20_POLY1305)
               .build()
               .seal(PLAINTEXT, CTX);
-      var bulla = builder().key(A).signer(writer()).build();
+      var bulla = builder().key(A).verifier(writerVerifier()).build();
 
       assertThat(bulla.open(oldCipher, CTX).staleness())
           .isEqualTo(new Staleness(true, Fix.REENCRYPT, Set.of(Reason.CIPHER)));
       assertThatThrownBy(() -> bulla.reencrypt(oldCipher, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("a signed envelope cannot be reencrypted without a seal signer")
+          .hasMessage(
+              "a signed envelope cannot be reencrypted here: its writer is not a signer identity"
+                  + " of this service")
           .hasNoCause();
     }
 

@@ -125,9 +125,13 @@ an ML-KEM key, which requires signatures, and an ML-DSA signer.
 --8<-- "bulla-autoconfigure/src/test/resources/examples/signing.yml"
 ```
 
-Signer keys are base64, in the scheme's own encoding. For ML-DSA that is the raw FIPS 204
-public key and the 32-byte private seed (not X.509 or PKCS#8). Services that only read
-need the `public-key` alone, and run [open-only](#reading-only). `deployment` is bound into every signature, so a signed
+A signer is an identity with a list of keys: exactly one has the private key and signs; any
+others are earlier keys, public keys only, whose values are re-signed with it. To rotate,
+add the new key with the private key and keep the old one as an earlier key
+([Configuration](configuration.md#bullasignersname-and-bullaverifiersname)). Keys are
+base64, in the scheme's own encoding. For ML-DSA that is the raw FIPS 204 public key and the
+32-byte private seed (not X.509 or PKCS#8). Services that only read list their writers under
+`bulla.verifiers`, public keys only, and run [open-only](#reading-only). `deployment` is bound into every signature, so a signed
 envelope from `staging` doesn't open in `prod`.
 
 ## Reading only
@@ -140,7 +144,7 @@ writer signed and can neither seal nor sign:
 --8<-- "bulla-autoconfigure/src/test/resources/examples/ml-kem-reader.yml"
 ```
 
-On an open-only service no `bulla.seal.*` setting may be set, every key must be able to
+On an open-only service no `bulla.seal.*` setting and no `bulla.signers` may be set, every key must be able to
 open, and every operation that produces an envelope throws `IllegalStateException`.
 Setting `bulla.seal.keys` to an empty list does **not** make a service open-only: an empty
 list is the same as leaving it unset. [Open-only services](configuration.md#open-only-services)
@@ -158,7 +162,7 @@ lists every rule.
   `allow.ciphers` names it. Allowing an id that no module provides fails startup.
 - `forbid` refuses things outright: envelopes that use them don't open. Keys are
   forbidden by `kid`, never by entry name. Forbidding strands data, so retire a key through
-  `state: decrypt-only` and a rewrap first. To stop trusting a signer, remove its entry.
+  `state: decrypt-only` and a rewrap first. To stop trusting a signer or verifier, remove its entry.
 
 [Configuration](configuration.md) describes every setting.
 
@@ -371,8 +375,9 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
   `decrypt-only` or `forbidden`), alg, signature policy and the backend's `description`.
   The description is empty when the backend reports nothing, and absent when asking it
   failed.
-- `signers`: one entry per signer, with its role (`seal`, `verify` or `forbidden`), `sid`,
-  alg and `publicKey` fingerprint.
+- `signers`: one entry per key of every signer and verifier identity, with its `identity`,
+  its `section` (`signers` or `verifiers`), its role (`seal`, `sign`, `earlier`, `verify` or
+  `forbidden`), `sid`, alg and `publicKey` fingerprint.
 - `restrictions`: the allow and forbid lists, sorted; forbidden keys are a count only. An
   empty `allowCiphers` means `allow.ciphers` is unset: every built-in cipher is allowed.
 

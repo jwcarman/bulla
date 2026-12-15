@@ -26,19 +26,19 @@ import java.security.KeyPairGenerator;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.SignerConfig;
 
 /** The keys GenerateKeys.java makes, and signers of the test's own for forgers. */
 final class Keys {
 
   static final String KEM_PUBLIC = "bulla.keys.submissions.public-key";
   static final String KEM_PRIVATE = "bulla.keys.submissions.private-key";
-  static final String SIGNER_PUBLIC = "bulla.signers.intake.public-key";
-  static final String SIGNER_PRIVATE = "bulla.signers.intake.private-key";
+  static final String SIGNER_PUBLIC = "intake-signer.public-key";
+  static final String SIGNER_PRIVATE = "intake-signer.private-key";
 
   private static final Pattern ENTRY = Pattern.compile("\"([^\"]+)\": \"([^\"]+)\"");
 
@@ -67,15 +67,16 @@ final class Keys {
   }
 
   /** A fresh ML-DSA-65 signer that the reader has never heard of. */
-  static SignerConfig stranger(String sid) throws GeneralSecurityException {
+  static Identity stranger(String sid) throws GeneralSecurityException {
     var pair = KeyPairGenerator.getInstance("ML-DSA-65").generateKeyPair();
     byte[] spki = pair.getPublic().getEncoded();
     byte[] seed = pair.getPrivate().getEncoded();
-    return new SignerConfig(
+    return Identity.of(
         "intake",
-        sid,
-        SignatureSchemes.ML_DSA_65,
-        Arrays.copyOfRange(spki, 22, spki.length),
-        Optional.of(Arrays.copyOfRange(seed, seed.length - 32, seed.length)));
+        IdentityKey.signing(
+            sid,
+            SignatureSchemes.ML_DSA_65,
+            Arrays.copyOfRange(spki, 22, spki.length),
+            Arrays.copyOfRange(seed, seed.length - 32, seed.length)));
   }
 }

@@ -198,10 +198,11 @@ byte[] moved = bulla.recontext(env, oldCtx, newCtx);
 
 A signed envelope is re-signed over the new context, because the context is signed: Bulla
 reads the body and verifies the existing signature over it (a changed body fails with the
-generic `RefusedException`), then the current `seal.signer` signs the same frames with a
-fresh salt, so the new signature names the service doing the re-context. Without a
-`seal.signer`, re-contexting a signed envelope is refused with `IllegalStateException`,
-before the body is read. An unsigned envelope stays unsigned, and its body is not read.
+generic `RefusedException`), then the signing key of the identity that wrote it signs the
+same frames with a fresh salt, so the value keeps its writer. When that writer is not one of
+this service's [signer identities](configuration.md#bullasignersname-and-bullaverifiersname)
+(a verifier, say), re-contexting it is refused with `IllegalStateException`, before the body
+is read. An unsigned envelope stays unsigned, and its body is not read.
 
 ## Reencrypt
 
@@ -222,17 +223,19 @@ Reencrypt always fully opens and verifies the envelope first, every frame includ
 seals the same bytes with a new data key and nonce prefix, the current cipher and frame
 size, and a fresh slot for every key in `seal.keys`.
 
-A signed envelope is re-signed by the current `seal.signer`, but only if its existing
-signature verified under a trusted signer. The new signature names the re-encrypting
-service, not the original writer. A signed envelope is refused when there is no
-`seal.signer` (its provenance would be lost silently); an unsigned one stays unsigned, and
+A signed envelope is re-signed by the signing key of the identity that wrote it, but only if
+its existing signature verified under a trusted signer, so the value keeps its writer. A
+signed envelope whose writer is not one of this service's signer identities is refused (its
+provenance would be lost silently); an unsigned one stays unsigned, and
 reencrypting it onto a key that requires signatures is refused, as for rewrap. Every refusal
 is an `IllegalStateException`, raised before the body is decrypted.
 
 ## Resign
 
-Re-signs an envelope with the current `seal.signer`, for **planned** signer or
-signature-algorithm rotation: the envelope reported stale for its signer (`Fix.RESIGN`).
+Re-signs an envelope with the signing key of the identity that wrote it, for **planned**
+signer or signature-algorithm rotation: the envelope reported stale for its signer
+(`Fix.RESIGN`), because an earlier key of one of this service's signer identities signed it.
+A value never moves to another identity.
 
 ```java
 byte[] signed = bulla.resign(env, ctx);
@@ -247,10 +250,11 @@ signature, a changed body, a wrong context, a tampered header) fails with the ge
 
 Only the signature and the header MAC change. Every slot, the data section and the frames
 are kept byte for byte, and no key service is called. The new signature covers the same
-data, context and frames, under a fresh salt, and names the current signer.
+data, context and frames, under a fresh salt, and names the identity's signing key.
 
 Resigning an **unsigned** envelope is refused with `IllegalStateException` (use
-[`attest`](#attest)), and so is resigning without a `seal.signer`.
+[`attest`](#attest)), and so is resigning a value whose writer is not one of this service's
+signer identities.
 Both refusals come only after the header authenticates.
 
 It cannot recover from a compromised signer: that would re-sign the attacker's forgeries
@@ -392,7 +396,8 @@ example application's `vault` profile:
 INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   key 'kem': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid vault-kem-2026, public-key sha256:874b9f26…fe01'
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, description 'kid vault-main-2026'
-  signer 'app': role seal, sid 'example-app-2026', alg ML-DSA-65, public-key sha256:80d36ea4…fee1
+  signer 'app': sids 'example-app-2026'; signs with 'example-app-2026'
+  sid 'example-app-2026' of 'app': role seal, alg ML-DSA-65, public-key sha256:80d36ea4…fee1
 ```
 
 - The first line has the deployment and the mode, `sealing` or `open-only`. A sealing
@@ -409,8 +414,11 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
       alias by name), not the `kid`.
     - Google Cloud KMS keys show the location, key ring and key, not the project; Azure Key
       Vault keys show the vault (or managed HSM) and key name.
-- Each signer has a line too: role `seal`, `verify` or `forbidden`, its `sid`, its alg and a
-  public-key fingerprint.
+- Each identity has a line too: `signer` or `verifier`, its name and its `sid`s; a signer
+  adds the `sid` it signs with and, when it has earlier keys, the `sid`s whose values it
+  re-signs (`re-signs values from …`). Then each of its keys has a line: role `seal` (the
+  signing key of the `seal.signer`), `sign` (another signer's signing key), `earlier`,
+  `verify` or `forbidden`, its alg and a public-key fingerprint.
 - Last come `allow.ciphers` and the forbid lists, when set. `forbid.keys` is a count only.
   No `allow.ciphers` line means it is unset: every built-in cipher is allowed.
 
@@ -464,7 +472,8 @@ holds:
   standard assigns one, its OID;
 - one entry per usable key, with its state and custody (`local`, `aws-kms`, `gcp-kms`,
   `azure-key-vault`, `openbao`, `pkcs11` or `unknown`). A forbidden key is left out;
-- each signer, with its public key's fingerprint;
+- each key of every signer and verifier identity (`bom-ref` `signer:<sid>`), named by its
+  identity, with its public key's fingerprint;
 - the dependencies between them.
 
 It never contains key material, and leaves out each key's `kid` and `private-key-ref` unless you

@@ -51,7 +51,7 @@ public final class Policy {
    *
    * @param deployment the deployment name, empty when none is configured
    * @param keys the key allowlist, in order, each with the reference its wrapper is called with
-   * @param signers the trusted signers
+   * @param signers every key of every identity, signer and verifier
    * @param seal what new envelopes use
    * @param forbidden the forbid lists
    * @param ciphers the allowed data ciphers; no other is ever used
@@ -104,7 +104,7 @@ public final class Policy {
    *
    * @param deployment the deployment name, empty when none is configured
    * @param keys the key allowlist, in order, each with the reference its wrapper is called with
-   * @param signers the trusted signers
+   * @param signers every key of every identity, signer and verifier
    * @param forbidden the forbid lists
    * @param ciphers the allowed data ciphers; no other is ever used
    * @param wrappers the key wrapper for an algorithm id
@@ -273,6 +273,35 @@ public final class Policy {
     return signers.stream()
         .filter(signer -> signer.sid().equals(sid))
         .filter(signer -> !signerForbidden(signer))
+        .findFirst();
+  }
+
+  /**
+   * Returns the key a signer identity signs with: the one key of that identity holding private
+   * material. Startup refuses a signer identity whose signing key is forbidden.
+   *
+   * @param identity the name of an identity
+   * @return the signing key, or empty when no signer identity has that name (a verifier identity
+   *     has none)
+   */
+  public Optional<TrustedSigner> signingKeyOf(String identity) {
+    return signers.stream()
+        .filter(signer -> signer.identity().equals(identity))
+        .filter(signer -> signer.signerIdentity() && signer.signingKey())
+        .findFirst();
+  }
+
+  /**
+   * Returns the name of the identity, signer or verifier, that owns a signer id. Signer ids are
+   * unique across identities, so there is at most one.
+   *
+   * @param sid a signer id
+   * @return the identity's name, or empty when no configured key has that sid
+   */
+  public Optional<String> identityOf(String sid) {
+    return signers.stream()
+        .filter(signer -> signer.sid().equals(sid))
+        .map(TrustedSigner::identity)
         .findFirst();
   }
 

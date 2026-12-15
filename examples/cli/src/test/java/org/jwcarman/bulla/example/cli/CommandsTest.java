@@ -316,21 +316,19 @@ class CommandsTest {
     }
 
     @Test
-    void resigns_a_record_signed_by_another_signer() {
+    void keeps_a_record_signed_by_another_signer_identity_as_it_is() {
+      // Each demo scheme is its own identity: a value never moves to another identity.
       String out = driver.run("sign ML-DSA-44", "write one", "sign ML-DSA-65", "refresh");
 
-      assertThat(out).contains("record-0001  re-signed (signer)").contains("1 re-signed");
+      assertThat(out).contains("record-0001  current").contains("0 re-signed");
     }
 
     @Test
-    void says_when_a_record_needs_another_pass() {
+    void rewraps_a_record_of_another_signer_identity_and_keeps_its_writer() {
       String out =
           driver.run("sign ML-DSA-44", "write one", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
-      assertThat(out)
-          .contains("record-0001  rewrapped (slot set, signer), still stale")
-          .contains("1 record still stale: run refresh again");
-      assertThat(driver.run("refresh")).contains("record-0001  re-signed (signer)");
+      assertThat(out).contains("record-0001  rewrapped (slot set)").doesNotContain("still stale");
       assertThat(driver.run("refresh")).contains("record-0001  current");
     }
 
@@ -352,21 +350,16 @@ class CommandsTest {
     }
 
     @Test
-    void asks_for_a_signer_rather_than_an_attest_when_a_signed_record_cannot_be_resigned() {
+    void reencrypts_a_signed_record_with_its_writers_key_when_nothing_signs_new_envelopes() {
+      // The writer's identity still holds its signing key, so it re-signs what it moves.
       String out =
           driver.run(
               "sign ML-DSA-65", "write one", "write two", "sign off", "use " + CHACHA, "refresh");
 
       assertThat(out)
-          .containsPattern(
-              "record-0001  signed by writer-65-[0-9a-f]{6}, and nothing signs new envelopes:"
-                  + " Bulla will not drop its signature")
-          .contains(
-              "2 records are left as they are: Bulla re-signs what it moves, and nothing signs."
-                  + " Try: sign")
-          .doesNotContain("unsigned")
-          .doesNotContain("attest");
-      assertThat(driver.run("sign ML-DSA-65", "refresh")).contains("2 re-encrypted");
+          .contains("record-0001  re-encrypted (cipher)")
+          .contains("2 re-encrypted")
+          .doesNotContain("left as");
     }
 
     @Test
@@ -569,7 +562,7 @@ class CommandsTest {
           .containsPattern("local +" + LOCAL + " +seal +1 +kid local-")
           .containsPattern(
               "kem768 +" + KEM_768 + " +open +0 +kid kem768-[0-9a-f]{6}, public-key sha256:")
-          .containsPattern("dsa65 +ML-DSA-65 +verify +0 +writer-65-[0-9a-f]{6} +sha256:");
+          .containsPattern("dsa65 +ML-DSA-65 +sign +0 +writer-65-[0-9a-f]{6} +sha256:");
     }
 
     @Test
@@ -583,7 +576,7 @@ class CommandsTest {
           .containsPattern(KEM_768 + " +open +required +0 +post-quantum: NIST category 3")
           .containsPattern("AES-256-GCM-SHA256 +open +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(CHACHA + " +seal +0")
-          .containsPattern("ML-DSA-87 +verify +0 +post-quantum: NIST category 5")
+          .containsPattern("ML-DSA-87 +sign +0 +post-quantum: NIST category 5")
           .contains("forbidden: algorithms none")
           .doesNotContain("ciphers none")
           .doesNotContain("classical")

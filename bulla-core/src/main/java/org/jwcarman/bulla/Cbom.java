@@ -362,8 +362,9 @@ final class Cbom {
 
   private static void signer(JsonWriter json, ListedSigner listed, boolean includeKeyRefs) {
     var signer = listed.signer();
-    var ref = listed.trusted().config().privateKeyRef();
+    var ref = listed.trusted().key().privateKeyRef();
     var properties = new ArrayList<Property>();
+    properties.add(new Property("bulla:identity", signer.identity()));
     properties.add(new Property(ROLE, signer.role()));
     properties.add(new Property(CUSTODY, ref.map(Cbom::heldBy).orElse(LOCAL)));
     properties.add(new Property("bulla:public-key", signer.publicKey()));
@@ -372,10 +373,10 @@ final class Cbom {
     }
     related(
         json,
-        SIGNER_REF + signer.name(),
-        signer.name(),
+        SIGNER_REF + signer.sid(),
+        signer.identity(),
         new Material(
-            signer.role().equals("seal") ? PRIVATE_KEY : "public-key",
+            listed.trusted().signingKey() ? PRIVATE_KEY : "public-key",
             signer.sid(),
             state(signer.role())),
         signer.alg(),
@@ -442,7 +443,7 @@ final class Cbom {
     json.endArray().endObject();
     keys.forEach(key -> dependency(json, KEY_REF + key.key().name(), key.key().alg()));
     signers.forEach(
-        signer -> dependency(json, SIGNER_REF + signer.signer().name(), signer.signer().alg()));
+        signer -> dependency(json, SIGNER_REF + signer.signer().sid(), signer.signer().alg()));
     algs.forEach(alg -> json.object().name("ref").value(ALGORITHM_REF + alg).endObject());
     json.endArray();
   }

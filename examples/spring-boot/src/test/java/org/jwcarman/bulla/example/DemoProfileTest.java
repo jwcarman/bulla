@@ -376,7 +376,7 @@ class DemoProfileTest {
           List.of(
               keys.main().settings().requireBase64("secret"),
               keys.kem().settings().requireBase64("private-key"),
-              keys.signer().privateKey().orElseThrow());
+              keys.signer().keys().getFirst().privateKey().orElseThrow());
       List<String> forms = new ArrayList<>();
       for (byte[] secret : secrets) {
         forms.add(Base64.getEncoder().encodeToString(secret));

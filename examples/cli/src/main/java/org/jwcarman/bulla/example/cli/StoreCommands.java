@@ -222,7 +222,7 @@ final class StoreCommands {
             .orElse(opened.keyName());
     String writer =
         switch (opened.writer()) {
-          case Writer.Signed(var sid, var sigAlg) -> "signed by " + sid + " (" + sigAlg + ")";
+          case Writer.Signed(_, var sid, var sigAlg) -> "signed by " + sid + " (" + sigAlg + ")";
           case Writer.Unsigned() -> UNSIGNED;
         };
     return "opened with " + key + ", " + writer;

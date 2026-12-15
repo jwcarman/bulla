@@ -30,8 +30,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -119,11 +119,15 @@ class SelectionTest {
 
     @Test
     void prints_only_its_configuration() {
-      var config = new SignerConfig("w", "w-sid", "ML-DSA-65", new byte[] {1}, Optional.empty());
-      var signer = new TrustedSigner(config, 10, (message, signature) -> true, Optional.empty());
+      var config = IdentityKey.verifying("w-sid", "ML-DSA-65", new byte[] {1});
+      var signer =
+          new TrustedSigner(
+              "w", false, false, config, 10, (message, signature) -> true, Optional.empty());
 
       assertThat(signer)
-          .hasToString("TrustedSigner[SignerConfig[name=w, sid=w-sid, alg=ML-DSA-65]]");
+          .hasToString(
+              "TrustedSigner[identity=w, signerIdentity=false, signingKey=false,"
+                  + " IdentityKey[sid=w-sid, alg=ML-DSA-65]]");
       assertThat(signer.sid()).isEqualTo("w-sid");
       assertThat(signer.alg()).isEqualTo("ML-DSA-65");
     }

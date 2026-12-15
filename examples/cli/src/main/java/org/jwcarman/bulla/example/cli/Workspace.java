@@ -34,9 +34,9 @@ import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 
 /**
@@ -241,10 +241,7 @@ final class Workspace {
     }
     next.forbidden().forEach(builder::forbidAlg);
     keys.signers().forEach(builder::signer);
-    next.signScheme()
-        .flatMap(keys::signerFor)
-        .map(SignerConfig::name)
-        .ifPresent(builder::sealSigner);
+    next.signScheme().flatMap(keys::signerFor).map(Identity::name).ifPresent(builder::sealSigner);
     return builder.build();
   }
 }

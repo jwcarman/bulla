@@ -63,9 +63,11 @@ class PrivateKeyHolderTest {
     return KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-1", b64(rawPublic(KEM)), KEM_REF);
   }
 
-  private static SignerConfig heldSigner(Optional<byte[]> privateKey) {
-    return new SignerConfig(
-        "writer", "writer-sid", "ML-DSA-65", rawPublic(DSA), privateKey, Optional.of(DSA_REF));
+  private static Identity heldSigner(Optional<byte[]> privateKey) {
+    return Identity.of(
+        "writer",
+        new IdentityKey(
+            "writer-sid", "ML-DSA-65", rawPublic(DSA), privateKey, Optional.of(DSA_REF)));
   }
 
   private BullaBuilder sealer() {
@@ -82,7 +84,7 @@ class PrivateKeyHolderTest {
         .deployment("prod")
         .openOnly()
         .key(key)
-        .signer(verifyOnly("writer", "writer-sid", "ML-DSA-65", DSA))
+        .verifier(verifyOnly("writer", "writer-sid", "ML-DSA-65", DSA))
         .privateKeyHolder(holder);
   }
 
@@ -104,7 +106,7 @@ class PrivateKeyHolderTest {
             .deployment("prod")
             .openOnly()
             .key(heldKem())
-            .signer(verifyOnly("writer", "writer-sid", "ML-DSA-65", DSA))
+            .verifier(verifyOnly("writer", "writer-sid", "ML-DSA-65", DSA))
             .privateKeyHolder(counting)
             .build();
     var lookups = counting.lookups.get();
@@ -208,7 +210,8 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(ConfigurationException.class)
-        .hasMessage("signer 'writer': set private-key or private-key-ref, not both");
+        .hasMessage(
+            "signer 'writer': key 'writer-sid': set private-key or private-key-ref, not both");
   }
 
   @Test
@@ -221,14 +224,16 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(ConfigurationException.class)
-        .hasMessageStartingWith("signer 'writer': private-key-ref is not held");
+        .hasMessageStartingWith("signer 'writer': key 'writer-sid': private-key-ref is not held");
   }
 
   @Test
   void a_holder_that_cannot_sign_with_the_alg_is_refused() {
     var signer =
-        new SignerConfig(
-            "toy", "toy-sid", "TOY", new byte[32], Optional.empty(), Optional.of(DSA_REF));
+        Identity.of(
+            "toy",
+            new IdentityKey(
+                "toy-sid", "TOY", new byte[32], Optional.empty(), Optional.of(DSA_REF)));
     var builder =
         Bulla.builder()
             .deployment("prod")
@@ -239,7 +244,7 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(ConfigurationException.class)
-        .hasMessage("signer 'toy': private-key-ref cannot sign with TOY")
+        .hasMessage("signer 'toy': key 'toy-sid': private-key-ref cannot sign with TOY")
         .cause()
         .hasMessage("cannot sign with TOY");
   }
@@ -253,7 +258,7 @@ class PrivateKeyHolderTest {
     assertThatThrownBy(builder::build)
         .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(
-            "signer 'writer': private-key-ref could not be checked: the key service was"
+            "signer 'writer': key 'writer-sid': private-key-ref could not be checked: the key service was"
                 + " unreachable at startup")
         .hasCause(failure);
   }
@@ -270,7 +275,7 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(ConfigurationException.class)
-        .hasMessage("signer 'writer': private-key-ref does not match public-key")
+        .hasMessage("signer 'writer': key 'writer-sid': private-key-ref does not match public-key")
         .hasNoCause();
   }
 
@@ -283,7 +288,7 @@ class PrivateKeyHolderTest {
     assertThatThrownBy(builder::build)
         .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(
-            "signer 'writer': private-key-ref could not be checked: the key service was"
+            "signer 'writer': key 'writer-sid': private-key-ref could not be checked: the key service was"
                 + " unreachable at startup")
         .hasCause(failure);
   }
@@ -296,7 +301,8 @@ class PrivateKeyHolderTest {
 
     assertThatThrownBy(builder::build)
         .isExactlyInstanceOf(ConfigurationException.class)
-        .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
+        .hasMessage(
+            "signer 'writer': key 'writer-sid': private-key-ref could not be checked: KeyUnusableException")
         .hasCause(failure);
   }
 

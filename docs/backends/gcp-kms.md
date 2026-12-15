@@ -185,11 +185,12 @@ bulla:
       kid: intake-kem-2026
       public-key: ${BULLA_KEM_PUBLIC_KEY}
       private-key-ref: projects/acme-prod/locations/us-east1/keyRings/bulla/cryptoKeys/intake-kem/cryptoKeyVersions/1
-  signers:
+  verifiers:
     orders-api:
-      sid: orders-api-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}
+      keys:
+        - sid: orders-api-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}
 ```
 
 A writer configures `intake-kem` with its `public-key` alone, and signs with
@@ -240,7 +241,7 @@ key, and the request stays 64 bytes however large Bulla's signature input is.
 
 When the signer is made, at startup, the holder reads the version's algorithm with `GetPublicKey`
 and refuses any other, a pure key included:
-`signer 'orders-api': private-key-ref cannot sign with ML-DSA-65`, caused by
+`signer 'orders-api': key 'orders-api-2026': private-key-ref cannot sign with ML-DSA-65`, caused by
 `the Cloud KMS key version's algorithm is PQ_SIGN_ML_DSA_65; ML-DSA-65 needs
 PQ_SIGN_ML_DSA_65_EXTERNAL_MU, ...`. Create a new key with the external-mu algorithm.
 

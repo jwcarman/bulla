@@ -50,13 +50,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.bouncycastle.XWingKeyWrapper;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -293,8 +294,10 @@ class GcpKmsLiveTest {
             .deployment("live")
             .key(key)
             .signer(
-                new SignerConfig(
-                    "kms", "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(version)))
+                Identity.of(
+                    "kms",
+                    new IdentityKey(
+                        "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(version))))
             .sealSigner("kms")
             .build();
     var envelope = writer.seal(PLAINTEXT, big);
@@ -304,7 +307,11 @@ class GcpKmsLiveTest {
             .deployment("live")
             .openOnly()
             .key(key.withSignatures(SignaturePolicy.REQUIRED))
-            .signer(new SignerConfig("kms", "kms-sid", "ML-DSA-65", raw, Optional.empty()))
+            .verifier(
+                Identity.of(
+                    "kms",
+                    new IdentityKey(
+                        "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
     assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
@@ -340,8 +347,10 @@ class GcpKmsLiveTest {
             .deployment("live")
             .key(key)
             .signer(
-                new SignerConfig(
-                    "kms", "kms-sid", SLH_DSA, raw, Optional.empty(), Optional.of(version)))
+                Identity.of(
+                    "kms",
+                    new IdentityKey(
+                        "kms-sid", SLH_DSA, raw, Optional.empty(), Optional.of(version))))
             .sealSigner("kms")
             .build();
     var envelope = writer.seal(PLAINTEXT, CTX);
@@ -350,7 +359,10 @@ class GcpKmsLiveTest {
             .deployment("live")
             .openOnly()
             .key(key.withSignatures(SignaturePolicy.REQUIRED))
-            .signer(new SignerConfig("kms", "kms-sid", SLH_DSA, raw, Optional.empty()))
+            .verifier(
+                Identity.of(
+                    "kms",
+                    new IdentityKey("kms-sid", SLH_DSA, raw, Optional.empty(), Optional.empty())))
             .build();
 
     assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);

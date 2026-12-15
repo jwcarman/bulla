@@ -53,8 +53,9 @@ differently from what the policy says new data uses. An envelope is stale when:
 - its cipher differs from the current cipher,
 - the set of slots for keys configured here differs from `seal.keys`,
 - any slot uses a `decrypt-only` or forbidden key, or
-- its signer or signature algorithm differs from the current one (only when a current
-  `seal.signer` is configured: with none, there is nothing to re-sign onto).
+- an earlier key of one of this service's signer identities signed it: the identity now
+  signs with another key (see [Signers](signatures.md#signers)). Values a verifier
+  identity signed are never stale for their signer.
 
 A changed `keyVersion` alone never makes data stale, and an unsigned envelope under a key
 whose signatures are `optional` is not stale. The opened result says whether a rewrap or a
@@ -64,10 +65,10 @@ open, never header values, so editing a stored header cannot hide stale data.
 The staleness report names one fix, the one for the most serious reason, but its reasons
 may need more than one operation. A rewrap keeps the old signature, for example, so an
 envelope stale for both its slots and its signer reports a rewrap and still needs a resign
-afterwards. A reencrypt fixes every reason, but a signed envelope must be re-signed, so on
-a service with no `seal.signer` reencrypt refuses it rather than drop the signature:
-configure a `seal.signer`, or the envelope can't be reencrypted. Open the result again to
-see what is left.
+afterwards. A reencrypt fixes every reason, but a signed envelope must be re-signed by the
+identity that wrote it, so when that writer is not one of this service's signer identities
+reencrypt refuses it rather than drop the signature. Open the result again to see what is
+left.
 
 The report is `Opened.staleness()`: `stale()`, the `fix()` (`NONE`, `REWRAP`, `REENCRYPT`
 or `RESIGN`) and every `reasons()` (`CIPHER`, `SLOT_SET`, `DECRYPT_ONLY_KEY`, `SIGNER`).

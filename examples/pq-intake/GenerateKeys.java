@@ -55,13 +55,13 @@ void main(String[] args) throws Exception {
 
   Map<String, String> intake = new LinkedHashMap<>();
   intake.put("bulla.keys.submissions.public-key", kemPublic);
-  intake.put("bulla.signers.intake.public-key", signerPublic);
-  intake.put("bulla.signers.intake.private-key", signerPrivate);
+  intake.put("intake-signer.public-key", signerPublic);
+  intake.put("intake-signer.private-key", signerPrivate);
 
   Map<String, String> reader = new LinkedHashMap<>();
   reader.put("bulla.keys.submissions.public-key", kemPublic);
   reader.put("bulla.keys.submissions.private-key", kemPrivate);
-  reader.put("bulla.signers.intake.public-key", signerPublic);
+  reader.put("intake-signer.public-key", signerPublic);
 
   write(Path.of(args[0], "intake.json"), intake);
   write(Path.of(args[0], "reader.json"), reader);

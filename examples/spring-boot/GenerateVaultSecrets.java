@@ -49,9 +49,9 @@ void main(String[] args) throws Exception {
   secrets.put("bulla.keys.main.secret", b64.encodeToString(secret));
   secrets.put("bulla.keys.kem.public-key", b64.encodeToString(raw(kem)));
   secrets.put("bulla.keys.kem.private-key", b64.encodeToString(kem.getPrivate().getEncoded()));
-  secrets.put("bulla.signers.app.public-key", b64.encodeToString(raw(dsa)));
+  secrets.put("app-signer.public-key", b64.encodeToString(raw(dsa)));
   secrets.put(
-      "bulla.signers.app.private-key",
+      "app-signer.private-key",
       b64.encodeToString(Arrays.copyOfRange(dsaSeed, dsaSeed.length - 32, dsaSeed.length)));
 
   String json =

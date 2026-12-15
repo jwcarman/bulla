@@ -43,7 +43,7 @@ class CnsaSuitesTest {
           "local384", KeyAlgs.LOCAL_HKDF_SHA384, "local384-kid", ConfigFixtures.secret());
   private static final KeyConfig KEM_256 = kem("kem256", KeyAlgs.ML_KEM_1024, KEM_1024);
   private static final KeyConfig KEM_384 = kem("kem384", KeyAlgs.ML_KEM_1024_SHA384, KEM_1024);
-  private static final SignerConfig DSA_87 =
+  private static final Identity DSA_87 =
       ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-87", ConfigFixtures.pair("ML-DSA-87"));
 
   private static BullaBuilder signing() {
@@ -88,7 +88,8 @@ class CnsaSuitesTest {
     byte[] envelope = bulla.seal(PLAINTEXT, CTX);
 
     assertRoundTrip(bulla, Ciphers.AES_256_GCM_SHA384, KeyAlgs.ML_KEM_1024_SHA384, 48);
-    assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Signed("writer-sid", "ML-DSA-87"));
+    assertThat(bulla.open(envelope, CTX).writer())
+        .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-87"));
   }
 
   @Test

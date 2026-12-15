@@ -58,6 +58,10 @@ class VectorTest {
 
     assertThat(opened.bytes()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
     assertThat(opened.writer())
-        .isEqualTo(new Writer.Signed(fields.get("signer.1.sid"), fields.get("signer.1.alg")));
+        .isEqualTo(
+            new Writer.Signed(
+                fields.get("signer.1.name"),
+                fields.get("signer.1.sid"),
+                fields.get("signer.1.alg")));
   }
 }

@@ -182,7 +182,7 @@ async function loadConfiguration() {
       key.description ? `, ${key.description}` : null));
   }
   for (const signer of data.signers) {
-    panel.append(el('p', 'small', el('strong', null, `signer ${signer.name}`),
+    panel.append(el('p', 'small', el('strong', null, `${signer.section === 'verifiers' ? 'verifier' : 'signer'} ${signer.identity}`),
       `: ${signer.alg}, sid ${signer.sid}, ${signer.role}`));
   }
 }

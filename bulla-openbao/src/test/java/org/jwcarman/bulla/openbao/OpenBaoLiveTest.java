@@ -49,12 +49,13 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.client.Auth;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
@@ -412,13 +413,14 @@ class OpenBaoLiveTest {
             .key(key)
             .privateKeyHolder(signingHolder())
             .signer(
-                new SignerConfig(
+                Identity.of(
                     "bao",
-                    "bao-sid",
-                    "ML-DSA-65",
-                    raw,
-                    Optional.empty(),
-                    Optional.of(signingRef("mldsa-65"))))
+                    new IdentityKey(
+                        "bao-sid",
+                        "ML-DSA-65",
+                        raw,
+                        Optional.empty(),
+                        Optional.of(signingRef("mldsa-65")))))
             .sealSigner("bao")
             .build();
     var envelope = writer.seal(PLAINTEXT, CTX);
@@ -427,7 +429,11 @@ class OpenBaoLiveTest {
             .deployment("live")
             .openOnly()
             .key(key.withSignatures(SignaturePolicy.REQUIRED))
-            .signer(new SignerConfig("bao", "bao-sid", "ML-DSA-65", raw, Optional.empty()))
+            .verifier(
+                Identity.of(
+                    "bao",
+                    new IdentityKey(
+                        "bao-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
     assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
@@ -443,17 +449,18 @@ class OpenBaoLiveTest {
             .key(config("local", tokenSettings(server.key())))
             .privateKeyHolder(signingHolder())
             .signer(
-                new SignerConfig(
+                Identity.of(
                     "bao",
-                    "bao-sid",
-                    "ML-DSA-65",
-                    publicKey("mldsa-65"),
-                    Optional.empty(),
-                    Optional.of(signingRef("mldsa-44"))));
+                    new IdentityKey(
+                        "bao-sid",
+                        "ML-DSA-65",
+                        publicKey("mldsa-65"),
+                        Optional.empty(),
+                        Optional.of(signingRef("mldsa-44")))));
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(ConfigurationException.class)
-        .hasMessage("signer 'bao': private-key-ref cannot sign with ML-DSA-65")
+        .hasMessage("signer 'bao': key 'bao-sid': private-key-ref cannot sign with ML-DSA-65")
         .cause()
         .hasMessage("the Transit key is mldsa-44; ML-DSA-65 needs mldsa-65");
   }
@@ -473,19 +480,20 @@ class OpenBaoLiveTest {
             .privateKeyHolder(new OpenBaoKeyHolder(client))
             .key(config("bao", tokenSettings(server.key())))
             .signer(
-                new SignerConfig(
+                Identity.of(
                     "bao",
-                    "bao-sid",
-                    "ML-DSA-65",
-                    raw,
-                    Optional.empty(),
-                    Optional.of(signingRef("mldsa-65"))))
+                    new IdentityKey(
+                        "bao-sid",
+                        "ML-DSA-65",
+                        raw,
+                        Optional.empty(),
+                        Optional.of(signingRef("mldsa-65")))))
             .sealSigner("bao")
             .build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
     var opened = bulla.open(envelope, CTX);
 
     assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(new Writer.Signed("bao-sid", "ML-DSA-65"));
+    assertThat(opened.writer()).isEqualTo(new Writer.Signed("bao", "bao-sid", "ML-DSA-65"));
   }
 }

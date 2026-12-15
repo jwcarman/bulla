@@ -386,9 +386,9 @@ class BullaEndpointTest {
               "bulla.keys.intake.kid=intake-2026",
               "bulla.keys.intake.public-key=" + TestKeys.rawPublic(TestKeys.ML_KEM_768),
               "bulla.keys.intake.private-key=" + TestKeys.pkcs8(TestKeys.ML_KEM_768),
-              "bulla.signers.writer.sid=writer-2026",
-              "bulla.signers.writer.alg=ML-DSA-65",
-              "bulla.signers.writer.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65))
+              "bulla.verifiers.writer.keys[0].sid=writer-2026",
+              "bulla.verifiers.writer.keys[0].alg=ML-DSA-65",
+              "bulla.verifiers.writer.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65))
           .run(context -> {
             var response = context.getBean(BullaEndpoint.class).configuration();
             assertThat(response.header()).isEqualTo(new Header("prod", "open-only", null, null));
@@ -493,10 +493,10 @@ class BullaEndpointTest {
                   "bulla.keys.aws.kid=" + arn("us-east-2", ACCOUNT),
                   "bulla.keys.aws.call-as=" + arn("us-west-2", ACCOUNT),
                   "bulla.keys.aws.equivalents=" + arn("eu-west-1", ACCOUNT),
-                  "bulla.signers.app.sid=app-2026",
-                  "bulla.signers.app.alg=ML-DSA-65",
-                  "bulla.signers.app.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
-                  "bulla.signers.app.private-key=" + dsaSeed,
+                  "bulla.signers.app.keys[0].sid=app-2026",
+                  "bulla.signers.app.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.app.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+                  "bulla.signers.app.keys[0].private-key=" + dsaSeed,
                   "bulla.forbid.keys=" + arn("us-east-1", OTHER_ACCOUNT)));
       values.addAll(bao("bao-a"));
       values.addAll(bao("bao-b"));

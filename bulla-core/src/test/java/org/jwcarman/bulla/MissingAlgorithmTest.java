@@ -77,7 +77,7 @@ class MissingAlgorithmTest {
   private static final String MISSING_ON_USE = "VANISH-PRIMITIVE is missing on use";
   private static final String LEAVE_IT_OUT = "; leave it out of allow.ciphers to run without it";
   private static final String REMOVE_KEYS = "; remove the keys that use it";
-  private static final String REMOVE_SIGNERS = "; remove the signers that use it";
+  private static final String REMOVE_IDENTITY_KEYS = "; remove the identity keys that use it";
 
   private static void assertRefused(BullaBuilder builder, String message) {
     assertThatThrownBy(builder::build)
@@ -229,10 +229,11 @@ class MissingAlgorithmTest {
     }
   }
 
-  private static SignerConfig toySigner() {
+  private static Identity toySigner() {
     byte[] key = new byte[32];
     key[0] = 1;
-    return new SignerConfig("toy", "toy-sid", VANISHING_SIG, key, Optional.of(key));
+    return Identity.of(
+        "toy", new IdentityKey("toy-sid", VANISHING_SIG, key, Optional.of(key), Optional.empty()));
   }
 
   private static KeyConfig vanishingKey(String name) {
@@ -317,7 +318,7 @@ class MissingAlgorithmTest {
                 + " is unavailable: Signature "
                 + ML_DSA_65
                 + MISSING
-                + REMOVE_SIGNERS);
+                + REMOVE_IDENTITY_KEYS);
       }
     }
 
@@ -348,7 +349,9 @@ class MissingAlgorithmTest {
 
       assertRefused(
           builder().key(LOCAL).signatureScheme(scheme).signer(toySigner()),
-          "signature scheme VANISHING-SIG is unavailable: " + PRIMITIVE_MISSING + REMOVE_SIGNERS);
+          "signature scheme VANISHING-SIG is unavailable: "
+              + PRIMITIVE_MISSING
+              + REMOVE_IDENTITY_KEYS);
     }
 
     @Test
@@ -424,16 +427,21 @@ class MissingAlgorithmTest {
     }
 
     @Test
-    void a_forbidden_signer_is_still_checked_like_its_keys_are_decoded() {
+    void a_forbidden_verifier_key_is_still_checked_like_its_keys_are_decoded() {
       try (var _ = HiddenAlgorithm.hide(SIGNATURE, ML_DSA_65)) {
         assertRefused(
-            builder().key(LOCAL).signer(writer()).forbidAlg(ML_DSA_65),
+            builder()
+                .key(LOCAL)
+                .verifier(
+                    ConfigFixtures.verifyOnly(
+                        "writer", "writer-sid", ML_DSA_65, EngineFixtures.DSA_65))
+                .forbidAlg(ML_DSA_65),
             "signature scheme "
                 + ML_DSA_65
                 + " is unavailable: Signature "
                 + ML_DSA_65
                 + MISSING
-                + REMOVE_SIGNERS);
+                + REMOVE_IDENTITY_KEYS);
       }
     }
 
@@ -456,7 +464,7 @@ class MissingAlgorithmTest {
           .sealCipher(VANISHING)
           .signatureScheme(scheme)
           .signer(toySigner())
-          .signer(new SignerConfig("toy2", "toy2-sid", VANISHING_SIG, otherKey, Optional.empty()))
+          .verifier(Identity.of("toy2", IdentityKey.verifying("toy2-sid", VANISHING_SIG, otherKey)))
           .build();
 
       assertThat(cipher.checks).hasValue(1);

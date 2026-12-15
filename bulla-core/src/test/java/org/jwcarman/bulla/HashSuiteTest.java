@@ -181,7 +181,7 @@ class HashSuiteTest {
       Opened opened = signing.open(envelope, CTX);
 
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Signed("writer-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -227,7 +227,7 @@ class HashSuiteTest {
       byte[] attested = signing.attest(unsigned, CTX, "migration");
 
       assertThat(signing.open(attested, CTX).writer())
-          .isEqualTo(new Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
   }
 

@@ -27,7 +27,8 @@ bulla:
       public-key: ${BULLA_KEM_PUBLIC_KEY}       # not secret; no private-key: it never opens
   signers:
     app:
-      sid: example-app-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
-      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: the writer signs what it seals
+      keys:
+        - sid: example-app-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+          private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: the writer signs what it seals

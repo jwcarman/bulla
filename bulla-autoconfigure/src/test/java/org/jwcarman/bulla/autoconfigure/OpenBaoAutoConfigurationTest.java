@@ -90,7 +90,8 @@ class OpenBaoAutoConfigurationTest {
     @Test
     void spring_boots_instance_reads_the_process_environment_and_never_fails() {
       var properties =
-          new BullaProperties(null, false, null, Map.of(), Map.of(), null, null, UNSET, null);
+          new BullaProperties(
+              null, false, null, Map.of(), Map.of(), Map.of(), null, null, UNSET, null);
 
       assertThat(new OpenBaoAutoConfiguration().openBaoClient(properties)).isNotNull();
     }
@@ -398,10 +399,10 @@ class OpenBaoAutoConfigurationTest {
                   "bulla.keys.bao.alg=OPENBAO-AES-256-GCM-SHA256",
                   "bulla.keys.bao.kid=bao-2026",
                   "bulla.keys.bao.key=transit/keys/orders",
-                  "bulla.signers.api.sid=api-2026",
-                  "bulla.signers.api.alg=ML-DSA-65",
-                  "bulla.signers.api.public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
-                  "bulla.signers.api.private-key-ref=" + SIGNING_REF,
+                  "bulla.signers.api.keys[0].sid=api-2026",
+                  "bulla.signers.api.keys[0].alg=ML-DSA-65",
+                  "bulla.signers.api.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65),
+                  "bulla.signers.api.keys[0].private-key-ref=" + SIGNING_REF,
                   "bulla.seal.signer=api"));
       values.addAll(List.of(more));
       return values.toArray(String[]::new);
@@ -495,7 +496,8 @@ class OpenBaoAutoConfigurationTest {
             var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
 
             assertThat(opened.bytes()).isEqualTo(RECORD);
-            assertThat(opened.writer()).isEqualTo(new Writer.Signed("api-2026", "ML-DSA-65"));
+            assertThat(opened.writer())
+                .isEqualTo(new Writer.Signed("api", "api-2026", "ML-DSA-65"));
             assertThat(tokens).isNotEmpty().containsOnly(PROPERTY_TOKEN);
           });
     }

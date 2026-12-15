@@ -38,7 +38,8 @@ and the demo adds a line with where to start:
 Bulla configuration: deployment 'demo', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures required, description 'kid demo-main'
   key 'kem': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid demo-kem, public-key sha256:…'
-  signer 'app': role seal, sid 'demo-app', alg ML-DSA-65, public-key sha256:…
+  signer 'app': sids 'demo-app'; signs with 'demo-app'
+  sid 'demo-app' of 'app': role seal, alg ML-DSA-65, public-key sha256:…
 ...
 Bulla demo: keys generated in memory for this run only: demo-main (LOCAL-HKDF-SHA256) + demo-kem (ML-KEM-768-SHA256), signed by demo-app (ML-DSA-65)
   Explorer: http://localhost:8080/
@@ -237,7 +238,7 @@ panel reads it:
 curl -s localhost:8080/actuator/bulla
 # {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536},
 #  "keys":[{"name":"main","role":"seal","alg":"LOCAL-HKDF-SHA256","signatures":"required",
-#  "description":"kid demo-main"},{"name":"kem",...}],"signers":[{"name":"app",...}],
+#  "description":"kid demo-main"},{"name":"kem",...}],"signers":[{"identity":"app",...}],
 #  "restrictions":{...}}
 ```
 
@@ -510,8 +511,9 @@ them can't be opened again (the application's database is in memory, so they are
   Run step 1.
 - **OpenBao is running but was not initialised** (the init step didn't run, or failed: check
   that step 1's `wait` printed status code 0). With `vault` startup fails with `Bulla's
-  configuration is invalid: signer 'app': public-key is required`: Spring Cloud Vault skips
-  a KV secret that isn't there, even with fail-fast on, so Bulla finds no keys. With
+  configuration is invalid: signer 'app': keys[0].public-key still contains an unresolved
+  ${...} placeholder`: Spring Cloud Vault skips a KV secret that isn't there, even with
+  fail-fast on, so Bulla finds no keys. With
   `openbao` every seal answers 500, and the log shows `KeyUnusableException: key 'bao' is
   unusable`, because the Transit key doesn't exist. Run step 5's `down -v`, then step 1.
 - **OpenBao was restarted** (`docker compose -f examples/spring-boot/compose.yaml stop
@@ -567,10 +569,11 @@ bulla:
       public-key: ${BULLA_KEM_PUBLIC_KEY}       # not secret; no private-key: it never opens
   signers:
     app:
-      sid: example-app-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
-      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: the writer signs what it seals
+      keys:
+        - sid: example-app-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+          private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: the writer signs what it seals
 ```
 
 Spring Cloud Vault needs credentials of its own to read KV, and those are a secret too. This
