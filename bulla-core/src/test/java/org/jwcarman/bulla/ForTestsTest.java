@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.logging.Level;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -41,7 +42,18 @@ class ForTestsTest {
 
     @Test
     void reports_the_test_deployment() {
-      assertThat(Bulla.forTests().cbom()).contains("test");
+      assertThat(Bulla.forTests().summary().header().deployment()).isEqualTo("test");
+    }
+
+    @Test
+    void warns_once_per_call_that_the_key_is_throwaway() {
+      try (var log = LogCapture.of("org.jwcarman.bulla.Bulla")) {
+        Bulla.forTests();
+        assertThat(log.messages(Level.WARNING))
+            .anySatisfy(message ->
+                assertThat(message)
+                    .contains("Bulla.forTests()", "throwaway", "Bulla.builder()", "starter"));
+      }
     }
   }
 

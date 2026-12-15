@@ -80,27 +80,38 @@ public final class Bulla {
   }
 
   /**
-   * Creates an instance for unit tests, with no configuration: one fresh random {@code
+   * Never use in production code: the key is random per instance and lost on restart.
+   *
+   * <p>Creates an instance for unit tests, with no configuration: one fresh random {@code
    * LOCAL-HKDF-SHA256} key (32 random bytes from {@link SecureRandom}), deployment {@code test}, no
    * signer, and stale reads ignored. Each call has a new key, so what an instance seals opens only
-   * in that same instance; nothing sealed here can be opened by, or mistaken for, a production
-   * configuration.
+   * in that same instance, and cannot be opened by a production configuration. Each call logs one
+   * {@code WARNING} saying so.
    *
    * <pre>{@code
    * Bulla bulla = Bulla.forTests();
    * Kind<String, String> kind = Kind.ofString("test.value", String.class).context("id", id -> id);
    * Envelope envelope = bulla.sealer(kind).seal("1", "v");
    * String value = bulla.opener(kind).open("1", envelope).value();
+   * // another instance cannot open it: Bulla.forTests().opener(kind).open("1", envelope)
+   * // throws RefusedException, because the envelope was sealed under another instance's key
    * }</pre>
    *
-   * <p>For unit tests only. Production configuration is {@link #builder()} or the Spring Boot
-   * starter.
+   * <p>If you see that {@link RefusedException} in a test, two {@code forTests()} instances are
+   * being mixed: seal and open with the same one. If you see it in production, replace {@code
+   * forTests()} with {@link #builder()} or the Spring Boot starter and configure a real key.
    *
    * @return a sealing instance with its own throwaway key
    */
   public static Bulla forTests() {
     byte[] secret = new byte[TEST_KEY_BYTES];
     new SecureRandom().nextBytes(secret);
+    System.getLogger(Bulla.class.getName())
+        .log(
+            Level.WARNING,
+            "Bulla.forTests(): throwaway random key; values sealed by this instance cannot be"
+                + " opened after a restart or by any other instance. Use Bulla.builder() or the"
+                + " Spring Boot starter in production.");
     return builder()
         .deployment("test")
         .key(KeyConfig.local("test", "test-kid", Base64.getEncoder().encodeToString(secret)))
