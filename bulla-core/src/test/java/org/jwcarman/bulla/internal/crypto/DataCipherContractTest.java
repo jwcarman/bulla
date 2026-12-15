@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.SecureRandom;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -37,9 +38,18 @@ import org.jwcarman.bulla.spi.SuiteHash;
 class DataCipherContractTest {
 
   private static final byte[] KEY = new byte[32];
-  private static final byte[] NONCE = new byte[12];
+
+  /** A random nonce, as the engine always uses: never a fixed one, even in a test. */
+  private static final byte[] NONCE = randomNonce();
+
   private static final byte[] PLAIN = {1, 2, 3, 4, 5};
   private static final byte[] AAD = {9, 9};
+
+  private static byte[] randomNonce() {
+    byte[] nonce = new byte[12];
+    new SecureRandom().nextBytes(nonce);
+    return nonce;
+  }
 
   private static Stream<DataCipher> ciphers() {
     return Stream.of(new Aes256GcmCipher(), Aes256GcmCipher.sha384(), new ChaCha20Poly1305Cipher());
