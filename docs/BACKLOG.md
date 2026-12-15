@@ -14,6 +14,8 @@ correct when written; search for the name if the code has moved.
 - [ ] Scorecard process alerts CodeReview, Maintained and BranchProtection are still open. Task 23 ledger
 - [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams. Planned for 0.2.0 but not in it: the approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
 - [ ] Roadmap: `bulla-bouncycastle-fips` in 0.3.0, once BC-FIPS ships certified PQC. BC-FIPS spike
+- [ ] Move `Bulla.forTests()` out of core into a test SDK (`bulla-test`, test scope: zero-config Bulla, a signing test kit for `writtenBy` kinds and `endorse`, stale values for sweeps, a recording `StaleListener`). Must land before 0.3.0 is released, so `forTests()` never ships in core. Decided 2026-12-15
+- [ ] A `module-info` exporting only `org.jwcarman.bulla`, `.refresh`, `.error`, `.config` and `.spi`, which would also hide `internal.ErrorAccess`. Before 1.0. Revision 8 final review
 
 ## Later / someday
 
@@ -28,6 +30,12 @@ Code:
 - [x] A large value whose header is stored apart from its body had no way to be endorsed, moved to another context, re-encrypted or re-signed. Resolved in revision 8: the streamed `endorse` and `refreshBody` handle it. Task 15 ledger
 - [ ] The `canOpen` guard replaces a wrapper's `ConfigurationException` message with "validation failed" (`BullaBuilder.java:399-404`). Task 26a review
 - [ ] The forbidden-signer message: the open-only refusal says a signer "must be configured" even when one is configured but forbidden (`BullaBuilder.java:425`). Task 26a review
+- [ ] `examples/agility` `MigrationTest.every_record_opens_with_openbao_forbidden` fails intermittently: `POST /records` gets 404, which the app never returns, so something else answered (port clash with the test's own OpenBao container is the guess). Seen twice in revision 8 work
+- [ ] Split `Engine.java` (~1,850 lines); `BodyRewrite` can leak a key if its constructor throws (OOM only). Revision 8 Task 4
+- [ ] `Containers.parseHeaderPrefix(in, true)` (the `requireEnd` branch) is reached only from tests; collapse it. Revision 8 final review
+- [ ] A stored header given the raw rest of an envelope fails while parsing the body prefix, before any key: that refusal could name the fix cheaply. Revision 8 final review
+- [ ] Tests: wipe of the plaintext when a `BodyReader` throws; raw-body `openBody` tamper outside `FuzzChecks`; a streamed `Replaced` with leftovers; the forged-signature test should assert empty output, not `doesNotContain`; a fresh-classloader test of the `ErrorAccess` hijack path; `ExceptionsTest` covers public constructors only; `warns_once_per_call` should assert exactly one. Revision 8 Tasks 1, 4, 5, 6, 9
+- [ ] Small cleanups: `headerOf` unwraps a caller's own `UncheckedIOException`; stray discarded `.value()` calls in migrated tests; `Header.fromBytes` copies but `Body.fromBytes` does not (safe). Revision 8 Tasks 1, 2, 5
 - [ ] `Opened` imports internal `Policy` for its refusal text; revisit with a module-info (`Opened.java:21`). Task 26a review
 - [ ] `Handoff` catches `RuntimeException` but not `Error` (`Handoff.java:38`). Task 13 review
 - [ ] An unchecked exception from the source does not poison `FramingInputStream`; it fails closed (`FramingInputStream.java:176`). Recheck after 26f. Task 13 review
