@@ -56,10 +56,11 @@ jobs:
     - name: Install SoftHSM2
       run: sudo apt-get update && sudo apt-get install -y softhsm2
 
-    # -T 1C builds independent modules side by side (the backends depend only on core). Tests stay
-    # isolated: ports are random, and each SoftHSM token lives in its own temporary directory.
+    # -T 2 builds two independent modules side by side (the backends depend only on core). Tests
+    # stay isolated: ports are random, and each SoftHSM token lives in its own temporary directory.
+    # Measured on the 4-vCPU runner: 2 threads beat both 1 and 1C (4), where the test JVMs contend.
     - name: Build with Maven
-      run: mvn -Pci -B -T 1C verify
+      run: mvn -Pci -B -T 2 verify
 
     # The scanner's JRE and analyzer plugins, otherwise downloaded on every run.
     - name: Cache the SonarQube Cloud scanner
