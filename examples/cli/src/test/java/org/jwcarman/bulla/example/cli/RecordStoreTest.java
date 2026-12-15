@@ -31,9 +31,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Kind;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /** Stored envelopes, one text file per record. */

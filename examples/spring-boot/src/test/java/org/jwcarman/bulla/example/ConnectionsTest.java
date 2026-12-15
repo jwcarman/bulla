@@ -29,7 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header.Slot;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;

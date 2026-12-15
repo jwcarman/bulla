@@ -40,12 +40,15 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Provenance.Signed;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
+import org.jwcarman.bulla.refresh.RefreshOption;
 
 /**
  * The data layer's hash belongs to the cipher suite: the built-in {@code AES-256-GCM-SHA384} suite

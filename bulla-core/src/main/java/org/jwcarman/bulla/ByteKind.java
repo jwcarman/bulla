@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.function.ToLongFunction;
+import org.jwcarman.bulla.config.ValueCodec;
 
 /**
  * A kind of raw {@code byte[]} values, with no codec between the caller and the plaintext, so its

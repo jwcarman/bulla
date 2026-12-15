@@ -18,6 +18,8 @@ package org.jwcarman.bulla;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
 import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;

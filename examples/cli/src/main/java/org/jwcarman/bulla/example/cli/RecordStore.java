@@ -28,9 +28,9 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header;
+import org.jwcarman.bulla.error.BullaException;
 
 /**
  * Stored envelopes, one small text file per record ({@code record-0001.bulla}) holding the

@@ -28,7 +28,7 @@ import org.bouncycastle.pqc.crypto.hqc.HQCKEMGenerator;
 import org.bouncycastle.pqc.crypto.hqc.HQCParameters;
 import org.bouncycastle.pqc.crypto.hqc.HQCPrivateKeyParameters;
 import org.bouncycastle.pqc.crypto.hqc.HQCPublicKeyParameters;
-import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;

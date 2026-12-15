@@ -21,6 +21,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jwcarman.bulla.config.ValueCodec;
+import org.jwcarman.bulla.config.WriterRule;
+import org.jwcarman.bulla.error.CodecException;
+import org.jwcarman.bulla.error.RejectedWriterException;
+import org.jwcarman.bulla.internal.ErrorAccess;
 import org.jwcarman.bulla.internal.engine.WriterNotAccepted;
 
 /**
@@ -81,7 +86,7 @@ record Binding<R, V>(
     try {
       return open.get();
     } catch (WriterNotAccepted e) {
-      throw new RejectedWriterException(label, e.provenance());
+      throw ErrorAccess.rejectedWriter(label, e.provenance());
     }
   }
 
@@ -95,7 +100,7 @@ record Binding<R, V>(
     try {
       return open.run();
     } catch (WriterNotAccepted e) {
-      throw new RejectedWriterException(label, e.provenance());
+      throw ErrorAccess.rejectedWriter(label, e.provenance());
     }
   }
 
@@ -123,7 +128,7 @@ record Binding<R, V>(
       throw new CodecException(label, e);
     }
     if (bytes == null) {
-      throw CodecException.returnedNull(label);
+      throw ErrorAccess.codecReturnedNull(label);
     }
     return bytes;
   }
@@ -146,7 +151,7 @@ record Binding<R, V>(
       throw new CodecException(label, e);
     }
     if (value == null) {
-      throw CodecException.returnedNull(label);
+      throw ErrorAccess.codecReturnedNull(label);
     }
     return value;
   }

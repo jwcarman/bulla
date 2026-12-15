@@ -30,9 +30,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GcpErrorsTest {

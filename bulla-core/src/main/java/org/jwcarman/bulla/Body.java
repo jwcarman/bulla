@@ -17,6 +17,8 @@ package org.jwcarman.bulla;
 
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.internal.ErrorAccess;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
 import org.jwcarman.bulla.internal.header.Parsed;
@@ -90,12 +92,12 @@ public final class Body {
   private static Body of(byte[] bytes) {
     Parsed parsed = Containers.parse(bytes);
     if (parsed.form() == Form.ATTACHED) {
-      throw new RefusedException(
+      throw ErrorAccess.refused(
           "this is a whole envelope, not a body: use Envelope.fromBytes or Envelope.fromText,"
               + " or Envelope.body() to get its body");
     }
     if (parsed.form() == Form.DETACHED_HEADER) {
-      throw new RefusedException(
+      throw ErrorAccess.refused(
           "this is a header, not a body: use Header.fromBytes or Header.fromText for it");
     }
     return new Body(bytes);

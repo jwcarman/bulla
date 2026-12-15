@@ -25,8 +25,8 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.LocalKeyHolder;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)

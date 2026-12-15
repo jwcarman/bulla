@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /** Reads what an add-on reports about itself at startup, naming its class if that fails. */
 public final class AddOns {

@@ -24,15 +24,15 @@ import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.Identity;
-import org.jwcarman.bulla.IdentityKey;
-import org.jwcarman.bulla.KeyAlgs;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Kind;
-import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
+import org.jwcarman.bulla.config.SignaturePolicy;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /** This module's open vectors, in the format of docs/format/vectors.md. */

@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.engine;
 
 import java.lang.System.Logger.Level;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.Hex;
 

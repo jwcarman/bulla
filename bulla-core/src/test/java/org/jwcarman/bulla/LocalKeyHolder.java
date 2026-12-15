@@ -20,6 +20,8 @@ import java.security.KeyPair;
 import java.util.HashMap;
 import java.util.Map;
 import javax.crypto.KEM;
+import org.jwcarman.bulla.config.SignatureSchemes;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.internal.sig.MlDsaScheme;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;

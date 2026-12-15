@@ -22,6 +22,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.internal.ErrorAccess;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
 import org.jwcarman.bulla.internal.header.Parsed;
@@ -179,7 +181,7 @@ public final class Header {
   private static Header of(byte[] bytes) {
     Parsed parsed = Containers.parse(bytes);
     if (parsed.form() == Form.ATTACHED) {
-      throw new RefusedException(
+      throw ErrorAccess.refused(
           "this is a whole envelope, not a header: use Envelope.fromBytes or Envelope.fromText,"
               + " or Envelope.header() to get its header");
     }
@@ -189,7 +191,7 @@ public final class Header {
 
   private static void requireHeader(Form form) {
     if (form == Form.DETACHED_BODY) {
-      throw new RefusedException(
+      throw ErrorAccess.refused(
           "this is a body, not a header: use Body.fromBytes or Body.fromText for it");
     }
   }

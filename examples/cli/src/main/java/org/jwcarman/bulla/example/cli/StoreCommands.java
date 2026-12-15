@@ -24,15 +24,15 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Header.Signer;
 import org.jwcarman.bulla.Header.Slot;
-import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.error.BullaException;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /** {@code write}, {@code read}, {@code list} and {@code show}: the stored records. */

@@ -33,17 +33,17 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ByteOpener;
 import org.jwcarman.bulla.ByteSealer;
-import org.jwcarman.bulla.Ciphers;
-import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.Identity;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RawKind;
 import org.jwcarman.bulla.Refresher;
-import org.jwcarman.bulla.StaleListener;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
+import org.jwcarman.bulla.refresh.StaleListener;
 
 /**
  * What the commands share: the keys, the stored envelopes, the current {@link Setup} and the {@link

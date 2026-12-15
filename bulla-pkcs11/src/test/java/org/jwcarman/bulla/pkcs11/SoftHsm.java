@@ -34,8 +34,8 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Assumptions;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /**

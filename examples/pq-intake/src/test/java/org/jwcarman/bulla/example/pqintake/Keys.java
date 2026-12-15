@@ -28,9 +28,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.Identity;
-import org.jwcarman.bulla.IdentityKey;
-import org.jwcarman.bulla.SignatureSchemes;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.SignatureSchemes;
 
 /** The keys GenerateKeys.java makes, and signers of the test's own for forgers. */
 final class Keys {

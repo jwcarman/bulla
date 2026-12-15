@@ -25,9 +25,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Obstacle;
-import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.Remaining;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class RefreshPlanTest {

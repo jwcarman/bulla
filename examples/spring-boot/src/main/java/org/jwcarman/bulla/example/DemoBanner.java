@@ -17,8 +17,8 @@ package org.jwcarman.bulla.example;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
-import org.jwcarman.bulla.KeyAlgs;
-import org.jwcarman.bulla.SignatureSchemes;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.SignatureSchemes;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;

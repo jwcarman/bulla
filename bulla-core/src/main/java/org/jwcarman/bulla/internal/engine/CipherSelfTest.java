@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.Arrays;
 import java.util.stream.IntStream;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.format.Labels;

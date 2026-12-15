@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
+import org.jwcarman.bulla.config.WriterRule;
 
 /** The writer-rule declarations {@link Kind} and {@link RawKind} share. */
 final class WriterRules {

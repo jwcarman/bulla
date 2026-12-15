@@ -20,8 +20,16 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.config.WriterRule;
+import org.jwcarman.bulla.error.CodecException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.error.RejectedWriterException;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.SignAs;
+import org.jwcarman.bulla.refresh.Obstacle;
 
 /**
  * Seals values of one kind. Create one with {@link Bulla#sealer(Kind)} or {@link
@@ -53,6 +61,21 @@ public sealed class Sealer<R, V> permits ByteSealer {
     this.binding = binding;
     this.engine = engine;
     this.signAs = signAs;
+  }
+
+  /** The kind's binding, for {@link ByteSealer}'s streamed methods. */
+  Binding<R, V> binding() {
+    return binding;
+  }
+
+  /** The engine, for {@link ByteSealer}'s streamed methods. */
+  Engine engine() {
+    return engine;
+  }
+
+  /** Who this sealer signs as, for {@link ByteSealer}'s streamed methods. */
+  SignAs signAs() {
+    return signAs;
   }
 
   /**

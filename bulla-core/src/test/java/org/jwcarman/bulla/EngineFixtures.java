@@ -24,6 +24,11 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
+import org.jwcarman.bulla.config.SignaturePolicy;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /** Keys, signers and assertions shared by the seal and open tests. */

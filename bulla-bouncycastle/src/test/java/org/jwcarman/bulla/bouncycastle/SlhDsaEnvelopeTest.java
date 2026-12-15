@@ -33,13 +33,13 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header;
-import org.jwcarman.bulla.Identity;
-import org.jwcarman.bulla.IdentityKey;
-import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Provenance;
-import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignaturePolicy;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 

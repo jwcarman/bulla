@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.spi;
 
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * A writer-signature scheme.

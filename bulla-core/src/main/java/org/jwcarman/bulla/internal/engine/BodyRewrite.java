@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Arrays;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.frame.FrameParams;
 import org.jwcarman.bulla.internal.frame.FramingInputStream;
 import org.jwcarman.bulla.internal.frame.FramingOutputStream;

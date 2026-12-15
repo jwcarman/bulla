@@ -16,8 +16,8 @@
 package org.jwcarman.bulla.internal.engine;
 
 import java.util.Optional;
-import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Provenance;
+import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;

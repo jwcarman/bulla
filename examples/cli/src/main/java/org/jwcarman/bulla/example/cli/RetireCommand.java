@@ -20,7 +20,7 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaException;
+import org.jwcarman.bulla.error.BullaException;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 

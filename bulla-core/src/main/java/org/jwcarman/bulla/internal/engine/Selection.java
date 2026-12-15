@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.Arrays;
 import java.util.Optional;
-import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.JcaHash;

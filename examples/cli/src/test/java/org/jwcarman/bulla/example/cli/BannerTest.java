@@ -23,8 +23,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Ciphers;
-import org.jwcarman.bulla.KeyAlgs;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyAlgs;
 
 /** The banner the prompt starts with. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)

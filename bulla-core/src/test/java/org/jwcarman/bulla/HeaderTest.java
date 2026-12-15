@@ -48,6 +48,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Header.Field;
 import org.jwcarman.bulla.Header.Signer;
 import org.jwcarman.bulla.Header.Slot;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
 

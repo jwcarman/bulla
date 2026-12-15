@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /** HMAC over a {@link JcaHash}. */
 public final class Hmac {

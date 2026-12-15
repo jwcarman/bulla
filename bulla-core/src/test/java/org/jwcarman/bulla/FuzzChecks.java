@@ -27,7 +27,9 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.header.TextForm;
+import org.jwcarman.bulla.refresh.RefreshOption;
 
 /**
  * The checks behind the fuzz targets, shared by the JUnit {@code @FuzzTest} classes ({@link

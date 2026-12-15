@@ -40,6 +40,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.refresh.RefreshOption;
 
 /**
  * Spec invariant 6: a signed envelope naming a signer that is not configured here, is forbidden, or

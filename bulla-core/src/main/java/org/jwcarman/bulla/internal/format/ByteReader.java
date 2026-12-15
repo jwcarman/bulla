@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.format;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /** Reads what {@link ByteWriter} wrote. Every malformed or short read is an open failure. */
 public final class ByteReader {

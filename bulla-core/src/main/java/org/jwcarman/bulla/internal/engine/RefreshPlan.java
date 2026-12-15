@@ -19,9 +19,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import org.jwcarman.bulla.Obstacle;
-import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.Remaining;
 
 /**
  * Which fixes a refresh applies to an authenticated value, and what remains: the spec's

@@ -18,6 +18,8 @@ package org.jwcarman.bulla;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Objects;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.SignAs;
 
@@ -40,15 +42,8 @@ import org.jwcarman.bulla.internal.engine.SignAs;
  */
 public final class ByteSealer<R> extends Sealer<R, byte[]> {
 
-  private final Binding<R, byte[]> binding;
-  private final Engine engine;
-  private final SignAs signAs;
-
   ByteSealer(Binding<R, byte[]> binding, Engine engine, SignAs signAs) {
     super(binding, engine, signAs);
-    this.binding = binding;
-    this.engine = engine;
-    this.signAs = signAs;
   }
 
   /**
@@ -79,8 +74,8 @@ public final class ByteSealer<R> extends Sealer<R, byte[]> {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(out, "out");
     Objects.requireNonNull(writer, "writer");
-    Context context = binding.context().apply(ref);
-    return Header.fromBytes(engine.seal(context, out, signAs, writer));
+    Context context = binding().context().apply(ref);
+    return Header.fromBytes(engine().seal(context, out, signAs(), writer));
   }
 
   /**
@@ -110,7 +105,7 @@ public final class ByteSealer<R> extends Sealer<R, byte[]> {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(bodyOut, "bodyOut");
     Objects.requireNonNull(writer, "writer");
-    Context context = binding.context().apply(ref);
-    return Header.fromBytes(engine.sealBody(context, bodyOut, signAs, writer));
+    Context context = binding().context().apply(ref);
+    return Header.fromBytes(engine().sealBody(context, bodyOut, signAs(), writer));
   }
 }

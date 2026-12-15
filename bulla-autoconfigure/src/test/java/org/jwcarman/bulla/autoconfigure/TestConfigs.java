@@ -18,8 +18,8 @@ package org.jwcarman.bulla.autoconfigure;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /** Key configurations built directly, for tests that supply their own {@code Bulla} bean. */

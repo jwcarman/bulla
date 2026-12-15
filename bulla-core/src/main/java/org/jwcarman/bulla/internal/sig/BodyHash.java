@@ -19,7 +19,7 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Labels;
 

@@ -42,8 +42,17 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.RefreshOption;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
+import org.jwcarman.bulla.refresh.Remaining;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class RefreshHeaderTest {

@@ -19,11 +19,11 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Locale;
 import java.util.Objects;
-import org.jwcarman.bulla.RefreshLeftover;
-import org.jwcarman.bulla.Remaining;
-import org.jwcarman.bulla.StaleListener;
-import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.refresh.RefreshLeftover;
+import org.jwcarman.bulla.refresh.Remaining;
+import org.jwcarman.bulla.refresh.StaleListener;
+import org.jwcarman.bulla.refresh.StaleRead;
 
 /**
  * Counts stale reads and refresh leftovers in Micrometer: each stale read adds one to the {@value

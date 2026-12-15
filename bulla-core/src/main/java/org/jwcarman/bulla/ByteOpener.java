@@ -18,7 +18,13 @@ package org.jwcarman.bulla;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.error.RejectedWriterException;
 import org.jwcarman.bulla.internal.engine.Engine;
+import org.jwcarman.bulla.refresh.StaleListener;
+import org.jwcarman.bulla.refresh.StaleRead;
 
 /**
  * Opens raw bytes: an {@link Opener} that also streams. Create one with {@link
@@ -42,15 +48,8 @@ import org.jwcarman.bulla.internal.engine.Engine;
  */
 public final class ByteOpener<R> extends Opener<R, byte[]> {
 
-  private final Binding<R, byte[]> binding;
-  private final Engine engine;
-  private final StaleReporter reporter;
-
   ByteOpener(Binding<R, byte[]> binding, Engine engine, StaleReporter reporter) {
     super(binding, engine, reporter);
-    this.binding = binding;
-    this.engine = engine;
-    this.reporter = reporter;
   }
 
   /**
@@ -98,7 +97,9 @@ public final class ByteOpener<R> extends Opener<R, byte[]> {
     Objects.requireNonNull(in, "in");
     Objects.requireNonNull(reader, "reader");
     return reported(
-        binding.streaming(() -> engine.open(in, binding.candidates(ref), binding.rule(), reader)));
+        binding()
+            .streaming(
+                () -> engine().open(in, binding().candidates(ref), binding().rule(), reader)));
   }
 
   /**
@@ -136,20 +137,22 @@ public final class ByteOpener<R> extends Opener<R, byte[]> {
     Objects.requireNonNull(bodyIn, "bodyIn");
     Objects.requireNonNull(reader, "reader");
     return reported(
-        binding.streaming(() ->
-            engine.openBody(
-                header.bytes(),
-                bodyIn,
-                header.followedByBody(),
-                binding.candidates(ref),
-                binding.rule(),
-                reader)));
+        binding()
+            .streaming(() ->
+                engine()
+                    .openBody(
+                        header.bytes(),
+                        bodyIn,
+                        header.followedByBody(),
+                        binding().candidates(ref),
+                        binding().rule(),
+                        reader)));
   }
 
   /** Reports a stale value, then returns it as it is. */
   private <T> Opened<T> reported(Opened<T> opened) {
     if (opened.staleness() instanceof Staleness.Stale stale) {
-      reporter.report(new StaleRead(binding.label(), stale, opened.provenance()));
+      reporter().report(new StaleRead(binding().label(), stale, opened.provenance()));
     }
     return opened;
   }

@@ -18,7 +18,7 @@ package org.jwcarman.bulla.internal.crypto;
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
 import javax.crypto.NoSuchPaddingException;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * Converts the checked exceptions of JCE calls into unchecked failures. A service lookup ({@code

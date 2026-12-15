@@ -35,6 +35,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignaturePolicy;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)

@@ -22,11 +22,11 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.RefreshLeftover;
-import org.jwcarman.bulla.Remaining;
-import org.jwcarman.bulla.StaleListener;
-import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.refresh.RefreshLeftover;
+import org.jwcarman.bulla.refresh.Remaining;
+import org.jwcarman.bulla.refresh.StaleListener;
+import org.jwcarman.bulla.refresh.StaleRead;
 
 /**
  * The default {@link StaleListener}: counts stale reads per purpose and reason and writes them on

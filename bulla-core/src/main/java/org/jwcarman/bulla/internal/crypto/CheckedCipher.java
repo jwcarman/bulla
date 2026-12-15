@@ -17,9 +17,9 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Arrays;
 import java.util.function.Function;
-import org.jwcarman.bulla.BullaException;
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.BullaException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.SuiteHash;
 

@@ -17,7 +17,7 @@ package org.jwcarman.bulla.openbao;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * A Transit key's path, {@code <mount>/keys/<name>}, such as {@code transit/keys/orders} or {@code

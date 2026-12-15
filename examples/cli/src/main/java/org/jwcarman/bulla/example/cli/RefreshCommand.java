@@ -24,19 +24,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.Obstacle;
 import org.jwcarman.bulla.Provenance;
-import org.jwcarman.bulla.RefreshOption;
-import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.Refresher;
-import org.jwcarman.bulla.RejectedWriterException;
-import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.error.BullaException;
+import org.jwcarman.bulla.error.RejectedWriterException;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.RefreshOption;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
+import org.jwcarman.bulla.refresh.Remaining;
 
 /**
  * {@code refresh}: brings every stale record onto the current setup as far as this setup can, with

@@ -17,6 +17,8 @@ package org.jwcarman.bulla;
 
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.internal.ErrorAccess;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
 import org.jwcarman.bulla.internal.header.Parsed;
@@ -71,7 +73,7 @@ public final class Envelope {
     Objects.requireNonNull(header, "header");
     Objects.requireNonNull(body, "body");
     if (body.dataVersion() != header.dataVersion()) {
-      throw new RefusedException(
+      throw ErrorAccess.refused(
           "the body and the header disagree on the data version: they were not sealed together");
     }
     return new Envelope(Containers.attached(header.headerBytes(), body.frames()));

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.config.KeyConfig;
 
 /**
  * The README's plain-Java quick start is the body of {@link #quickStart}, between the marker
