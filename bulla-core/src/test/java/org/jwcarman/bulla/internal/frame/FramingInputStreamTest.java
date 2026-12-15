@@ -27,7 +27,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -78,7 +78,7 @@ class FramingInputStreamTest {
           };
       FramingInputStream in = new FramingInputStream(source, params(), TrailerOpener.none());
       in.readNBytes(FramesTest.FRAME);
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
 
       in.close();
 
@@ -138,7 +138,7 @@ class FramingInputStreamTest {
       FramingInputStream in =
           new FramingInputStream(new ByteArrayInputStream(sealed), params, TrailerOpener.none());
 
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
       FramesTest.assertWiped(params);
     }
 
@@ -149,7 +149,7 @@ class FramingInputStreamTest {
           new FramingInputStream(
               new ByteArrayInputStream(new byte[3]), params, TrailerOpener.none());
 
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
       FramesTest.assertWiped(params);
     }
   }
@@ -164,7 +164,7 @@ class FramingInputStreamTest {
       assertThat(in.held())
           .isEqualTo(Arrays.copyOf(FramesTest.bytes(2 * FramesTest.FRAME), FramesTest.FRAME));
 
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
 
       assertThat(in.held()).isEmpty();
       assertThat(in.available()).isZero();
@@ -278,10 +278,10 @@ class FramingInputStreamTest {
       FramingInputStream in =
           new FramingInputStream(new ByteArrayInputStream(sealed), params, new Exploding());
 
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class).hasNoCause();
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class).hasNoCause();
       FramesTest.assertWiped(params);
       assertThat(in.available()).isZero();
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
     }
   }
 
@@ -315,7 +315,7 @@ class FramingInputStreamTest {
     void an_empty_source_is_refused() {
       FramingInputStream in = over(new byte[0]);
 
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -329,7 +329,7 @@ class FramingInputStreamTest {
 
       byte[] sink = new byte[FramesTest.FRAME + 1];
       assertThatThrownBy(() -> in.readNBytes(sink, 0, sink.length))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -338,7 +338,7 @@ class FramingInputStreamTest {
           FrameSealer.sealAll(params(), new byte[] {1, 2, 3, 4, 5}, TrailerSealer.none());
       InputStream in = new FramingInputStream(new ByteArrayInputStream(sealed), params(), 1L << 32);
 
-      assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test

@@ -173,7 +173,7 @@ At startup the wrapper also logs in and reads the Transit key once,
 `GET {address}/v1/{mount}/keys/{name}`, and refuses a key of another type (so an
 `aes128-gcm96` or `xchacha20-poly1305` key is refused), a derived key and a convergent key.
 A read or login that OpenBao refuses (403, a missing key), or no token at all, also fails
-startup. These are `BullaConfigurationException`s naming the key. A server that is sealed,
+startup. These are `ConfigurationException`s naming the key. A server that is sealed,
 unreachable or throttled doesn't stop startup: the check then runs before the key's first
 call, where a refused key is `KeyUnusableException`.
 
@@ -340,10 +340,10 @@ bao read -format=json transit/keys/orders-signing | jq -r '.data.keys["1"].publi
 
 | OpenBao response | Bulla exception |
 |---|---|
-| On decrypt: 400 (invalid ciphertext, authentication failure), 403 | `EnvelopeOpenException` (generic) |
+| On decrypt: 400 (invalid ciphertext, authentication failure), 403 | `RefusedException` (generic) |
 | On data key: 403; any operation: 404 (key or mount missing), 400 "key is disabled for this operation" style refusals | `KeyUnusableException` |
 | 429, 5xx (including 503 sealed or standby), timeouts, connection errors, login failures that are not 4xx | `KeyServiceUnavailableException` |
-| Login refused (400/403 from the auth method); reading the key: any 4xx, or a key of the wrong type, derived or convergent | `KeyUnusableException` (`BullaConfigurationException` at startup) |
+| Login refused (400/403 from the auth method); reading the key: any 4xx, or a key of the wrong type, derived or convergent | `KeyUnusableException` (`ConfigurationException` at startup) |
 
 In detail:
 

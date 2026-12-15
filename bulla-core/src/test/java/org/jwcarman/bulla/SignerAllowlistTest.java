@@ -141,7 +141,7 @@ class SignerAllowlistTest {
       Operation operation = route.operation();
 
       assertThatThrownBy(() -> operation.run(bulla))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
       assertThat(backend.recoveries()).isEmpty();

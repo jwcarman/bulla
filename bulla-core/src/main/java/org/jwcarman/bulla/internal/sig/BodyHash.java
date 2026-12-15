@@ -19,7 +19,7 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Labels;
 
@@ -39,7 +39,7 @@ public final class BodyHash {
    * Starts a hash with the label fed in.
    *
    * @param hash the data cipher suite's hash
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public BodyHash(JcaHash hash) {
     MessageDigest digest = hash.newDigest();

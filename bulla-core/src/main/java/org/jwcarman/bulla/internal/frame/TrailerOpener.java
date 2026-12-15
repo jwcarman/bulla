@@ -15,8 +15,8 @@
  */
 package org.jwcarman.bulla.internal.frame;
 
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 
 /** Checks the trailer of a body being opened. */
 public interface TrailerOpener extends Trailer {
@@ -32,8 +32,8 @@ public interface TrailerOpener extends Trailer {
   /**
    * Checks {@code trailer}, exactly {@link #length()} bytes, against every byte fed so far.
    *
-   * @throws EnvelopeOpenException if it does not authenticate
-   * @throws BullaConfigurationException if an algorithm is missing from this runtime
+   * @throws RefusedException if it does not authenticate
+   * @throws ConfigurationException if an algorithm is missing from this runtime
    */
   void verify(byte[] trailer);
 }

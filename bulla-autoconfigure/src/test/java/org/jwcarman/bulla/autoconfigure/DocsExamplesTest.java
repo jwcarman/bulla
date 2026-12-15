@@ -46,8 +46,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
@@ -390,7 +390,7 @@ class DocsExamplesTest {
       var failure = catchThrowable(() -> startAndClose("policy.yml", environment, App.class));
       assertThat(failure)
           .rootCause()
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("allow.ciphers: cipher EXAMPLE-AEAD-SHA256 is unknown");
     }
   }

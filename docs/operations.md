@@ -128,7 +128,7 @@ For channels that carry only text, `Envelope.toText` turns any container (attach
 detached header or detached body) into `bulla1.` followed by unpadded base64url, and
 `Envelope.fromText` turns it back. Decoding is strict: padding, whitespace, the standard
 base64 alphabet and non-zero trailing bits are refused with the generic
-`EnvelopeOpenException`.
+`RefusedException`.
 
 ```java
 String text     = Envelope.toText(envelope);
@@ -198,7 +198,7 @@ byte[] moved = bulla.recontext(env, oldCtx, newCtx);
 
 A signed envelope is re-signed over the new context, because the context is signed: Bulla
 reads the body and verifies the existing signature over it (a changed body fails with the
-generic `EnvelopeOpenException`), then the current `seal.signer` signs the same frames with a
+generic `RefusedException`), then the current `seal.signer` signs the same frames with a
 fresh salt, so the new signature names the service doing the re-context. Without a
 `seal.signer`, re-contexting a signed envelope is refused with `IllegalStateException`,
 before the body is read. An unsigned envelope stays unsigned, and its body is not read.
@@ -243,7 +243,7 @@ verifies the header MAC under the given context and checks the key commitment an
 existing signature names a trusted, non-forbidden signer. It then reads the body and
 verifies the existing signature over it. Anything else (an untrusted, forbidden or invalid
 signature, a changed body, a wrong context, a tampered header) fails with the generic
-`EnvelopeOpenException`.
+`RefusedException`.
 
 Only the signature and the header MAC change. Every slot, the data section and the frames
 are kept byte for byte, and no key service is called. The new signature covers the same
@@ -282,7 +282,7 @@ happens to the old signature depends on who signed it:
   verified over the body as it stands before it is replaced. A body that fails, such as one a
   reader re-bodied under a trusted writer's header, or a header whose algorithm or signature
   length isn't that signer's configured scheme, is refused with the generic
-  `EnvelopeOpenException`; attest does not launder it.
+  `RefusedException`; attest does not launder it.
 - **A retired signer** (unknown here, or of a forbidden algorithm): the trailer is dropped unread. Nothing
   checks that the body is what that signer signed, so you are vouching for it unchecked.
 - **No signature:** the envelope is signed as it is.
@@ -379,7 +379,7 @@ version, or another team's disaster-recovery key) is shown as it is, not refused
 contents (wrapped keys, KMS ciphertexts, ML-KEM encapsulations) are not part of the view,
 and only the header is read, never the body. Input that is not a well-formed attached
 envelope or detached header (including a detached body, which has no header) fails with
-the usual `EnvelopeOpenException`.
+the usual `RefusedException`.
 
 ## Startup summary
 

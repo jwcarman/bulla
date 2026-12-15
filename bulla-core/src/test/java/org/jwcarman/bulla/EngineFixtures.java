@@ -119,7 +119,7 @@ final class EngineFixtures {
   /** Asserts that opening fails with the bare generic exception. */
   static void assertOpenFails(Bulla bulla, byte[] envelope, Context ctx) {
     assertThatThrownBy(() -> bulla.open(envelope, ctx))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();
   }

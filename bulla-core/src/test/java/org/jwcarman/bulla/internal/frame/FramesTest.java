@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
@@ -192,7 +192,7 @@ class FramesTest {
     private void assertRefused(byte[] body) {
       TrailerOpener trailer = TrailerOpener.none();
       assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE, trailer))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -275,7 +275,7 @@ class FramesTest {
               FrameSealer.dataAAD(1, P.cipher().id(), FRAME, P.noncePrefix(), new byte[] {1}));
       TrailerOpener trailer = TrailerOpener.none();
       assertThatThrownBy(() -> FrameOpener.openAll(other, body, Long.MAX_VALUE, trailer))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 }

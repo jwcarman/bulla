@@ -30,8 +30,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.OneByteInputStream;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 
@@ -188,8 +188,8 @@ class FramingStreamsTest {
     private void assertRefusedOnRead(byte[] body) throws IOException {
       try (FramingInputStream in =
           new FramingInputStream(new ByteArrayInputStream(body), params(), TrailerOpener.none())) {
-        assertThatThrownBy(in::readAllBytes).isExactlyInstanceOf(EnvelopeOpenException.class);
-        assertThatThrownBy(in::read).isExactlyInstanceOf(EnvelopeOpenException.class);
+        assertThatThrownBy(in::readAllBytes).isExactlyInstanceOf(RefusedException.class);
+        assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
       }
     }
 
@@ -230,7 +230,7 @@ class FramingStreamsTest {
       FramingInputStream in =
           new FramingInputStream(new ByteArrayInputStream(body), params(), TrailerOpener.none());
       byte[] buf = new byte[10];
-      assertThatThrownBy(() -> in.read(buf)).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(() -> in.read(buf)).isExactlyInstanceOf(RefusedException.class);
       assertThat(buf).containsOnly(0);
     }
 

@@ -26,9 +26,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
@@ -168,12 +168,12 @@ class AwsErrorsTest {
   }
 
   private static Class<?> generic() {
-    return EnvelopeOpenException.class;
+    return RefusedException.class;
   }
 
   private static void assertMapped(RuntimeException mapped, SdkException error, Class<?> expected) {
     assertThat(mapped).isExactlyInstanceOf(expected);
-    if (expected == EnvelopeOpenException.class) {
+    if (expected == RefusedException.class) {
       assertThat(mapped).hasMessage("envelope could not be opened").hasNoCause();
     } else {
       assertThat(mapped).hasMessageContaining("'" + KEY + "'").hasCause(error);

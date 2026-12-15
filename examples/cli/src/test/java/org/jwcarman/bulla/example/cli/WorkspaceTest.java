@@ -32,7 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 
 /**
@@ -170,7 +170,7 @@ class WorkspaceTest {
     Workspace ws = Workspace.open(dir);
     Setup refused = Setup.START.retire("LOCAL-HKDF-SHA256", Retirement.FORBIDDEN);
 
-    assertThatThrownBy(() -> ws.apply(refused)).isInstanceOf(BullaConfigurationException.class);
+    assertThatThrownBy(() -> ws.apply(refused)).isInstanceOf(ConfigurationException.class);
 
     assertThat(ws.setup()).isEqualTo(Setup.START);
     assertThat(dir.resolve(Workspace.SETUP_FILE)).doesNotExist();

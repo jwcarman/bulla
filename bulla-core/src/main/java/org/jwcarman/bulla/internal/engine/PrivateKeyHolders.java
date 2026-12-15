@@ -21,7 +21,7 @@ import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 
@@ -64,13 +64,13 @@ public final class PrivateKeyHolders {
    *
    * @param ref the {@code private-key-ref}
    * @return the holder
-   * @throws BullaConfigurationException if no holder holds it, or two do at the same level; the
-   *     message names the setting, never the reference
+   * @throws ConfigurationException if no holder holds it, or two do at the same level; the message
+   *     names the setting, never the reference
    */
   public PrivateKeyHolder holder(String ref) {
     var found = holding(explicit, ref);
     if (found.size() > 1) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "private-key-ref is held by more than one registered private key holder; register"
               + " only one of them");
     }
@@ -78,12 +78,12 @@ public final class PrivateKeyHolders {
       found = holding(discovered(), ref);
     }
     if (found.size() > 1) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "private-key-ref is held by more than one discovered private key holder; register one"
               + " with privateKeyHolder(...) to choose");
     }
     if (found.isEmpty()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "private-key-ref is not held by any private key holder (an AWS KMS reference must be a"
               + " key ARN, never an alias, and needs bulla-aws-kms; a Cloud KMS reference must be a"
               + " crypto key version name and needs bulla-gcp-kms; an OpenBao reference must be"
@@ -101,12 +101,12 @@ public final class PrivateKeyHolders {
    * @param failure what the holder threw
    * @return the exception to throw
    */
-  public static BullaConfigurationException uncheckable(String label, Exception failure) {
+  public static ConfigurationException uncheckable(String label, Exception failure) {
     var reason =
         failure instanceof KeyServiceUnavailableException
             ? "the key service was unreachable at startup"
             : failure.getClass().getSimpleName();
-    return new BullaConfigurationException(
+    return new ConfigurationException(
         label + "private-key-ref could not be checked: " + reason, failure);
   }
 
@@ -121,7 +121,7 @@ public final class PrivateKeyHolders {
       try {
         discovery.get().forEach(found::add);
       } catch (ServiceConfigurationError _) {
-        throw new BullaConfigurationException("a private key holder could not be loaded");
+        throw new ConfigurationException("a private key holder could not be loaded");
       }
       loaded = List.copyOf(found);
       discovered.set(loaded);

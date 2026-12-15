@@ -58,7 +58,7 @@ class ReencryptTest {
 
   private static void assertGeneric(ThrowingCallable call) {
     assertThatThrownBy(call)
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();
   }

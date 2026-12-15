@@ -46,13 +46,13 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.openbao.client.Auth;
 import org.jwcarman.bulla.openbao.client.FakeTransit;
 import org.jwcarman.bulla.openbao.client.HttpTransport;
@@ -236,7 +236,7 @@ class OpenBaoKeyWrapperTest {
       var ref = keyOfType(type);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "the Transit key is " + type + ", but OPENBAO-AES-256-GCM-SHA256 needs aes256-gcm96");
     }
@@ -248,7 +248,7 @@ class OpenBaoKeyWrapperTest {
 
       assertThatCode(() -> chacha.validate(good)).doesNotThrowAnyException();
       assertThatThrownBy(() -> chacha.validate(aes))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "the Transit key is aes256-gcm96, but OPENBAO-CHACHA20-POLY1305-SHA256 needs"
                   + " chacha20-poly1305");
@@ -261,7 +261,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "the Transit key is "
                   + kind
@@ -274,7 +274,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "the Transit key is of no known type, but OPENBAO-AES-256-GCM-SHA256 needs"
                   + " aes256-gcm96");
@@ -287,7 +287,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(FakeTransit.AT + "OpenBao returned key metadata this client cannot read");
     }
 
@@ -310,7 +310,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(FakeTransit.AT + "OpenBao returned key metadata this client cannot read");
     }
 
@@ -333,7 +333,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               FakeTransit.AT
                   + "OpenBao returned HTTP 403: [permission denied]; the Transit key may be"
@@ -347,7 +347,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> appRole.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               FakeTransit.AT
                   + "login failed: OpenBao returned HTTP 400: [invalid role or secret ID]");
@@ -359,7 +359,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> tokenless.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith(FakeTransit.AT + "no OpenBao token");
       assertThat(bao.requests()).isEmpty();
     }
@@ -516,7 +516,7 @@ class OpenBaoKeyWrapperTest {
       var ref = path(value);
 
       assertThatThrownBy(() -> offline.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith("key must be <mount>/keys/<name>");
     }
 
@@ -525,7 +525,7 @@ class OpenBaoKeyWrapperTest {
       var ref = path("a" + "/a".repeat(100_000) + "//keys/k");
 
       assertThatThrownBy(() -> offline.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith("key must be");
     }
 
@@ -534,7 +534,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key(Map.of());
 
       assertThatThrownBy(() -> offline.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("key");
     }
 
@@ -544,7 +544,7 @@ class OpenBaoKeyWrapperTest {
       var ref = with(setting, "s.secret-value");
 
       assertThatThrownBy(() -> offline.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("unknown setting for key " + NAME + ": " + setting);
     }
 
@@ -556,7 +556,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> broken.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "OpenBao at an unusable address (from VAULT_ADDR): address from VAULT_ADDR must be"
                   + " an https URL with no credentials, path, query or fragment (plain http only"
@@ -819,7 +819,7 @@ class OpenBaoKeyWrapperTest {
       var fields = wrapper.newKwk(ref, BIND).fields();
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, OTHER_BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -829,7 +829,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -838,7 +838,7 @@ class OpenBaoKeyWrapperTest {
       var fields = ciphertext("vault:v9:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -848,7 +848,7 @@ class OpenBaoKeyWrapperTest {
       var fields = ciphertext("vault:v1:AAAA");
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -873,7 +873,7 @@ class OpenBaoKeyWrapperTest {
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
           .as(name)
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -911,7 +911,7 @@ class OpenBaoKeyWrapperTest {
       var ref = key();
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -922,7 +922,7 @@ class OpenBaoKeyWrapperTest {
       clock.advance(Duration.ofSeconds(30));
 
       assertThatThrownBy(() -> appRole.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(appRole.recoverKwk(ref, fields, BIND).kwk().bytes()).hasSize(32);
       assertThat(bao.logins()).isEqualTo(2);
     }
@@ -935,7 +935,7 @@ class OpenBaoKeyWrapperTest {
       for (int i = 0; i < 5; i++) {
         clock.advance(Duration.ofSeconds(5));
         assertThatThrownBy(() -> appRole.recoverKwk(ref, fields, BIND))
-            .isExactlyInstanceOf(EnvelopeOpenException.class);
+            .isExactlyInstanceOf(RefusedException.class);
       }
 
       assertThat(bao.logins()).isEqualTo(1);
@@ -967,7 +967,7 @@ class OpenBaoKeyWrapperTest {
       var fields = ciphertext("vault:v1:");
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(bao.requests()).isEmpty();
     }
 
@@ -1028,7 +1028,7 @@ class OpenBaoKeyWrapperTest {
       var fields = ciphertext(value);
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -1036,7 +1036,7 @@ class OpenBaoKeyWrapperTest {
       var fields = ciphertext("vault:v1:" + "A".repeat(6144 - 8));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -1046,7 +1046,7 @@ class OpenBaoKeyWrapperTest {
       var fields = Fields.of(Map.of("ciphertext", bytes));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -1055,7 +1055,7 @@ class OpenBaoKeyWrapperTest {
           Fields.of(Map.of("ciphertext", "vault:v1:AAAA".getBytes(UTF_8), "blob", new byte[1]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -1063,7 +1063,7 @@ class OpenBaoKeyWrapperTest {
       var fields = Fields.of(Map.of("blob", new byte[10]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 
@@ -1134,7 +1134,7 @@ class OpenBaoKeyWrapperTest {
           Bulla.builder().keyWrapper(wrapper).key(config(NAME, Map.of("key", "transit/bulla")));
 
       assertThatThrownBy(builder::build)
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("key must be <mount>/keys/<name>");
     }
   }

@@ -22,14 +22,14 @@ import java.util.Base64;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class TextFormTest {
 
   private static void assertRefused(String text) {
     assertThatThrownBy(() -> TextForm.decode(text))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
   }

@@ -93,7 +93,7 @@ class OpenError(Exception):
 
 
 class ConfigError(ValueError):
-    """The configuration passed to the decoder is invalid (mirrors BullaConfigurationException)."""
+    """The configuration passed to the decoder is invalid (mirrors ConfigurationException)."""
 
 
 class _RefusedError(Exception):

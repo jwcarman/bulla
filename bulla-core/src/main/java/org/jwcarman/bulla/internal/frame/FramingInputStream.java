@@ -19,8 +19,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Objects;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 
 /**
  * Opens STREAM frames from an input stream, one frame at a time. A body is its frames, then a
@@ -35,9 +35,9 @@ import org.jwcarman.bulla.EnvelopeOpenException;
  * longer needed: when the final frame and trailer have been checked, when either fails, and on
  * {@link #close()}. Each frame's plaintext is wiped when the next frame replaces it, on close and
  * on any terminal failure, after which {@link #available()} is 0. An I/O failure from the source
- * also wipes the keys, and every later read throws. So does a {@link BullaConfigurationException}
- * from a frame or the trailer (an algorithm missing from this runtime): every later read rethrows
- * that same exception. Callers must close it, also when they stop reading early.
+ * also wipes the keys, and every later read throws. So does a {@link ConfigurationException} from a
+ * frame or the trailer (an algorithm missing from this runtime): every later read rethrows that
+ * same exception. Callers must close it, also when they stop reading early.
  *
  * <p>A stream is meant for one reader, but {@code read}, {@code available} and {@code close} are
  * synchronized, so concurrent misuse can't corrupt the frame index or release unauthenticated
@@ -55,7 +55,7 @@ public final class FramingInputStream extends InputStream {
   private long nextIndex;
   private boolean sawFinal;
   private boolean failed;
-  private BullaConfigurationException unavailable;
+  private ConfigurationException unavailable;
   private boolean ioFailed;
   private boolean closed;
 
@@ -104,7 +104,7 @@ public final class FramingInputStream extends InputStream {
       throw unavailable;
     }
     if (failed) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     if (len == 0) {
       return 0;
@@ -183,7 +183,7 @@ public final class FramingInputStream extends InputStream {
         trailer.verify(Arrays.copyOfRange(window, length, have));
       }
       return opened;
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       // An algorithm missing from this runtime: the stream can never continue, so wipe the keys and
       // report the same configuration error on every later read, not the generic failure.
       wipe(opened);
@@ -219,10 +219,10 @@ public final class FramingInputStream extends InputStream {
   }
 
   /** Marks the stream failed and wipes the keys: no later read can release anything. */
-  private EnvelopeOpenException fail() {
+  private RefusedException fail() {
     failed = true;
     terminate();
-    return new EnvelopeOpenException();
+    return new RefusedException();
   }
 
   /** Terminal failure: drops the plaintext held from the last frame and wipes the keys. */

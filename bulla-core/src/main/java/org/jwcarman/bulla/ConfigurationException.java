@@ -19,7 +19,7 @@ package org.jwcarman.bulla;
  * Thrown when Bulla is configured incorrectly. The message names the offending configuration entry
  * and never contains key bytes.
  */
-public final class BullaConfigurationException extends BullaException {
+public final class ConfigurationException extends BullaException {
 
   private static final long serialVersionUID = 1L;
 
@@ -28,7 +28,7 @@ public final class BullaConfigurationException extends BullaException {
    *
    * @param message names the configuration entry at fault
    */
-  public BullaConfigurationException(String message) {
+  public ConfigurationException(String message) {
     super(message, null);
   }
 
@@ -39,7 +39,7 @@ public final class BullaConfigurationException extends BullaException {
    * @param message names the configuration entry or algorithm at fault
    * @param cause the failure behind it; it must carry nothing derived from an envelope or a secret
    */
-  public BullaConfigurationException(String message, Throwable cause) {
+  public ConfigurationException(String message, Throwable cause) {
     super(message, cause);
   }
 }

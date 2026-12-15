@@ -82,7 +82,7 @@ class TextHelpersTest {
         })
     void non_canonical_text_is_refused(String text) {
       assertThatThrownBy(() -> Envelope.fromText(text))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }

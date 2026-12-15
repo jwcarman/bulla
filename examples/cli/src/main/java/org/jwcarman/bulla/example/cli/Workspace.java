@@ -31,8 +31,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
@@ -114,7 +114,7 @@ final class Workspace {
     try (Reader reader = Files.newBufferedReader(file, UTF_8)) {
       properties.load(reader);
       switchTo(checked(Setup.fromProperties(properties)));
-    } catch (IOException | IllegalArgumentException | BullaConfigurationException e) {
+    } catch (IOException | IllegalArgumentException | ConfigurationException e) {
       switchTo(Setup.START);
       return Optional.of(
           SETUP_FILE
@@ -206,7 +206,7 @@ final class Workspace {
    * first, then the file is replaced in one step, and only then does the workspace switch: if
    * either fails, memory and disk both stay as they were.
    *
-   * @throws BullaConfigurationException if Bulla refuses it; the current setup stays
+   * @throws ConfigurationException if Bulla refuses it; the current setup stays
    * @throws IOException if the setup cannot be written; the current setup stays
    */
   void apply(Setup next) throws IOException {

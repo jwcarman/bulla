@@ -28,7 +28,7 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.spi.KeyRef;
 
 /**
@@ -68,7 +68,7 @@ final class TokenKey implements HsmKey {
 
     /**
      * @return the key
-     * @throws BullaConfigurationException naming the step that failed, never the pin
+     * @throws ConfigurationException naming the step that failed, never the pin
      */
     SecretKey find();
   }
@@ -79,7 +79,7 @@ final class TokenKey implements HsmKey {
   private final LongSupplier nanoTime;
 
   private SecretKey key;
-  private BullaConfigurationException failure;
+  private ConfigurationException failure;
   private boolean pinRefused;
   private long failedAt;
 
@@ -104,7 +104,7 @@ final class TokenKey implements HsmKey {
    * @param ref the configured key
    * @param prf the HMAC the key computes
    * @return the key
-   * @throws BullaConfigurationException naming the setting or step at fault, never the pin
+   * @throws ConfigurationException naming the setting or step at fault, never the pin
    */
   static TokenKey open(KeyRef ref, Prf prf) {
     return open(ref, prf, SUN_PKCS11);
@@ -118,30 +118,30 @@ final class TokenKey implements HsmKey {
     var label = settings.require(KEY_LABEL);
     var pin = settings.require(PIN);
     if (UNSAFE.matcher(library).find()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "key setting library contains a control character, $, \" or #");
     }
     if (!SLOT_ID.matcher(slot).matches()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "key setting slot must be a PKCS#11 slot id: a decimal number");
     }
     var base = Security.getProvider(template);
     if (base == null) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "the JDK has no " + template + " provider (module jdk.crypto.cryptoki)");
     }
     Provider provider;
     try {
       provider = base.configure("--name = Bulla\nlibrary = " + library + "\nslot = " + slot + "\n");
     } catch (InvalidParameterException | ProviderException e) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "the PKCS#11 library could not be loaded, or its slot " + slot + " opened", e);
     }
     var tokenKey = new TokenKey(provider, prf, () -> find(provider, label, pin), System::nanoTime);
     try {
       tokenKey.hmac(new byte[0]);
     } catch (GeneralSecurityException | ProviderException e) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "the token refused "
               + prf.label
               + " with the key-label key: the token must offer "
@@ -164,7 +164,7 @@ final class TokenKey implements HsmKey {
         return secret;
       }
     } catch (IOException | GeneralSecurityException | ProviderException e) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           pinRefused(e)
               ? "the token refused the pin"
               : "could not log in to the token or read its keys",
@@ -172,7 +172,7 @@ final class TokenKey implements HsmKey {
     } finally {
       Arrays.fill(pin, '\0');
     }
-    throw new BullaConfigurationException("the token has no secret key with the key-label");
+    throw new ConfigurationException("the token has no secret key with the key-label");
   }
 
   @Override
@@ -207,7 +207,7 @@ final class TokenKey implements HsmKey {
       key = finder.find();
       failure = null;
       return key;
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       failure = e;
       pinRefused = pinRefused(e);
       failedAt = nanoTime.getAsLong();

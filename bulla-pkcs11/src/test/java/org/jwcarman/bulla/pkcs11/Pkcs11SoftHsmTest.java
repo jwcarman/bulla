@@ -47,13 +47,13 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -199,7 +199,7 @@ class Pkcs11SoftHsmTest {
       envelope[at + 7] ^= 0x01;
 
       assertThatThrownBy(() -> bulla.open(envelope, CTX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -208,7 +208,7 @@ class Pkcs11SoftHsmTest {
       var other = bulla(hsm.config("hsm", SoftHsm.OTHER_KEY, SoftHsm.PIN));
 
       assertThatThrownBy(() -> other.open(envelope, CTX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -255,7 +255,7 @@ class Pkcs11SoftHsmTest {
       var config = hsm.config("hsm", "no-such-key", SoftHsm.PIN);
 
       assertThatThrownBy(() -> bulla(config))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("key 'hsm': the token has no secret key with the key-label");
     }
 
@@ -265,7 +265,7 @@ class Pkcs11SoftHsmTest {
       var config = hsm.config("hsm", hsm.pinTestSlot, SoftHsm.KEY, wrongPin);
 
       assertThatThrownBy(() -> bulla(config))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("key 'hsm': the token refused the pin")
           .satisfies(e -> assertThat(stackTrace(e)).doesNotContain(wrongPin, SoftHsm.PIN));
     }
@@ -275,7 +275,7 @@ class Pkcs11SoftHsmTest {
       var config = hsm.config("hsm", SoftHsm.AES_KEY, SoftHsm.PIN);
 
       assertThatThrownBy(() -> bulla(config))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith("key 'hsm': the token refused HMAC-SHA256 with the key-label key")
           .hasStackTraceContaining("CKR_KEY_TYPE_INCONSISTENT");
     }
@@ -294,7 +294,7 @@ class Pkcs11SoftHsmTest {
               settings);
 
       assertThatThrownBy(() -> bulla(config))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith(
               "key 'hsm': the token refused HMAC-SHA384 with the key-label key: the token must"
                   + " offer CKM_SHA384_HMAC");
@@ -307,7 +307,7 @@ class Pkcs11SoftHsmTest {
       var ref = new KeyRef("hsm", SoftHsm.ALG, "hsm-kid", KeySettings.of(settings));
 
       assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("the PKCS#11 library could not be loaded, or its slot 4242 opened");
     }
   }

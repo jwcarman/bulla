@@ -24,11 +24,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.jwcarman.bulla.openbao.client.OpenBaoException;
 import org.jwcarman.bulla.openbao.client.Transit;
@@ -61,11 +61,11 @@ import org.jwcarman.bulla.spi.SuiteHash;
  *
  * <p><b>Startup.</b> {@link #validate(KeyRef)} checks the settings, then reads the Transit key's
  * metadata, {@code GET {address}/v1/{mount}/keys/{name}} (the token's policy needs {@code read} on
- * {@code <mount>/keys/<name>}), and refuses with {@link BullaConfigurationException} a key of
- * another type, a {@code derived} key, a {@code convergent_encryption} key, a read or login that
- * OpenBao refuses (any 4xx), or no token at all. An OpenBao that is unreachable, sealed or
- * throttled does not stop startup: the check runs again before the key's first seal or open, and
- * refuses there with {@link KeyUnusableException}.
+ * {@code <mount>/keys/<name>}), and refuses with {@link ConfigurationException} a key of another
+ * type, a {@code derived} key, a {@code convergent_encryption} key, a read or login that OpenBao
+ * refuses (any 4xx), or no token at all. An OpenBao that is unreachable, sealed or throttled does
+ * not stop startup: the check runs again before the key's first seal or open, and refuses there
+ * with {@link KeyUnusableException}.
  *
  * <p><b>Calls.</b> Sealing calls {@code POST {address}/v1/{mount}/datakey/plaintext/{name}} with
  * {@code {"bits": 256, "associated_data": base64(bindHash)}}. The plaintext must be exactly 32
@@ -73,10 +73,10 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * only field, {@code ciphertext}, stored as UTF-8 exactly as returned. Otherwise {@link
  * KeyUnusableException}. Opening calls {@code POST {address}/v1/{mount}/decrypt/{name}} with {@code
  * {"ciphertext": ..., "associated_data": base64(bindHash)}}; the plaintext must be exactly 32
- * bytes, else the generic {@link EnvelopeOpenException}. The key version reported on seal and open
- * is {@code N}, from the ciphertext prefix. Errors map per {@link OpenBaoErrors}. Tokens, secret
- * ids, JWTs and key bytes never appear in exception messages, {@code toString} or logs (this module
- * logs nothing).
+ * bytes, else the generic {@link RefusedException}. The key version reported on seal and open is
+ * {@code N}, from the ciphertext prefix. Errors map per {@link OpenBaoErrors}. Tokens, secret ids,
+ * JWTs and key bytes never appear in exception messages, {@code toString} or logs (this module logs
+ * nothing).
  *
  * <p><b>Verified (2026-12-13)</b> against the OpenBao docs (openbao.org/docs/api/secret/transit,
  * /docs/api/auth/approle, /docs/api/auth/kubernetes, /docs/api, /docs/concepts/namespaces, via
@@ -253,7 +253,7 @@ public abstract sealed class OpenBaoKeyWrapper implements KeyWrapper {
     }
     try {
       if (plaintext.length != Kwk.LENGTH) {
-        throw new EnvelopeOpenException();
+        throw new RefusedException();
       }
       return new RecoveredKwk(
           Kwk.of(plaintext),
@@ -271,7 +271,7 @@ public abstract sealed class OpenBaoKeyWrapper implements KeyWrapper {
     } catch (KeyServiceUnavailableException _) {
       // Unreachable, sealed or throttled: start anyway; the key's first call checks it.
     } catch (KeyUnusableException e) {
-      throw new BullaConfigurationException(e.getCause().getMessage(), e);
+      throw new ConfigurationException(e.getCause().getMessage(), e);
     }
   }
 
@@ -303,12 +303,12 @@ public abstract sealed class OpenBaoKeyWrapper implements KeyWrapper {
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(CIPHERTEXT).equals(fields.names())) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     var bytes = fields.require(CIPHERTEXT);
     if (bytes.length > MAX_CIPHERTEXT_BYTES
         || Transit.ciphertextVersion(new String(bytes, UTF_8)).isEmpty()) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -316,8 +316,7 @@ public abstract sealed class OpenBaoKeyWrapper implements KeyWrapper {
   private static TransitKeyPath parse(KeyRef key) {
     for (var setting : key.settings().names()) {
       if (!KEY.equals(setting)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + setting);
+        throw new ConfigurationException("unknown setting for key " + key.name() + ": " + setting);
       }
     }
     return TransitKeyPath.setting(key.settings().require(KEY));
@@ -339,7 +338,7 @@ public abstract sealed class OpenBaoKeyWrapper implements KeyWrapper {
       if (!checked.contains(key)) {
         check(key, path);
       }
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       throw new KeyUnusableException(key.name(), e);
     }
     return path;

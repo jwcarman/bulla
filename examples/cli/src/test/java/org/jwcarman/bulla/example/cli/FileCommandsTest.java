@@ -99,7 +99,7 @@ class FileCommandsTest {
 
       String out = driver.run(line("open-file", renamed, opened));
 
-      assertThat(out).contains("EnvelopeOpenException");
+      assertThat(out).contains("RefusedException");
       assertThat(opened).doesNotExist();
     }
 
@@ -111,7 +111,7 @@ class FileCommandsTest {
 
       String out = driver.run(line("open-file", sealedFile, opened));
 
-      assertThat(out).contains("EnvelopeOpenException");
+      assertThat(out).contains("RefusedException");
       assertThat(opened).doesNotExist();
     }
 
@@ -124,7 +124,7 @@ class FileCommandsTest {
 
       String out = driver.run(line("open-file", sealedFile, opened));
 
-      assertThat(out).contains("EnvelopeOpenException");
+      assertThat(out).contains("RefusedException");
       assertThat(opened).hasContent("keep me");
       assertThat(leftovers()).isEmpty();
     }

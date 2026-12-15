@@ -27,7 +27,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Sneaky;
 import org.jwcarman.bulla.ToyCipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -168,7 +168,7 @@ class CipherSelfTestTest {
     var checked = new CheckedCipher(new Faulty(fault));
 
     assertThatThrownBy(() -> CipherSelfTest.run(checked))
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage("data cipher FAULTY failed its startup self-test")
         .hasNoCause();
   }
@@ -178,7 +178,7 @@ class CipherSelfTestTest {
     var checked = new CheckedCipher(ToyCipher.ignoringAad("LAX"));
 
     assertThatThrownBy(() -> CipherSelfTest.run(checked))
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage("data cipher LAX failed its startup self-test")
         .hasNoCause();
   }

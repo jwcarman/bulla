@@ -19,7 +19,7 @@ import java.security.GeneralSecurityException;
 import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.SuiteHash;
@@ -78,7 +78,7 @@ abstract sealed class JdkAeadCipher implements DataCipher
   /**
    * Looks up the JCE cipher, and nothing more.
    *
-   * @throws BullaConfigurationException naming the transformation if no provider offers it
+   * @throws ConfigurationException naming the transformation if no provider offers it
    */
   @Override
   public final void checkAvailable() {
@@ -87,7 +87,7 @@ abstract sealed class JdkAeadCipher implements DataCipher
 
   /**
    * @throws IllegalArgumentException if the key or nonce has the wrong length
-   * @throws BullaConfigurationException if no provider offers the transformation
+   * @throws ConfigurationException if no provider offers the transformation
    */
   @Override
   public final byte[] seal(byte[] key, byte[] nonce, byte[] plaintext, byte[] aad) {
@@ -102,7 +102,7 @@ abstract sealed class JdkAeadCipher implements DataCipher
    * configuration error, not a forged envelope.
    *
    * @throws IllegalArgumentException if the key or nonce has the wrong length
-   * @throws BullaConfigurationException if no provider offers the transformation
+   * @throws ConfigurationException if no provider offers the transformation
    */
   @Override
   public final byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)

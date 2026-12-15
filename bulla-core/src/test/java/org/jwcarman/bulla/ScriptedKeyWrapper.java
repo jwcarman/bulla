@@ -139,7 +139,7 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
       case UNAVAILABLE ->
           throw new KeyServiceUnavailableException(key.name(), new IllegalStateException("x"));
       case UNUSABLE -> throw new KeyUnusableException(key.name(), new IllegalStateException("x"));
-      case GENERIC -> throw new EnvelopeOpenException();
+      case GENERIC -> throw new RefusedException();
       case BROKEN -> throw new IllegalStateException("a buggy backend");
       case WRONG_KWK -> new RecoveredKwk(Kwk.of(new byte[Kwk.LENGTH]), recoverVersion);
     };
@@ -148,7 +148,7 @@ public final class ScriptedKeyWrapper implements KeyWrapper {
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(FIELD).equals(fields.names()) || fields.require(FIELD).length != 4) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 

@@ -222,7 +222,7 @@ class StartupSummaryTest {
     void is_not_logged_by_a_build_that_fails() {
       var builder = Bulla.builder().key(ConfigFixtures.local("a")).sealKeys("missing");
 
-      assertThat(catchThrowable(builder::build)).isInstanceOf(BullaConfigurationException.class);
+      assertThat(catchThrowable(builder::build)).isInstanceOf(ConfigurationException.class);
       assertThat(records).isEmpty();
     }
 

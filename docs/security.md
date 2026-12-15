@@ -49,12 +49,12 @@ in the nonce; every plaintext has exactly one valid encoding.
 
 **One generic error.** Every authentication or parse failure on open (tampering, wrong
 context, wrong key, commitment, an unknown or forbidden key or signer, a cipher that is not allowed, a bad or
-missing required signature, malformed input) is the same `EnvelopeOpenException` with the
+missing required signature, malformed input) is the same `RefusedException` with the
 same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableException`
-and a `BullaConfigurationException` are distinguishable, and, from `openVerified`, an
+and a `ConfigurationException` are distinguishable, and, from `openVerified`, an
 `IllegalStateException` when the envelope exceeds the caller's `maxBytes` (thrown after the
 header authenticates and before any frame does). An algorithm the security
-providers lack is a `BullaConfigurationException` naming it, at startup or, if it disappears
+providers lack is a `ConfigurationException` naming it, at startup or, if it disappears
 later, on open, and never reads as tampering. An add-on's report of one reaches you only
 when its argument-free availability check confirms it, so an add-on that keeps its SPI's
 retention contract (never keeping a call's envelope data beyond the call, as the

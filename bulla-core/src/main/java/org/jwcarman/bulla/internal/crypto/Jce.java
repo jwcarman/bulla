@@ -18,12 +18,12 @@ package org.jwcarman.bulla.internal.crypto;
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
 import javax.crypto.NoSuchPaddingException;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * Converts the checked exceptions of JCE calls into unchecked failures. A service lookup ({@code
  * getInstance}) is kept apart from the work done with the service: a provider that lacks the
- * service is a {@link BullaConfigurationException} naming it, never an authentication failure or a
+ * service is a {@link ConfigurationException} naming it, never an authentication failure or a
  * generic open failure (spec section 10).
  */
 public final class Jce {
@@ -66,14 +66,13 @@ public final class Jce {
    * @param lookup the {@code getInstance} call, and nothing else
    * @param <T> the service's type
    * @return the service
-   * @throws BullaConfigurationException naming the type and algorithm if no installed provider
-   *     offers it
+   * @throws ConfigurationException naming the type and algorithm if no installed provider offers it
    */
   public static <T> T lookup(String type, String algorithm, Lookup<T> lookup) {
     try {
       return lookup.get();
     } catch (NoSuchAlgorithmException | NoSuchPaddingException e) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           type + " " + algorithm + " is not available from any installed security provider", e);
     }
   }

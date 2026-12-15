@@ -33,7 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
@@ -92,7 +92,7 @@ class SlotCryptoTest {
 
   private static void assertOpenFails(Kwk key, byte[] id, byte[] slotAad, byte[] ek) {
     assertThatThrownBy(() -> SlotCrypto.unwrap(JcaHash.SHA_256, key, id, slotAad, ek))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
   }

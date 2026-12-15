@@ -17,9 +17,9 @@ package org.jwcarman.bulla.aws;
 
 import java.util.Objects;
 import java.util.Set;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.exception.SdkServiceException;
@@ -52,7 +52,7 @@ import software.amazon.awssdk.services.kms.model.NotFoundException;
  *       KeyUnusableException}: a request KMS refuses for a reason that is not transient.
  *   <li>On open, everything else ({@code InvalidCiphertextException}, {@code
  *       IncorrectKeyException}, {@code AccessDeniedException} including encryption-context policy
- *       conditions, and any unlisted refusal) is the generic {@link EnvelopeOpenException}, with no
+ *       conditions, and any unlisted refusal) is the generic {@link RefusedException}, with no
  *       cause and no detail.
  * </ul>
  *
@@ -119,7 +119,7 @@ final class AwsErrors {
     if (UNUSABLE.contains(e.getClass())) {
       return new KeyUnusableException(keyName, e);
     }
-    return new EnvelopeOpenException();
+    return new RefusedException();
   }
 
   private static boolean unavailable(SdkException e) {

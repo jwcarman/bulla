@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.OpenBaoKeyHolder;
@@ -200,7 +200,7 @@ class OpenBaoAutoConfigurationTest {
 
       assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, ENVIRONMENT))
           .as(name)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(message);
     }
 
@@ -210,7 +210,7 @@ class OpenBaoAutoConfigurationTest {
           new BullaProperties.OpenBao(null, null, null, PROPERTY_TOKEN, "/run/token", login(null));
 
       assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, Map.of()))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("set bulla.openbao.token-file or bulla.openbao.token, not both");
     }
 
@@ -220,7 +220,7 @@ class OpenBaoAutoConfigurationTest {
       var properties = openbao(null, null, PROPERTY_TOKEN, approle);
 
       assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, Map.of()))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("bulla.openbao.token does not apply to auth.method approle");
     }
 
@@ -229,7 +229,7 @@ class OpenBaoAutoConfigurationTest {
       var properties = openbao(null, null, "${BAO_TOKEN_UNSET}", login(null));
 
       assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, Map.of()))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith("bulla.openbao.token still contains an unresolved ${...}");
     }
 
@@ -302,7 +302,7 @@ class OpenBaoAutoConfigurationTest {
           };
 
       assertThatThrownBy(() -> OpenBaoAutoConfiguration.client(properties, Map.of()))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("bulla.openbao." + setting + " is not a file path");
     }
 
@@ -525,7 +525,7 @@ class OpenBaoAutoConfigurationTest {
           .run(context ->
               assertThat(context.getStartupFailure())
                   .rootCause()
-                  .isExactlyInstanceOf(BullaConfigurationException.class)
+                  .isExactlyInstanceOf(ConfigurationException.class)
                   .hasMessage("bulla.openbao.auth.method must be token, approle or kubernetes"));
     }
 

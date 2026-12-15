@@ -24,8 +24,8 @@ import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.Staleness.Fix;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -121,7 +121,7 @@ public class ConnectionService {
     try {
       var opened = bulla.open(Envelope.fromText(row.accessToken()), context(row.id()));
       return opened.staleness().stale() ? "stale" : "current";
-    } catch (EnvelopeOpenException _) {
+    } catch (RefusedException _) {
       return "unreadable";
     }
   }

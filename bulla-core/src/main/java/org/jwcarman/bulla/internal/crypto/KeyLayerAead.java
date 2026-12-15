@@ -15,8 +15,8 @@
  */
 package org.jwcarman.bulla.internal.crypto;
 
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 
 /**
@@ -33,7 +33,7 @@ public final class KeyLayerAead {
   /**
    * Looks up AES-256-GCM, and nothing more: a startup check.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public static void checkAvailable() {
     AES.checkAvailable();
@@ -51,15 +51,15 @@ public final class KeyLayerAead {
   /**
    * Decrypts.
    *
-   * @throws EnvelopeOpenException if authentication fails
+   * @throws RefusedException if authentication fails
    * @throws IllegalArgumentException if the key is not 32 bytes or the nonce not 12
-   * @throws BullaConfigurationException if no provider offers AES-256-GCM
+   * @throws ConfigurationException if no provider offers AES-256-GCM
    */
   public static byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad) {
     try {
       return AES.open(key, nonce, ciphertext, aad);
     } catch (AuthenticationException _) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 }

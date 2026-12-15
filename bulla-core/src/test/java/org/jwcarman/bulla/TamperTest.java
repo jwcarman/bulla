@@ -40,9 +40,9 @@ import org.jwcarman.bulla.internal.header.SignatureSection;
 
 /**
  * The tamper suite of spec section 14: every header byte of a signed two-slot envelope, and one
- * named case per tamper class, all failing with the identical bare {@link EnvelopeOpenException}.
- * The cases are the {@code fail} vectors, built here from live code rather than read from the
- * committed files.
+ * named case per tamper class, all failing with the identical bare {@link RefusedException}. The
+ * cases are the {@code fail} vectors, built here from live code rather than read from the committed
+ * files.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class TamperTest {
@@ -62,7 +62,7 @@ class TamperTest {
 
   private static void assertGenericFailure(Bulla bulla, byte[] envelope, Context ctx) {
     assertThatThrownBy(() -> bulla.open(envelope, ctx))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();
   }
@@ -123,7 +123,7 @@ class TamperTest {
     @MethodSource("tamperClasses")
     void fails_with_the_bare_generic_exception(VectorFile vector) {
       assertThatThrownBy(() -> Vectors.open(vector))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }

@@ -107,7 +107,7 @@ class BodySignatureTest {
 
   private static void assertGeneric(ThrowingCallable call) {
     assertThatThrownBy(call)
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();
   }
@@ -119,7 +119,7 @@ class BodySignatureTest {
     InputStream in;
     try {
       in = bulla.opening(new ByteArrayInputStream(envelope), CTX);
-    } catch (EnvelopeOpenException e) {
+    } catch (RefusedException e) {
       return new Drained(0, false, e);
     }
     return drain(in);
@@ -134,7 +134,7 @@ class BodySignatureTest {
         released += n;
       }
       return new Drained(released, true, null);
-    } catch (EnvelopeOpenException e) {
+    } catch (RefusedException e) {
       return new Drained(released, false, e);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -232,7 +232,7 @@ class BodySignatureTest {
       Drained drained = streamed(bulla, tampered);
       assertThat(drained.sawEnd()).isFalse();
       assertThat(drained.failure())
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -496,7 +496,7 @@ class BodySignatureTest {
 
       assertThat(drained.released()).isEqualTo(2 * FRAME_SIZE);
       assertThat(drained.sawEnd()).isFalse();
-      assertThat(drained.failure()).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThat(drained.failure()).isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -668,7 +668,7 @@ class BodySignatureTest {
       assertOpenFails(bulla, emitted, CTX);
       Drained drained = streamed(bulla, emitted);
       assertThat(drained.sawEnd()).isFalse();
-      assertThat(drained.failure()).isExactlyInstanceOf(EnvelopeOpenException.class);
+      assertThat(drained.failure()).isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test

@@ -41,13 +41,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
@@ -190,7 +190,7 @@ class AwsKmsKeyHolderTest {
     @Test
     void a_missing_digest_is_a_configuration_error() {
       assertThatThrownBy(() -> AwsKmsKeyHolder.digest("NO-SUCH-DIGEST"))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("MessageDigest NO-SUCH-DIGEST is not available");
     }
   }
@@ -226,7 +226,7 @@ class AwsKmsKeyHolderTest {
       var ciphertext = new byte[1120];
 
       assertThatThrownBy(() -> holder.decapsulate("xwing", KEM_ARN, ciphertext))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("AWS KMS holds only ML-KEM-768 and ML-KEM-1024 decapsulation keys");
       assertThat(kms.decapsulateRequests()).isEmpty();
     }
@@ -261,7 +261,7 @@ class AwsKmsKeyHolderTest {
       kms.fail(KEM_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
 
       assertThatThrownBy(() -> reader.open(envelope, CTX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -272,7 +272,7 @@ class AwsKmsKeyHolderTest {
       kms.mlKem(KEM_ARN, kemPair());
 
       assertThatThrownBy(() -> reader.open(envelope, CTX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -282,7 +282,7 @@ class AwsKmsKeyHolderTest {
       var ciphertext = new byte[1088];
 
       assertThatThrownBy(() -> holder.decapsulate("kem", KEM_ARN, ciphertext))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -296,7 +296,7 @@ class AwsKmsKeyHolderTest {
       var ciphertext = new byte[1088];
 
       assertThatThrownBy(() -> stubbed.decapsulate("kem", KEM_ARN, ciphertext))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -314,7 +314,7 @@ class AwsKmsKeyHolderTest {
       var builder = reader(heldKem());
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "key 'kem': private-key-ref could not be checked: the key service was unreachable"
                   + " at startup")
@@ -327,9 +327,9 @@ class AwsKmsKeyHolderTest {
       var builder = reader(heldKem());
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("key 'kem': private-key-ref could not be checked: EnvelopeOpenException")
-          .hasCauseInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessage("key 'kem': private-key-ref could not be checked: RefusedException")
+          .hasCauseInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -338,7 +338,7 @@ class AwsKmsKeyHolderTest {
       var builder = reader(heldKem());
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("does not match the public key: private-key-ref");
     }
   }
@@ -402,7 +402,7 @@ class AwsKmsKeyHolderTest {
     @Test
     void refuses_an_alg_kms_cannot_sign_with() {
       assertThatThrownBy(() -> holder.signer("w", DSA_ARN, "SLH-DSA-SHA2-128s", DSA_PUBLIC))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("AWS KMS signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
     }
 
@@ -452,7 +452,7 @@ class AwsKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "signer 'writer': private-key-ref could not be checked: the key service was"
                   + " unreachable at startup")
@@ -465,7 +465,7 @@ class AwsKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
           .hasCauseInstanceOf(KeyUnusableException.class);
     }
@@ -476,7 +476,7 @@ class AwsKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("signer 'writer': private-key-ref does not match public-key");
     }
 

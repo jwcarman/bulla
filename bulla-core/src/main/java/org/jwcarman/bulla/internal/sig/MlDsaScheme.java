@@ -25,7 +25,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.HexFormat;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.SignatureSchemes;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.EntropyRandom;
@@ -135,12 +135,12 @@ public final class MlDsaScheme implements SignatureScheme {
 
   /**
    * @param encodedPrivateKey the 32-byte seed
-   * @throws BullaConfigurationException if it is not 32 bytes
+   * @throws ConfigurationException if it is not 32 bytes
    */
   @Override
   public Signer signer(byte[] encodedPrivateKey) {
     if (encodedPrivateKey.length != SEED_LENGTH) {
-      throw new BullaConfigurationException(alg + " private key must be the 32-byte seed");
+      throw new ConfigurationException(alg + " private key must be the 32-byte seed");
     }
     // Built in place rather than through a ByteWriter, so the one copy of the seed can be wiped.
     byte[] pkcs8 = Arrays.copyOf(pkcs8Prefix, pkcs8Prefix.length + SEED_LENGTH);
@@ -158,12 +158,12 @@ public final class MlDsaScheme implements SignatureScheme {
 
   /**
    * @param encodedPublicKey the raw FIPS 204 public key
-   * @throws BullaConfigurationException if it has the wrong length for this parameter set
+   * @throws ConfigurationException if it has the wrong length for this parameter set
    */
   @Override
   public Verifier verifier(byte[] encodedPublicKey) {
     if (encodedPublicKey.length != publicKeyLength) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           alg + " public key must be the raw " + publicKeyLength + "-byte encoding");
     }
     byte[] spki = new ByteWriter().raw(spkiPrefix).raw(encodedPublicKey).toByteArray();
@@ -177,7 +177,7 @@ public final class MlDsaScheme implements SignatureScheme {
   /**
    * Looks up the key factory and the {@link Signature} of this parameter set, and nothing more.
    *
-   * @throws BullaConfigurationException naming the service if no provider offers it
+   * @throws ConfigurationException naming the service if no provider offers it
    */
   @Override
   public void checkAvailable() {

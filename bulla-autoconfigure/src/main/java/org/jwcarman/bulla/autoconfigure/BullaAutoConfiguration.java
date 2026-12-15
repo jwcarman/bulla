@@ -38,8 +38,8 @@ import org.springframework.context.annotation.Bean;
  * {@code bulla.allow.ciphers} still decide what is used. {@link BullaBuilderCustomizer} beans run
  * last.
  *
- * <p>An invalid configuration fails startup with a {@code BullaConfigurationException} naming the
- * entry and setting at fault, never a value.
+ * <p>An invalid configuration fails startup with a {@code ConfigurationException} naming the entry
+ * and setting at fault, never a value.
  */
 @AutoConfiguration
 @EnableConfigurationProperties(BullaProperties.class)

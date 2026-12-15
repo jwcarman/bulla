@@ -27,16 +27,16 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Detached;
 import org.jwcarman.bulla.DetachedSealing;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
@@ -92,7 +92,7 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * refuse an unsigned envelope its key requires to be signed; open the frames, hashing each; at the
  * end of the body decrypt the trailer and verify the signature over the header data, the context
  * and the body hash. No data cipher or signature scheme code runs before the header MAC verifies:
- * the cipher's lengths were read at startup. Every failure is a bare {@link EnvelopeOpenException},
+ * the cipher's lengths were read at startup. Every failure is a bare {@link RefusedException},
  * except that slot selection may surface {@link KeyServiceUnavailableException} or {@link
  * KeyUnusableException} when no slot failed generically.
  *
@@ -264,7 +264,7 @@ public final class Engine {
    * @param envelope the envelope bytes
    * @param ctx the context it was sealed with
    * @return the verified result
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws RefusedException for any malformed, unauthentic or refused envelope
    * @throws KeyServiceUnavailableException if no slot failed generically and the last slot tried
    *     was unavailable
    * @throws KeyUnusableException if no slot failed generically and the last slot tried was unusable
@@ -283,7 +283,7 @@ public final class Engine {
    * @param body the detached body
    * @param ctx the context it was sealed with
    * @return the verified result
-   * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope
+   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    */
@@ -305,7 +305,7 @@ public final class Engine {
    *     throws
    * @param ctx the context it was sealed with
    * @return the plaintext stream, which owns the frame key and wipes it on close
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused header
+   * @throws RefusedException for any malformed, unauthentic or refused header
    * @throws UncheckedIOException if reading the header fails
    */
   public InputStream opening(InputStream source, Context ctx) {
@@ -326,7 +326,7 @@ public final class Engine {
    *     throws
    * @param ctx the context it was sealed with
    * @return the plaintext stream, which owns the frame key and wipes it on close
-   * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope
+   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope
    * @throws UncheckedIOException if reading the body's prefix fails
    */
   public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
@@ -366,7 +366,7 @@ public final class Engine {
    * @param ctx the context it was sealed with
    * @param maxBytes the largest plaintext accepted, never more than the largest array
    * @return the verified result
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws RefusedException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if the plaintext would exceed {@code maxBytes}
    * @throws UncheckedIOException if reading fails
    */
@@ -396,7 +396,7 @@ public final class Engine {
    * @param ctx the context it was sealed with
    * @param options the options
    * @return the rewrapped envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws RefusedException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if an unsigned envelope would go onto a key that requires
    *     signatures, or the result would have more than eight slots
    */
@@ -477,7 +477,7 @@ public final class Engine {
    * @param oldCtx the context it was sealed with
    * @param newCtx the context to bind
    * @return the re-contexted envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws RefusedException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if the envelope is signed and no seal signer is configured
    */
   public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
@@ -497,7 +497,7 @@ public final class Engine {
    * @param envelope the attached envelope
    * @param ctx the context it was sealed with
    * @return the re-signed envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, including one
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, including one
    *     whose signature does not verify under a trusted, non-forbidden signer
    * @throws IllegalStateException if the envelope is unsigned, or no seal signer is configured
    */
@@ -573,13 +573,13 @@ public final class Engine {
    * Returns the frames of a body: all of it when unsigned, all but the {@code encSigLength} bytes
    * of the signature after them when signed.
    *
-   * @throws EnvelopeOpenException if the body is shorter than the signature
+   * @throws RefusedException if the body is shorter than the signature
    */
   private static byte[] framesOf(Header header, byte[] body) {
     int trailer =
         header.signature() instanceof SignatureSection.Present present ? present.encSigLength() : 0;
     if (body.length < trailer) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return Arrays.copyOf(body, body.length - trailer);
   }
@@ -602,7 +602,7 @@ public final class Engine {
    * @param ctx the context it was sealed with
    * @param reason why its provenance is trusted, recorded in the audit log
    * @return the attested envelope
-   * @throws EnvelopeOpenException for any malformed or unauthentic envelope, a wrong context, or a
+   * @throws RefusedException for any malformed or unauthentic envelope, a wrong context, or a
    *     signature from a trusted, non-forbidden signer that is not of its configured scheme or does
    *     not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line
@@ -671,7 +671,7 @@ public final class Engine {
    * @param ctx the context it was sealed with
    * @param options the options; the body is always verified
    * @return the re-encrypted envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope
+   * @throws RefusedException for any malformed, unauthentic or refused envelope
    * @throws IllegalStateException if foreign slots would be lost without {@link
    *     RewrapOption#DROP_FOREIGN}, an unsigned envelope would go onto a key that requires
    *     signatures, or a signed envelope has no seal signer to re-sign it
@@ -937,7 +937,7 @@ public final class Engine {
     Header header = parsed.header();
     if (header.signature() instanceof SignatureSection.Present present
         && trustedSignerFor(present).isEmpty()) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return unlock(
         parsed,
@@ -961,7 +961,7 @@ public final class Engine {
   private <T> T unlock(Parsed parsed, Context ctx, Unlocked<T> then) {
     Header header = parsed.header();
     DataSection data = header.data();
-    CheckedCipher cipher = policy.cipher(data.enc()).orElseThrow(EnvelopeOpenException::new);
+    CheckedCipher cipher = policy.cipher(data.enc()).orElseThrow(RefusedException::new);
     requireHashLengths(cipher, header);
     byte[] ctxBytes = ctx.encoded();
     try (Selection selection = selector.select(header)) {
@@ -980,7 +980,7 @@ public final class Engine {
   private static void requireHashLengths(CheckedCipher cipher, Header header) {
     int length = cipher.suiteHash().length();
     if (header.data().commit().length != length || header.hdrMac().length != length) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -1109,7 +1109,7 @@ public final class Engine {
 
   private static void require(Parsed parsed, Form form) {
     if (parsed.form() != form) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -1117,7 +1117,7 @@ public final class Engine {
   private static void requireBodyOf(Parsed header, Parsed body) {
     require(body, Form.DETACHED_BODY);
     if (body.dataVersion() != header.dataVersion()) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -1268,7 +1268,7 @@ public final class Engine {
     byte[] commit = keys.commit();
     try {
       if (!ConstantTime.equals(commit, data.commit())) {
-        throw new EnvelopeOpenException();
+        throw new RefusedException();
       }
     } finally {
       Arrays.fill(commit, (byte) 0);
@@ -1290,7 +1290,7 @@ public final class Engine {
       case SignatureSection.Present present ->
           Optional.of(
               new PendingSignature(
-                  trustedSignerFor(present).orElseThrow(EnvelopeOpenException::new),
+                  trustedSignerFor(present).orElseThrow(RefusedException::new),
                   present,
                   new SigInput(
                       policy.deployment(),
@@ -1321,7 +1321,7 @@ public final class Engine {
 
   private Writer unsigned(KeyConfig openedWith) {
     if (policy.signaturesFor(openedWith) == SignaturePolicy.REQUIRED) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return new Writer.Unsigned();
   }
@@ -1344,19 +1344,19 @@ public final class Engine {
   /**
    * Any exception from a scheme's verifier counts as a failed verification, including an undeclared
    * checked one: letting its type escape would be an oracle. The one exception is a {@link
-   * BullaConfigurationException} that the scheme's argument-free {@code checkAvailable()} confirms:
-   * an algorithm missing from this runtime, reported by a check that is given no envelope data. A
+   * ConfigurationException} that the scheme's argument-free {@code checkAvailable()} confirms: an
+   * algorithm missing from this runtime, reported by a check that is given no envelope data. A
    * scheme that keeps the {@code SignatureScheme} retention contract therefore cannot turn an
    * envelope into a distinguishable error.
    */
   private boolean verifies(TrustedSigner signer, byte[] input, byte[] sig) {
     try {
       return signer.verifier().verify(input, sig);
-    } catch (BullaConfigurationException _) {
+    } catch (ConfigurationException _) {
       var scheme = algorithms.scheme(signer.alg()).orElseThrow();
       throw AddOns.confirmedUnavailable(scheme::checkAvailable)
           .<BullaException>map(Function.identity())
-          .orElseGet(EnvelopeOpenException::new);
+          .orElseGet(RefusedException::new);
     } catch (Exception _) {
       return false;
     }

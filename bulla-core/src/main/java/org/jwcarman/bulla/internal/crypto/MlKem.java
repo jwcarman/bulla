@@ -23,11 +23,11 @@ import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import javax.crypto.KEM;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * Thin wrappers over the JDK's ML-KEM key factory and {@link KEM}. A provider without them is a
- * {@link BullaConfigurationException} naming the service, from every method.
+ * {@link ConfigurationException} naming the service, from every method.
  */
 public final class MlKem {
 
@@ -37,7 +37,7 @@ public final class MlKem {
    * Looks up the key factory and the KEM of a parameter set, and nothing more: a startup check.
    *
    * @param alg {@code ML-KEM-768} or {@code ML-KEM-1024}, the JCA parameter set
-   * @throws BullaConfigurationException naming the service if no provider offers it
+   * @throws ConfigurationException naming the service if no provider offers it
    */
   public static void checkAvailable(String alg) {
     keyFactory(alg);

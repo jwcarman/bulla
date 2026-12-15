@@ -34,7 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -242,7 +242,7 @@ class SlhDsaSchemeTest {
       byte[] key = new byte[33];
 
       assertThatThrownBy(() -> scheme.verifier(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("SLH-DSA-SHA2-128f public key must be the raw 32-byte encoding");
     }
 
@@ -251,7 +251,7 @@ class SlhDsaSchemeTest {
       byte[] key = new byte[32];
 
       assertThatThrownBy(() -> scheme.signer(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("SLH-DSA-SHA2-128f private key must be the raw 64-byte encoding");
     }
   }

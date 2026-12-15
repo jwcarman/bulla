@@ -124,7 +124,7 @@ vector; for opening, ignore them.
 4. For `expect = open`: the result must equal `plaintext`, and the writer must be the signer
    named by `seal.signer` (or unsigned when it is absent).
    For `expect = fail`: the open must be refused. The Java implementation refuses every `fail`
-   vector with the same generic `EnvelopeOpenException("envelope could not be opened")` and no
+   vector with the same generic `RefusedException("envelope could not be opened")` and no
    cause; another implementation should likewise not reveal which check failed.
 
 ## Reproducible vectors

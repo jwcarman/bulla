@@ -102,7 +102,7 @@ class BullaBuilderTest {
 
   private static void assertRefused(BullaBuilder builder, String... fragments) {
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessageContainingAll(fragments);
   }
 
@@ -533,7 +533,7 @@ class BullaBuilderTest {
           new StubKeyWrapper(
               "STUB",
               _ -> {
-                throw new BullaConfigurationException(null);
+                throw new ConfigurationException(null);
               });
       var builder =
           Bulla.builder()
@@ -541,7 +541,7 @@ class BullaBuilderTest {
               .key(key("x", "STUB", "x-kid", KeyState.ACTIVE, Optional.empty()));
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key 'x': validation failed");
     }
 
@@ -563,7 +563,7 @@ class BullaBuilderTest {
           new StubKeyWrapper(
               "STUB",
               _ -> {
-                throw new BullaConfigurationException("key 'x': setting secret is missing");
+                throw new ConfigurationException("key 'x': setting secret is missing");
               });
       var builder =
           Bulla.builder()
@@ -571,7 +571,7 @@ class BullaBuilderTest {
               .key(key("x", "STUB", "x-kid", KeyState.ACTIVE, Optional.empty()));
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key 'x': setting secret is missing");
     }
 
@@ -589,7 +589,7 @@ class BullaBuilderTest {
               .key(key("x", "STUB", "x-kid", KeyState.ACTIVE, Optional.empty()));
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key 'x': validation failed")
           .hasNoCause();
     }
@@ -1246,7 +1246,7 @@ class BullaBuilderTest {
       var messages = new ArrayList<String>();
       for (BullaBuilder builder : builders) {
         var thrown = catchThrowable(builder::build);
-        assertThat(thrown).isExactlyInstanceOf(BullaConfigurationException.class);
+        assertThat(thrown).isExactlyInstanceOf(ConfigurationException.class);
         messages.add(thrown.getMessage());
       }
 
@@ -1263,7 +1263,7 @@ class BullaBuilderTest {
       var builder = Bulla.builder().key(local("a")).forbidAlg(Ciphers.CHACHA20_POLY1305);
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "forbid.algs: ChaCha20-Poly1305-SHA256 is a data cipher id;"
                   + " leave it out of allow.ciphers instead");
@@ -1316,7 +1316,7 @@ class BullaBuilderTest {
       var algs = Bulla.builder().key(local("a")).forbidAlg(id);
 
       assertThatThrownBy(algs::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("forbid.algs: an alg is not 1 to 64 characters of [A-Za-z0-9._+-]");
     }
 
@@ -1361,7 +1361,7 @@ class BullaBuilderTest {
     /** The exact message proves the offending value is not echoed. */
     private static void assertRefusedExactly(BullaBuilder builder, String message) {
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(message)
           .hasNoCause();
     }

@@ -71,7 +71,7 @@ your repository ([Where secrets live](secrets.md) shows the options):
 The `kid` is stored in every envelope and never changes; the entry name (`main`) can be
 renamed freely. See [Configuration](configuration.md) for everything else.
 
-Startup fails fast with a `BullaConfigurationException` naming the setting at fault, never
+Startup fails fast with a `ConfigurationException` naming the setting at fault, never
 at first use.
 
 ## 3. Seal and open
@@ -85,7 +85,7 @@ byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
 ```
 
 `open` verifies everything (header, key commitment, signature policy and every frame)
-before it returns. If anything fails, you get one `EnvelopeOpenException` with one message;
+before it returns. If anything fails, you get one `RefusedException` with one message;
 nothing says which check failed.
 
 Values of any size work: streaming variants seal and open without holding the whole value
@@ -159,7 +159,7 @@ byte[] opened = bulla.open(envelope, ctx).bytes();
 
 `"main"` is the entry name, yours to rename; `"main-2026"` is the `kid`, stored in every
 envelope, so it never changes. An unset variable fails at once, with a
-`BullaConfigurationException` naming the key and the setting, never the value.
+`ConfigurationException` naming the key and the setting, never the value.
 
 The same service on one ML-KEM key, with the signer it needs:
 
@@ -192,7 +192,7 @@ adjust any key. The key algorithm ids are constants on `KeyAlgs`, beside `Cipher
 `SignatureSchemes`.
 
 Build a `Bulla` once and share it: it is thread-safe. `build()` validates everything and
-throws a `BullaConfigurationException` naming the setting at fault.
+throws a `ConfigurationException` naming the setting at fault.
 
 Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 

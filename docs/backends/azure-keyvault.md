@@ -123,7 +123,7 @@ enabled. Disabling an old version makes its slots fail with `KeyUnusableExceptio
 | 401, 408, 429 (throttling), any 5xx, a network failure, or a credential that can't get a token | `KeyServiceUnavailableException` |
 | 403 (`KeyDisabled`, `KeyExpired`, `KeyOperationForbidden`, or a missing role) and 404 (`KeyNotFound`, for a key or a version) | `KeyUnusableException` |
 | On seal, anything else (400 for a key that isn't AES-256) | `KeyUnusableException` |
-| On open, anything else (400 `BadParameter`, "Unable to decrypt specified value with this key.", for another binding hash or a changed IV, tag or ciphertext) | `EnvelopeOpenException` (generic) |
+| On open, anything else (400 `BadParameter`, "Unable to decrypt specified value with this key.", for another binding hash or a changed IV, tag or ciphertext) | `RefusedException` (generic) |
 
 A key service that is unavailable on open falls through to the envelope's next usable slot. The
 two distinguishable exceptions name the configured key and carry the SDK's exception as their

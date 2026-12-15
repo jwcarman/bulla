@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.SortedSet;
 import java.util.TreeMap;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 /**
  * The backend-specific fields of one envelope slot, such as {@code salt}, {@code kemct} or {@code
@@ -58,13 +58,13 @@ public final class Fields {
    *
    * @param name the field name
    * @return a new array
-   * @throws EnvelopeOpenException if the field is absent; the slot is malformed
+   * @throws RefusedException if the field is absent; the slot is malformed
    */
   public byte[] require(String name) {
     Objects.requireNonNull(name, "name");
     var value = values.get(name);
     if (value == null) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return value.clone();
   }

@@ -18,9 +18,9 @@ package org.jwcarman.bulla.openbao;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.openbao.client.OpenBaoAuthException;
 import org.jwcarman.bulla.openbao.client.OpenBaoException;
 
@@ -43,7 +43,7 @@ import org.jwcarman.bulla.openbao.client.OpenBaoException;
  *   <li>On decrypt: 404 (key or mount missing), and 400 refusals about the key rather than the
  *       ciphertext (see {@link #KEY_LEVEL}): {@link KeyUnusableException}. Every other failure,
  *       including 400 invalid ciphertext or authentication failure, 403 and a success Bulla cannot
- *       read: the generic {@link EnvelopeOpenException}, with no cause and no detail.
+ *       read: the generic {@link RefusedException}, with no cause and no detail.
  * </ul>
  *
  * <p>OpenBao reports 400 both for a bad ciphertext and for a missing or unsuitable key (verified on
@@ -99,7 +99,7 @@ final class OpenBaoErrors {
         || (failure.status() == BAD_REQUEST && keyLevel(failure.errors()))) {
       return new KeyUnusableException(keyName, failure);
     }
-    return new EnvelopeOpenException();
+    return new RefusedException();
   }
 
   /**

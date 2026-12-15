@@ -26,8 +26,8 @@ import org.bouncycastle.crypto.Digest;
 import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator;
 import org.bouncycastle.crypto.params.HKDFParameters;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.Kwk;
@@ -55,7 +55,7 @@ final class Kems {
    * wrappers call, refuses the seed, or makes other bytes of the same length: HQC's bytes changed
    * in 1.87.
    *
-   * @throws BullaConfigurationException naming the Bouncy Castle version needed
+   * @throws ConfigurationException naming the Bouncy Castle version needed
    */
   static void requireBouncyCastle(Supplier<byte[]> knownAnswer, String sha256Hex) {
     byte[] answer;
@@ -70,16 +70,15 @@ final class Kems {
     }
   }
 
-  private static BullaConfigurationException olderBouncyCastle() {
-    return new BullaConfigurationException("needs bcprov-jdk18on 1.87 or later");
+  private static ConfigurationException olderBouncyCastle() {
+    return new ConfigurationException("needs bcprov-jdk18on 1.87 or later");
   }
 
   /** Refuses any setting not in {@code known}. */
   static void refuseUnknownSettings(KeyRef key, Set<String> known) {
     for (var name : key.settings().names()) {
       if (!known.contains(name)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + name);
+        throw new ConfigurationException("unknown setting for key " + key.name() + ": " + name);
       }
     }
   }
@@ -87,7 +86,7 @@ final class Kems {
   /** Refuses, generically, anything but exactly one {@code kemct} of {@code length} bytes. */
   static void requireKemct(Fields fields, int length) {
     if (!Set.of(KEMCT).equals(fields.names()) || fields.require(KEMCT).length != length) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -142,16 +141,15 @@ final class Kems {
   static byte[] exactly(byte[] bytes, int length, String setting) {
     if (bytes.length != length) {
       Arrays.fill(bytes, (byte) 0);
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "key setting must decode to exactly " + length + " bytes: " + setting);
     }
     return bytes;
   }
 
   /** Refuses a private key whose public key is not {@code public-key}. */
-  static BullaConfigurationException mismatchedPrivateKey() {
-    return new BullaConfigurationException(
-        "key setting does not match the public key: " + PRIVATE_KEY);
+  static ConfigurationException mismatchedPrivateKey() {
+    return new ConfigurationException("key setting does not match the public key: " + PRIVATE_KEY);
   }
 
   private static void str8(ByteArrayOutputStream out, String text) {

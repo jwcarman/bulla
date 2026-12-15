@@ -91,10 +91,10 @@ under an unconfigured key.
 
 | Exception | Meaning |
 |---|---|
-| `EnvelopeOpenException` | Generic: tampering, wrong context, wrong key and many more. One message; nothing says which check failed. |
+| `RefusedException` | Generic: tampering, wrong context, wrong key and many more. One message; nothing says which check failed. |
 | `KeyServiceUnavailableException` | Retryable: throttling, timeouts, network errors. On open, Bulla falls through to the next usable slot. |
 | `KeyUnusableException` | A configured key is disabled, pending deletion or missing. |
-| `BullaConfigurationException` | Missing backend or invalid configuration, at startup. |
+| `ConfigurationException` | Missing backend or invalid configuration, at startup. |
 
 Each KMS backend's page lists exactly how its errors map onto these.
 

@@ -29,9 +29,9 @@ import org.bouncycastle.pqc.crypto.xwing.XWingKEMExtractor;
 import org.bouncycastle.pqc.crypto.xwing.XWingKEMGenerator;
 import org.bouncycastle.pqc.crypto.xwing.XWingPrivateKeyParameters;
 import org.bouncycastle.pqc.crypto.xwing.XWingPublicKeyParameters;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -206,7 +206,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
   public void validate(KeyRef key) {
     Kems.refuseUnknownSettings(key, SETTINGS);
     if (key.settings().names().containsAll(Set.of(PRIVATE_KEY, PRIVATE_KEY_REF))) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "set " + PRIVATE_KEY + " or " + PRIVATE_KEY_REF + ", not both");
     }
     var pk = publicKey(key);
@@ -246,7 +246,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
       return new XWingKEMExtractor(privateKey(key)).extractSecret(kemct);
     } catch (IllegalStateException _) {
       // Bouncy Castle refuses an X25519 agreement that comes out all zero.
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -272,7 +272,7 @@ public final class XWingKeyWrapper implements KeyWrapper {
     }
   }
 
-  private static BullaConfigurationException invalid(String setting) {
-    return new BullaConfigurationException("key setting is not a valid X-Wing key: " + setting);
+  private static ConfigurationException invalid(String setting) {
+    return new ConfigurationException("key setting is not a valid X-Wing key: " + setting);
   }
 }

@@ -30,8 +30,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.spi.BindHash;
@@ -150,7 +150,7 @@ class LocalHkdfKeyWrapperTest {
     void salt_of_the_wrong_length_is_refused(int length) {
       var fields = Fields.of(Map.of("salt", new byte[length]));
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -159,7 +159,7 @@ class LocalHkdfKeyWrapperTest {
     void extra_field_is_refused() {
       var fields = Fields.of(Map.of("salt", new byte[32], "extra", new byte[1]));
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -168,7 +168,7 @@ class LocalHkdfKeyWrapperTest {
     void missing_salt_is_refused() {
       var fields = Fields.of(Map.of("other", new byte[32]));
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -178,7 +178,7 @@ class LocalHkdfKeyWrapperTest {
       var key = validKey();
       var fields = Fields.of(Map.of("salt", new byte[33]));
       assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -199,7 +199,7 @@ class LocalHkdfKeyWrapperTest {
     void secret_of_the_wrong_length_is_refused(int length) {
       var key = key(Map.of("secret", b64(length)));
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("secret");
     }
 
@@ -207,7 +207,7 @@ class LocalHkdfKeyWrapperTest {
     void non_base64_secret_is_refused_without_echoing_it() {
       var key = key(Map.of("secret", "not*base64*value"));
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("secret")
           .hasMessageNotContaining("not*base64*value");
     }
@@ -216,7 +216,7 @@ class LocalHkdfKeyWrapperTest {
     void missing_secret_is_refused() {
       var key = key(Map.of());
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("secret");
     }
 
@@ -224,7 +224,7 @@ class LocalHkdfKeyWrapperTest {
     void unknown_setting_is_refused_by_name() {
       var key = key(Map.of("secret", b64(32), "secrt", "x"));
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("secrt");
     }
 
@@ -232,7 +232,7 @@ class LocalHkdfKeyWrapperTest {
     void newKwk_with_a_bad_secret_is_refused_as_configuration() {
       var key = key(Map.of("secret", b64(31)));
       assertThatThrownBy(() -> wrapper.newKwk(key, BIND))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("secret");
     }
   }

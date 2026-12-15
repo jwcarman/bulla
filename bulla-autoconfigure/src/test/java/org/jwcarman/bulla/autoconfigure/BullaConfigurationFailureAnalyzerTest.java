@@ -22,7 +22,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.bind.UnboundConfigurationPropertiesException;
 import org.springframework.boot.context.properties.source.ConfigurationProperty;
@@ -54,7 +54,7 @@ class BullaConfigurationFailureAnalyzerTest {
 
   @Test
   void explains_a_configuration_failure_wrapped_in_a_bean_failure() {
-    var cause = new BullaConfigurationException("key 'main': kid is required");
+    var cause = new ConfigurationException("key 'main': kid is required");
     var failure = new IllegalStateException("factory method threw", cause);
 
     var analysis = new BullaConfigurationFailureAnalyzer().analyze(failure);

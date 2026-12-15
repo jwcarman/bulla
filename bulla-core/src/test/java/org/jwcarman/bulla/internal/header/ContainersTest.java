@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -50,7 +50,7 @@ class ContainersTest {
 
   private static void assertRefused(byte[] input) {
     assertThatThrownBy(() -> Containers.parse(input))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
   }
@@ -58,7 +58,7 @@ class ContainersTest {
   private static void assertStreamRefused(byte[] input) {
     InputStream in = new ByteArrayInputStream(input);
     assertThatThrownBy(() -> Containers.parseHeaderPrefix(in))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasNoCause();
   }
 
@@ -319,7 +319,7 @@ class ContainersTest {
               new byte[1000]);
       ByteArrayInputStream in = new ByteArrayInputStream(input);
       assertThatThrownBy(() -> Containers.parseHeaderPrefix(in))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(in.available()).isEqualTo(1000);
     }
 

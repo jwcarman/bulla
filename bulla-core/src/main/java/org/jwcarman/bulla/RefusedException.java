@@ -20,14 +20,14 @@ package org.jwcarman.bulla;
  * a wrong context, an unknown key. The message is fixed and there is no cause, so the failure
  * carries no detail an attacker could use as an oracle.
  */
-public final class EnvelopeOpenException extends BullaException {
+public final class RefusedException extends BullaException {
 
   private static final long serialVersionUID = 1L;
 
   private static final String MESSAGE = "envelope could not be opened";
 
   /** Creates the exception, always with the same message and no cause. */
-  public EnvelopeOpenException() {
+  public RefusedException() {
     super(MESSAGE, null);
   }
 }

@@ -184,7 +184,7 @@ class KeyConfigTest {
     void a_null_key_is_refused_naming_the_entry_and_setting(
         String setting, ThrowingCallable factory) {
       assertThatThrownBy(factory)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key 'k': " + setting + " is required");
     }
 

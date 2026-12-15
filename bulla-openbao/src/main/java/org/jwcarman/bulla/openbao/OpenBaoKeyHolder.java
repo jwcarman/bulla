@@ -18,7 +18,7 @@ package org.jwcarman.bulla.openbao;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
@@ -106,11 +106,11 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
   /**
    * Refused: OpenBao Transit has no KEM keys.
    *
-   * @throws BullaConfigurationException always
+   * @throws ConfigurationException always
    */
   @Override
   public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
-    throw new BullaConfigurationException("OpenBao holds no KEM keys; it signs only");
+    throw new ConfigurationException("OpenBao holds no KEM keys; it signs only");
   }
 
   /**
@@ -118,8 +118,8 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
    *
    * <p>Reads the Transit key's metadata.
    *
-   * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65}
-   *     or {@code ML-DSA-87}, or the Transit key is not of that parameter set's type
+   * @throws ConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65} or
+   *     {@code ML-DSA-87}, or the Transit key is not of that parameter set's type
    * @throws KeyServiceUnavailableException if OpenBao is unreachable, sealed or throttled
    * @throws KeyUnusableException if OpenBao refused the read
    */
@@ -128,7 +128,7 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
       String signerName, String ref, String alg, byte[] publicKey) {
     var needed = KEY_TYPES.get(alg);
     if (needed == null) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "OpenBao signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
     }
     var key = parse(ref).orElseThrow();
@@ -140,7 +140,7 @@ public final class OpenBaoKeyHolder implements PrivateKeyHolder {
       throw OpenBaoErrors.onKeyRead(signerName, e);
     }
     if (!needed.equals(type)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "the Transit key is "
               + (TYPE.matcher(type).matches() ? type : "of no known type")
               + "; "

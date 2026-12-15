@@ -77,7 +77,7 @@ public final class LocalKeyHolder implements PrivateKeyHolder {
       throw signerFailure;
     }
     if (!alg.startsWith("ML-DSA-")) {
-      throw new BullaConfigurationException("cannot sign with " + alg);
+      throw new ConfigurationException("cannot sign with " + alg);
     }
     var scheme =
         switch (alg) {

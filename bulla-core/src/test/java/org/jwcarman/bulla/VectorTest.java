@@ -136,7 +136,7 @@ class VectorTest {
     @MethodSource("failVectors")
     void fail_with_the_bare_generic_exception(VectorFile vector) {
       assertThatThrownBy(() -> Vectors.open(vector))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }

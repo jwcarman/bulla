@@ -24,7 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.SortedSet;
 import java.util.TreeMap;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * Backend-specific settings of a configured key, such as a master key or an ARN. Settings can hold
@@ -61,12 +61,11 @@ public final class KeySettings {
    *
    * @param name the setting name
    * @return the value
-   * @throws BullaConfigurationException naming the setting if it is absent
+   * @throws ConfigurationException naming the setting if it is absent
    */
   public String require(String name) {
     return optional(name)
-        .orElseThrow(
-            () -> new BullaConfigurationException("missing required key setting: " + name));
+        .orElseThrow(() -> new ConfigurationException("missing required key setting: " + name));
   }
 
   /**
@@ -85,7 +84,7 @@ public final class KeySettings {
    *
    * @param name the setting name
    * @return the decoded bytes
-   * @throws BullaConfigurationException naming the setting if it is absent or not valid base64; the
+   * @throws ConfigurationException naming the setting if it is absent or not valid base64; the
    *     value is never included
    */
   public byte[] requireBase64(String name) {
@@ -93,7 +92,7 @@ public final class KeySettings {
     try {
       return Base64.getDecoder().decode(encoded);
     } catch (IllegalArgumentException _) {
-      throw new BullaConfigurationException("key setting is not valid base64: " + name);
+      throw new ConfigurationException("key setting is not valid base64: " + name);
     }
   }
 

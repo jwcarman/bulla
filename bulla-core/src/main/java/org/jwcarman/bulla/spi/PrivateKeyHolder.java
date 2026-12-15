@@ -18,10 +18,10 @@ package org.jwcarman.bulla.spi;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 
 /**
@@ -66,9 +66,9 @@ public interface PrivateKeyHolder {
    * @throws KeyServiceUnavailableException if the holder is unreachable, throttled or otherwise
    *     temporarily failing; built with {@code keyName}
    * @throws KeyUnusableException if the key is permanently unusable; built with {@code keyName}
-   * @throws EnvelopeOpenException for any other refusal, such as access denied
-   * @throws BullaConfigurationException if this holder cannot decapsulate this ciphertext, such as
-   *     one of an algorithm it does not hold keys for
+   * @throws RefusedException for any other refusal, such as access denied
+   * @throws ConfigurationException if this holder cannot decapsulate this ciphertext, such as one
+   *     of an algorithm it does not hold keys for
    */
   byte[] decapsulate(String keyName, String ref, byte[] ciphertext);
 
@@ -79,17 +79,17 @@ public interface PrivateKeyHolder {
    * @param key the configured key, with a {@code private-key-ref} setting
    * @param ciphertext the KEM ciphertext, already checked to have the algorithm's length
    * @return the shared secret, a new array the caller wipes
-   * @throws BullaConfigurationException if the key has no holder, as when its wrapper is called
-   *     outside a {@code Bulla}, or the holder cannot decapsulate this ciphertext
+   * @throws ConfigurationException if the key has no holder, as when its wrapper is called outside
+   *     a {@code Bulla}, or the holder cannot decapsulate this ciphertext
    * @throws KeyServiceUnavailableException as {@link #decapsulate(String, String, byte[])}
    * @throws KeyUnusableException as {@link #decapsulate(String, String, byte[])}
-   * @throws EnvelopeOpenException as {@link #decapsulate(String, String, byte[])}
+   * @throws RefusedException as {@link #decapsulate(String, String, byte[])}
    */
   static byte[] decapsulateHeld(KeyRef key, byte[] ciphertext) {
     var holder =
         key.privateKeyHolder()
             .orElseThrow(() ->
-                new BullaConfigurationException(
+                new ConfigurationException(
                     "private-key-ref is not held by any private key holder"));
     return holder.decapsulate(key.name(), key.settings().require("private-key-ref"), ciphertext);
   }
@@ -102,21 +102,21 @@ public interface PrivateKeyHolder {
    * @param key the configured key, with a {@code private-key-ref} setting
    * @param ciphertext a ciphertext encapsulated to the configured public key
    * @param sharedSecret the shared secret that encapsulation made
-   * @throws BullaConfigurationException if the held key gives another secret, the holder cannot
+   * @throws ConfigurationException if the held key gives another secret, the holder cannot
    *     decapsulate, or the holder failed; a failure is named, and kept as the cause
    */
   static void checkHeld(KeyRef key, byte[] ciphertext, byte[] sharedSecret) {
     byte[] secret;
     try {
       secret = decapsulateHeld(key, ciphertext);
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       throw e;
     } catch (RuntimeException e) {
       throw PrivateKeyHolders.uncheckable("", e);
     }
     try {
       if (!MessageDigest.isEqual(sharedSecret, secret)) {
-        throw new BullaConfigurationException(
+        throw new ConfigurationException(
             "key setting does not match the public key: private-key-ref");
       }
     } finally {
@@ -135,8 +135,8 @@ public interface PrivateKeyHolder {
    * @param publicKey the configured public key, in the scheme's encoding
    * @return the signer; its {@code sign} throws {@link KeyServiceUnavailableException} or {@link
    *     KeyUnusableException}, built with {@code signerName}, when the holder fails
-   * @throws BullaConfigurationException if this holder cannot sign with {@code alg}, or the held
-   *     key is not one it can sign with; core reports it with this exception as the cause
+   * @throws ConfigurationException if this holder cannot sign with {@code alg}, or the held key is
+   *     not one it can sign with; core reports it with this exception as the cause
    * @throws KeyServiceUnavailableException if a holder that checks the key here could not reach it;
    *     built with {@code signerName}
    * @throws KeyUnusableException if a holder that checks the key here was refused; built with

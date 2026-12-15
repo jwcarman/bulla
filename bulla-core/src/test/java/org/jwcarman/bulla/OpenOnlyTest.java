@@ -100,7 +100,7 @@ class OpenOnlyTest {
 
   private static void assertRefused(BullaBuilder builder, String message) {
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(message);
   }
 

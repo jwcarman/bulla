@@ -22,7 +22,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ByteReaderTest {
@@ -46,19 +46,19 @@ class ByteReaderTest {
     @Test
     void short_read_throws_envelope_open_exception() {
       ByteReader reader = new ByteReader(new byte[] {0});
-      assertThatThrownBy(reader::u16).isInstanceOf(EnvelopeOpenException.class).hasMessage(MESSAGE);
+      assertThatThrownBy(reader::u16).isInstanceOf(RefusedException.class).hasMessage(MESSAGE);
     }
 
     @Test
     void u8_on_empty_input_throws() {
       ByteReader reader = new ByteReader(new byte[0]);
-      assertThatThrownBy(reader::u8).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::u8).isInstanceOf(RefusedException.class);
     }
 
     @Test
     void u32_on_three_bytes_throws() {
       ByteReader reader = new ByteReader(new byte[3]);
-      assertThatThrownBy(reader::u32).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::u32).isInstanceOf(RefusedException.class);
     }
   }
 
@@ -76,13 +76,13 @@ class ByteReaderTest {
     @Test
     void raw_past_the_end_throws() {
       ByteReader reader = new ByteReader(new byte[2]);
-      assertThatThrownBy(() -> reader.raw(3)).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(() -> reader.raw(3)).isInstanceOf(RefusedException.class);
     }
 
     @Test
     void raw_negative_length_throws() {
       ByteReader reader = new ByteReader(new byte[2]);
-      assertThatThrownBy(() -> reader.raw(-1)).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(() -> reader.raw(-1)).isInstanceOf(RefusedException.class);
     }
   }
 
@@ -109,7 +109,7 @@ class ByteReaderTest {
 
       ByteReader reader = new ByteReader(bytes);
 
-      assertThatThrownBy(reader::ascii8).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::ascii8).isInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -118,13 +118,13 @@ class ByteReaderTest {
 
       ByteReader reader = new ByteReader(bytes);
 
-      assertThatThrownBy(reader::str8).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::str8).isInstanceOf(RefusedException.class);
     }
 
     @Test
     void str8_with_length_beyond_input_throws() {
       ByteReader reader = new ByteReader(new byte[] {5, 'a'});
-      assertThatThrownBy(reader::str8).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::str8).isInstanceOf(RefusedException.class);
     }
   }
 
@@ -141,7 +141,7 @@ class ByteReaderTest {
     @Test
     void bytes8_with_length_beyond_input_throws() {
       ByteReader reader = new ByteReader(new byte[] {5, 1});
-      assertThatThrownBy(reader::bytes8).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::bytes8).isInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -157,13 +157,13 @@ class ByteReaderTest {
 
       ByteReader reader = new ByteReader(bytes);
 
-      assertThatThrownBy(() -> reader.bytes16(1)).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(() -> reader.bytes16(1)).isInstanceOf(RefusedException.class);
     }
 
     @Test
     void bytes16_with_length_beyond_input_throws() {
       ByteReader reader = new ByteReader(new byte[] {0, 5, 1});
-      assertThatThrownBy(() -> reader.bytes16(10)).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(() -> reader.bytes16(10)).isInstanceOf(RefusedException.class);
     }
   }
 
@@ -185,7 +185,7 @@ class ByteReaderTest {
       ByteReader reader = new ByteReader(new byte[] {1, 2});
       reader.u8();
 
-      assertThatThrownBy(reader::requireEnd).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(reader::requireEnd).isInstanceOf(RefusedException.class);
     }
   }
 }

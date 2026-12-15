@@ -22,11 +22,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -106,7 +106,7 @@ import software.amazon.awssdk.services.kms.model.GenerateDataKeyResponse;
  * through {@link Sha256#Sha256(Function)} or {@link Sha384#Sha384(Function)} belong to the caller,
  * who closes them when the wrapper is no longer used; the wrapper never closes them. A factory that
  * returns {@code null} makes the call fail with {@link KeyServiceUnavailableException} (and {@link
- * #validate} with {@link BullaConfigurationException}), never a {@code NullPointerException}.
+ * #validate} with {@link ConfigurationException}), never a {@code NullPointerException}.
  *
  * <p>Instances are thread-safe.
  */
@@ -258,7 +258,7 @@ public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper {
     var plaintext = unsafeBytes(response.plaintext());
     try {
       if (plaintext.length != Kwk.LENGTH || !target.arn().equals(response.keyId())) {
-        throw new EnvelopeOpenException();
+        throw new RefusedException();
       }
       return new RecoveredKwk(Kwk.of(plaintext), Optional.ofNullable(response.keyMaterialId()));
     } finally {
@@ -270,15 +270,14 @@ public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper {
   public void validate(KeyRef key) {
     for (var name : key.settings().names()) {
       if (!CALL_AS.equals(name)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + name);
+        throw new ConfigurationException("unknown setting for key " + key.name() + ": " + name);
       }
     }
     var kid =
         KmsArn.parse(key.kid())
             .filter(KmsArn::isKey)
             .orElseThrow(() ->
-                new BullaConfigurationException(
+                new ConfigurationException(
                     "kid must be a KMS key ARN (arn:aws:kms:<region>:<account>:key/<id>),"
                         + " not an alias or a bare key id"));
     var configured = key.settings().optional(CALL_AS);
@@ -287,15 +286,15 @@ public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper {
     }
     var callAs =
         KmsArn.parse(configured.get())
-            .orElseThrow(() ->
-                new BullaConfigurationException("call-as must be a KMS key ARN or alias ARN"));
+            .orElseThrow(
+                () -> new ConfigurationException("call-as must be a KMS key ARN or alias ARN"));
     var resolved = callAs.isKey() ? callAs : resolve(key, callAs);
     if (!resolved.sameAccount(kid)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "call-as must be a key in the same account and partition as kid");
     }
     if (!resolved.sameKey(kid)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "call-as must name the same key as kid (the same key id, and the same Region unless"
               + " it is a multi-Region mrk- key)");
     }
@@ -325,7 +324,7 @@ public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper {
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(BLOB).equals(fields.names()) || !validBlob(fields.require(BLOB))) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -335,13 +334,13 @@ public abstract sealed class AwsKmsKeyWrapper implements KeyWrapper {
       var request = DescribeKeyRequest.builder().keyId(alias.arn()).build();
       arn = client(alias, key.name()).describeKey(request).keyMetadata().arn();
     } catch (SdkException | KeyServiceUnavailableException e) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "call-as alias could not be resolved with DescribeKey: " + e.getClass().getSimpleName());
     }
     return KmsArn.parse(arn)
         .filter(KmsArn::isKey)
         .orElseThrow(
-            () -> new BullaConfigurationException("call-as alias did not resolve to a key ARN"));
+            () -> new ConfigurationException("call-as alias did not resolve to a key ARN"));
   }
 
   /** The key ARN to call: {@code call-as} (resolved if an alias), else {@code kid}. */

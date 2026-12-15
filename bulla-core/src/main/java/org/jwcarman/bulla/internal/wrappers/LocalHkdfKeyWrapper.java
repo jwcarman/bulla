@@ -19,9 +19,9 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
@@ -146,8 +146,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
   public void validate(KeyRef key) {
     for (var name : key.settings().names()) {
       if (!SECRET.equals(name)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + name);
+        throw new ConfigurationException("unknown setting for key " + key.name() + ": " + name);
       }
     }
     Arrays.fill(decodeSecret(key), (byte) 0);
@@ -156,7 +155,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(SALT).equals(fields.names()) || fields.require(SALT).length != SALT_LENGTH) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -178,8 +177,7 @@ public final class LocalHkdfKeyWrapper implements KeyWrapper {
     var secret = key.settings().requireBase64(SECRET);
     if (secret.length != SECRET_LENGTH) {
       Arrays.fill(secret, (byte) 0);
-      throw new BullaConfigurationException(
-          "key setting must decode to exactly 32 bytes: " + SECRET);
+      throw new ConfigurationException("key setting must decode to exactly 32 bytes: " + SECRET);
     }
     return secret;
   }

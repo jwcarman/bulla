@@ -30,8 +30,8 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
@@ -214,7 +214,7 @@ class SlhDsaEnvelopeTest {
 
     try (InputStream in = BULLA.opening(new ByteArrayInputStream(envelope), CTX)) {
       assertThatThrownBy(() -> drain(in, delivered))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened");
     }
     assertThat(delivered.size()).isLessThanOrEqualTo(PLAINTEXT.length - FINAL_FRAME);
@@ -226,7 +226,7 @@ class SlhDsaEnvelopeTest {
     envelope[envelope.length - 1000] ^= 1;
 
     assertThatThrownBy(() -> BULLA.open(envelope, CTX))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
   }

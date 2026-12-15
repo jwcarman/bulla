@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.example;
 
 import java.util.HexFormat;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
 import org.jwcarman.bulla.example.ConnectionController.Refusal;
 import org.springframework.context.annotation.Profile;
@@ -66,7 +66,7 @@ class DemoController {
 
     private static final long serialVersionUID = 1L;
 
-    OtherContext(EnvelopeOpenException refusal) {
+    OtherContext(RefusedException refusal) {
       super(refusal.getMessage(), null, false, false);
     }
   }
@@ -80,7 +80,7 @@ class DemoController {
   ResponseEntity<OpenedToken> openAs(@PathVariable long id, @PathVariable long otherId) {
     try {
       return ResponseEntity.of(connections.open(id, otherId).map(OpenedToken::of));
-    } catch (EnvelopeOpenException e) {
+    } catch (RefusedException e) {
       if (id == otherId) {
         throw e;
       }
@@ -122,9 +122,9 @@ class DemoController {
     return new Refusal(e.getMessage(), CONTEXT_BINDING);
   }
 
-  @ExceptionHandler(EnvelopeOpenException.class)
+  @ExceptionHandler(RefusedException.class)
   @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
-  Refusal refused(EnvelopeOpenException e) {
+  Refusal refused(RefusedException e) {
     return new Refusal(e.getMessage(), null);
   }
 }

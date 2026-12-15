@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.security.MessageDigest;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**
@@ -60,7 +60,7 @@ public enum JcaHash {
   /**
    * Looks up the suite's digest, HMAC and HKDF, and nothing more: a startup check.
    *
-   * @throws BullaConfigurationException naming the first one no provider offers
+   * @throws ConfigurationException naming the first one no provider offers
    */
   public void checkAvailable() {
     newDigest();
@@ -71,7 +71,7 @@ public enum JcaHash {
   /**
    * Returns a fresh digest for incremental hashing.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public MessageDigest newDigest() {
     return Jce.lookup(
@@ -81,7 +81,7 @@ public enum JcaHash {
   /**
    * Returns the digest of the concatenation of {@code parts}.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public byte[] digest(byte[]... parts) {
     MessageDigest digest = newDigest();

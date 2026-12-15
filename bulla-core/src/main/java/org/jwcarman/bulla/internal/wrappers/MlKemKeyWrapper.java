@@ -26,10 +26,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import javax.crypto.KEM;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.Fingerprint;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
@@ -270,12 +270,11 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   public final void validate(KeyRef key) {
     for (var name : key.settings().names()) {
       if (!SETTINGS.contains(name)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + name);
+        throw new ConfigurationException("unknown setting for key " + key.name() + ": " + name);
       }
     }
     if (key.settings().names().containsAll(Set.of(PRIVATE_KEY, PRIVATE_KEY_REF))) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "set " + PRIVATE_KEY + " or " + PRIVATE_KEY_REF + ", not both");
     }
     var ekRaw = key.settings().requireBase64(PUBLIC_KEY);
@@ -298,7 +297,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     var decapsulated = decapsulate(key, kemct);
     try {
       if (!MessageDigest.isEqual(secret, decapsulated)) {
-        throw new BullaConfigurationException(
+        throw new ConfigurationException(
             "key setting does not match the public key: " + PRIVATE_KEY);
       }
     } finally {
@@ -309,7 +308,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
   @Override
   public final void validateFields(Fields fields) {
     if (!Set.of(KEMCT).equals(fields.names()) || fields.require(KEMCT).length != ciphertextLength) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
@@ -332,7 +331,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
 
   private PublicKey publicKey(byte[] ekRaw) {
     if (ekRaw.length != publicKeyLength) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "key setting must decode to exactly " + publicKeyLength + " bytes: " + PUBLIC_KEY);
     }
     var spki = new byte[spkiPrefix.length + ekRaw.length];
@@ -372,7 +371,7 @@ public abstract sealed class MlKemKeyWrapper implements KeyWrapper {
     }
   }
 
-  private static BullaConfigurationException invalid(String setting) {
-    return new BullaConfigurationException("key setting is not a valid ML-KEM key: " + setting);
+  private static ConfigurationException invalid(String setting) {
+    return new ConfigurationException("key setting is not a valid ML-KEM key: " + setting);
   }
 }

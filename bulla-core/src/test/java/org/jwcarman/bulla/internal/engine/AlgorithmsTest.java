@@ -36,7 +36,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Sneaky;
 import org.jwcarman.bulla.StubKeyWrapper;
 import org.jwcarman.bulla.ToyCipher;
@@ -225,7 +225,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "key wrapper AWS-KMS-AES-256-GCM-SHA256 ("
                   + StubKeyWrapper.class.getName()
@@ -239,7 +239,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "data cipher TOY is registered twice (org.jwcarman.bulla.ToyCipher and"
                   + " org.jwcarman.bulla.ToyCipher)")
@@ -261,7 +261,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("data cipher " + Broken.class.getName() + " failed to report its " + what)
           .hasNoCause();
     }
@@ -272,7 +272,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("data cipher BROKEN (" + Broken.class.getName() + "): hash must not be null")
           .hasNoCause();
     }
@@ -283,7 +283,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "signature scheme "
                   + BrokenScheme.class.getName()
@@ -374,7 +374,7 @@ class AlgorithmsTest {
       var named = namedCiphers("TOY");
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("a data cipher could not be loaded")
           .hasNoCause();
     }
@@ -394,7 +394,7 @@ class AlgorithmsTest {
       assertThatCode(() -> Algorithms.of(builtins, discovery, NONE, namedOther))
           .doesNotThrowAnyException();
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "more than one data cipher provides TOY; register one with dataCipher(...) to choose")
           .hasNoCause();
@@ -451,7 +451,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(message)
           .hasNoCause();
     }
@@ -482,7 +482,7 @@ class AlgorithmsTest {
       var named = namedCiphers("chacha20-poly1305-sha256");
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "data cipher chacha20-poly1305-sha256 (org.jwcarman.bulla.ToyCipher) clashes with the"
                   + " built-in ChaCha20-Poly1305-SHA256")
@@ -515,7 +515,7 @@ class AlgorithmsTest {
       var named = namedCiphers("has space");
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "data cipher org.jwcarman.bulla.ToyCipher has an id that is not 1 to 64 characters"
                   + " of [A-Za-z0-9._+-]")
@@ -529,7 +529,7 @@ class AlgorithmsTest {
       var named = namedCiphers("SHORT");
 
       assertThatThrownBy(() -> Algorithms.of(builtins, discovery, NONE, named))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "data cipher SHORT (org.jwcarman.bulla.ToyCipher): key length must be from 32 to 64 bytes")
           .hasNoCause();
@@ -561,7 +561,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "data cipher org.jwcarman.bulla.ToyCipher has an id that is not 1 to 64 characters"
                   + " of [A-Za-z0-9._+-]")
@@ -612,7 +612,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(message)
           .hasNoCause();
     }
@@ -625,7 +625,7 @@ class AlgorithmsTest {
       var builtins = Algorithms.builtins();
 
       assertThatThrownBy(() -> Algorithms.of(builtins, NOTHING_DISCOVERED, catalog, NAMED_NOTHING))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "signature scheme TOY (org.jwcarman.bulla.ToyScheme): maximum signature length must be from 1 to 65517 bytes")
           .hasNoCause();

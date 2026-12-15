@@ -47,12 +47,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
@@ -274,7 +274,7 @@ class OpenBaoLiveTest {
     var otherBind = bind(2);
 
     assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, otherBind))
-        .isExactlyInstanceOf(EnvelopeOpenException.class);
+        .isExactlyInstanceOf(RefusedException.class);
   }
 
   @Test
@@ -312,7 +312,7 @@ class OpenBaoLiveTest {
     var builder = builder(rootClient()).key(config("live", alg, tokenSettings(key)));
 
     assertThatThrownBy(builder::build)
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessageStartingWith("key 'live': " + reason);
   }
 
@@ -452,7 +452,7 @@ class OpenBaoLiveTest {
                     Optional.of(signingRef("mldsa-44"))));
 
     assertThatThrownBy(builder::build)
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("signer 'bao': private-key-ref cannot sign with ML-DSA-65")
         .cause()
         .hasMessage("the Transit key is mldsa-44; ML-DSA-65 needs mldsa-65");

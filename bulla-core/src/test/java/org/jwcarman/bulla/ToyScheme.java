@@ -60,7 +60,7 @@ public final class ToyScheme implements SignatureScheme {
 
   private byte[] checked(byte[] key) {
     if (key.length != 32) {
-      throw new BullaConfigurationException(alg + " key must be 32 bytes");
+      throw new ConfigurationException(alg + " key must be 32 bytes");
     }
     return key.clone();
   }
