@@ -29,6 +29,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
@@ -198,6 +199,12 @@ public final class Engine {
     return sealAttached(plaintext, ctx, signing(signAs));
   }
 
+  /** As {@link #signing(SignAs)}, refusing first on an open-only engine, as a seal does. */
+  private Signing signingChecked(SignAs signAs) {
+    policy.requireSealing();
+    return signing(signAs);
+  }
+
   /** How a value is signed as {@code signAs} says. */
   private Signing signing(SignAs signAs) {
     return switch (signAs) {
@@ -237,9 +244,28 @@ public final class Engine {
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public DetachedEnvelope sealDetached(byte[] plaintext, Context ctx) {
+    return sealDetached(plaintext, ctx, this::sign);
+  }
+
+  /**
+   * As {@link #sealDetached(byte[], Context)}, signed as {@code signAs} says rather than by the
+   * seal signer.
+   *
+   * @param plaintext the value
+   * @param ctx the context to bind
+   * @param signAs whether, and as which signer identity of this service, to sign
+   * @return the detached header and body
+   * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
+   *     identity of this service
+   */
+  public DetachedEnvelope sealDetached(byte[] plaintext, Context ctx, SignAs signAs) {
+    return sealDetached(plaintext, ctx, signingChecked(signAs));
+  }
+
+  private DetachedEnvelope sealDetached(byte[] plaintext, Context ctx, Signing signing) {
     return sealWith(
         ctx,
-        this::sign,
+        signing,
         (headerBytes, params, trailer) -> {
           try (params;
               trailer) {
@@ -264,12 +290,32 @@ public final class Engine {
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public SealingStream sealing(OutputStream target, Context ctx) {
+    return sealing(target, ctx, () -> this::sign);
+  }
+
+  /**
+   * As {@link #sealing(OutputStream, Context)}, signed as {@code signAs} says rather than by the
+   * seal signer.
+   *
+   * @param target where the envelope goes; closed when the returned stream is closed, or at once if
+   *     this throws
+   * @param ctx the context to bind
+   * @param signAs whether, and as which signer identity of this service, to sign
+   * @return the stream to write the value to
+   * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
+   *     identity of this service
+   */
+  public SealingStream sealing(OutputStream target, Context ctx, SignAs signAs) {
+    return sealing(target, ctx, () -> signingChecked(signAs));
+  }
+
+  private SealingStream sealing(OutputStream target, Context ctx, Supplier<Signing> signing) {
     return Handoff.closingOnFailure(
         target,
         () ->
             sealWith(
                 ctx,
-                this::sign,
+                signing.get(),
                 (headerBytes, params, trailer) ->
                     framing(target, params, Containers.attached(headerBytes, NO_BYTES), trailer)));
   }
@@ -286,12 +332,33 @@ public final class Engine {
    * @throws KeyUnusableException if a sealing key is unusable
    */
   public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx) {
+    return sealingDetached(bodyTarget, ctx, () -> this::sign);
+  }
+
+  /**
+   * As {@link #sealingDetached(OutputStream, Context)}, signed as {@code signAs} says rather than
+   * by the seal signer.
+   *
+   * @param bodyTarget where the detached body goes; closed when the body stream is closed, or at
+   *     once if this throws
+   * @param ctx the context to bind
+   * @param signAs whether, and as which signer identity of this service, to sign
+   * @return the header and the stream to write the value to
+   * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
+   *     identity of this service
+   */
+  public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx, SignAs signAs) {
+    return sealingDetached(bodyTarget, ctx, () -> signingChecked(signAs));
+  }
+
+  private DetachedSealing sealingDetached(
+      OutputStream bodyTarget, Context ctx, Supplier<Signing> signing) {
     return Handoff.closingOnFailure(
         bodyTarget,
         () ->
             sealWith(
                 ctx,
-                this::sign,
+                signing.get(),
                 (headerBytes, params, trailer) ->
                     new DetachedSealing(
                         DetachedHeader.fromBytes(Containers.detachedHeader(headerBytes)),
@@ -388,12 +455,32 @@ public final class Engine {
    * @throws UncheckedIOException if reading the header fails
    */
   public InputStream opening(InputStream source, Context ctx) {
+    return opening(source, List.of(ctx), ANY_TRUSTED).plaintext();
+  }
+
+  /**
+   * As {@link #opening(InputStream, Context)}, under candidate contexts and a writer rule exactly
+   * as {@link #open(byte[], List, WriterRule)} does: a writer the rule refuses is refused from the
+   * header before any slot is tried, the slot is unwrapped once, and the header MAC is checked
+   * under each candidate in order, skipping one equal to an earlier one.
+   *
+   * @param source the envelope; closed when the returned stream is closed, or at once if this
+   *     throws
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers to accept
+   * @return the plaintext stream, which owns the frame key and wipes it on close, with what a read
+   *     to its end reports
+   * @throws RefusedException for any malformed, unauthentic or refused header, or one that
+   *     authenticates under no candidate
+   * @throws UncheckedIOException if reading the header fails
+   */
+  public StreamOpening opening(InputStream source, List<Context> candidates, WriterRule rule) {
     return Handoff.closingOnFailure(
         source,
         () -> {
           Parsed parsed = Containers.parseHeaderPrefix(source);
           require(parsed, Form.ATTACHED);
-          return framing(source, bodyKeys(parsed, ctx));
+          return streamOpening(source, parsed, candidates, rule);
         });
   }
 
@@ -409,14 +496,47 @@ public final class Engine {
    * @throws UncheckedIOException if reading the body's prefix fails
    */
   public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
+    return openingDetached(header, body, List.of(ctx), ANY_TRUSTED).plaintext();
+  }
+
+  /**
+   * As {@link #opening(InputStream, List, WriterRule)}, for a detached header and a streamed
+   * detached body.
+   *
+   * @param header the detached header
+   * @param body the detached body; closed when the returned stream is closed, or at once if this
+   *     throws
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers to accept
+   * @return the plaintext stream, with what a read to its end reports
+   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope
+   * @throws UncheckedIOException if reading the body's prefix fails
+   */
+  public StreamOpening openingDetached(
+      byte[] header, InputStream body, List<Context> candidates, WriterRule rule) {
     return Handoff.closingOnFailure(
         body,
         () -> {
           Parsed parsedHeader = Containers.parse(header);
           require(parsedHeader, Form.DETACHED_HEADER);
           requireBodyOf(parsedHeader, Containers.parseHeaderPrefix(body));
-          return framing(body, bodyKeys(parsedHeader, ctx));
+          return streamOpening(body, parsedHeader, candidates, rule);
         });
+  }
+
+  /**
+   * Authenticates a header, then hands its body keys to a stream over {@code source}; the data key
+   * is wiped before this returns.
+   */
+  private StreamOpening streamOpening(
+      InputStream source, Parsed parsed, List<Context> candidates, WriterRule rule) {
+    try (Authenticated authenticated = authenticate(parsed, candidates, rule)) {
+      Unwrapped unwrapped = authenticated.unwrapped();
+      Staleness staleness = staleness(unwrapped, authenticated.candidate());
+      var openedBy = new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion());
+      return new StreamOpening(
+          framing(source, bodyKeys(unwrapped)), unwrapped.writer(), staleness, openedBy);
+    }
   }
 
   /** Builds an opening stream that owns {@code keys}, wiping them if it cannot be built. */
@@ -1528,13 +1648,6 @@ public final class Engine {
           });
     } finally {
       Arrays.fill(dek, (byte) 0);
-    }
-  }
-
-  /** Authenticates the header, then keeps only the body keys: the DEK is wiped before returning. */
-  private BodyKeys bodyKeys(Parsed parsed, Context ctx) {
-    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      return bodyKeys(unwrapped);
     }
   }
 

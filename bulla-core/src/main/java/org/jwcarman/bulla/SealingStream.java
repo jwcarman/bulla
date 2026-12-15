@@ -23,7 +23,9 @@ import java.io.OutputStream;
  * the final frame and any writer signature, then closes the stream. {@link #close()} without {@code
  * finish()} abandons it: no final frame and no signature are written, so what already reached the
  * target is not an envelope and never opens. Either way the target is closed and the keys are
- * wiped. A stream whose write, flush or finish fails is abandoned the same way.
+ * wiped. A stream whose write, flush or finish fails is abandoned the same way. Once {@code
+ * finish()} has succeeded the envelope is complete: closing is a no-op, and writing or finishing
+ * again throws {@link IllegalStateException}.
  *
  * <p>So a value whose source fails part-way can never be sealed as a truncated envelope, as long as
  * {@code finish()} is called only once the whole value is written:
@@ -50,15 +52,17 @@ public abstract class SealingStream extends OutputStream {
    * afterwards, also when this fails, and what reached the target may then be incomplete; treat it
    * as not written.
    *
-   * @throws IOException if the stream is already closed or failed, or the target cannot be written
-   *     or closed
-   * @throws IllegalStateException if the seal signer's scheme misbehaves
+   * @throws IOException if the stream was closed without finishing or has failed, or the target
+   *     cannot be written or closed
+   * @throws IllegalStateException if the envelope is already finished, or the seal signer's scheme
+   *     misbehaves
    */
   public abstract void finish() throws IOException;
 
   /**
    * Closes the target and wipes the keys. Without a successful {@link #finish()} first, this
-   * abandons the envelope: nothing written so far will ever open. Idempotent.
+   * abandons the envelope: nothing written so far will ever open; it never completes one. After
+   * {@code finish()}, and on a second call, it does nothing.
    *
    * @throws IOException if the target cannot be closed
    */
