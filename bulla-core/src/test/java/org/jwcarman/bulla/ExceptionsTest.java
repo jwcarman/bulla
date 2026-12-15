@@ -16,6 +16,7 @@
 package org.jwcarman.bulla;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.lang.reflect.Constructor;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -81,17 +82,49 @@ class ExceptionsTest {
           .isAssignableFrom(RefusedException.class)
           .isAssignableFrom(KeyServiceUnavailableException.class)
           .isAssignableFrom(KeyUnusableException.class)
-          .isAssignableFrom(ConfigurationException.class);
+          .isAssignableFrom(ConfigurationException.class)
+          .isAssignableFrom(CodecException.class);
     }
 
     @Test
-    void bulla_exception_is_sealed_over_exactly_the_four_subtypes() {
+    void bulla_exception_is_sealed_over_exactly_the_five_subtypes() {
       assertThat(BullaException.class.getPermittedSubclasses())
           .containsExactlyInAnyOrder(
               RefusedException.class,
               KeyServiceUnavailableException.class,
               KeyUnusableException.class,
-              ConfigurationException.class);
+              ConfigurationException.class,
+              CodecException.class);
+    }
+  }
+
+  @Nested
+  class Codec {
+
+    @Test
+    void names_the_purpose_and_the_cause_class_only_and_chains_no_cause() {
+      Throwable cause = new IllegalStateException("quoted secret input");
+
+      CodecException exception = new CodecException("plaid-access-token", cause);
+
+      assertThat(exception)
+          .hasMessage(
+              "value codec for 'plaid-access-token' failed: java.lang.IllegalStateException")
+          .hasNoCause();
+    }
+
+    @Test
+    void a_codec_returning_null_names_the_purpose() {
+      CodecException exception = CodecException.returnedNull("plaid-access-token");
+
+      assertThat(exception)
+          .hasMessage("value codec for 'plaid-access-token' returned null")
+          .hasNoCause();
+    }
+
+    @Test
+    void a_null_cause_is_refused() {
+      assertThatNullPointerException().isThrownBy(() -> new CodecException("p", null));
     }
   }
 }
