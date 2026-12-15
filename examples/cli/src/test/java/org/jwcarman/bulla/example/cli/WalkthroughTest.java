@@ -90,11 +90,11 @@ class WalkthroughTest {
   }
 
   @Test
-  void refreshes_attests_the_unsigned_record_and_refreshes_again() {
+  void refreshes_endorses_the_unsigned_record_and_refreshes_again() {
     assertThat(screen)
         .contains(
             "record-0001  still stale (cipher, slot set): unsigned, and its new key requires"
-                + " signatures: attest it first")
+                + " signatures: endorse it first")
         .contains("record-0001 is signed by writer-65-")
         .contains("reason=\"written before signing; checked against the source chart\"")
         .contains("record-0001  re-encrypted (cipher, slot set)");

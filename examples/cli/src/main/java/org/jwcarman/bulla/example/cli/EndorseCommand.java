@@ -30,8 +30,8 @@ import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
- * {@code attest <record> <reason>}: signs an unsigned record with the current signer, on your word,
- * through {@code Sealer.endorse}.
+ * {@code endorse <record> <reason>}: signs an unsigned record with the current signer, on your
+ * word, through {@code Sealer.endorse}.
  *
  * <p>An ML-KEM key requires signatures, because anyone holding its public key could seal an
  * envelope to it. So a record written before signing was turned on cannot simply be moved onto one:
@@ -39,13 +39,13 @@ import org.jwcarman.bulla.example.cli.RecordStore.Stored;
  * deliberately and with a reason, which goes to Bulla's audit log. This command shows that audit
  * record. Then {@code refresh} can move the record.
  */
-final class AttestCommand {
+final class EndorseCommand {
 
   private final Workspace ws;
   private final PrintWriter out;
   private final Paint paint;
 
-  AttestCommand(Workspace ws, PrintWriter out, Paint paint) {
+  EndorseCommand(Workspace ws, PrintWriter out, Paint paint) {
     this.ws = ws;
     this.out = out;
     this.paint = paint;
@@ -73,11 +73,11 @@ final class AttestCommand {
     }
   }
 
-  void attest(String argument) throws IOException {
+  void endorse(String argument) throws IOException {
     String[] words = argument.strip().split("\\s+", 2);
     if (words.length < 2) {
       throw new UsageException(
-          "usage: attest <record> <reason>, for example: attest record-0001 checked against"
+          "usage: endorse <record> <reason>, for example: endorse record-0001 checked against"
               + " the paper chart");
     }
     Stored stored =
@@ -95,17 +95,17 @@ final class AttestCommand {
     var collector = new Collector();
     Logger.getLogger(Workspace.AUDIT_LOGGER).addHandler(collector);
     Context ctx = Workspace.context(stored.id());
-    Envelope attested;
+    Envelope endorsed;
     try {
-      attested = ws.sealer().endorse(ctx, stored.envelope(), words[1]);
+      endorsed = ws.sealer().endorse(ctx, stored.envelope(), words[1]);
     } finally {
       Logger.getLogger(Workspace.AUDIT_LOGGER).removeHandler(collector);
       collector.flush();
       collector.close();
     }
-    ws.records().put(stored.id(), attested);
+    ws.records().put(stored.id(), endorsed);
     String endorsedBy =
-        switch (ws.opener().open(ctx, attested).provenance()) {
+        switch (ws.opener().open(ctx, endorsed).provenance()) {
           case Provenance.Signed(String identity, String sid, String alg) ->
               sid + " (" + identity + ", " + alg + ")";
           case Provenance.Unsigned() ->

@@ -89,10 +89,12 @@ own scripts the same way: one command per line, `#` for comments. The story:
    names, and opens every record to report its staleness: which records are out of date,
    and why. Staleness says what is wrong, not what to do; `refresh` decides that.
 5. **`refresh`.** Bulla's `Refresher` chooses the fixes from each record's staleness (rewrap,
-   re-encrypt, re-sign) and applies them in one pass, and says what it did: `Updated`,
-   `Partial` or `Blocked`, with what is still stale and why. The first record is unsigned,
-   and Bulla never endorses a record's writer on its own, so refresh leaves it
-   (`UnsignedValue`). `attest` signs it on your word through `Sealer.endorse`, with a reason
+   re-encrypt, re-sign) and applies them in one pass, and says what it did from the
+   `RefreshOutcome`: `Current`, `Replaced` (updated, or partly updated with what is still stale
+   and why) or `Blocked`; a record from a writer the kind doesn't accept throws
+   `RejectedWriterException`. The first record is unsigned, and Bulla never endorses a
+   record's writer on its own, so refresh leaves it (`UnsignedValue`). `endorse` signs it on
+   your word through `Sealer.endorse`, with a reason
    that goes to Bulla's audit log, and shows that audit record on screen; the next `refresh`
    moves it.
 6. **`sign ML-DSA-87`.** The signing key rotates. The CLI has one writer identity,
@@ -117,8 +119,8 @@ own scripts the same way: one command per line, `#` for comments. The story:
 | `read` | Opens every record, and says which key opened it and who wrote it |
 | `list` | One line per record: cipher, key slots and signature from its header, size, and whether it is current or stale, with its `Staleness` reasons (`cipher`, `slot set`, `decrypt only key`, `signer`) |
 | `show [record]` | Draws a record's header field by field (format versions, cipher, frame size, each slot's algorithm and kid with a `symmetric`, `post-quantum` or `classical` badge, the signature, the size), with a bar per slot field, wrapped key, signature and the data, one block per 128 bytes, so envelopes compare at a glance. Nothing is decrypted |
-| `refresh [--drop-foreign]` | Refreshes each record with Bulla's `Refresher`, which applies every fix this setup can (rewrap, re-encrypt, re-sign) in one pass. Reports what it did, and for what is still stale the obstacle and what to do: attest an unsigned record (`UnsignedValue`), sign as its writer again (`OutsideIdentity`), or drop slots for keys the CLI doesn't know (`ForeignSlots`, with `--drop-foreign`) |
-| `attest <record> <reason>` | Signs an unsigned record with the current signer, on your word (`Sealer.endorse`), and shows the audit record Bulla logs for it. A record that is already signed has nothing to endorse |
+| `refresh [--drop-foreign]` | Refreshes each record with Bulla's `Refresher`, which applies every fix this setup can (rewrap, re-encrypt, re-sign) in one pass. Reports what it did, and for what is still stale the obstacle and what to do: endorse an unsigned record (`UnsignedValue`), sign as its writer again (`OutsideIdentity`), or drop slots for keys the CLI doesn't know (`ForeignSlots`, with `--drop-foreign`) |
+| `endorse <record> <reason>` | Signs an unsigned record with the current signer, on your word (`Sealer.endorse`), and shows the audit record Bulla logs for it. A record that is already signed has nothing to endorse |
 | `retire <alg> [--force]` | Forbids a key algorithm, or makes it decrypt-only while records still need it, naming them |
 | `enable <alg>` | Brings a retired key algorithm back |
 | `keys` | The keys and the writer identity's keys, their roles (`seal`, `earlier`, `verify`), public-key fingerprints, and how many records use each |
@@ -168,10 +170,10 @@ KMS or a secrets manager and never on disk next to the data; see
 
 Everything is in `src/main/java/org/jwcarman/bulla/example/cli`. `Workspace` builds the
 `Bulla` instance from a `Setup` (one immutable record per configuration change), holds the raw
-kind, and hands out its sealer, opener, refresher and stream forms; `DemoKeys` builds the writer
+kind, and hands out its sealer, opener and refresher, which seal and open files streamed too; `DemoKeys` builds the writer
 identity from the key list the setup names. The
 commands are `SetupCommands` (`use`, `sign`), `StoreCommands` (`write`, `read`, `list`,
-`show`), `RefreshCommand`, `AttestCommand`, `RetireCommand`, `InventoryCommands` (`keys`,
+`show`), `RefreshCommand`, `EndorseCommand`, `RetireCommand`, `InventoryCommands` (`keys`,
 `algorithms`), `CbomCommand` and `FileCommands`. `Shell` dispatches a line; `Repl` and
 `ScriptedRepl` put a terminal around it, and `Main` chooses between them.
 

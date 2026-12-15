@@ -63,7 +63,7 @@ class RefreshPlanTest {
     private boolean foreignKept;
     private boolean overSlotLimit;
     private boolean detached;
-    private boolean bodyRequired;
+    private boolean needsInMemoryRefresh;
 
     Facts(
         Set<Reason> reasons,
@@ -103,7 +103,7 @@ class RefreshPlanTest {
     /** Header only, and a rewrap must verify the body, which wasn't passed. */
     Facts withoutBody() {
       detached = true;
-      bodyRequired = true;
+      needsInMemoryRefresh = true;
       return this;
     }
 
@@ -117,7 +117,7 @@ class RefreshPlanTest {
               foreignKept,
               overSlotLimit,
               detached,
-              bodyRequired));
+              needsInMemoryRefresh));
     }
   }
 

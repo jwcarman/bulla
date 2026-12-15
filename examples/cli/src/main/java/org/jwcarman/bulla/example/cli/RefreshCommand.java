@@ -42,10 +42,11 @@ import org.jwcarman.bulla.example.cli.RecordStore.Stored;
  * {@code refresh}: brings every stale record onto the current setup as far as this setup can, with
  * Bulla's {@code Refresher}, which chooses the fixes itself (move, rewrap, re-encrypt, re-sign) and
  * applies them in one pass. Each record is opened first, only to say which of its stale reasons
- * were fixed; then refreshed, and the outcome reported: {@code Unchanged}, {@code Updated}, {@code
- * Partial} or {@code Blocked} with what remains and why, or {@code Rejected}. What remains is left
- * for a person: Bulla never endorses a record, and never re-signs one outside its writer's
- * identity.
+ * were fixed; then refreshed, and the outcome reported: {@code Current}, {@code Replaced} (with
+ * what remains and why, if anything does) or {@code Blocked} with what remains and why; a record
+ * from a writer the kind doesn't accept throws {@code RejectedWriterException} and is reported as
+ * rejected. What remains is left for a person: Bulla never endorses a record, and never re-signs
+ * one outside its writer's identity.
  *
  * <p>{@code refresh --drop-foreign} drops slots for keys this setup does not configure, which a
  * cipher change otherwise refuses to lose.
@@ -214,7 +215,7 @@ final class RefreshCommand {
 
   /**
    * What is left, the reasons each obstacle holds back and why: {@code still stale (slot set):
-   * unsigned, and its new key requires signatures: attest it first}.
+   * unsigned, and its new key requires signatures: endorse it first}.
    */
   private static String left(List<Remaining> remaining) {
     Map<Obstacle, Set<Reason>> byObstacle = new LinkedHashMap<>();
@@ -234,7 +235,7 @@ final class RefreshCommand {
       case Obstacle.OutsideIdentity _ ->
           "its writer is an identity this setup does not sign as, so it cannot be re-signed here";
       case Obstacle.UnsignedValue _ ->
-          "unsigned, and its new key requires signatures: attest it first";
+          "unsigned, and its new key requires signatures: endorse it first";
       case Obstacle.NeedsBody _ -> "the fix needs the body, which was not passed";
       case Obstacle.NeedsInMemoryRefresh _ ->
           "its signature must be proven before its slots move, which only a whole record can do";
@@ -250,7 +251,7 @@ final class RefreshCommand {
       case Obstacle.OutsideIdentity _ ->
           "only their writer can re-sign them. Try: sign <scheme>, to sign as the writer again";
       case Obstacle.UnsignedValue _ ->
-          "Bulla never endorses a record's writer on its own. Try: attest <record> <reason>";
+          "Bulla never endorses a record's writer on its own. Try: endorse <record> <reason>";
       case Obstacle.NeedsBody _ -> "refresh them with their bodies";
       case Obstacle.NeedsInMemoryRefresh _ -> "refresh them whole, in memory, not streamed";
       case Obstacle.ForeignSlots _ ->
