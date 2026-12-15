@@ -160,4 +160,4 @@ file to diff:
 generated where they live, and the OpenBao root token and the token's PINs are fixed DEV ONLY
 values. The README has every command with its output, and the same three stages with AWS KMS
 and Google Cloud KMS keys. Its tests run the migration end to end against a real OpenBao and
-SoftHSM; CI builds the image. Like the other examples, it is never published.
+SoftHSM; its image is built by hand. Like the other examples, it is never published.
