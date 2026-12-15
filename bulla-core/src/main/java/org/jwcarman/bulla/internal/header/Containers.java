@@ -90,18 +90,8 @@ public final class Containers {
   /**
    * Reads exactly the container prefix and header from a stream, never any body byte, and never
    * allocating more than the largest legal header. Tolerates a stream that returns one byte per
-   * read.
-   *
-   * @throws RefusedException on a malformed or truncated prefix or header
-   * @throws UncheckedIOException if the stream itself fails
-   */
-  public static Parsed parseHeaderPrefix(InputStream in) {
-    return parseHeaderPrefix(in, true);
-  }
-
-  /**
-   * As {@link #parseHeaderPrefix(InputStream)}, but with {@code requireEnd} false a stored header
-   * is not checked for trailing bytes, so no byte past the header is read.
+   * read. With {@code requireEnd}, a stored header must be the end of the stream (one byte past it
+   * is read to check); without it, no byte past the header is read.
    *
    * @throws RefusedException on a malformed or truncated prefix or header
    * @throws UncheckedIOException if the stream itself fails

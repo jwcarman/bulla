@@ -30,10 +30,8 @@ public final class FrameOpener {
    * otherwise.
    *
    * @throws RefusedException on any framing, authentication or trailer failure
-   * @throws IllegalStateException if the plaintext would exceed {@code maxPlaintext}
    */
-  public static byte[] openAll(
-      FrameParams p, byte[] body, long maxPlaintext, TrailerOpener trailer) {
+  public static byte[] openAll(FrameParams p, byte[] body, TrailerOpener trailer) {
     int bodyLength = body.length - trailer.length();
     int full = p.fullFrameLength();
     long frames = ((long) bodyLength + full - 1) / full;
@@ -46,9 +44,6 @@ public final class FrameOpener {
       throw new RefusedException();
     }
     long plaintextLength = bodyLength - frames * tag;
-    if (plaintextLength > maxPlaintext) {
-      throw new IllegalStateException("envelope exceeds maxBytes");
-    }
     byte[] out = new byte[(int) plaintextLength];
     boolean complete = false;
     try {
@@ -70,17 +65,5 @@ public final class FrameOpener {
         Arrays.fill(out, (byte) 0);
       }
     }
-  }
-
-  /**
-   * Returns the longest body whose plaintext can fit in {@code maxPlaintext} bytes: that many bytes
-   * plus one tag per frame they need (at least one), plus the trailer, never more than the largest
-   * array. A longer body certainly exceeds the limit, so a reader can stop reading there.
-   */
-  public static long maxBodyLength(FrameParams p, long maxPlaintext, int trailerLength) {
-    long limit = Math.min(maxPlaintext, FrameSealer.MAX_ARRAY);
-    long body =
-        limit + FrameSealer.frameCount(limit, p.frameSize()) * p.tagLength() + trailerLength;
-    return Math.min(body, FrameSealer.MAX_ARRAY);
   }
 }

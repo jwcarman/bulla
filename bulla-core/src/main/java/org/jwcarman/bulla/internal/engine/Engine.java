@@ -1570,7 +1570,7 @@ public final class Engine {
     try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED);
         BodyKeys keys = bodyKeys(authenticated.unwrapped())) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      byte[] plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
+      byte[] plaintext = FrameOpener.openAll(keys.params(), body, keys.trailer());
       // Once handed over, the array is the caller's, who owns it: it is zeroed here only if
       // something fails before then.
       boolean handedOver = false;

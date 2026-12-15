@@ -57,7 +57,7 @@ class ContainersTest {
 
   private static void assertStreamRefused(byte[] input) {
     InputStream in = new ByteArrayInputStream(input);
-    assertThatThrownBy(() -> Containers.parseHeaderPrefix(in))
+    assertThatThrownBy(() -> Containers.parseHeaderPrefix(in, true))
         .isExactlyInstanceOf(RefusedException.class)
         .hasNoCause();
   }
@@ -255,7 +255,7 @@ class ContainersTest {
     void stream_parse_matches_array_parse_and_leaves_the_body_unread() {
       byte[] input = Containers.attached(headerBytes, BODY);
       ByteArrayInputStream in = new ByteArrayInputStream(input);
-      Parsed parsed = Containers.parseHeaderPrefix(in);
+      Parsed parsed = Containers.parseHeaderPrefix(in, true);
       assertThat(parsed).isEqualTo(Containers.parse(input));
       assertThat(in.readAllBytes()).isEqualTo(BODY);
     }
@@ -264,7 +264,7 @@ class ContainersTest {
     void a_header_of_exactly_512_kib_parses_from_a_stream() {
       byte[] input = Containers.attached(headerBytesOfSize(CAP), BODY);
 
-      assertThat(Containers.parseHeaderPrefix(new ByteArrayInputStream(input)).header())
+      assertThat(Containers.parseHeaderPrefix(new ByteArrayInputStream(input), true).header())
           .isEqualTo(headerOfSize(CAP));
     }
 
@@ -277,7 +277,7 @@ class ContainersTest {
     void one_byte_per_read_stream_parses_and_reads_exactly_the_header() {
       byte[] input = Containers.attached(headerBytes, BODY);
       Trickle in = new Trickle(input);
-      Parsed parsed = Containers.parseHeaderPrefix(in);
+      Parsed parsed = Containers.parseHeaderPrefix(in, true);
       assertThat(parsed.header()).isEqualTo(header);
       assertThat(parsed.bodyOffset()).isEqualTo(input.length - BODY.length);
       assertThat(in.remaining()).isEqualTo(BODY.length);
@@ -286,7 +286,7 @@ class ContainersTest {
     @Test
     void detached_header_stream_parses() {
       byte[] input = Containers.detachedHeader(headerBytes);
-      Parsed parsed = Containers.parseHeaderPrefix(new Trickle(input));
+      Parsed parsed = Containers.parseHeaderPrefix(new Trickle(input), true);
       assertThat(parsed.form()).isEqualTo(Form.DETACHED_HEADER);
       assertThat(parsed.header()).isEqualTo(header);
     }
@@ -295,14 +295,14 @@ class ContainersTest {
     void a_detached_body_stream_reports_its_own_data_version() {
       byte[] input = concat(Containers.detachedBodyPrefix(7), BODY);
 
-      assertThat(Containers.parseHeaderPrefix(new Trickle(input)).dataVersion()).isEqualTo(7);
+      assertThat(Containers.parseHeaderPrefix(new Trickle(input), true).dataVersion()).isEqualTo(7);
     }
 
     @Test
     void detached_body_stream_reads_only_the_six_byte_prefix() {
       byte[] input = concat(Containers.detachedBodyPrefix(1), BODY);
       Trickle in = new Trickle(input);
-      Parsed parsed = Containers.parseHeaderPrefix(in);
+      Parsed parsed = Containers.parseHeaderPrefix(in, true);
       assertThat(parsed.form()).isEqualTo(Form.DETACHED_BODY);
       assertThat(parsed.header()).isNull();
       assertThat(parsed.bodyOffset()).isEqualTo(6);
@@ -318,7 +318,7 @@ class ContainersTest {
               new ByteWriter().u32(CAP + 1).toByteArray(),
               new byte[1000]);
       ByteArrayInputStream in = new ByteArrayInputStream(input);
-      assertThatThrownBy(() -> Containers.parseHeaderPrefix(in))
+      assertThatThrownBy(() -> Containers.parseHeaderPrefix(in, true))
           .isExactlyInstanceOf(RefusedException.class);
       assertThat(in.available()).isEqualTo(1000);
     }
@@ -361,7 +361,7 @@ class ContainersTest {
               throw new IOException("disk on fire");
             }
           };
-      assertThatThrownBy(() -> Containers.parseHeaderPrefix(broken))
+      assertThatThrownBy(() -> Containers.parseHeaderPrefix(broken, true))
           .isExactlyInstanceOf(UncheckedIOException.class);
     }
 
@@ -380,7 +380,7 @@ class ContainersTest {
               return bytes.read(b, off, len);
             }
           };
-      assertThatThrownBy(() -> Containers.parseHeaderPrefix(broken))
+      assertThatThrownBy(() -> Containers.parseHeaderPrefix(broken, true))
           .isExactlyInstanceOf(UncheckedIOException.class)
           .hasMessageContaining("disk on fire");
     }
