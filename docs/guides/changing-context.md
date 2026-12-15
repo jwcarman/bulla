@@ -36,15 +36,15 @@ A value read under a previous context is stale with `CONTEXT`, so the ordinary
 - **Moving re-signs a signed value** within its owning identity, since the context is signed. A
   value whose writer is not one of this service's signer identities is left with
   `Remaining(CONTEXT, OutsideIdentity())`.
-- **Unsigned values stay unsigned** when moved, since refresh never vouches. On a key whose
+- **Unsigned values stay unsigned** when moved, since refresh never endorses. On a key whose
   signature policy is `optional` they open and move (a context move doesn't touch slots); a rewrap
   onto sealing keys that require signatures is left with `UnsignedValue()`. On a key whose policy
   is `required` (it changed after sealing), the value can't be opened, but
-  [`vouch`](../operations.md#vouch) can still reach it: an operator who stands behind it vouches
-  first, and the sweep then moves it.
-- **Detached values:** a header refresh moves an unsigned value's context, which changes only
-  the header. A signed one needs its body re-signed, so it is left with `NeedsReseal()`; open and
-  seal it again.
+  [`endorse`](../operations.md#endorse) can still reach it: an operator who stands behind it
+  endorses it first, and the sweep then moves it.
+- **A header stored apart from its body:** `refreshHeader` moves an unsigned value's context,
+  which changes only the header. A signed one needs its body re-signed, so it is left with
+  `NeedsBody()`; `refreshBody` moves it, writing the re-signed body.
 
 ## While a previous context is declared
 
@@ -70,7 +70,8 @@ context:
 Context from = Context.of("purpose", "acme.api-token", "tenant", oldTenant, "id", id);
 Context to = Context.of("purpose", "acme.api-token", "tenant", newTenant, "id", id);
 
-Refreshed<Envelope> moved = bulla.refresher(Kind.raw().unsigned().previously(c -> from)).refresh(to, env);
+RefreshOutcome<Envelope> moved =
+    bulla.refresher(Kind.raw().unsigned().previously(c -> from)).refresh(to, env);
 ```
 
 The value authenticates under `from`, is stale with `CONTEXT`, and is moved to `to`, re-signed

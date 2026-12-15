@@ -3,8 +3,8 @@
 Key rotation in Bulla is a **rewrap**: Bulla recovers the old key-wrapping key, unwraps the
 data key, checks it, gets a fresh key-wrapping key from the target backend and wraps the
 same data key again. Only the key layer changes. A multi-gigabyte value is never
-re-encrypted to change keys, and with the [detached form](envelopes.md#forms) its body is
-never even read.
+re-encrypted to change keys, and with the [header stored apart](envelopes.md#header-and-body)
+from its body, the body is never even read.
 
 That covers moving to:
 
@@ -70,20 +70,18 @@ applies every fix this service can in one call:
 
 ```java
 switch (refresher.refresh(ref, envelope)) {
-  case Refreshed.Unchanged<Envelope>() -> { }
-  case Refreshed.Updated<Envelope>(Envelope fresh) -> store.replaceIfUnchanged(ref, envelope, fresh);
-  case Refreshed.Partial<Envelope>(Envelope fresh, List<Remaining> left) -> {
-    store.replaceIfUnchanged(ref, envelope, fresh);
-    residue.add(ref, left);
-  }
-  case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.add(ref, left);
-  case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious.add(ref, provenance);
+  case RefreshOutcome.Current<Envelope>() -> { }
+  case RefreshOutcome.Replaced<Envelope>(Envelope fresh, List<Remaining> left) ->
+      store.replaceIfUnchanged(ref, envelope, fresh);
+  case RefreshOutcome.Blocked<Envelope>(List<Remaining> left) -> { }   // reported for you
 }
 ```
 
-A key is retired when the sweep reports nothing on it any more. A `Rejected` value (one from a
-writer the kind doesn't accept) is left where it is, so if it sits on a `decrypt-only` key it
-holds that key back from retirement until a person vouches for it or deletes it.
+What a refresh leaves unfixed (the `left` lists) is reported to the stale listener for you:
+logged by default, or counted in Micrometer with the starter. A key is retired when the sweep
+reports nothing on it any more. A value from a writer the kind doesn't accept throws
+`RejectedWriterException` and is left where it is, so if it sits on a `decrypt-only` key it
+holds that key back from retirement until a person endorses it or deletes it.
 
 ## Rotating a signing key
 
@@ -127,7 +125,7 @@ bulla:
 ### After a compromise
 
 Anyone holding a leaked key can forge values that verify. A sweep would re-sign them and
-`vouch` would endorse them, so neither may be used on that key's values.
+`endorse` would take responsibility for them, so neither may be used on that key's values.
 
 - **A compromised earlier key:** remove it from every writer and reader in one change. Its
   values stop opening; signing is not interrupted.
@@ -141,7 +139,7 @@ Anyone holding a leaked key can forge values that verify. A sweep would re-sign 
 - **Recovery** comes from a source you trust: re-sealing from the system of record, or restoring
   from a backup known to predate the compromise. Bulla cannot tell a genuine value from a forgery
   signed by the same key, so it offers no automatic recovery. Values you re-establish that way
-  can be [vouched for](../operations.md#vouch), one by one, with a reason.
+  can be [endorsed](../operations.md#endorse), one by one, with a reason.
 
 ## When the data does get re-encrypted
 

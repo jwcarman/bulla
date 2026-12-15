@@ -34,7 +34,7 @@ a class, field or column name, and never change it once data exists. Since it ca
 later, it is checked when the kind is built: it must be printable (letters, digits and
 punctuation such as `acme.plaid-access-token`; no spaces, control, format or other invisible
 characters), at most 128 bytes in UTF-8 (`Kind.MAX_PURPOSE_BYTES`), and not `raw`, which labels
-[raw kinds](bytes-and-streams.md#raw-kinds) in errors, logs, metrics and the vouch audit.
+[raw kinds](bytes-and-streams.md#raw-kinds) in errors, logs, metrics and the endorse audit record.
 
 **Context entries** come from the reference, one key per call. Each method takes a different
 function type, so a lambda is never ambiguous:
@@ -158,35 +158,66 @@ value that may be too large to hold in memory is therefore declared as a byte ki
 
 ## API conventions
 
-Every outcome in Bulla's API follows one rule, so the compiler checks that you handled them all:
+Every part of the API follows the same few rules, so one guess is right everywhere:
 
-- **A closed set of alternatives where any one carries data** is a sealed interface with one
-  nested record per case: `Staleness` (`Current`, `Stale`, `Unmeasured`), `Provenance` (`Signed`,
-  `Unsigned`), `Refreshed`, `Obstacle`, `StreamResult`. Switch over them exhaustively with no
-  `default`, so a new case is a compile error rather than a silent fall-through.
-- **A closed set of plain labels** is an enum: `Staleness.Reason`, `RefreshOption`.
-- **A single shape** is a record: `Opened`, `Remaining`, `StaleRead`. Records that
-  hold arrays copy them in and out. The one exception is `Opened<byte[]>`, whose array is handed
-  over once, fresh, and compared by reference.
-- A collection inside a case is never empty: `Stale` has at least one reason, and `Partial` and
-  `Blocked` at least one `Remaining`. There is never a flag plus fields that mean something only
-  sometimes, never a `null` standing for a case, and no accessor throws to stand for one.
+- **One verb per operation, the same in every size:** `seal`, `open`, `refresh`, `endorse`. The
+  arguments choose the size: an `Envelope` means in memory, streams mean
+  [streamed](bytes-and-streams.md#streams).
+- **One argument order:** the reference first, then the input, then the output, then extras
+  (`reason`, `RefreshOption...`).
+- **The object you call holds the keys:** a `Sealer` seals and endorses, an `Opener` opens, a
+  `Refresher` refreshes. `Envelope`, `Header` and `Body` need no keys.
+- **Anything you can store has the same four methods:** `bytes()`, `text()`, `fromBytes`,
+  `fromText`.
 
-**Exceptions are not outcomes.** Every Bulla exception is a `BullaException`, named for what
-happened:
+Results take one of three shapes:
 
-| Exception | When |
-|---|---|
-| `ConfigurationException` | startup, or creating a sealer, opener or refresher, with a message naming what to change |
-| `RefusedException` | an envelope or header can't be opened or parsed; one message whatever the cause |
-| `RejectedWriterException` | an envelope authenticated in full but its writer is one the kind doesn't accept; names that writer |
-| `KeyServiceUnavailableException` | a key service can't be reached; retryable |
-| `KeyUnusableException` | a key service refuses a key (disabled, destroyed, no permission) |
-| `CodecException` | the codec failed; the purpose and the cause's class only |
+- **A record** when success always has the same parts, named for what happened: `Opened`,
+  `Remaining`, `StaleRead`, `RefreshLeftover`. `String s = opener.open(ref, env)` doesn't
+  compile, so you add `.value()`. Records that hold arrays copy them in and out; the one
+  exception is `Opened<byte[]>`, whose array is handed over once, fresh, and compared by
+  reference.
+- **A sealed type** when success is exactly one of several shapes, named as a noun for the
+  choice, with one nested record per case: `Provenance` (`Signed`, `Unsigned`), `Staleness`
+  (`Current`, `Stale`, `Unmeasured`), `RefreshOutcome` (`Current`, `Replaced`, `Blocked`),
+  `Obstacle`. Switch over them exhaustively with no `default`, so a new case is a compile error
+  rather than a silent fall-through. A collection inside a case is empty only when emptiness
+  changes nothing you do: `Stale` has at least one reason and `Blocked` at least one
+  `Remaining`, while `Replaced`'s list is empty when everything was fixed.
+- **No wrapper** when success has one shape and nothing else to say: `seal` and `endorse` return
+  an `Envelope` (a `Header` when streamed).
+
+A closed set of plain labels is an enum: `Staleness.Reason`, `RefreshOption`. There is never a
+flag plus fields that mean something only sometimes, never a `null` standing for a case, and no
+accessor throws to stand for one.
+
+**Three kinds of "not what you hoped":**
+
+| Category | Means | Reported as |
+|---|---|---|
+| Your code is wrong | a bug; fix the code | `IllegalArgumentException`, `IllegalStateException`, `NullPointerException` |
+| Something else is wrong: data, settings or environment | handle it, or fix the settings | a `BullaException` (unchecked) |
+| Nothing is wrong | a normal situation | an arm of a sealed result |
+
+The test between the last two: would a healthy system hit this routinely? If yes, it is an arm
+(a stale value, a refresh that is `Blocked`); if no, it is an exception. Every `BullaException`
+is named for what happened, and every message names its fix (the setting, the method or the
+docs page):
+
+| Exception | Thrown by | Means |
+|---|---|---|
+| `RefusedException` | parsing, `open`, `refresh`, `endorse` | malformed, forged, tampered, or the wrong context. Parsing failures say what was wrong (the wrong part, say); once keys are involved it deliberately doesn't say which check failed |
+| `RejectedWriterException` | `open`, `refresh` | the value authenticated in full, but its writer isn't one the kind accepts. `provenance()` names the verified writer and is safe to log |
+| `KeyServiceUnavailableException` | any operation using a key service | unreachable; retry later |
+| `KeyUnusableException` | any operation using a key | present but unusable (disabled, destroyed, no permission) |
+| `ConfigurationException` | startup, creating a sealer, opener or refresher, `seal`, `endorse` | the settings are wrong; the message names the setting |
+| `CodecException` | `seal`, `open` | the value won't encode or decode; the purpose and the cause's class only |
 
 Plain Java exceptions are for programming errors: `IllegalArgumentException` for a kind built
-wrongly or a context function that returns `null` or blank, `NullPointerException` for `null`
-arguments, and `IllegalStateException` for `vouch` on a sealer that doesn't sign, an
-`openVerified` that reads more than its limit, and a refresh that doesn't converge or would
-re-sign outside a value's own identity (both bugs). No exception message or log ever contains a
-secret, plaintext, context value or reference.
+wrongly, a context function that returns `null` or blank, or an endorse reason that is blank or
+not one line; `NullPointerException` for `null` arguments; and `IllegalStateException` for a
+streamed `seal` or `open` on a kind whose codec isn't `ValueCodec.bytes()`, an endorse on an
+`unsigned()` kind, and a refresh that doesn't converge or would re-sign outside a value's own
+identity (both bugs). Streamed methods also declare `IOException`, and pass plain I/O failures
+through untouched. No exception message or log ever contains a secret, plaintext, context value
+or reference.

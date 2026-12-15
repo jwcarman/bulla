@@ -130,8 +130,10 @@ class DiagnosisStore {
 ```
 
 `open` verifies everything (header, context, key commitment, signature policy and every frame)
-before it decodes anything. If anything fails, you get one `RefusedException` with one message;
-nothing says which check failed. Opening never writes anything back.
+before it decodes anything, and always returns an `Opened<V>`: the value, its `provenance()`
+(who wrote it), its `staleness()` and `openedBy()` (the key that opened it). Take `.value()` when
+the value is all you need. If anything fails to authenticate, you get one `RefusedException`
+with one message; nothing says which check failed. Opening never writes anything back.
 
 Keys change over a value's life, so stored values go **stale**: sealed under a key, cipher or
 signing key that is no longer the current one. Opening reports that for you (it is logged by
@@ -141,23 +143,41 @@ in one call:
 ```java
 Refresher<PatientRef> refresher = bulla.refresher(DIAGNOSIS);
 
-switch (refresher.refresh(ref, envelope)) {
-  case Refreshed.Unchanged<Envelope>() -> { }
-  case Refreshed.Updated<Envelope>(Envelope fresh) -> store.replaceIfUnchanged(ref, envelope, fresh);
-  case Refreshed.Partial<Envelope>(Envelope fresh, List<Remaining> left) -> {
-    store.replaceIfUnchanged(ref, envelope, fresh);
-    residue.add(ref, left);
-  }
-  case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.add(ref, left);
-  case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious.add(ref, provenance);
+if (refresher.refresh(ref, envelope) instanceof RefreshOutcome.Replaced(var fresh, var _)) {
+  store.replaceIfUnchanged(ref, envelope, fresh);     // compare-and-set
 }
 ```
+
+`refresh` returns a `RefreshOutcome`: `Current` (nothing was stale), `Replaced` (store the
+replacement) or `Blocked` (nothing could be applied). What it couldn't fix is reported to the
+stale listener for you.
 
 [Keeping values current](guides/keeping-values-current.md) shows the whole sweep, and
 [Your own data](guides/own-data.md) the rest of what a kind can say.
 
-Values of any size work: a byte kind streams without holding the whole value in memory. See
-[Bytes and streams](guides/bytes-and-streams.md).
+Values of any size work: the same verbs take streams for a byte kind, without holding the
+whole value in memory. See [Bytes and streams](guides/bytes-and-streams.md).
+
+## 5. Test without configuration
+
+`Bulla.forTests()` builds an instance with no configuration, for unit tests: one fresh random
+local key per call, no signer, and stale reads ignored.
+
+```java
+Bulla bulla = Bulla.forTests();
+Envelope envelope = bulla.sealer(DIAGNOSIS).seal(ref, "flu");
+assertThat(bulla.opener(DIAGNOSIS).open(ref, envelope).value()).isEqualTo("flu");
+```
+
+!!! warning "Never in production"
+    Each call has a new random key, so what one instance seals opens only in that same
+    instance: never after a restart, and never in another instance. Every call logs a `WARNING`
+    saying so. A `RefusedException` in a test usually means two `forTests()` instances are being
+    mixed; seal and open with the same one. Use the starter or `Bulla.builder()` with a real key
+    everywhere else.
+
+It has no signer, so it suits kinds that are `.unsigned()` or name no writer; a kind with
+`.writtenBy(...)` needs a configured signer identity.
 
 [Spring Boot](spring-boot.md) has complete, tested configuration examples for AWS KMS, OpenBao,
 signing and allow and forbid lists, and shows how to supply your own beans and route the audit

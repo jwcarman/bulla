@@ -1,32 +1,43 @@
 # Operations
 
-Bulla has four verbs: `seal`, `open`, `refresh` and `vouch`. Sealing and opening are covered in
-the guides ([Your own data](guides/own-data.md), [Bytes and streams](guides/bytes-and-streams.md));
-this page is the reference for what `refresh` does to an envelope, for `vouch`, and for the
-key-less and configuration views: the header view, the startup summary and the CBOM.
+Bulla has four verbs: `seal`, `open`, `refresh` and `endorse`, the same in every size. Sealing
+and opening are covered in the guides ([Your own data](guides/own-data.md),
+[Bytes and streams](guides/bytes-and-streams.md)); this page is the reference for what `refresh`
+does to an envelope, for `endorse`, and for the key-less and configuration views: the header,
+the startup summary and the CBOM.
 
 ```java
-Sealer<R, V> sealer       = bulla.sealer(kind);         // seal, vouch
-Opener<R, V> opener       = bulla.opener(kind);         // open
-Refresher<R> refresher    = bulla.refresher(kind);      // refresh, refreshHeader
-Refresher<R> onReader     = bulla.readerRefresher(kind);
-StreamSealer<R> streams   = bulla.streamSealer(byteKind); // sealing, sealDetached, sealingDetached
-StreamOpener<R> reading   = bulla.streamOpener(byteKind); // opening, openingDetached, openDetached, openVerified
-Header h                  = envelope.header();          // no keys; unauthenticated view
+Sealer<R, V> sealer    = bulla.sealer(kind);            // seal, sealBody, endorse
+Opener<R, V> opener    = bulla.opener(kind);            // open, openBody
+Refresher<R> refresher = bulla.refresher(kind);         // refresh, refreshHeader, refreshBody
+Refresher<R> onReader  = bulla.readerRefresher(kind);
+Header h               = envelope.header();             // no keys; a claim until opened
+
+Envelope                 env    = sealer.seal(ref, value);
+Opened<V>                opened = opener.open(ref, env);
+RefreshOutcome<Envelope> r      = refresher.refresh(ref, env, options...);
+Envelope                 e      = sealer.endorse(ref, env, reason);
 ```
+
+The object you call holds the keys the operation needs: a `Sealer` seals and endorses, an
+`Opener` opens, a `Refresher` refreshes. `Envelope`, `Header` and `Body` need no keys. Each verb
+has a streamed overload that takes streams instead of an `Envelope` and returns a `Header`; see
+[Bytes and streams](guides/bytes-and-streams.md#streams).
 
 !!! note "Open-only services"
     An [open-only](configuration.md#open-only-services) instance opens envelopes and never
-    produces one. Creating a sealer, a stream sealer, a refresher or a reader refresher there
-    fails with a `ConfigurationException` naming the kind; openers, stream openers and
-    `Envelope.header()` work as usual. What an open returns reports `Staleness.Unmeasured()`.
+    produces one. Creating a sealer, a refresher or a reader refresher there fails with a
+    `ConfigurationException` naming the kind; openers and `Envelope.header()` work as usual.
+    What an open returns reports `Staleness.Unmeasured()`.
 
 ## Refresh
 
 `refresher.refresh(ref, envelope, options...)` authenticates the value fully (header, context,
 key commitment, every frame and the signature), checks the kind's writer rule, computes what is
 stale, and applies every fix this service can, choosing them itself. It returns a
-[`Refreshed`](guides/keeping-values-current.md#the-outcome) saying what it did and what is left.
+[`RefreshOutcome`](guides/keeping-values-current.md#the-outcome) saying what it did and what is
+left: `Current`, `Replaced` or `Blocked`. A writer the kind doesn't accept throws
+`RejectedWriterException`, with nothing applied.
 It authenticates and unwraps once and applies its steps from that state: a re-encrypt fixes
 cipher, slots and signer in one step; otherwise at most a context move, a rewrap and a re-sign
 are needed. Refresh bounds its steps, and throws `IllegalStateException` if they don't converge,
@@ -39,8 +50,9 @@ which would be a bug.
 | [Re-encrypt](#re-encrypt) | `CIPHER` | Yes | everything: a new data key, frames, slots and signature |
 | [Re-sign](#re-sign) | `SIGNER` | No | the signature and the header MAC |
 
-A detached header is refreshed with `refreshHeader`, which applies only the fixes confined to
-the header; see [Refreshing a detached header](guides/bytes-and-streams.md#refreshing-a-detached-header).
+A header stored apart from its body is refreshed with `refreshHeader`, which applies only the
+fixes confined to the header, or `refreshBody`, which reads the body and writes a new one; see
+[Refreshing a header stored apart](guides/bytes-and-streams.md#refreshing-a-header-stored-apart).
 
 ### Rewrap
 
@@ -65,13 +77,15 @@ A rewrap that can't apply is left in `Remaining`:
 
 - an **unsigned** value going onto a sealing key that requires signatures: `UnsignedValue()`. It
   would be unopenable there, and signing it automatically would launder it;
-  [vouch for it first](#moving-unsigned-data-onto-a-key-that-requires-signatures);
+  [endorse it first](#moving-unsigned-data-onto-a-key-that-requires-signatures);
 - a result with more than 8 slots: `SlotLimit()`. Drop the foreign slots with
   `DROP_FOREIGN_SLOTS`;
-- for a detached header refreshed without its body, a signed value whose opening key requires
-  signatures going onto a sealing key that doesn't: `BodyRequired()`. A holder of an ML-KEM public
-  key can fake a signature; carried onto a key that accepts unsigned envelopes, it could be
-  stripped and the forgery would open as unsigned, so the signature must be verified first.
+- a signed value whose opening key requires signatures going onto a sealing key that doesn't,
+  refreshed by `refreshHeader`, `refreshBody` or the streamed `refresh`:
+  `NeedsInMemoryRefresh()`. A holder of an ML-KEM public key can fake a signature; carried onto a
+  key that accepts unsigned envelopes, it could be stripped and the forgery would open as
+  unsigned, so the signature must be verified before the slots move. A streamed refresh writes
+  the header before it reaches the signature, so only the in-memory `refresh` makes this move.
 
 ### Context move
 
@@ -116,53 +130,60 @@ data section and the frames are kept byte for byte, and no key service is called
 Re-signing can't recover from a compromised signing key: it would re-sign the attacker's
 forgeries too. See [Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key).
 
-## Vouch
+## Endorse
 
-`sealer.vouch(ref, envelope, reason)` is the deliberate escape hatch: it signs a value as this
+`sealer.endorse(ref, envelope, reason)` is the deliberate escape hatch: it signs a value as this
 sealer's identity whoever wrote it, and returns the new envelope under the context it was found
-under (the kind's, or a previous one). It asserts provenance that **you** established out of
-band, so it is never run by library automation and always takes a reason.
+under (the kind's, or a previous one). Endorsing a check is signing something you didn't write
+and taking responsibility for it, which is exactly this operation. It asserts provenance that
+**you** established out of band, so it is never run by library automation and always takes a
+reason.
 
 ```java
-Envelope vouched = sealer.vouch(ref, envelope, "restored from the 2026-11 audited backup");
+Envelope endorsed = sealer.endorse(ref, envelope, "restored from the 2026-11 audited backup");
 ```
 
-!!! danger "Vouch signs whatever it is given"
-    Vouch signs **any** value whose header MAC verifies under the kind's context or a previous
-    one. That includes content forged by anyone who can make such an envelope (a holder of an
-    ML-KEM public key), a value from a writer the kind doesn't accept, an unsigned value, and a
-    value signed by a **retired** signing key (one that is unknown here or of a forbidden
-    algorithm): such a signature is dropped unread, so Bulla can't tell it from genuine data.
-    Your reason and the audit record are the only control: vouch only for what you have
-    established some other way. A sweep must never vouch for `Rejected` or `UnsignedValue`
-    results without a person deciding to.
+It returns a plain `Envelope`: you already know who wrote the value before (that is why you are
+endorsing it), and the audit record keeps the before and after. The streamed
+`sealer.endorse(ref, in, out, reason)` does the same for a value of any size and returns the new
+`Header`; if it throws, discard what it wrote to `out`.
 
-Vouch runs every check of a normal open (unwrap, header MAC, commitment, every frame) except the
-kind's writer rule and the opening key's signature policy, which are the things being replaced,
-so it can reach an unsigned value on a key whose policy is `required`. What happens to the old
-signature depends on who signed it:
+!!! danger "Endorse signs whatever it is given"
+    Endorse signs **any** value whose header MAC verifies under the kind's context or a previous
+    one. That includes content forged by anyone who can make such an envelope (a holder of an
+    ML-KEM public key, or of the data key), a value from a writer the kind doesn't accept, an
+    unsigned value, and a value signed by a **retired** signing key (one that is unknown here or
+    of a forbidden algorithm): such a signature is dropped unread, so Bulla can't tell it from
+    genuine data. Your reason and the audit record are the only control: endorse only what you
+    have established some other way. A sweep must never endorse a value that threw
+    `RejectedWriterException` or came back with `UnsignedValue` without a person deciding to.
+
+Endorse runs every check of a normal open (unwrap, header MAC, commitment, every frame) except
+the kind's writer rule and the opening key's signature policy, which are the things being
+replaced, so it can reach an unsigned value on a key whose policy is `required`. What happens to
+the old signature depends on who signed it:
 
 - **A trusted signer whose algorithm is not forbidden:** the signature is verified over the body
-  as it stands before it is replaced. A body that fails is refused with the generic
-  `RefusedException`; vouch does not launder it.
+  as it stands before it is replaced. A body that fails is refused with `RefusedException`;
+  endorse does not launder it.
 - **A retired signer** (unknown here, or of a forbidden algorithm): the signature is dropped
-  unread. Nothing checks that the body is what that signer signed, so you are vouching for it
+  unread. Nothing checks that the body is what that signer signed, so you are endorsing it
   unchecked.
 - **No signature:** the value is signed as it is.
 
-Every slot, the data section and the frames are kept byte for byte, and no key service is asked
-for a new key; only the signature (with a fresh salt, over the same frames) and the header MAC
-change.
+It replaces the signature and nothing else: the header's signature fields, the sealed signature
+at the end of the body, and the header MAC. Every slot, the context, the cipher and the frames
+stay byte for byte, and no key service is asked for anything new.
 
 On success it logs one `INFO` record on the `org.jwcarman.bulla.audit` logger:
 
 ```
-vouch kind="acme.plaid-access-token" sid=api-svc-2026 previous=unsigned header=3f9a… out=81c0… reason="restored from the 2026-11 audited backup"
+endorse kind="acme.plaid-access-token" sid=api-svc-2026 previous=unsigned header=3f9a… out=81c0… reason="restored from the 2026-11 audited backup"
 ```
 
 - `kind` is the purpose, or `raw` for a raw kind; `sid` is the key that signed the new value.
 - `previous` is who signed the value before: `identity/sid`, `unsigned`, or `dropped unread`.
-- `header` and `out` are the hex SHA-256 of the vouched envelope's header and of the returned
+- `header` and `out` are the hex SHA-256 of the endorsed envelope's header and of the returned
   envelope's header, each without its MAC, so a stored envelope can be matched to the record that
   produced it. The record never contains the context or the content.
 
@@ -173,37 +194,47 @@ written by Bulla, so a reason can't change what the fields before it say to a pa
 them in order and the reason as a quoted string. It can still contain text that looks like
 fields (`reason="ok sid=x"`), so don't match fields by searching the whole line.
 
-Vouch throws `IllegalStateException`, before anything is read or any key service is called, on a
-sealer that doesn't sign (an `.unsigned()` kind, or no `writtenBy` and no default signer), and
-when the `org.jwcarman.bulla.audit` logger doesn't record `INFO`: the record is what accounts for
-bypassing signature policy, so vouch never runs without it. Route that logger to durable storage:
-Bulla can only check that `INFO` is enabled, not that a handler keeps the record. With Spring
-Boot, see [The audit logger](spring-boot.md#the-audit-logger).
+| Condition | Exception |
+|---|---|
+| `reason` is blank, or not one line | `IllegalArgumentException` |
+| The kind is `unsigned()`, so there's no identity to endorse as | `IllegalStateException` |
+| The settings give this service no signing key (open-only, or no signer) | `ConfigurationException` naming `bulla.seal.signer` and `writtenBy(...)` |
+| The `org.jwcarman.bulla.audit` logger isn't recording `INFO` | `ConfigurationException` |
+| Malformed, tampered, under neither the kind's context nor a previous one, or no key here opens it | `RefusedException` |
+| A trusted signer's existing signature fails | `RefusedException` |
+| A key service is unreachable, or a key is unusable | `KeyServiceUnavailableException`, `KeyUnusableException` |
 
-**A compromised signing key:** remove it (its values stop opening), then vouch for the values
+Deliberately not failures: an unsigned value, a writer the kind doesn't accept, a signature from
+an unknown or retired signer, and an opening key that requires signatures.
+
+The audit record is what accounts for bypassing signature policy, so endorse never runs without
+it. Route that logger to durable storage: Bulla can only check that `INFO` is enabled, not that
+a handler keeps the record. With Spring Boot, see [The audit logger](spring-boot.md#the-audit-logger).
+
+**A compromised signing key:** remove it (its values stop opening), then endorse the values
 whose provenance you can re-establish from a source you trust. Because an unknown signer's
-signature is dropped unread, this is exactly the case where vouch endorses the body unchecked.
+signature is dropped unread, this is exactly the case where endorse takes the body unchecked.
 
 ## Moving unsigned data onto a key that requires signatures
 
 A refresh never puts an unsigned value onto a key that requires signatures, such as an ML-KEM
 key: it reports `UnsignedValue()`. This is the main post-quantum migration path (local or KMS keys
-onto ML-KEM). Add the key to `seal.keys`, have a person vouch for each value, then refresh the
+onto ML-KEM). Add the key to `seal.keys`, have a person endorse each value, then refresh the
 result:
 
 ```java
-Envelope vouched = sealer.vouch(ref, envelope, "legacy intake, verified in OPS-7");
-Refreshed<Envelope> moved = refresher.refresh(ref, vouched);
+Envelope endorsed = sealer.endorse(ref, envelope, "legacy intake, verified in OPS-7");
+RefreshOutcome<Envelope> moved = refresher.refresh(ref, endorsed);
 ```
 
-The warning on [vouch](#vouch) applies in full. Run it only from an operator-invoked tool that
+The warning on [endorse](#endorse) applies in full. Run it only from an operator-invoked tool that
 records the reason; it is never invoked by library automation, such as stale handling on read or
 a sweep.
 
 ## Reading a header without keys
 
-`Envelope.header()` (and `DetachedHeader.header()`) reads an envelope or a detached header without any key, for
-inventory and planning: which cipher, keys, key versions and signer protect what. It also
+`Envelope.header()` gives an envelope's `Header` without any key, and `Header.fromText`,
+`Header.fromBytes` and `Header.fromStream` read a stored one; they serve inventory and planning: which cipher, keys, key versions and signer protect what. It also
 gives the names and byte lengths (never the values) of each slot's fields, the wrapped key's
 length and the encrypted signature's length, as unauthenticated as the rest.
 
@@ -225,24 +256,23 @@ rotating, then refresh them.
     The header MAC needs the data key, so nothing in it is checked. Anyone who can
     edit stored envelopes can make it say anything: add or hide slots, name another signer,
     claim another cipher. **Never make a security decision from it** (whether to trust, open,
-    skip or delete a record). Use it only to choose what to process; `refresh`, `vouch`
+    skip or delete a record). Use it only to choose what to process; `refresh`, `endorse`
     and `open` authenticate every header byte before acting, and Bulla's own
     decisions (stale status, the reported key and key version) always use values
     authenticated on open.
 
-    Every string in the view (cipher, `alg`, `kid`, key version, `sid`, signature algorithm)
+    Every string in the header (cipher, `alg`, `kid`, key version, `sid`, signature algorithm)
     is **attacker-chosen** and may hold line breaks, terminal escapes, NULs or bidirectional
-    overrides: escape it before logging or displaying it. `toString()` on the view, its slots
+    overrides: escape it before logging or displaying it. `toString()` on the header, its slots
     and its signer does this for you, writing such characters as `\uXXXX` (`\u{XXXXX}` beyond
     the BMP) and doubling backslashes; the accessors return the raw values.
 
 The header is parsed structurally only, without consulting configuration or key services:
 a cipher, key algorithm or signature algorithm this deployment doesn't know (from a newer
 version, or another team's disaster-recovery key) is shown as it is, not refused. Slot
-contents (wrapped keys, KMS ciphertexts, ML-KEM encapsulations) are not part of the view,
-and only the header is read, never the body. Input that is not a well-formed attached
-envelope or detached header (including a detached body, which has no header) fails with
-the usual `RefusedException`.
+contents (wrapped keys, KMS ciphertexts, ML-KEM encapsulations) are not exposed, and only the
+header is read, never the body. Input that is not a well-formed envelope or stored header fails
+with `RefusedException`; a stored body is refused with a message saying it is a body.
 
 ## Startup summary
 

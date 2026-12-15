@@ -277,7 +277,7 @@ On an open-only service:
   the refusal names those keys,
 - every other check is unchanged.
 
-Creating anything that produces an envelope (a sealer, a stream sealer, a refresher or a reader
+Creating anything that produces an envelope (a sealer, a refresher or a reader
 refresher) fails with a `ConfigurationException` naming the kind. What an open returns reports
 `Staleness.Unmeasured()`: staleness is measured against seal configuration, which an open-only
 service doesn't have, so it never calls a [stale listener](guides/keeping-values-current.md#the-stale-listener)

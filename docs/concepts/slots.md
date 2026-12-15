@@ -54,7 +54,7 @@ in their original order) unless refreshed with `RefreshOption.DROP_FOREIGN_SLOTS
 disaster-recovery copy is never lost silently. A re-encrypt can't keep them, because the data key
 changes, so a cipher change on a value that has them is left undone (`ForeignSlots`) unless
 refreshed with `DROP_FOREIGN_SLOTS`. Foreign slots never make a value stale by themselves, so
-`DROP_FOREIGN_SLOTS` alone leaves a current value `Unchanged`; combine it with
+`DROP_FOREIGN_SLOTS` alone leaves a current value `Current`; combine it with
 `RefreshOption.ALWAYS_REWRAP` to drop them from current values too.
 
 ## Why a slot can't be forged or moved

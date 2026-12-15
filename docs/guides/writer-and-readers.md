@@ -37,8 +37,8 @@ Because purpose, context, codec and writer are declared once and shared, writer 
 disagree about any of them. `writtenBy` takes one or more identity names. On the writer, exactly
 one of them must be a signer identity of this service, and that is the identity it signs as. On a
 reader, only values signed by one of those identities open; an unsigned value, or one signed by
-any other trusted writer, is refused with the same `RefusedException` as any untrusted signer,
-before any key service is called.
+any other trusted writer, throws `RejectedWriterException` (see [Identities](#identities)), and a
+signer that isn't trusted at all is a `RefusedException`, like any forgery.
 
 ## Identities
 
@@ -158,4 +158,4 @@ key of the signer identity here that owns the writer's key, whatever identity th
 the kind's own writer rule says. A value whose writer is not one of this service's signer
 identities can't be re-signed here, and is left with `OutsideIdentity()`. Unsigned values stay
 unsigned. The only way to sign a value as someone other than its writer is
-[`vouch`](../operations.md#vouch), which a person runs on purpose.
+[`endorse`](../operations.md#endorse), which a person runs on purpose.

@@ -1,7 +1,8 @@
 # Migrating from 0.2
 
-0.3 replaces Bulla's public API with kinds, sealers, openers and refreshers. Pre-1.0, the old API
-is replaced, not deprecated: there are no compatibility shims. **The byte format is unchanged**
+0.3 replaces Bulla's public API with kinds, sealers, openers and refreshers, and four verbs that
+are the same in every size: `seal`, `open`, `refresh` and `endorse`. Pre-1.0, the old API is
+replaced, not deprecated: there are no compatibility shims. **The byte format is unchanged**
 (`headerVersion` 1 / `dataVersion` 1), so every envelope 0.2 wrote opens under 0.3, provided it
 is opened under the same context.
 
@@ -15,26 +16,29 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 | 0.2 | 0.3 |
 |---|---|
 | `bulla.seal(bytes, ctx)` | `bulla.sealer(Kind.raw()).seal(ctx, bytes)` |
-| `bulla.open(bytes, ctx)` | `bulla.opener(Kind.raw()).open(ctx, env)` |
-| `sealDetached`, `Detached` | `streamSealer(kind).sealDetached(ref, bytes)`, `DetachedEnvelope` |
-| `sealing`, `SealingStream`, `finish()` | `streamSealer(kind).sealing(ref, out)`, `SealingStream`, `finish()`, unchanged |
-| `sealingDetached`, `DetachedSealing` | `streamSealer(kind).sealingDetached(ref, out)`, `DetachedSealing` with a `DetachedHeader` and a `SealingStream` |
-| `opening`, `openingDetached` | `streamOpener(kind).opening(...)`, `openingDetached(...)`, returning `OpeningStream` with `result()` |
-| `openDetached(header, body, ctx)`, `openVerified` | `streamOpener(kind).openDetached(ref, detached)`, `openVerified(ref, in, max)` |
-| `Envelope` utility class (`toText`, `fromText`, `header`) | `Envelope` and `DetachedHeader` value types; detached bodies have no text form |
+| `bulla.open(bytes, ctx)` | `bulla.opener(Kind.raw()).open(ctx, Envelope.fromBytes(bytes)).value()` |
+| `sealDetached`, `Detached` | `sealer.seal(ref, value)`, then `envelope.header()` and `envelope.body()`, stored apart |
+| `sealing`, `SealingStream`, `finish()` | `sealer.seal(ref, out, body -> ...)`, which returns the `Header`; the envelope is finished when the lambda returns |
+| `sealingDetached`, `DetachedSealing` | `sealer.sealBody(ref, bodyOut, body -> ...)`, which returns the `Header` to store apart |
+| `opening` | `opener.open(ref, in, body -> ...)`, which returns `Opened<T>` with what the lambda returned |
+| `openingDetached`, `openDetached(header, body, ctx)` | `opener.openBody(ref, header, bodyIn, body -> ...)`, or in memory `opener.open(ref, Envelope.of(header, body))` |
+| `openVerified(in, ctx, maxBytes)` | `opener.open(ref, Envelope.fromBytes(in.readAllBytes()))` for small values, or the streamed `open` |
+| `Envelope` utility class (`toText`, `fromText`, `header`) | `Envelope`, `Header` and `Body` value types, each with `bytes()`, `text()`, `fromBytes` and `fromText` |
 | `Opened(bytes, writer, keyName, keyVersion, staleness)` | `Opened<V>(value, provenance, staleness, openedBy)`; `bytes()` is `value()`; `writer()` is `provenance()`; key name and version are `openedBy()` |
 | `Staleness(stale, fix, reasons)`, `stale()`, `Fix` | `Current()` / `Stale(reasons)` / `Unmeasured()`; no `Fix` |
 | `Opened.staleness()` throwing on open-only | `Unmeasured()` |
 | `rewrap`, `reencrypt`, `resign` | `bulla.refresher(kind).refresh(ref, env)` (`readerRefresher` on a reader) |
 | unconditional `rewrap` (onto new key versions) | `refresh(ref, env, ALWAYS_REWRAP)` |
 | unconditional `reencrypt` (a new data key, cipher unchanged) | open and seal again |
-| `resign` of a value signed by a different signer entry | add that key to the identity, then `refresh`; or `vouch` |
-| `rewrapHeader(header, ctx, options)`, with or without a body | `refreshHeader(ref, header, options)`, `refreshHeader(ref, header, body, options)` |
+| `resign` of a value signed by a different signer entry | add that key to the identity, then `refresh`; or `endorse` |
+| `rewrapHeader(header, ctx, options)` | `refreshHeader(ref, header, options)`, which never reads the body |
+| `rewrapHeader` with the body | `refreshBody(ref, header, bodyIn, bodyOut, options)`, or `refresh(ref, Envelope.of(header, body))` |
 | `recontext` (kind-wide) | `.previously(...)` on the kind or raw kind, plus `refresh` |
 | `recontext` (one value to another reference) | a raw refresher with the old context as previous (see [Moving one value](guides/changing-context.md#moving-one-value-to-another-reference)) |
-| `attest` | `Sealer.vouch` |
-| `RewrapOption.VERIFY_BODY`, `DROP_FOREIGN` | `RefreshOption`: always verifies attached bodies; `DROP_FOREIGN_SLOTS`, `ALWAYS_REWRAP` |
-| `IllegalStateException` from fix operations that can't proceed | `Obstacle`s in `Refreshed` |
+| `attest` | `Sealer.endorse(ref, envelope, reason)` |
+| `RewrapOption.VERIFY_BODY`, `DROP_FOREIGN` | `RefreshOption`: refresh always verifies the body; `DROP_FOREIGN_SLOTS`, `ALWAYS_REWRAP` |
+| `IllegalStateException` from fix operations that can't proceed | `Obstacle`s in a `RefreshOutcome` (`Replaced` or `Blocked`) |
+| `EnvelopeOpenException` for a value from a writer you don't accept | `RejectedWriterException`, naming the verified writer in `provenance()` |
 | `Writer.Signed(sid, sigAlg)` | `Provenance.Signed(identity, sid, alg)` |
 | `configurationSummary()`, `ConfigurationSummary` | `summary()`, with identities, lineages and stale reporting |
 | `BullaConfigurationException`, `EnvelopeOpenException` | `ConfigurationException`, `RefusedException` |
@@ -42,7 +46,8 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 | `BullaBuilder.signer(SignerConfig)`, `sealSigner(name)` | identities with key lists (`Identity`, `IdentityKey`); `sealSigner` names an identity |
 | `bulla.signers` (one key per entry) | `bulla.signers` and `bulla.verifiers`, identities with `keys` |
 | rotating by pointing `seal.signer` at a new entry | adding a key to the identity (see [Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key)) |
-| rewrap reads only the header unless asked | refresh always verifies an attached body (a cost on large values; detached headers use `refreshHeader`) |
+| rewrap reads only the header unless asked | refresh always verifies the body (a cost on large values; a header stored apart uses `refreshHeader`) |
+| (none) | `Bulla.forTests()`, a throwaway instance for unit tests |
 
 ## A 0.2 sweep, in 0.3
 
@@ -62,19 +67,19 @@ switch (opened.staleness().fix()) {
 // 0.3: create the refresher once, before the sweep, not per value
 Refresher<Context> refresher = bulla.refresher(Kind.raw());
 
-switch (refresher.refresh(ctx, envelope)) {
-  case Refreshed.Unchanged<Envelope>() -> { }
-  case Refreshed.Updated<Envelope>(Envelope fresh) -> storeIfUnchanged(envelope, fresh);
-  case Refreshed.Partial<Envelope>(Envelope fresh, List<Remaining> left) -> {
+Envelope envelope = Envelope.fromBytes(bytes);
+try {
+  if (refresher.refresh(ctx, envelope) instanceof RefreshOutcome.Replaced(var fresh, var _)) {
     storeIfUnchanged(envelope, fresh);
-    report(left);
   }
-  case Refreshed.Blocked<Envelope>(List<Remaining> left) -> report(left);
-  case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious(provenance);
+} catch (RejectedWriterException e) {
+  review(e.provenance());                 // a person decides: endorse or delete
 }
 ```
 
-See [Keeping values current](guides/keeping-values-current.md) for the whole sweep.
+What a refresh couldn't fix is reported to the stale listener for you (logged, or counted in
+Micrometer with the starter), so the sweep needs no list of its own. See
+[Keeping values current](guides/keeping-values-current.md) for the whole sweep.
 
 ## Configuration
 
@@ -131,12 +136,15 @@ what kinds' `writtenBy` refers to, so choose qualified names shared across servi
   old identity's values are never signer-stale and never re-signed. To rotate, add the new key to
   the identity's `keys`, with the private key, and keep the old key, public key only, as an
   earlier key. See [Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key).
-- **Refresh always verifies an attached value's body and signature.** 0.2's `rewrap` read only
-  the header unless asked with `VERIFY_BODY`. That costs a full read of large attached values; a
-  detached header refreshed without its body still reads nothing but the header.
+- **Refresh always verifies a value's body and signature.** 0.2's `rewrap` read only the header
+  unless asked with `VERIFY_BODY`. That costs a full read of large values; a header stored apart
+  and refreshed with `refreshHeader` still reads nothing but the header.
 - **Re-signing never changes who a value is from.** 0.2's `resign` and `attest` signed with
   `seal.signer`; refresh re-signs only with the identity that owns the writer's key, and only
-  `vouch` signs as someone else.
+  `endorse` signs as someone else.
+- **`open` always returns `Opened<V>`**, so reading a value is `open(ref, envelope).value()`.
+  A value from a writer the kind doesn't accept throws `RejectedWriterException` on `open` and
+  `refresh`, where every other failure to authenticate is `RefusedException`.
 - **Opening reports staleness by default:** logged, or counted in Micrometer with the starter.
   Set `StaleListener.ignore()` to turn it off.
 - **A sealer, opener or refresher fails when it is created** for a configuration that can't use
@@ -145,3 +153,24 @@ what kinds' `writtenBy` refers to, so choose qualified names shared across servi
 - **Values sealed under a kind carry its purpose in their context.** Values sealed under a 0.2
   hand-built context don't open under a kind until the kind declares that context with
   `.previously(...)`; a raw kind opens them as before.
+
+## From the revision 7 preview
+
+If you built against the unreleased preview of this API (revision 7 of its design), these names
+changed before 0.3:
+
+| Preview | 0.3 |
+|---|---|
+| `opener.open(ref, env)` returning `V`, `openDetailed` | `opener.open(ref, env)` returning `Opened<V>`; add `.value()` |
+| `Writer` (`Signed`, `Unsigned`), `Opened.writer()` | `Provenance` (`Signed`, `Unsigned`), `Opened.provenance()` |
+| `Refreshed<E>`: `Unchanged`, `Updated`, `Partial`, `Blocked` | `RefreshOutcome<E>`: `Current`, `Replaced` (both `Updated` and `Partial`), `Blocked` |
+| `Refreshed.Rejected(writer)` | `RejectedWriterException`, with `provenance()` |
+| `Obstacle.NeedsReseal`, `Obstacle.BodyRequired` | `Obstacle.NeedsBody`; and the new `Obstacle.NeedsInMemoryRefresh` |
+| `Sealer.vouch` | `Sealer.endorse`; with no signing key in the settings, `ConfigurationException` |
+| `bulla.streamSealer(kind)`, `StreamSealer`, `SealingStream`, `finish()` | `sealer.seal(ref, out, body -> ...)`, `sealer.sealBody(ref, bodyOut, body -> ...)` |
+| `bulla.streamOpener(kind)`, `StreamOpener`, `OpeningStream`, `StreamResult` | `opener.open(ref, in, body -> ...)`, `opener.openBody(ref, header, bodyIn, body -> ...)` |
+| `DetachedHeader`, `DetachedEnvelope`, `DetachedSealing` | `Header`, `Body`, `Envelope.of(header, body)` |
+| `Envelope.header()` returning `HeaderView` | `Envelope.header()` returning `Header` |
+| `refreshHeader(ref, header, body, options)` returning `Refreshed<DetachedHeader>` | `refreshBody(ref, header, bodyIn, bodyOut, options)` returning `RefreshOutcome<Header>` |
+| `openVerified(ref, in, maxBytes)` | `opener.open(ref, Envelope.fromBytes(in.readAllBytes()))`, or the streamed `open` |
+| `StaleRead(purpose, stale, writer)` | `StaleRead(purpose, stale, provenance)`; leftovers go to `StaleListener.refreshLeftover` |

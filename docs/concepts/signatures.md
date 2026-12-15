@@ -64,8 +64,9 @@ does not hold the data key is detected, even under `optional`. Anyone who can op
 envelope holds the data key and can strip the signature and recompute the MAC, so under
 `optional` an application that cares who wrote a value must check `Opened.provenance()` itself.
 
-Opening an envelope reports its writer as either signed (with the identity, the signer id and
-the algorithm) or unsigned.
+Opening an envelope reports its writer as `Opened.provenance()`: `Provenance.Signed(identity,
+sid, alg)` or `Provenance.Unsigned()`. It comes from the signature check every open already
+does, so it costs nothing extra.
 
 ## Signers
 
@@ -155,8 +156,9 @@ A [kind](../guides/own-data.md) states who writes it, and that one declaration g
 sides:
 
 - `.writtenBy("acme.api-svc")`: the writer signs as that identity, and readers accept only it. An
-  unsigned value, or one signed by any other trusted writer, is refused when the header is read,
-  before any key service is called, with the same `RefusedException` as an untrusted signer.
+  unsigned value, or one signed by any other trusted writer, authenticates in full and then
+  throws `RejectedWriterException`, whose `provenance()` names the verified writer. A signature
+  from a signer that isn't trusted at all is a `RefusedException`, like any forgery.
 - `.unsigned()`: the writer never signs. Readers accept unsigned values as far as the opening key's
   policy allows, and still accept signed values from any trusted writer.
 - Neither: the writer signs as `bulla.seal.signer`, if set, and readers accept any trusted writer.
@@ -168,11 +170,11 @@ key's policy alone would accept an unsigned value. See
 ## Operations that touch signatures
 
 - A [rewrap](../operations.md#rewrap) keeps an existing signature: it covers the data, the
-  context and the body, not the slots. A refresh verifies the signature over the body before it
-  rewraps an attached value. A header refreshed without its body carries the signature over
+  context and the body, not the slots. An in-memory refresh verifies the signature over the
+  body before it rewraps. A header refreshed without its body carries the signature over
   unverified (every reader still checks it on open), except that a signed value whose opening key
-  requires signatures can't move onto a sealing key that doesn't until the body is passed
-  (`BodyRequired`). Rewrapping an **unsigned** value onto a key that requires signatures is never
+  requires signatures moves onto a sealing key that doesn't only through the in-memory `refresh`,
+  which proves the signature first; every other form reports `NeedsInMemoryRefresh`. Rewrapping an **unsigned** value onto a key that requires signatures is never
   done (`UnsignedValue`).
 - A [context move](../operations.md#context-move) re-signs a signed value over the new context,
   and a [re-encrypt](../operations.md#re-encrypt) re-signs its new body, both with the signing key
@@ -182,19 +184,20 @@ key's policy alone would accept an unsigned value. See
 - Each of those re-signs **only within the writer's identity**: a value whose writer is not one
   of this service's signer identities is left with `OutsideIdentity`, and an unsigned value stays
   unsigned. Re-signing never changes who a value claims to be from.
-- [`vouch`](../operations.md#vouch) signs a value as this sealer's identity whoever wrote it, for
+- [`endorse`](../operations.md#endorse) signs a value as this sealer's identity whoever wrote it, for
   data whose provenance you have established some other way. It checks everything an open does
   except the kind's writer rule and signature policy, every frame included, and logs an audit
   record on `org.jwcarman.bulla.audit` naming the kind, the signer, the previous writer, the
   reason and digests of the input and output headers. It signs anything that is MAC-valid under
   the context, so the reason and that record are the only control.
 
-Bulla never signs or vouches for data it has not authenticated, and no library automation ever
-vouches.
+Bulla never signs or endorses data it has not authenticated, and no library automation ever
+endorses.
 
 ## Limits
 
 A reader can't change what a writer signed, but it can forward the writer's exact envelope
-onto another key it is configured with, and replay an older genuine envelope. A stream
-releases every frame but the last before the signature is checked. See
+onto another key it is configured with, and replay an older genuine envelope. A streamed open
+hands each authenticated frame to your code before the signature is checked at the end, so if it
+throws there, discard what your code produced. See
 [accepted limits](../security.md#accepted-limits).

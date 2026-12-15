@@ -205,14 +205,16 @@ seals with `sealer.seal(id, token)` and opens with `opener.open(id, envelope)`.
 `POST /maintenance/refresh` calls `refresher.refresh(id, envelope)` on each token. One refresh
 applies every fix this service can, in one write: a rewrap onto the current sealing keys, a
 re-encrypt under the current cipher, a re-sign with the signer's current key. It switches over the
-outcome and counts each one. `Updated` and `Partial` are written back, with compare-and-set: the
+`RefreshOutcome` and counts each one. A `Replaced` is written back, with compare-and-set: the
 result is stored only if the row still holds the token it read, so a token that was replaced
 meanwhile is not overwritten, and that row is counted in `changedMeanwhile` for the next pass to
-look at. `Partial` and `Blocked` list each reason left and what stood in the way under
-`remaining` (`OutsideIdentity`, say, which only the value's writer can fix). `Unchanged` needs no
-write. `Rejected`, a value from a writer the kind doesn't accept, is only counted, for a person to
-look at. A token that doesn't open is counted in
-`refused` and the pass goes on. It loads every row at once, which suits a demo; a real job pages
+look at. It is counted as `updated` when nothing remains and `partial` when something does. A
+`Replaced` with reasons left, and a `Blocked`, list each reason left and what stood in the way
+under `remaining` (`OutsideIdentity`, say, which only the value's writer can fix); Bulla also
+reports them to the `bulla.refresh.leftovers` counter. `Current` needs no write and is counted
+as `unchanged`. A `RejectedWriterException`, a value from a writer the kind doesn't accept, is
+only counted in `rejected`, for a person to look at. A token that doesn't open
+(`RefusedException`) is counted in `refused` and the pass goes on. It loads every row at once, which suits a demo; a real job pages
 through the table and runs where your batch work runs.
 
 ## Profiles
