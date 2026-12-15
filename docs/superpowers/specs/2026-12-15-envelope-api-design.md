@@ -309,10 +309,33 @@ exactly as revision 7's header refresh never reported `Rejected`.
 
 ## The streamed API
 
-Streamed forms are overloads of the same four verbs on the same three objects, for byte kinds
-(`RawKind`, or a kind whose codec is `ValueCodec.bytes()`; any other kind is refused when the
-streamed overload is called, since streaming bypasses the codec). There is no separate
-streaming object.
+Streamed forms are overloads of the same four verbs. Streamed `seal` and `open` exist only
+where the value is raw bytes, so streaming a value kind doesn't compile (rule 8). Streamed
+`refresh` and `endorse` never decode a value, so they are on every kind.
+
+```java
+ByteKind<UUID> scans = Kind.ofBytes("scans", UUID.class)   // a Kind<UUID, byte[]> with no codec to bypass
+    .contextUuid("scan_id", id -> id);                       // same context builders, returning ByteKind
+
+ByteSealer<UUID> s = bulla.sealer(scans);   // a Sealer<UUID, byte[]> plus streamed seal and sealBody
+ByteOpener<UUID> o = bulla.opener(scans);   // an Opener<UUID, byte[]> plus streamed open and openBody
+bulla.sealer(Kind.ofString("notes", UUID.class)).seal(id, out, w -> ...);   // doesn't compile
+```
+
+- `ByteKind<R>` extends `Kind<R, byte[]>`; `ByteSealer<R>` extends `Sealer<R, byte[]>`;
+  `ByteOpener<R>` extends `Opener<R, byte[]>` (sealed parents, same package). A byte sealer is a
+  sealer: everything in memory works as before.
+- `Kind.ofBytes` returns `ByteKind`; its context, writer and previous-context builders return
+  `ByteKind`. A `ByteKind` resolves the same purpose and context as the `Kind<R, byte[]>` it
+  replaces, so the envelopes are identical.
+- `Kind.raw()` stays `RawKind`; `bulla.sealer(RawKind)` returns `ByteSealer<Context>` and
+  `bulla.opener(RawKind)` returns `ByteOpener<Context>`.
+- `Kind.of(purpose, type, codec)` with a custom `byte[]` codec is a value kind: no streaming.
+- The name says what the value is, not how it moves: a byte sealer seals a `byte[]` in memory
+  too. (Decided during the build at the user's request, replacing a runtime
+  `IllegalStateException`.)
+
+There is no separate streaming object.
 
 ```java
 Header                 h = sealer.seal(ref, out, body -> Files.copy(path, body));     // body: OutputStream
@@ -394,7 +417,7 @@ seal or open touches. (Added during the build at the user's request.)
 
 | Package | Types |
 |---|---|
-| `org.jwcarman.bulla` | `Bulla`, `BullaBuilder`, `Kind`, `RawKind`, `Context`, `Sealer`, `Opener`, `Refresher`, `Envelope`, `Header`, `Body`, `Opened`, `OpenedBy`, `Provenance`, `Staleness`, `BodyWriter`, `BodyReader` |
+| `org.jwcarman.bulla` | `Bulla`, `BullaBuilder`, `Kind`, `ByteKind`, `RawKind`, `Context`, `Sealer`, `ByteSealer`, `Opener`, `ByteOpener`, `Refresher`, `Envelope`, `Header`, `Body`, `Opened`, `OpenedBy`, `Provenance`, `Staleness`, `BodyWriter`, `BodyReader` |
 | `org.jwcarman.bulla.refresh` | `RefreshOutcome`, `Remaining`, `Obstacle`, `RefreshOption`, `RefreshLeftover`, `StaleListener`, `StaleRead` |
 | `org.jwcarman.bulla.error` | `BullaException` and every subtype |
 | `org.jwcarman.bulla.config` | `KeyConfig`, `KeyState`, `KeyAlgs`, `Ciphers`, `SignaturePolicy`, `SignatureSchemes`, `Identity`, `IdentityKey`, `WriterRule`, `ValueCodec`, `CbomOption`, `ConfigurationSummary` |

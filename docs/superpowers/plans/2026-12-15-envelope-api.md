@@ -340,9 +340,31 @@ Rulings:
 - [ ] **Step 3: Verify** — `./mvnw -q -B verify` exits 0; `mkdocs build --strict -d <scratch>/site` exits 0 with no warnings; `grep -rni "detached\|openDetailed\|vouch\|Refreshed\b\|StreamSealer\|HeaderView" docs README.md examples --include=*.md | grep -v "docs/format/\|docs/superpowers/\|migrating-from-0.2"` finds nothing.
 - [ ] **Step 4: Commit** — "Document the revision 8 API".
 
-### Task 8: Organize the public API into packages
+### Task 8: ByteKind, ByteSealer and ByteOpener
 
-Spec: "Packages". Added at the user's request after Task 7.
+Spec: "The streamed API" (amended). Added at the user's request.
+
+**Interfaces:**
+- `public final class ByteKind<R> extends Kind<R, byte[]>`; `Kind` becomes `public sealed class Kind<R, V> permits ByteKind`. `ByteKind` overrides every builder (`context`, `contextUuid`, `contextLong`, `contextInt`, `writtenBy`, `unsigned`, `previously`) with a covariant `ByteKind<R>` return. `Kind.ofBytes(purpose, type)` returns `ByteKind<R>`.
+- `public final class ByteSealer<R> extends Sealer<R, byte[]>` holding streamed `seal(R, OutputStream, BodyWriter)` and `sealBody(R, OutputStream, BodyWriter)`; `Sealer` becomes `sealed ... permits ByteSealer` and loses those two overloads. Streamed `endorse` stays on `Sealer`.
+- `public final class ByteOpener<R> extends Opener<R, byte[]>` holding streamed `open(R, InputStream, BodyReader<T>)` and `openBody(R, Header, InputStream, BodyReader<T>)`; `Opener` loses them.
+- `Bulla`: `ByteSealer<R> sealer(ByteKind<R>)`, `ByteOpener<R> opener(ByteKind<R>)`, `ByteSealer<Context> sealer(RawKind)`, `ByteOpener<Context> opener(RawKind)` (the `Kind<R, V>` overloads stay). Same for any Spring/autoconfigure factory that hands out sealers/openers.
+- `Binding.requireBytes()` and its `IllegalStateException` are deleted; its tests become compile-time facts (delete the runtime-refusal tests; add none that need reflection).
+
+Rulings:
+- `equals`/`hashCode`/`toString` of a `ByteKind` behave as the `Kind<R, byte[]>` it replaces would (a `ByteKind` never equals a non-byte `Kind`).
+- A `ByteKind`'s envelopes are byte-identical to today's `Kind.ofBytes` envelopes: add a test sealing with the new type and opening with a value-kind `Kind.of(purpose, type, ValueCodec.bytes())` built the same way, and the reverse.
+- Update every caller: tests, backends, autoconfigure, examples, docs, README, CHANGELOG (one line), `llms.txt` and the skill (show `ByteKind` wherever streaming appears; the "streaming needs a byte kind" gotcha becomes "streaming is on `ByteSealer`/`ByteOpener`").
+- Also fix Task 7's carried nits: `llms.txt` Errors link → `.../guides/own-data/index.md#api-conventions`; in `skills/bulla/SKILL.md` move the test-kit paragraph below the `Bulla.forTests()` snippet and link the ML-KEM key page (`https://jwcarman.github.io/bulla/backends/ml-kem/#generating-keys`); wrap the long CHANGELOG line near 84.
+
+- [ ] **Step 1: Write the failing tests** — `ByteKindTest`: builders return `ByteKind`; same context and purpose as the equivalent `Kind`; cross-type envelope interchange both ways; `bulla.sealer(Kind.ofBytes(...))` is a `ByteSealer`.
+- [ ] **Step 2: Implement**, then port callers.
+- [ ] **Step 3: Verify** — `./mvnw -q -B verify`; `-Plicense validate`; strict mkdocs build; snippet compile check of `llms.txt` and the skill.
+- [ ] **Step 4: Commit** — "Stream only where the value is bytes".
+
+### Task 9: Organize the public API into packages
+
+Spec: "Packages". Added at the user's request after Task 7; runs after Task 8.
 
 **Files:** every public type in `bulla-core/src/main/java/org/jwcarman/bulla/` listed in the spec's table moves to its package (tests move with the types they test); imports update across bulla-core, every backend module, bulla-autoconfigure (incl. `src/test/resources/examples`), examples/*, docs, README, CHANGELOG, `llms.txt` and the skill.
 
