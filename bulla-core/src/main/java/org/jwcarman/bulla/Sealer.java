@@ -71,12 +71,12 @@ public final class Sealer<R, V> {
    * Endorses a value: signs it as this sealer's identity whoever wrote it, and returns the new
    * envelope under the context it was found under (the kind's, or a previous one). An existing
    * signature from a trusted, non-forbidden signer is checked over the body first; one from an
-   * unknown or forbidden signer is dropped unread, so endorsing vouches for the content, including
-   * a forgery signed by a compromised key, a value from a writer the kind does not accept, or an
-   * unsigned value. The kind's writer rule is not applied, and the opening key's signature policy
-   * is bypassed. Nothing calls this automatically: a sweep must never endorse a value that threw
-   * {@link RejectedWriterException} or came back {@link Obstacle.UnsignedValue} without a person
-   * deciding to.
+   * unknown or forbidden signer is dropped unread, so an endorse takes responsibility for the
+   * content, including a forgery signed by a compromised key, a value from a writer the kind does
+   * not accept, or an unsigned value. The kind's writer rule is not applied, and the opening key's
+   * signature policy is bypassed. Nothing calls this automatically: a sweep must never endorse a
+   * value that threw {@link RejectedWriterException} or came back {@link Obstacle.UnsignedValue}
+   * without a person deciding to.
    *
    * <p>One audit record is logged on the {@code org.jwcarman.bulla.audit} logger at {@code INFO}:
    * the purpose (or {@code raw}), the endorsing sid, the previous writer, digests before and after,

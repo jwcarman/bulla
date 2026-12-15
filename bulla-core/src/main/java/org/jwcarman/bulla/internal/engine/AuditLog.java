@@ -30,8 +30,8 @@ import org.jwcarman.bulla.internal.format.Hex;
  *
  * <p>{@code header} and {@code out} are the hex SHA-256 of the endorsed envelope's header and of
  * the new envelope's header, each as stored and without its MAC. The record names the kind, the
- * signer that endorsed, who signed the value before, the envelope it endorsed for and the envelope
- * it produced, never the context or the content. The label and the reason are in double quotes with
+ * signer that endorsed, who signed the value before, the envelope it endorsed and the envelope it
+ * produced, never the context or the content. The label and the reason are in double quotes with
  * {@code \} and {@code "} escaped; the reason is the last field, and may not hold a line or
  * paragraph separator, a control or a format character, so every field before it is Bulla's own and
  * the record stays one line.

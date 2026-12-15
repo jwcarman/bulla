@@ -1,0 +1,773 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.engine;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.DetachedEnvelope;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.Provenance;
+import org.jwcarman.bulla.RefreshOutcome;
+import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.Remaining;
+import org.jwcarman.bulla.SealingStream;
+import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.WriterRule;
+import org.jwcarman.bulla.internal.crypto.CheckedCipher;
+import org.jwcarman.bulla.internal.crypto.TestCiphers;
+import org.jwcarman.bulla.internal.header.Containers;
+import org.jwcarman.bulla.internal.header.Form;
+import org.jwcarman.bulla.internal.header.Parsed;
+import org.jwcarman.bulla.internal.header.SignatureSection;
+import org.jwcarman.bulla.spi.SignatureScheme;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class StreamingRefreshTest {
+
+  private static final Context CTX = Context.of("table", "patients", "id", "42");
+  private static final Context OLD_CTX = Context.of("table", "patients", "id", "41");
+  private static final List<Context> CANDIDATES = List.of(CTX);
+  private static final List<Context> MOVING = List.of(CTX, OLD_CTX);
+  private static final KeyConfig A = ConfigFixtures.local("a");
+  private static final KeyConfig B = ConfigFixtures.local("b");
+  private static final KeyPair WRITER_PAIR = ConfigFixtures.pair("ML-DSA-65");
+  private static final Identity WRITER =
+      ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", WRITER_PAIR);
+  private static final Identity WRITER_VERIFIER =
+      ConfigFixtures.verifyOnly("writer", "writer-sid", "ML-DSA-65", WRITER_PAIR);
+  private static final Provenance SIGNED =
+      new Provenance.Signed("writer", "writer-sid", "ML-DSA-65");
+  private static final SignAs AS_WRITER = new SignAs.Identity("writer");
+  private static final WriterRule ANY = new WriterRule.AnyTrusted();
+  private static final WriterRule SOMEONE_ELSE = new WriterRule.WrittenBy(Set.of("someone-else"));
+  private static final int FRAME_SIZE = 4096;
+  private static final int BIG_FRAME_SIZE = 65_536;
+  private static final int BIG = 64 << 20;
+  private static final int SLACK = 8192;
+  private static final byte[] PLAINTEXT = pattern(10_000);
+
+  /** Writes under key {@code a}, signed by {@code writer}. */
+  private final Engine original = engine(List.of(A), List.of(A), TestCiphers.AES, WRITER);
+
+  /** Seals onto key {@code b}, still opening {@code a}: a value on {@code a} is rewrapped. */
+  private final Engine rotating = engine(List.of(A, B), List.of(B), TestCiphers.AES, WRITER);
+
+  /** Seals with ChaCha20-Poly1305: a value under AES is re-encrypted. */
+  private final Engine reencrypting = engine(List.of(A), List.of(A), TestCiphers.CHACHA, WRITER);
+
+  private static byte[] pattern(int size) {
+    byte[] bytes = new byte[size];
+    for (int i = 0; i < size; i++) {
+      bytes[i] = patternByte(i);
+    }
+    return bytes;
+  }
+
+  private static byte patternByte(long i) {
+    return (byte) (i * 31 + 7);
+  }
+
+  private static Engine engine(
+      List<KeyConfig> keys, List<KeyConfig> sealKeys, CheckedCipher cipher, Identity signer) {
+    return engine(keys, sealKeys, cipher, FRAME_SIZE, List.of(signer), Optional.of(signer));
+  }
+
+  private static Engine engine(
+      List<KeyConfig> keys,
+      List<KeyConfig> sealKeys,
+      CheckedCipher cipher,
+      int frameSize,
+      List<Identity> identities,
+      Optional<Identity> sealSigner) {
+    var algorithms =
+        Algorithms.load(
+            new Algorithms.Catalog(List.of(), List.of(), List.of()),
+            new Algorithms.Names(Set.of(), Set.of(), Set.of()));
+    List<TrustedSigner> trusted =
+        identities.stream().map(identity -> trusted(identity, algorithms)).toList();
+    Optional<TrustedSigner> signer =
+        sealSigner.flatMap(identity ->
+            trusted.stream().filter(t -> t.identity().equals(identity.name())).findFirst());
+    var policy =
+        new Policy(
+            "test",
+            SeededEngines.refs(keys),
+            trusted,
+            new Seal(cipher, frameSize, sealKeys, signer),
+            new Forbidden(Set.of(), Set.of()),
+            List.of(TestCiphers.AES, TestCiphers.AES_SHA384, TestCiphers.CHACHA),
+            algorithms::wrapper);
+    return new Engine(policy, algorithms);
+  }
+
+  private static TrustedSigner trusted(Identity identity, Algorithms algorithms) {
+    var key = identity.keys().getFirst();
+    SignatureScheme scheme = algorithms.scheme(key.alg()).orElseThrow();
+    Optional<SignatureScheme.Signer> signing = key.privateKey().map(scheme::signer);
+    return new TrustedSigner(
+        identity.name(),
+        signing.isPresent(),
+        signing.isPresent(),
+        key,
+        scheme.maxSignatureLength(),
+        scheme.verifier(key.publicKey()),
+        signing);
+  }
+
+  private static InputStream in(byte[] bytes) {
+    return new ByteArrayInputStream(bytes);
+  }
+
+  private static Parsed parsed(byte[] envelope) {
+    return Containers.parse(envelope);
+  }
+
+  private static int encSigLength(Parsed parsed) {
+    return parsed.header().signature() instanceof SignatureSection.Present present
+        ? present.encSigLength()
+        : 0;
+  }
+
+  /** The frames of an envelope: its body without the sealed signature after them. */
+  private static byte[] framesOf(byte[] envelope) {
+    Parsed parsed = parsed(envelope);
+    return Arrays.copyOfRange(
+        envelope, parsed.bodyOffset(), envelope.length - encSigLength(parsed));
+  }
+
+  /** The sealed signature at the end of an envelope's body. */
+  private static byte[] signatureOf(byte[] envelope) {
+    return Arrays.copyOfRange(
+        envelope, envelope.length - encSigLength(parsed(envelope)), envelope.length);
+  }
+
+  /** The stored-header form of an envelope's header. */
+  private static byte[] storedHeader(byte[] envelope) {
+    return Containers.detachedHeader(parsed(envelope).headerBytes());
+  }
+
+  private static byte[] flip(byte[] bytes, int index) {
+    byte[] copy = bytes.clone();
+    copy[index] ^= 1;
+    return copy;
+  }
+
+  private static byte[] replacement(RefreshOutcome<byte[]> outcome) {
+    assertThat(outcome).isInstanceOf(RefreshOutcome.Replaced.class);
+    var replaced = (RefreshOutcome.Replaced<byte[]>) outcome;
+    assertThat(replaced.remaining()).isEmpty();
+    return replaced.replacement();
+  }
+
+  private static void assertOpens(Engine engine, byte[] envelope, Provenance provenance) {
+    OpenResult opened = engine.open(envelope, CANDIDATES, ANY);
+    assertThat(opened.plaintext()).isEqualTo(PLAINTEXT);
+    assertThat(opened.provenance()).isEqualTo(provenance);
+    assertThat(opened.staleness()).isEqualTo(new Staleness.Current());
+  }
+
+  /** Counts the bytes read through it. */
+  private static final class Counting extends FilterInputStream {
+
+    private long read;
+
+    Counting(InputStream in) {
+      super(in);
+    }
+
+    @Override
+    public int read() throws IOException {
+      int b = in.read();
+      if (b >= 0) {
+        read++;
+      }
+      return b;
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+      int n = in.read(b, off, len);
+      if (n > 0) {
+        read += n;
+      }
+      return n;
+    }
+
+    long count() {
+      return read;
+    }
+  }
+
+  /**
+   * Checks, after every write, that what has been read but not yet written stays within {@code
+   * bound}: what a pipeline holds in memory is at most that.
+   */
+  private static final class Bounded extends FilterOutputStream {
+
+    private final Counting source;
+    private final long bound;
+    private long written;
+    private long worst;
+
+    Bounded(OutputStream out, Counting source, long bound) {
+      super(out);
+      this.source = source;
+      this.bound = bound;
+    }
+
+    @Override
+    public void write(int b) throws IOException {
+      out.write(b);
+      account(1);
+    }
+
+    @Override
+    public void write(byte[] b, int off, int len) throws IOException {
+      out.write(b, off, len);
+      account(len);
+    }
+
+    private void account(int length) {
+      written += length;
+      long held = source.count() - written;
+      worst = Math.max(worst, held);
+      assertThat(held).as("bytes read but not yet written").isLessThanOrEqualTo(bound);
+    }
+
+    long worst() {
+      return worst;
+    }
+  }
+
+  @Nested
+  class A_rewrap {
+
+    @Test
+    void a_rewrap_streams_the_frames_through_unchanged_and_keeps_the_signature()
+        throws IOException {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      var outcome = rotating.refresh(in(onRetiringKey), out, CANDIDATES, ANY, Set.of());
+
+      assertThat(outcome).isInstanceOf(RefreshOutcome.Replaced.class);
+      byte[] rewrapped = out.toByteArray();
+      assertThat(framesOf(rewrapped)).isEqualTo(framesOf(onRetiringKey));
+      assertThat(signatureOf(rewrapped)).isEqualTo(signatureOf(onRetiringKey));
+      assertThat(parsed(rewrapped).header().slots()).extracting("kid").containsExactly("b-kid");
+      assertOpens(rotating, rewrapped, SIGNED);
+    }
+
+    @Test
+    void the_replacement_is_the_stored_form_of_the_header_written() throws IOException {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      byte[] header =
+          replacement(rotating.refresh(in(onRetiringKey), out, CANDIDATES, ANY, Set.of()));
+
+      assertThat(Containers.parse(header).form()).isEqualTo(Form.DETACHED_HEADER);
+      assertThat(header).isEqualTo(storedHeader(out.toByteArray()));
+    }
+
+    @Test
+    void the_streams_are_never_closed() throws IOException {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var source = new Closing(in(onRetiringKey));
+      var target = new ClosingOut();
+
+      rotating.refresh(source, target, CANDIDATES, ANY, Set.of());
+
+      assertThat(source.closed).isFalse();
+      assertThat(target.closed).isFalse();
+    }
+  }
+
+  @Nested
+  class A_move {
+
+    @Test
+    void a_move_re_signs_the_same_frames_under_the_current_context() throws IOException {
+      byte[] underOldContext = original.seal(PLAINTEXT, OLD_CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      replacement(original.refresh(in(underOldContext), out, MOVING, ANY, Set.of()));
+
+      byte[] moved = out.toByteArray();
+      assertThat(framesOf(moved)).isEqualTo(framesOf(underOldContext));
+      assertThat(signatureOf(moved)).isNotEqualTo(signatureOf(underOldContext));
+      assertOpens(original, moved, SIGNED);
+    }
+  }
+
+  @Nested
+  class A_re_encrypt {
+
+    @Test
+    void a_re_encrypt_writes_new_frames_that_open_to_the_same_value() throws IOException {
+      byte[] underAes = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      replacement(reencrypting.refresh(in(underAes), out, CANDIDATES, ANY, Set.of()));
+
+      byte[] reencrypted = out.toByteArray();
+      assertThat(parsed(reencrypted).header().data().enc()).isEqualTo(TestCiphers.CHACHA.id());
+      assertOpens(reencrypting, reencrypted, SIGNED);
+    }
+
+    @Test
+    void a_re_encrypt_of_an_unsigned_value_stays_unsigned() throws IOException {
+      Engine unsignedAes =
+          engine(List.of(A), List.of(A), TestCiphers.AES, FRAME_SIZE, List.of(), Optional.empty());
+      Engine unsignedChacha =
+          engine(
+              List.of(A), List.of(A), TestCiphers.CHACHA, FRAME_SIZE, List.of(), Optional.empty());
+      byte[] unsigned = unsignedAes.seal(PLAINTEXT, CTX, new SignAs.None());
+      var out = new ByteArrayOutputStream();
+
+      replacement(unsignedChacha.refresh(in(unsigned), out, CANDIDATES, ANY, Set.of()));
+
+      assertOpens(unsignedChacha, out.toByteArray(), new Provenance.Unsigned());
+    }
+  }
+
+  @Nested
+  class Bounded_memory {
+
+    @TempDir Path dir;
+
+    @Test
+    void a_re_encrypt_streams_a_large_body_in_bounded_memory() throws IOException {
+      Engine aes =
+          engine(
+              List.of(A),
+              List.of(A),
+              TestCiphers.AES,
+              BIG_FRAME_SIZE,
+              List.of(WRITER),
+              Optional.of(WRITER));
+      Engine chacha =
+          engine(
+              List.of(A),
+              List.of(A),
+              TestCiphers.CHACHA,
+              BIG_FRAME_SIZE,
+              List.of(WRITER),
+              Optional.of(WRITER));
+
+      assertStreamsInBoundedMemory(aes, chacha);
+    }
+
+    @Test
+    void a_rewrap_streams_a_large_body_in_bounded_memory() throws IOException {
+      Engine onA =
+          engine(
+              List.of(A),
+              List.of(A),
+              TestCiphers.AES,
+              BIG_FRAME_SIZE,
+              List.of(WRITER),
+              Optional.of(WRITER));
+      Engine ontoB =
+          engine(
+              List.of(A, B),
+              List.of(B),
+              TestCiphers.AES,
+              BIG_FRAME_SIZE,
+              List.of(WRITER),
+              Optional.of(WRITER));
+
+      assertStreamsInBoundedMemory(onA, ontoB);
+    }
+
+    private void assertStreamsInBoundedMemory(Engine from, Engine to) throws IOException {
+      Path sealed = dir.resolve("sealed");
+      Path refreshed = dir.resolve("refreshed");
+      try (SealingStream sealing = from.sealing(Files.newOutputStream(sealed), CTX, AS_WRITER)) {
+        byte[] chunk = new byte[BIG_FRAME_SIZE];
+        for (long written = 0; written < BIG; written += chunk.length) {
+          for (int i = 0; i < chunk.length; i++) {
+            chunk[i] = patternByte(written + i);
+          }
+          sealing.write(chunk);
+        }
+        sealing.finish();
+      }
+      byte[] sample = from.seal(new byte[0], CTX, AS_WRITER);
+      Parsed header = parsed(sample);
+      long bound = header.bodyOffset() + BIG_FRAME_SIZE + 16L + encSigLength(header) + SLACK;
+
+      RefreshOutcome<byte[]> outcome;
+      try (var source = new Counting(Files.newInputStream(sealed));
+          var target = new Bounded(Files.newOutputStream(refreshed), source, bound)) {
+        outcome = to.refresh(source, target, CANDIDATES, ANY, Set.of());
+        assertThat(target.worst()).isLessThanOrEqualTo(bound);
+      }
+
+      replacement(outcome);
+      long opened = 0;
+      try (InputStream plaintext =
+          to.opening(Files.newInputStream(refreshed), CANDIDATES, ANY).plaintext()) {
+        byte[] chunk = new byte[BIG_FRAME_SIZE];
+        for (int n = plaintext.read(chunk); n >= 0; n = plaintext.read(chunk)) {
+          for (int i = 0; i < n; i++) {
+            assertThat(chunk[i]).isEqualTo(patternByte(opened + i));
+          }
+          opened += n;
+        }
+      }
+      assertThat(opened).isEqualTo(BIG);
+    }
+  }
+
+  @Nested
+  class Nothing_to_do {
+
+    @Test
+    void a_current_value_writes_nothing_and_reads_no_body() throws IOException {
+      byte[] current = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var source = new Counting(in(current));
+      var out = new ByteArrayOutputStream();
+
+      var outcome = original.refresh(source, out, CANDIDATES, ANY, Set.of());
+
+      assertThat(outcome).isEqualTo(new RefreshOutcome.Current<byte[]>());
+      assertThat(out.size()).isZero();
+      assertThat(source.count()).isEqualTo(parsed(current).bodyOffset());
+    }
+
+    @Test
+    void a_blocked_value_writes_nothing_and_reads_no_body() throws IOException {
+      Engine reader =
+          engine(
+              List.of(A),
+              List.of(A),
+              TestCiphers.CHACHA,
+              FRAME_SIZE,
+              List.of(WRITER_VERIFIER),
+              Optional.empty());
+      byte[] writers = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var source = new Counting(in(writers));
+      var out = new ByteArrayOutputStream();
+
+      var outcome = reader.refresh(source, out, CANDIDATES, ANY, Set.of());
+
+      assertThat(outcome)
+          .isEqualTo(
+              new RefreshOutcome.Blocked<byte[]>(
+                  List.of(new Remaining(Reason.CIPHER, new Obstacle.OutsideIdentity()))));
+      assertThat(out.size()).isZero();
+      assertThat(source.count()).isEqualTo(parsed(writers).bodyOffset());
+    }
+  }
+
+  @Nested
+  class A_failure {
+
+    @Test
+    void a_forged_signature_throws_after_output_was_written() {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var badSignature = in(flip(onRetiringKey, onRetiringKey.length - 1));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> rotating.refresh(badSignature, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(out.size()).isGreaterThan(parsed(onRetiringKey).bodyOffset());
+    }
+
+    @Test
+    void a_forged_signature_on_a_re_encrypt_throws_before_the_new_signature() {
+      byte[] underAes = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var badSignature = in(flip(underAes, underAes.length - 1));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> reencrypting.refresh(badSignature, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(out.size()).isPositive();
+      assertThatThrownBy(() -> reencrypting.open(out.toByteArray(), CANDIDATES, ANY))
+          .isInstanceOf(RefusedException.class);
+    }
+
+    @Test
+    void a_forged_frame_is_never_written() {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      int frameOne = parsed(onRetiringKey).bodyOffset() + FRAME_SIZE + 16;
+      var forged = in(flip(onRetiringKey, frameOne + 5));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> rotating.refresh(forged, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      byte[] written = out.toByteArray();
+      int headerLength = parsed(written).bodyOffset();
+      assertThat(written).hasSize(headerLength + FRAME_SIZE + 16);
+      assertThat(Arrays.copyOfRange(written, headerLength, written.length))
+          .isEqualTo(Arrays.copyOfRange(framesOf(onRetiringKey), 0, FRAME_SIZE + 16));
+    }
+
+    @Test
+    void a_writer_the_kind_does_not_accept_throws_rejected_writer_at_the_end() {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var source = in(onRetiringKey);
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> rotating.refresh(source, out, CANDIDATES, SOMEONE_ELSE, Set.of()))
+          .isInstanceOfSatisfying(
+              WriterNotAccepted.class, e -> assertThat(e.provenance()).isEqualTo(SIGNED));
+      assertThat(out.size()).isGreaterThan(parsed(onRetiringKey).bodyOffset());
+      assertThat(out.toByteArray()).hasSizeLessThan(onRetiringKey.length);
+    }
+
+    @Test
+    void a_failing_source_passes_its_io_exception_through() {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var source = new Failing(onRetiringKey, parsed(onRetiringKey).bodyOffset() + 100);
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> rotating.refresh(source, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(IOException.class)
+          .hasMessage("source failed");
+    }
+  }
+
+  @Nested
+  class In_memory {
+
+    @Test
+    void in_memory_and_streamed_refresh_produce_envelopes_that_open_identically()
+        throws IOException {
+      for (Engine to : List.of(rotating, reencrypting)) {
+        byte[] stale = original.seal(PLAINTEXT, CTX, AS_WRITER);
+        var out = new ByteArrayOutputStream();
+
+        byte[] inMemory = replacement(to.refresh(stale, CANDIDATES, ANY, Set.of()));
+        replacement(to.refresh(in(stale), out, CANDIDATES, ANY, Set.of()));
+
+        OpenResult fromMemory = to.open(inMemory, CANDIDATES, ANY);
+        OpenResult streamed = to.open(out.toByteArray(), CANDIDATES, ANY);
+        assertThat(streamed.plaintext()).isEqualTo(fromMemory.plaintext()).isEqualTo(PLAINTEXT);
+        assertThat(streamed.provenance()).isEqualTo(fromMemory.provenance());
+        assertThat(streamed.staleness()).isEqualTo(fromMemory.staleness());
+        assertThat(parsed(out.toByteArray()).header().slots())
+            .extracting("kid")
+            .isEqualTo(parsed(inMemory).header().slots().stream().map(s -> s.kid()).toList());
+      }
+    }
+  }
+
+  @Nested
+  class A_body {
+
+    @Test
+    void refresh_body_writes_a_new_body_for_a_stored_header() throws IOException {
+      DetachedEnvelope stored = original.sealDetached(PLAINTEXT, CTX, AS_WRITER);
+      var bodyOut = new ByteArrayOutputStream();
+
+      byte[] header =
+          replacement(
+              reencrypting.refreshBody(
+                  stored.header().bytes(),
+                  in(stored.body()),
+                  false,
+                  bodyOut,
+                  CANDIDATES,
+                  ANY,
+                  Set.of()));
+
+      OpenResult opened = reencrypting.openDetached(header, bodyOut.toByteArray(), CANDIDATES, ANY);
+      assertThat(opened.plaintext()).isEqualTo(PLAINTEXT);
+      assertThat(opened.provenance()).isEqualTo(SIGNED);
+      assertThat(opened.staleness()).isEqualTo(new Staleness.Current());
+    }
+
+    @Test
+    void refresh_body_takes_the_raw_body_after_a_header_read_off_a_whole_envelope()
+        throws IOException {
+      byte[] whole = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      InputStream source = in(whole);
+      Parsed header = Containers.parseHeaderPrefix(source, false);
+      var bodyOut = new ByteArrayOutputStream();
+
+      byte[] newHeader =
+          replacement(
+              rotating.refreshBody(
+                  Containers.detachedHeader(header.headerBytes()),
+                  source,
+                  true,
+                  bodyOut,
+                  CANDIDATES,
+                  ANY,
+                  Set.of()));
+
+      OpenResult opened = rotating.openDetached(newHeader, bodyOut.toByteArray(), CANDIDATES, ANY);
+      assertThat(opened.plaintext()).isEqualTo(PLAINTEXT);
+      assertThat(Containers.parse(bodyOut.toByteArray()).form()).isEqualTo(Form.DETACHED_BODY);
+    }
+
+    @Test
+    void a_body_that_is_not_a_stored_body_is_refused() {
+      DetachedEnvelope stored = original.sealDetached(PLAINTEXT, CTX, AS_WRITER);
+      byte[] header = stored.header().bytes();
+      var notABody = in(header);
+      var bodyOut = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() ->
+              rotating.refreshBody(header, notABody, false, bodyOut, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(bodyOut.size()).isZero();
+    }
+  }
+
+  @Nested
+  class Endorse {
+
+    @Test
+    void endorse_streams_the_same_frames_with_a_new_signature() throws IOException {
+      Engine unsignedWriter =
+          engine(List.of(A), List.of(A), TestCiphers.AES, FRAME_SIZE, List.of(), Optional.empty());
+      byte[] unsigned = unsignedWriter.seal(PLAINTEXT, CTX, new SignAs.None());
+      var out = new ByteArrayOutputStream();
+
+      byte[] header =
+          original.endorse(in(unsigned), out, CANDIDATES, "writer", "raw", "restored from backup");
+
+      byte[] endorsed = out.toByteArray();
+      assertThat(framesOf(endorsed)).isEqualTo(framesOf(unsigned));
+      assertThat(header).isEqualTo(storedHeader(endorsed));
+      assertThat(parsed(endorsed).header().slots()).isEqualTo(parsed(unsigned).header().slots());
+      assertOpens(original, endorsed, SIGNED);
+    }
+
+    @Test
+    void endorse_replaces_a_trusted_signature_after_verifying_it() throws IOException {
+      byte[] signed = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      original.endorse(in(signed), out, CANDIDATES, "writer", "raw", "re-attested");
+
+      byte[] endorsed = out.toByteArray();
+      assertThat(framesOf(endorsed)).isEqualTo(framesOf(signed));
+      assertThat(signatureOf(endorsed)).isNotEqualTo(signatureOf(signed));
+      assertOpens(original, endorsed, SIGNED);
+    }
+
+    @Test
+    void a_forged_trusted_signature_throws_after_output_was_written() {
+      byte[] signed = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var forged = in(flip(signed, signed.length - 1));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(
+              () -> original.endorse(forged, out, CANDIDATES, "writer", "raw", "re-attested"))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(out.size()).isGreaterThan(parsed(signed).bodyOffset());
+    }
+
+    @Test
+    void in_memory_endorse_matches_the_streamed_frames() throws IOException {
+      byte[] signed = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      byte[] inMemory = original.endorse(signed, CANDIDATES, "writer", "raw", "re-attested");
+      original.endorse(in(signed), out, CANDIDATES, "writer", "raw", "re-attested");
+
+      assertThat(framesOf(inMemory)).isEqualTo(framesOf(out.toByteArray()));
+      assertOpens(original, inMemory, SIGNED);
+    }
+  }
+
+  /** Records whether it was closed. */
+  private static final class Closing extends FilterInputStream {
+
+    private boolean closed;
+
+    Closing(InputStream in) {
+      super(in);
+    }
+
+    @Override
+    public void close() throws IOException {
+      closed = true;
+      super.close();
+    }
+  }
+
+  /** Records whether it was closed. */
+  private static final class ClosingOut extends ByteArrayOutputStream {
+
+    private boolean closed;
+
+    @Override
+    public void close() throws IOException {
+      closed = true;
+      super.close();
+    }
+  }
+
+  /** Serves {@code bytes}, then fails once {@code failAt} bytes have been read. */
+  private static final class Failing extends InputStream {
+
+    private final byte[] bytes;
+    private final int failAt;
+    private int pos;
+
+    Failing(byte[] bytes, int failAt) {
+      this.bytes = bytes;
+      this.failAt = failAt;
+    }
+
+    @Override
+    public int read() throws IOException {
+      byte[] one = new byte[1];
+      return read(one, 0, 1) < 0 ? -1 : one[0] & 0xFF;
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+      if (pos >= failAt) {
+        throw new IOException("source failed");
+      }
+      int n = Math.min(len, failAt - pos);
+      System.arraycopy(bytes, pos, b, off, n);
+      pos += n;
+      return n;
+    }
+  }
+}
