@@ -1,0 +1,410 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.ToIntFunction;
+import java.util.function.ToLongFunction;
+
+/**
+ * What a value is: its purpose, the reference it belongs to, its codec, its context, who writes it
+ * and which contexts it was sealed under before. A kind holds no keys and performs no operations;
+ * writer and reader both build from it. It is immutable, and every builder method returns a new
+ * kind.
+ *
+ * <p>The purpose names the kind of value ({@code plaid-access-token}). It goes into the context
+ * under the key {@code purpose} and must never change once data exists, so write it by hand rather
+ * than deriving it from a class, field or column name.
+ *
+ * <p>Context comes only from the reference: no request-scoped, thread-local or ambient values.
+ * Bulla can't enforce that, so keep context functions pure.
+ *
+ * <p>Two kinds are equal when they have the same purpose, reference class, writer rule, context
+ * entries (each entry's key, type and static value or function), codec (by {@code equals}) and
+ * previous-context functions (in order). Functions are compared by identity, and whether the JVM
+ * reuses a lambda instance is not something to rely on, so declare kinds as constants: a kind
+ * rebuilt inside a method may be refused as a duplicate purpose on its second use.
+ *
+ * @param <R> the reference: the identity of what a value belongs to
+ * @param <V> the value type
+ */
+public final class Kind<R, V> {
+
+  private static final String PURPOSE_KEY = "purpose";
+  private static final RawKind RAW = new RawKind();
+
+  private final String purpose;
+  private final Class<R> referenceType;
+  private final ValueCodec<V> codec;
+  private final WriterRule writerRule;
+  private final Map<String, Entry<R>> entries;
+  private final List<Function<R, Context>> previous;
+
+  private Kind(
+      String purpose,
+      Class<R> referenceType,
+      ValueCodec<V> codec,
+      WriterRule writerRule,
+      Map<String, Entry<R>> entries,
+      List<Function<R, Context>> previous) {
+    this.purpose = purpose;
+    this.referenceType = referenceType;
+    this.codec = codec;
+    this.writerRule = writerRule;
+    this.entries = entries;
+    this.previous = previous;
+  }
+
+  /**
+   * A kind with the codec given.
+   *
+   * @param purpose names the kind of value; must not be blank
+   * @param referenceType the reference class, so chained calls infer {@code R}
+   * @param codec turns values into bytes and back
+   * @param <R> the reference type
+   * @param <V> the value type
+   * @return the kind, trusting any writer, with only {@code purpose} in its context
+   * @throws IllegalArgumentException if the purpose is blank
+   */
+  public static <R, V> Kind<R, V> of(String purpose, Class<R> referenceType, ValueCodec<V> codec) {
+    Objects.requireNonNull(purpose, "purpose");
+    Objects.requireNonNull(referenceType, "referenceType");
+    Objects.requireNonNull(codec, "codec");
+    if (purpose.isBlank()) {
+      throw new IllegalArgumentException("kind purpose must not be blank");
+    }
+    return new Kind<>(
+        purpose, referenceType, codec, new WriterRule.AnyTrusted(), Map.of(), List.of());
+  }
+
+  /**
+   * A kind of {@code String} values, stored as UTF-8 ({@link ValueCodec#utf8()}).
+   *
+   * @see #of(String, Class, ValueCodec)
+   */
+  public static <R> Kind<R, String> ofString(String purpose, Class<R> referenceType) {
+    return of(purpose, referenceType, ValueCodec.utf8());
+  }
+
+  /**
+   * A kind of {@code byte[]} values ({@link ValueCodec#bytes()}). Only byte kinds stream, so a
+   * value too large to hold in memory is declared this way from the start.
+   *
+   * @see #of(String, Class, ValueCodec)
+   */
+  public static <R> Kind<R, byte[]> ofBytes(String purpose, Class<R> referenceType) {
+    return of(purpose, referenceType, ValueCodec.bytes());
+  }
+
+  /**
+   * A kind for bytes sealed under a context the caller builds.
+   *
+   * @return a raw kind trusting any writer, with no previous contexts
+   */
+  public static RawKind raw() {
+    return RAW;
+  }
+
+  /**
+   * Adds a static context entry.
+   *
+   * @param key the entry's key; not blank, not {@code purpose}, not already declared
+   * @param value the entry's value; not blank
+   * @return the new kind
+   * @throws IllegalArgumentException if the key or value is invalid, or the context is full
+   */
+  public Kind<R, V> context(String key, String value) {
+    Objects.requireNonNull(value, "value");
+    if (value.isBlank()) {
+      throw new IllegalArgumentException(
+          "kind '" + purpose + "': context '" + key + "' has a blank value");
+    }
+    return withEntry(new Fixed<>(key, value));
+  }
+
+  /**
+   * Adds a context entry read from the reference. A function returning {@code null} or a blank
+   * string is refused when the context is built.
+   *
+   * @return the new kind
+   * @throws IllegalArgumentException if the key is invalid or the context is full
+   */
+  public Kind<R, V> context(String key, Function<R, String> value) {
+    return withEntry(new Text<>(key, Objects.requireNonNull(value, "value")));
+  }
+
+  /**
+   * Adds a context entry holding a UUID from the reference, in its standard lowercase form.
+   *
+   * @return the new kind
+   * @throws IllegalArgumentException if the key is invalid or the context is full
+   */
+  public Kind<R, V> contextUuid(String key, Function<R, UUID> value) {
+    return withEntry(new UuidEntry<>(key, Objects.requireNonNull(value, "value")));
+  }
+
+  /**
+   * Adds a context entry holding a {@code long} from the reference, in decimal.
+   *
+   * @return the new kind
+   * @throws IllegalArgumentException if the key is invalid or the context is full
+   */
+  public Kind<R, V> contextLong(String key, ToLongFunction<R> value) {
+    return withEntry(new LongEntry<>(key, Objects.requireNonNull(value, "value")));
+  }
+
+  /**
+   * Adds a context entry holding an {@code int} from the reference, in decimal.
+   *
+   * @return the new kind
+   * @throws IllegalArgumentException if the key is invalid or the context is full
+   */
+  public Kind<R, V> contextInt(String key, ToIntFunction<R> value) {
+    return withEntry(new IntEntry<>(key, Objects.requireNonNull(value, "value")));
+  }
+
+  /**
+   * Declares the identities that write this kind: the writer signs as one of them, and readers
+   * accept only them.
+   *
+   * @param identities the identity names, at least one, none blank or repeated
+   * @return the new kind
+   * @throws IllegalArgumentException if a writer rule is already declared or a name is invalid
+   */
+  public Kind<R, V> writtenBy(String... identities) {
+    return withWriterRule(WriterRules.writtenBy(writerRule, purpose, identities));
+  }
+
+  /**
+   * Declares that this kind's writer never signs. Readers still accept signed values from any
+   * trusted writer.
+   *
+   * @return the new kind
+   * @throws IllegalArgumentException if a writer rule is already declared
+   */
+  public Kind<R, V> unsigned() {
+    return withWriterRule(WriterRules.unsigned(writerRule, purpose));
+  }
+
+  /**
+   * Declares a context this kind's values were sealed under before. Earlier declarations are tried
+   * first.
+   *
+   * @param previous builds the previous context from the reference; must not return {@code null}
+   * @return the new kind
+   */
+  public Kind<R, V> previously(Function<R, Context> previous) {
+    Objects.requireNonNull(previous, "previous");
+    List<Function<R, Context>> functions = new ArrayList<>(this.previous);
+    functions.add(previous);
+    return new Kind<>(
+        purpose,
+        referenceType,
+        codec,
+        writerRule,
+        entries,
+        Collections.unmodifiableList(functions));
+  }
+
+  /** The purpose, which names this kind in the context, errors, logs and metrics. */
+  public String purpose() {
+    return purpose;
+  }
+
+  /** The reference class. */
+  public Class<R> referenceType() {
+    return referenceType;
+  }
+
+  /** The codec. */
+  public ValueCodec<V> codec() {
+    return codec;
+  }
+
+  /** Who writes this kind's values. */
+  public WriterRule writerRule() {
+    return writerRule;
+  }
+
+  /** Whether any previous context is declared. */
+  public boolean hasPrevious() {
+    return !previous.isEmpty();
+  }
+
+  /**
+   * The context for a reference: {@code purpose} and every entry.
+   *
+   * @throws IllegalArgumentException naming the purpose and key if a function returns {@code null}
+   *     or a blank string, or if the context exceeds what {@link Context} allows
+   */
+  Context contextFor(R ref) {
+    Objects.requireNonNull(ref, "ref");
+    Map<String, String> map = new LinkedHashMap<>();
+    map.put(PURPOSE_KEY, purpose);
+    for (Entry<R> entry : entries.values()) {
+      map.put(entry.key(), entry.resolve(ref, purpose));
+    }
+    return Context.of(map);
+  }
+
+  /**
+   * The previous contexts for a reference, in declaration order.
+   *
+   * @throws IllegalArgumentException naming the purpose if a function returns {@code null}
+   */
+  List<Context> previousContextsFor(R ref) {
+    Objects.requireNonNull(ref, "ref");
+    List<Context> contexts = new ArrayList<>(previous.size());
+    for (Function<R, Context> function : previous) {
+      Context context = function.apply(ref);
+      if (context == null) {
+        throw new IllegalArgumentException(
+            "kind '" + purpose + "': a previous context function returned null");
+      }
+      contexts.add(context);
+    }
+    return List.copyOf(contexts);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof Kind<?, ?> that
+        && purpose.equals(that.purpose)
+        && referenceType.equals(that.referenceType)
+        && codec.equals(that.codec)
+        && writerRule.equals(that.writerRule)
+        && entries.equals(that.entries)
+        && previous.equals(that.previous);
+  }
+
+  @Override
+  public int hashCode() {
+    return Objects.hash(purpose, referenceType, codec, writerRule, entries, previous);
+  }
+
+  /** Names the purpose; never prints a context value. */
+  @Override
+  public String toString() {
+    return "Kind[" + purpose + "]";
+  }
+
+  private Kind<R, V> withEntry(Entry<R> entry) {
+    String key = Objects.requireNonNull(entry.key(), "key");
+    if (key.isBlank()) {
+      throw new IllegalArgumentException("kind '" + purpose + "': context key must not be blank");
+    }
+    if (key.equals(PURPOSE_KEY)) {
+      throw new IllegalArgumentException(
+          "kind '" + purpose + "': 'purpose' is reserved for the kind's purpose");
+    }
+    if (entries.containsKey(key)) {
+      throw new IllegalArgumentException(
+          "kind '" + purpose + "' declares context '" + key + "' twice");
+    }
+    if (entries.size() + 2 > Context.MAX_ENTRIES) {
+      throw new IllegalArgumentException(
+          "kind '"
+              + purpose
+              + "' has more context entries than a context allows ("
+              + Context.MAX_ENTRIES
+              + ", including purpose)");
+    }
+    Map<String, Entry<R>> added = new LinkedHashMap<>(entries);
+    added.put(key, entry);
+    return new Kind<>(
+        purpose, referenceType, codec, writerRule, Collections.unmodifiableMap(added), previous);
+  }
+
+  private Kind<R, V> withWriterRule(WriterRule rule) {
+    return new Kind<>(purpose, referenceType, codec, rule, entries, previous);
+  }
+
+  private static IllegalArgumentException nullValue(String purpose, String key) {
+    return new IllegalArgumentException(
+        "kind '" + purpose + "': context '" + key + "' function returned null");
+  }
+
+  /**
+   * One context entry. Each entry type is its own record, so the type takes part in equality, and
+   * functions compare by identity.
+   */
+  private sealed interface Entry<R> {
+
+    String key();
+
+    /** The entry's value for a reference: never null or blank. */
+    String resolve(R ref, String purpose);
+  }
+
+  private record Fixed<R>(String key, String value) implements Entry<R> {
+
+    @Override
+    public String resolve(R ref, String purpose) {
+      return value;
+    }
+  }
+
+  private record Text<R>(String key, Function<R, String> function) implements Entry<R> {
+
+    @Override
+    public String resolve(R ref, String purpose) {
+      String value = function.apply(ref);
+      if (value == null) {
+        throw nullValue(purpose, key);
+      }
+      if (value.isBlank()) {
+        throw new IllegalArgumentException(
+            "kind '" + purpose + "': context '" + key + "' function returned a blank string");
+      }
+      return value;
+    }
+  }
+
+  private record UuidEntry<R>(String key, Function<R, UUID> function) implements Entry<R> {
+
+    @Override
+    public String resolve(R ref, String purpose) {
+      UUID value = function.apply(ref);
+      if (value == null) {
+        throw nullValue(purpose, key);
+      }
+      return value.toString();
+    }
+  }
+
+  private record LongEntry<R>(String key, ToLongFunction<R> function) implements Entry<R> {
+
+    @Override
+    public String resolve(R ref, String purpose) {
+      return Long.toString(function.applyAsLong(ref));
+    }
+  }
+
+  private record IntEntry<R>(String key, ToIntFunction<R> function) implements Entry<R> {
+
+    @Override
+    public String resolve(R ref, String purpose) {
+      return Integer.toString(function.applyAsInt(ref));
+    }
+  }
+}

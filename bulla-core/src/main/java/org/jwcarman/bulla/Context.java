@@ -35,7 +35,7 @@ import org.jwcarman.bulla.internal.format.Utf8;
 public final class Context {
 
   private static final int VERSION = 1;
-  private static final int MAX_ENTRIES = 32;
+  static final int MAX_ENTRIES = 32;
   private static final int MAX_ENCODED_BYTES = 4096;
   private static final int PREFIX_BYTES = 3;
   private static final int LENGTH_PREFIX_BYTES = 2;
