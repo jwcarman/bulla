@@ -590,9 +590,9 @@ class VouchTest {
           "next\u0085line",
           "ok\u2029paragraph",
           "bom\uFEFF",
-          "ok vouch kind=raw",
-          "bidi‮override",
-          "zero​width"
+          "ok\u2028vouch kind=raw",
+          "bidi\u202Eoverride",
+          "zero\u200Bwidth"
         })
     void a_reason_with_control_format_or_separator_characters_is_refused(String reason) {
       assertThatThrownBy(() -> sealer.vouch(CTX, unsigned, reason))
