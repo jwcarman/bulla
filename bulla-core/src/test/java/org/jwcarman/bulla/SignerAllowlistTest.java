@@ -28,8 +28,8 @@ import static org.jwcarman.bulla.EngineFixtures.writer;
 import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -60,7 +60,7 @@ class SignerAllowlistTest {
           .sealSigner("writer")
           .build();
   private static final Envelope ATTACHED = Ops.seal(SEALER, PLAINTEXT, CTX);
-  private static final DetachedEnvelope DETACHED = Ops.sealDetached(SEALER, PLAINTEXT, CTX);
+  private static final Ops.Stored STORED = Ops.sealBody(SEALER, PLAINTEXT, CTX);
 
   /** A reader configuration that must refuse the writer's signature, and its own backend. */
   private record Reader(String name, UnaryOperator<BullaBuilder> signers) {
@@ -103,43 +103,42 @@ class SignerAllowlistTest {
   private static final List<Route> ROUTES =
       List.of(
           new Route("open", b -> Ops.open(b, ATTACHED, CTX)),
+          new Route("openBody", b -> Ops.openBody(b, STORED.header(), STORED.body(), CTX)),
           new Route(
-              "openDetached", b -> Ops.openDetached(b, DETACHED.header(), DETACHED.body(), CTX)),
+              "open streamed",
+              b -> Ops.openStreamed(b, new ByteArrayInputStream(ATTACHED.bytes()), CTX)),
           new Route(
-              "opening",
-              b -> readAll(Ops.opening(b, new ByteArrayInputStream(ATTACHED.bytes()), CTX))),
-          new Route(
-              "openingDetached",
-              b ->
-                  readAll(
-                      Ops.openingDetached(
-                          b, DETACHED.header(), new ByteArrayInputStream(DETACHED.body()), CTX))),
-          new Route(
-              "openVerified",
-              b ->
-                  Ops.openVerified(
-                      b, new ByteArrayInputStream(ATTACHED.bytes()), CTX, Long.MAX_VALUE)),
+              "openBody with a header read off the stream",
+              b -> {
+                var in = new ByteArrayInputStream(ATTACHED.bytes());
+                return Ops.openBody(b, Header.fromStream(in), in, CTX);
+              }),
           new Route("refresh", b -> b.refresher(Kind.raw()).refresh(CTX, ATTACHED)),
           new Route(
               "refresh, always rewrapping",
               b -> b.refresher(Kind.raw()).refresh(CTX, ATTACHED, RefreshOption.ALWAYS_REWRAP)),
           new Route(
-              "refreshHeader", b -> b.refresher(Kind.raw()).refreshHeader(CTX, DETACHED.header())),
+              "refreshHeader", b -> b.refresher(Kind.raw()).refreshHeader(CTX, STORED.header())),
           new Route(
-              "refreshHeader with its body",
+              "refresh streamed",
               b ->
                   b.refresher(Kind.raw())
-                      .refreshHeader(
-                          CTX, DETACHED.header(), new ByteArrayInputStream(DETACHED.body()))),
+                      .refresh(
+                          CTX,
+                          new ByteArrayInputStream(ATTACHED.bytes()),
+                          new ByteArrayOutputStream())),
+          new Route(
+              "refreshBody",
+              b ->
+                  b.refresher(Kind.raw())
+                      .refreshBody(
+                          CTX,
+                          STORED.header(),
+                          new ByteArrayInputStream(STORED.body()),
+                          new ByteArrayOutputStream())),
           new Route(
               "refresh off a previous context",
               b -> b.refresher(Kind.raw().previously(_ -> CTX)).refresh(OTHER_CTX, ATTACHED)));
-
-  private static byte[] readAll(InputStream in) throws IOException {
-    try (in) {
-      return in.readAllBytes();
-    }
-  }
 
   static Stream<Arguments> refusals() {
     return READERS.stream().flatMap(r -> ROUTES.stream().map(p -> Arguments.of(r, p)));

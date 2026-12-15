@@ -15,14 +15,17 @@
  */
 package org.jwcarman.bulla;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.io.UncheckedIOException;
 
 /**
  * What the 0.2 byte-level operations of {@link Bulla} became, for tests about mechanics (vectors,
  * tampering, framing, slots, signatures, policy) rather than the API: each goes through the raw
- * kind's sealer, opener, stream sealer or stream opener, whose reference is the context itself and
- * which signs as the default signer, if any, and accepts any trusted writer.
+ * kind's sealer or opener, in memory or streamed, whose reference is the context itself and which
+ * signs as the default signer, if any, and accepts any trusted writer.
  */
 final class Ops {
 
@@ -38,35 +41,52 @@ final class Ops {
     return bulla.opener(Kind.raw()).open(ctx, envelope);
   }
 
-  /** Seals {@code plaintext} under {@code ctx} into a detached header and body. */
-  static DetachedEnvelope sealDetached(Bulla bulla, byte[] plaintext, Context ctx) {
-    return bulla.streamSealer(Kind.raw()).sealDetached(ctx, plaintext);
+  /** A header and the body stored apart from it, as {@link Sealer#sealBody} gives them. */
+  record Stored(Header header, byte[] body) {}
+
+  /** Seals {@code plaintext} under {@code ctx} into a header and a body stored apart. */
+  static Stored sealBody(Bulla bulla, byte[] plaintext, Context ctx) {
+    var body = new ByteArrayOutputStream();
+    try {
+      Header header = bulla.sealer(Kind.raw()).sealBody(ctx, body, out -> out.write(plaintext));
+      return new Stored(header, body.toByteArray());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
-  /** Opens and fully verifies a detached header and body under {@code ctx}. */
-  static Opened<byte[]> openDetached(Bulla bulla, DetachedHeader header, byte[] body, Context ctx) {
-    return bulla.streamOpener(Kind.raw()).openDetached(ctx, new DetachedEnvelope(header, body));
+  /** Opens and fully verifies a header and its stored body under {@code ctx}. */
+  static Opened<byte[]> openBody(Bulla bulla, Header header, byte[] body, Context ctx) {
+    return openBody(bulla, header, new ByteArrayInputStream(body), ctx);
   }
 
-  /** Starts sealing an attached envelope to {@code target} under {@code ctx}. */
-  static SealingStream sealing(Bulla bulla, OutputStream target, Context ctx) {
-    return bulla.streamSealer(Kind.raw()).sealing(ctx, target);
+  /** Opens and fully verifies a header and its body read from {@code body} under {@code ctx}. */
+  static Opened<byte[]> openBody(Bulla bulla, Header header, InputStream body, Context ctx) {
+    try {
+      return bulla.opener(Kind.raw()).openBody(ctx, header, body, InputStream::readAllBytes);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
-  /** Opens an attached envelope read from {@code source} as a stream, under {@code ctx}. */
-  static OpeningStream opening(Bulla bulla, InputStream source, Context ctx) {
-    return bulla.streamOpener(Kind.raw()).opening(ctx, source);
+  /** Seals {@code plaintext} under {@code ctx} as a stream, into a whole envelope. */
+  static byte[] sealStreamed(Bulla bulla, byte[] plaintext, Context ctx) {
+    var out = new ByteArrayOutputStream();
+    try {
+      bulla.sealer(Kind.raw()).seal(ctx, out, body -> body.write(plaintext));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return out.toByteArray();
   }
 
-  /** Opens a detached header and a streamed body as a stream, under {@code ctx}. */
-  static OpeningStream openingDetached(
-      Bulla bulla, DetachedHeader header, InputStream body, Context ctx) {
-    return bulla.streamOpener(Kind.raw()).openingDetached(ctx, header, body);
-  }
-
-  /** Reads an attached envelope from {@code source}, verifies all of it, then returns it. */
-  static Opened<byte[]> openVerified(Bulla bulla, InputStream source, Context ctx, long maxBytes) {
-    return bulla.streamOpener(Kind.raw()).openVerified(ctx, source, maxBytes);
+  /** Opens a whole envelope read from {@code source} as a stream, reading all of it. */
+  static Opened<byte[]> openStreamed(Bulla bulla, InputStream source, Context ctx) {
+    try {
+      return bulla.opener(Kind.raw()).open(ctx, source, InputStream::readAllBytes);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   /** The replacement of a refresh that must have fixed everything: {@code Replaced}, none left. */

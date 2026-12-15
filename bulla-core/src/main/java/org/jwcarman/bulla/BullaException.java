@@ -26,11 +26,11 @@ package org.jwcarman.bulla;
  *
  * <p>Bulla also throws standard exceptions that are about the caller's own request, never about
  * what an envelope contains: {@link IllegalStateException} for an operation this instance refuses
- * by configuration (for example an {@code endorse} on an {@code unsigned} kind) and for an envelope
- * larger than a caller's {@code maxBytes} (from {@code openVerified}, after the header
- * authenticates and before any frame does); {@code UncheckedIOException} when the stream given to
- * {@code opening()} or another streaming method fails to read or write; and {@link
- * NullPointerException} or {@link IllegalArgumentException} for invalid arguments.
+ * by configuration (for example an {@code endorse} on an {@code unsigned} kind, or a streamed
+ * {@code seal} or {@code open} of a kind whose codec isn't {@link ValueCodec#bytes()}); and {@link
+ * NullPointerException} or {@link IllegalArgumentException} for invalid arguments. Streamed methods
+ * declare {@code IOException} and pass a failure to read or write the caller's streams through as
+ * it is.
  */
 public abstract sealed class BullaException extends RuntimeException
     permits RefusedException,

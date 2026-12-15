@@ -148,7 +148,7 @@ class HeaderTest {
 
     @Test
     void reads_a_stored_header() {
-      Header header = Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX).header().header();
+      Header header = Ops.sealBody(builder().key(A).build(), PLAINTEXT, CTX).header();
 
       assertThat(header.slots()).extracting(Slot::kid).containsExactly("a-kid");
       assertThat(header.cipher()).isEqualTo(Ciphers.AES_256_GCM);

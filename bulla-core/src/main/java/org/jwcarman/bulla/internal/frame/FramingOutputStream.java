@@ -19,7 +19,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.Objects;
-import org.jwcarman.bulla.SealingStream;
 
 /**
  * Seals written bytes into STREAM frames. One full frame is held back until more input or {@link
@@ -45,7 +44,7 @@ import org.jwcarman.bulla.SealingStream;
  * <p>A stream is meant for one writer, but {@code write}, {@code flush}, {@code finish} and {@code
  * close} are synchronized, so even concurrent misuse can never seal two frames under one index.
  */
-public final class FramingOutputStream extends SealingStream {
+public final class FramingOutputStream extends OutputStream {
 
   private static final byte[] NONE = new byte[0];
 
@@ -132,7 +131,15 @@ public final class FramingOutputStream extends SealingStream {
     }
   }
 
-  @Override
+  /**
+   * Completes the body: seals the final frame (the empty frame 0 if nothing was written) and the
+   * trailer after it, then closes the target and wipes the keys. The stream is closed afterwards,
+   * also when this fails, and what reached the target may then be incomplete.
+   *
+   * @throws IOException if the stream was closed without finishing or has failed, or the target
+   *     cannot be written or closed
+   * @throws IllegalStateException if the body is already finished
+   */
   public synchronized void finish() throws IOException {
     requireOpen();
     FramingOutputStream self = this;

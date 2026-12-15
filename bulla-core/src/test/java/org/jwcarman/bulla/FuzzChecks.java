@@ -41,7 +41,6 @@ import org.jwcarman.bulla.internal.header.TextForm;
 final class FuzzChecks {
 
   private static final String OPEN_FAILURE = "envelope could not be opened";
-  private static final long MAX_PLAINTEXT = 1L << 20;
 
   private static final Fixture ATTACHED = Fixture.load("two-slot-local-mlkem768.vec");
   private static final Fixture DETACHED = Fixture.load("aes256gcm-mlkem768-signed-detached.vec");
@@ -73,7 +72,7 @@ final class FuzzChecks {
    */
   static void decodeArbitraryBytes(byte[] input) {
     allowGenericFailure(() -> Envelope.fromBytes(input).header());
-    allowGenericFailure(() -> DetachedHeader.fromBytes(input).header());
+    allowRefusal(() -> Header.fromBytes(input).slots());
     parseEnvelope(input)
         .ifPresent(envelope ->
             allowGenericFailure(() -> Ops.open(ATTACHED.bulla, envelope, ATTACHED.ctx)));
@@ -99,7 +98,7 @@ final class FuzzChecks {
           check(
               ATTACHED.envelope,
               mutate(ATTACHED.envelope, data),
-              FuzzChecks::openVerified,
+              FuzzChecks::streamed,
               ATTACHED.plaintext);
       case TEXT -> {
         byte[] text = TextForm.encode(ATTACHED.envelope).getBytes(StandardCharsets.ISO_8859_1);
@@ -117,11 +116,7 @@ final class FuzzChecks {
               DETACHED.header,
               mutate(DETACHED.header, data),
               bytes ->
-                  Ops.openDetached(
-                          DETACHED.bulla,
-                          DetachedHeader.fromBytes(bytes),
-                          DETACHED.body,
-                          DETACHED.ctx)
+                  Ops.openBody(DETACHED.bulla, storedHeader(bytes), DETACHED.body, DETACHED.ctx)
                       .value(),
               DETACHED.plaintext);
       case DETACHED_BODY ->
@@ -129,11 +124,8 @@ final class FuzzChecks {
               DETACHED.body,
               mutate(DETACHED.body, data),
               bytes ->
-                  Ops.openDetached(
-                          DETACHED.bulla,
-                          DetachedHeader.fromBytes(DETACHED.header),
-                          bytes,
-                          DETACHED.ctx)
+                  Ops.openBody(
+                          DETACHED.bulla, Header.fromBytes(DETACHED.header), bytes, DETACHED.ctx)
                       .value(),
               DETACHED.plaintext);
       case TRAILER ->
@@ -177,29 +169,37 @@ final class FuzzChecks {
     if (!AUDIT.isLoggable(Level.INFO)) {
       throw new IllegalStateException("the audit logger must record INFO to endorse");
     }
-    reachDetachedOpens(input);
+    reachBodyOpens(input);
     reachAttachedOperations(input);
     reachHeaderOperations(input);
   }
 
-  private static void reachDetachedOpens(byte[] input) {
+  private static void reachBodyOpens(byte[] input) {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
-    DetachedHeader own = DetachedHeader.fromBytes(DETACHED.header);
-    allowGenericFailure(() -> Ops.openDetached(bulla, own, input, ctx));
-    allowGenericFailure(() -> readAll(Ops.openingDetached(bulla, own, stream(input), ctx)));
+    Header own = Header.fromBytes(DETACHED.header);
+    allowGenericFailure(() -> Ops.openBody(bulla, own, input, ctx));
+    allowRefusal(() -> {
+      InputStream in = stream(input);
+      return Ops.openBody(bulla, Header.fromStream(in), in, ctx);
+    });
     parseHeader(input)
-        .ifPresent(header -> {
-          allowGenericFailure(() -> Ops.openDetached(bulla, header, DETACHED.body, ctx));
-          allowGenericFailure(
-              () -> readAll(Ops.openingDetached(bulla, header, stream(DETACHED.body), ctx)));
-        });
+        .ifPresent(
+            header -> allowGenericFailure(() -> Ops.openBody(bulla, header, DETACHED.body, ctx)));
   }
 
   private static void reachAttachedOperations(byte[] input) {
     Bulla bulla = ATTACHED.bulla;
     Context ctx = ATTACHED.ctx;
-    allowGenericFailure(() -> readAll(Ops.opening(bulla, stream(input), ctx)));
+    allowGenericFailure(() -> Ops.openStreamed(bulla, stream(input), ctx));
+    Refresher<Context> streaming = bulla.refresher(Kind.raw());
+    allowGenericFailure(() ->
+        unchecked(() -> streaming.refresh(ctx, stream(input), OutputStream.nullOutputStream())));
+    allowGenericFailure(() ->
+        unchecked(() ->
+            bulla
+                .sealer(Kind.raw())
+                .endorse(ctx, stream(input), OutputStream.nullOutputStream(), REASON)));
     parseEnvelope(input)
         .ifPresent(envelope -> {
           allowGenericFailure(() -> Ops.open(bulla, envelope, ctx));
@@ -217,15 +217,69 @@ final class FuzzChecks {
   private static void reachHeaderOperations(byte[] input) {
     Refresher<Context> refresher = DETACHED.bulla.refresher(Kind.raw());
     Context ctx = DETACHED.ctx;
-    DetachedHeader own = DetachedHeader.fromBytes(DETACHED.header);
-    allowGenericFailure(() -> refresher.refreshHeader(ctx, own, stream(input)));
+    Header own = Header.fromBytes(DETACHED.header);
+    allowGenericFailure(() ->
+        unchecked(
+            () -> refresher.refreshBody(ctx, own, stream(input), OutputStream.nullOutputStream())));
     parseHeader(input)
         .ifPresent(header -> {
           allowGenericFailure(() -> refresher.refreshHeader(ctx, header));
           allowGenericFailure(
               () -> refresher.refreshHeader(ctx, header, RefreshOption.DROP_FOREIGN_SLOTS));
-          allowGenericFailure(() -> refresher.refreshHeader(ctx, header, stream(DETACHED.body)));
+          allowGenericFailure(() ->
+              unchecked(() ->
+                  refresher.refreshBody(
+                      ctx, header, stream(DETACHED.body), OutputStream.nullOutputStream())));
         });
+  }
+
+  /** A streamed operation, run with its {@link IOException} unchecked. */
+  @FunctionalInterface
+  private interface Streamed<T> {
+    T run() throws IOException;
+  }
+
+  private static <T> T unchecked(Streamed<T> operation) {
+    try {
+      return operation.run();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * Parses a stored header as {@link Header#fromBytes} does, but turns its refusal of the other
+   * parts, which names the part, into the generic one, so the open oracle applies.
+   */
+  private static Header storedHeader(byte[] bytes) {
+    try {
+      return Header.fromBytes(bytes);
+    } catch (RefusedException e) {
+      requireGenericOrNamingThePart(e);
+      throw new RefusedException();
+    }
+  }
+
+  /**
+   * Runs {@code action}, which may refuse with the generic exception or, parsing a part, with the
+   * refusal that names the part it was given instead.
+   */
+  private static void allowRefusal(Streamed<?> action) {
+    try {
+      action.run();
+    } catch (RefusedException e) {
+      requireGenericOrNamingThePart(e);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static void requireGenericOrNamingThePart(RefusedException e) {
+    String message = e.getMessage();
+    if (message != null && message.startsWith("this is a ") && e.getCause() == null) {
+      return;
+    }
+    requireGeneric(e);
   }
 
   /** The input as an envelope, or empty if it is refused with the generic exception. */
@@ -238,27 +292,18 @@ final class FuzzChecks {
     }
   }
 
-  /** The input as a detached header, or empty if it is refused with the generic exception. */
-  private static Optional<DetachedHeader> parseHeader(byte[] input) {
+  /** The input as a stored header, or empty if it is refused. */
+  private static Optional<Header> parseHeader(byte[] input) {
     try {
-      return Optional.of(DetachedHeader.fromBytes(input));
+      return Optional.of(Header.fromBytes(input));
     } catch (RefusedException e) {
-      requireGeneric(e);
+      requireGenericOrNamingThePart(e);
       return Optional.empty();
     }
   }
 
   private static InputStream stream(byte[] bytes) {
     return new ByteArrayInputStream(bytes);
-  }
-
-  /** Reads a plaintext stream to the end and closes it. */
-  private static void readAll(InputStream opened) {
-    try (InputStream in = opened) {
-      in.transferTo(OutputStream.nullOutputStream());
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
   }
 
   private static Logger auditAtInfo() {
@@ -269,19 +314,7 @@ final class FuzzChecks {
 
   /** Opens an attached envelope as a stream and reads it to the end. */
   private static byte[] streamed(byte[] envelope) {
-    try (InputStream in = Ops.opening(ATTACHED.bulla, stream(envelope), ATTACHED.ctx)) {
-      return in.readAllBytes();
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
-  private static byte[] openVerified(byte[] bytes) {
-    try (InputStream in = new ByteArrayInputStream(bytes)) {
-      return Ops.openVerified(ATTACHED.bulla, in, ATTACHED.ctx, MAX_PLAINTEXT).value();
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    return Ops.openStreamed(ATTACHED.bulla, stream(envelope), ATTACHED.ctx).value();
   }
 
   /** Opens {@code mutated}, an edit of {@code original}, with {@code open}. */

@@ -409,11 +409,11 @@ final class VectorCatalog {
         case ATTACHED -> v.putHex("envelope", Vectors.resealAttached(v));
         case TEXT -> v.put("text", TextForm.encode(Vectors.resealAttached(v)));
         case DETACHED -> {
-          DetachedEnvelope sealed = Vectors.resealDetached(v);
+          Ops.Stored sealed = Vectors.resealStored(v);
           v.putHex("header", sealed.header().bytes()).putHex("body", sealed.body());
         }
         case DETACHED_TEXT -> {
-          DetachedEnvelope sealed = Vectors.resealDetached(v);
+          Ops.Stored sealed = Vectors.resealStored(v);
           v.put("header-text", TextForm.encode(sealed.header().bytes()))
               .put("body-text", TextForm.encode(sealed.body()));
         }

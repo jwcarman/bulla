@@ -40,16 +40,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.DetachedEnvelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.Remaining;
-import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
@@ -284,6 +283,21 @@ class StreamingRefreshTest {
     }
   }
 
+  /** A header and the body stored apart from it, as {@link Engine#sealBody} writes them. */
+  private record Stored(byte[] header, byte[] body) {}
+
+  private static Stored sealBody(Engine engine) throws IOException {
+    var body = new ByteArrayOutputStream();
+    byte[] header = engine.sealBody(CTX, body, AS_WRITER, out -> out.write(PLAINTEXT));
+    return new Stored(header, body.toByteArray());
+  }
+
+  private static Opened<byte[]> openBody(Engine engine, byte[] header, byte[] body)
+      throws IOException {
+    return engine.openBody(
+        header, new ByteArrayInputStream(body), false, CANDIDATES, ANY, InputStream::readAllBytes);
+  }
+
   @Nested
   class A_rewrap {
 
@@ -428,15 +442,20 @@ class StreamingRefreshTest {
     private void assertStreamsInBoundedMemory(Engine from, Engine to) throws IOException {
       Path sealed = dir.resolve("sealed");
       Path refreshed = dir.resolve("refreshed");
-      try (SealingStream sealing = from.sealing(Files.newOutputStream(sealed), CTX, AS_WRITER)) {
-        byte[] chunk = new byte[BIG_FRAME_SIZE];
-        for (long written = 0; written < BIG; written += chunk.length) {
-          for (int i = 0; i < chunk.length; i++) {
-            chunk[i] = patternByte(written + i);
-          }
-          sealing.write(chunk);
-        }
-        sealing.finish();
+      try (OutputStream out = Files.newOutputStream(sealed)) {
+        from.seal(
+            CTX,
+            out,
+            AS_WRITER,
+            body -> {
+              byte[] chunk = new byte[BIG_FRAME_SIZE];
+              for (long written = 0; written < BIG; written += chunk.length) {
+                for (int i = 0; i < chunk.length; i++) {
+                  chunk[i] = patternByte(written + i);
+                }
+                body.write(chunk);
+              }
+            });
       }
       byte[] sample = from.seal(new byte[0], CTX, AS_WRITER);
       Parsed header = parsed(sample);
@@ -451,16 +470,25 @@ class StreamingRefreshTest {
       }
 
       replacement(outcome);
-      long opened = 0;
-      try (InputStream plaintext =
-          to.opening(Files.newInputStream(refreshed), CANDIDATES, ANY).plaintext()) {
-        byte[] chunk = new byte[BIG_FRAME_SIZE];
-        for (int n = plaintext.read(chunk); n >= 0; n = plaintext.read(chunk)) {
-          for (int i = 0; i < n; i++) {
-            assertThat(chunk[i]).isEqualTo(patternByte(opened + i));
-          }
-          opened += n;
-        }
+      long opened;
+      try (InputStream in = Files.newInputStream(refreshed)) {
+        opened =
+            to.open(
+                    in,
+                    CANDIDATES,
+                    ANY,
+                    plaintext -> {
+                      long read = 0;
+                      byte[] chunk = new byte[BIG_FRAME_SIZE];
+                      for (int n = plaintext.read(chunk); n >= 0; n = plaintext.read(chunk)) {
+                        for (int i = 0; i < n; i++) {
+                          assertThat(chunk[i]).isEqualTo(patternByte(read + i));
+                        }
+                        read += n;
+                      }
+                      return read;
+                    })
+                .value();
       }
       assertThat(opened).isEqualTo(BIG);
     }
@@ -545,9 +573,9 @@ class StreamingRefreshTest {
     }
 
     @Test
-    void a_stored_body_that_is_not_the_headers_is_refused_even_when_current() {
-      DetachedEnvelope stored = original.sealDetached(PLAINTEXT, CTX, AS_WRITER);
-      byte[] header = stored.header().bytes();
+    void a_stored_body_that_is_not_the_headers_is_refused_even_when_current() throws IOException {
+      Stored stored = sealBody(original);
+      byte[] header = stored.header();
       var notABody = in(header);
       var bodyOut = new ByteArrayOutputStream();
 
@@ -778,22 +806,16 @@ class StreamingRefreshTest {
 
     @Test
     void refresh_body_writes_a_new_body_for_a_stored_header() throws IOException {
-      DetachedEnvelope stored = original.sealDetached(PLAINTEXT, CTX, AS_WRITER);
+      Stored stored = sealBody(original);
       var bodyOut = new ByteArrayOutputStream();
 
       byte[] header =
           replacement(
               reencrypting.refreshBody(
-                  stored.header().bytes(),
-                  in(stored.body()),
-                  false,
-                  bodyOut,
-                  CANDIDATES,
-                  ANY,
-                  Set.of()));
+                  stored.header(), in(stored.body()), false, bodyOut, CANDIDATES, ANY, Set.of()));
 
-      OpenResult opened = reencrypting.openDetached(header, bodyOut.toByteArray(), CANDIDATES, ANY);
-      assertThat(opened.plaintext()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = openBody(reencrypting, header, bodyOut.toByteArray());
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.provenance()).isEqualTo(SIGNED);
       assertThat(opened.staleness()).isEqualTo(new Staleness.Current());
     }
@@ -817,15 +839,15 @@ class StreamingRefreshTest {
                   ANY,
                   Set.of()));
 
-      OpenResult opened = rotating.openDetached(newHeader, bodyOut.toByteArray(), CANDIDATES, ANY);
-      assertThat(opened.plaintext()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = openBody(rotating, newHeader, bodyOut.toByteArray());
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(Containers.parse(bodyOut.toByteArray()).form()).isEqualTo(Form.DETACHED_BODY);
     }
 
     @Test
-    void a_body_that_is_not_a_stored_body_is_refused() {
-      DetachedEnvelope stored = original.sealDetached(PLAINTEXT, CTX, AS_WRITER);
-      byte[] header = stored.header().bytes();
+    void a_body_that_is_not_a_stored_body_is_refused() throws IOException {
+      Stored stored = sealBody(original);
+      byte[] header = stored.header();
       var notABody = in(header);
       var bodyOut = new ByteArrayOutputStream();
 

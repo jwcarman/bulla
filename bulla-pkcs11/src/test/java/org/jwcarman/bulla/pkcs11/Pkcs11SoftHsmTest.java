@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.security.AuthProvider;
@@ -67,7 +68,7 @@ class Pkcs11SoftHsmTest {
 
   private static final Context CTX = Context.of("table", "pkcs11-test", "id", "1");
   private static final byte[] PLAINTEXT = "bulla pkcs11 test".getBytes(UTF_8);
-  private static final int DETACHED_BODY_PREFIX = 6;
+  private static final int STORED_BODY_PREFIX = 6;
   private static final String LOCAL_SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
   private static SoftHsm hsm;
@@ -147,33 +148,28 @@ class Pkcs11SoftHsmTest {
       new SecureRandom().nextBytes(large);
       var sealed = new ByteArrayOutputStream();
 
-      try (var out = bulla.streamSealer(Kind.raw()).sealing(CTX, sealed)) {
-        out.write(large);
-        out.finish();
-      }
-      byte[] opened;
-      try (var in =
+      bulla.sealer(Kind.raw()).seal(CTX, sealed, body -> body.write(large));
+      byte[] opened =
           bulla
-              .streamOpener(Kind.raw())
-              .opening(CTX, new ByteArrayInputStream(sealed.toByteArray()))) {
-        opened = in.readAllBytes();
-      }
+              .opener(Kind.raw())
+              .open(CTX, new ByteArrayInputStream(sealed.toByteArray()), InputStream::readAllBytes)
+              .value();
 
       assertThat(opened).isEqualTo(large);
     }
 
     @Test
-    void rewrap_from_a_local_key_keeps_the_body() {
+    void rewrap_from_a_local_key_keeps_the_body() throws IOException {
       var local = KeyConfig.local("local", "local-kid", LOCAL_SECRET);
       var bulla = Bulla.builder().key(local).key(hsm.config("hsm")).sealKeys("hsm").build();
       var sealer = Bulla.builder().key(local).build();
       var plaintext = new byte[10_000];
       new SecureRandom().nextBytes(plaintext);
       // An unsigned body is all frames, and its length depends only on the plaintext's. A
-      // detached body container is magic(4) | dataVersion u8 | form u8 | body (format spec).
-      var bodyLength =
-          sealer.streamSealer(Kind.raw()).sealDetached(CTX, plaintext).body().length
-              - DETACHED_BODY_PREFIX;
+      // stored body container is magic(4) | dataVersion u8 | form u8 | body (format spec).
+      var stored = new ByteArrayOutputStream();
+      sealer.sealer(Kind.raw()).sealBody(CTX, stored, body -> body.write(plaintext));
+      var bodyLength = stored.size() - STORED_BODY_PREFIX;
       var before = sealer.sealer(Kind.raw()).seal(CTX, plaintext).bytes();
 
       var refreshed = bulla.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(before));

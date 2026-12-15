@@ -29,6 +29,8 @@ import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -635,16 +637,24 @@ class MissingAlgorithmTest {
       var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       byte[] envelope = Ops.seal(bulla, plaintext(10_000), CTX).bytes();
       byte[] buffer = new byte[100];
+      var opener = bulla.opener(Kind.raw());
+      var source = new ByteArrayInputStream(envelope);
+      List<Throwable> reads = new ArrayList<>();
+      BodyReader<Integer> twice =
+          body -> {
+            reads.add(catchThrowable(() -> body.read(buffer)));
+            reads.add(catchThrowable(() -> body.read(buffer)));
+            return reads.size();
+          };
 
-      try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA);
-          var stream = Ops.opening(bulla, new ByteArrayInputStream(envelope), CTX)) {
-        var first = catchThrowable(() -> stream.read(buffer));
-        var second = catchThrowable(() -> stream.read(buffer));
+      try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
+        var thrown = catchThrowable(() -> opener.open(CTX, source, twice));
 
-        assertThat(first)
+        assertThat(reads.getFirst())
             .isExactlyInstanceOf(ConfigurationException.class)
             .hasMessage(CIPHER + " " + CHACHA + MISSING);
-        assertThat(second).isSameAs(first);
+        assertThat(reads.getLast()).isSameAs(reads.getFirst());
+        assertThat(thrown).isSameAs(reads.getFirst());
       }
     }
 

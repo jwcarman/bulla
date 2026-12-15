@@ -30,7 +30,6 @@ import static org.jwcarman.bulla.EngineFixtures.withState;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -411,10 +410,10 @@ class OpenOnlyTest {
     }
 
     @Test
-    void opens_detached_envelopes() {
-      DetachedEnvelope detached = Ops.sealDetached(writer(), PLAINTEXT, CTX);
+    void opens_headers_stored_apart() {
+      Ops.Stored stored = Ops.sealBody(writer(), PLAINTEXT, CTX);
 
-      Opened<byte[]> opened = Ops.openDetached(reader(), detached.header(), detached.body(), CTX);
+      Opened<byte[]> opened = Ops.openBody(reader(), stored.header(), stored.body(), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
@@ -423,27 +422,16 @@ class OpenOnlyTest {
     void opens_streams() throws IOException {
       byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
 
-      try (InputStream in = Ops.opening(reader(), new ByteArrayInputStream(envelope), CTX)) {
-        assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
-      }
+      assertThat(Ops.openStreamed(reader(), new ByteArrayInputStream(envelope), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
-    void opens_detached_streams() throws IOException {
-      DetachedEnvelope detached = Ops.sealDetached(writer(), PLAINTEXT, CTX);
-      var body = new ByteArrayInputStream(detached.body());
+    void opens_streamed_bodies_stored_apart() {
+      Ops.Stored stored = Ops.sealBody(writer(), PLAINTEXT, CTX);
+      var body = new ByteArrayInputStream(stored.body());
 
-      try (InputStream in = Ops.openingDetached(reader(), detached.header(), body, CTX)) {
-        assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
-      }
-    }
-
-    @Test
-    void opens_verified() {
-      byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
-      var source = new ByteArrayInputStream(envelope);
-
-      assertThat(Ops.openVerified(reader(), source, CTX, 1024).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.openBody(reader(), stored.header(), body, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -475,13 +463,6 @@ class OpenOnlyTest {
               named("sealer", (Function<Bulla, Object>) b -> b.sealer(Kind.raw())), "a sealer"),
           Arguments.of(
               named("sealer for a kind", (Function<Bulla, Object>) b -> b.sealer(files)),
-              "a sealer"),
-          Arguments.of(
-              named("stream sealer", (Function<Bulla, Object>) b -> b.streamSealer(Kind.raw())),
-              "a sealer"),
-          Arguments.of(
-              named(
-                  "stream sealer for a kind", (Function<Bulla, Object>) b -> b.streamSealer(files)),
               "a sealer"),
           Arguments.of(
               named("refresher", (Function<Bulla, Object>) b -> b.refresher(Kind.raw())),

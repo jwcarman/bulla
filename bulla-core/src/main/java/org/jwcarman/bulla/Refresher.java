@@ -15,8 +15,9 @@
  */
 package org.jwcarman.bulla;
 
+import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
+import java.io.OutputStream;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
@@ -93,75 +94,157 @@ public final class Refresher<R> {
   }
 
   /**
-   * Refreshes a detached header without its body, in one pass. Only fixes confined to the header
-   * apply: a rewrap onto the current sealing keys, carrying the signature over unchanged and
-   * unverified (every reader still checks it on open), and moving an unsigned value off a previous
-   * context. Without the body the writer can't be verified, so the kind's writer rule isn't checked
-   * and it never throws {@link RejectedWriterException}, not even for an unsigned value on a {@code
-   * writtenBy} kind (openers still refuse it).
+   * As {@link #refresh(Object, Envelope, RefreshOption...)}, streamed: reads a whole envelope from
+   * {@code in} and, only for {@link RefreshOutcome.Replaced}, writes the new envelope to {@code
+   * out}. Every fix applies, as in memory, but one: a value signed under a key that requires
+   * signatures is moved onto a key that accepts unsigned values only in memory; streamed, that
+   * remains with {@link Obstacle.NeedsBody}.
    *
-   * <p>A rewrap that must verify the signature over the body first (a signed value opened by a key
-   * that requires signatures, moving onto a sealing key that doesn't) remains with {@link
-   * Obstacle.NeedsBody}: pass the body to resolve it. A fix that changes the body (a cipher change,
-   * a re-sign, moving a signed value) remains with {@link Obstacle.NeedsBody} too: open and seal
-   * the value again. A signed value under a previous context is rewrapped under that context.
+   * <p>For {@code Current} and {@code Blocked} nothing is written, but the answer means what it
+   * means in memory: the whole body is read and verified, and the writer rule applied, before it is
+   * returned. When a fix applies, the new header is written first (the key service may be asked for
+   * new keys before the body is proven), then the body as each frame authenticates; the old
+   * signature is verified and the writer rule applied at the end. A failure there ({@link
+   * RefusedException}, {@link RejectedWriterException}) throws after output was written: discard
+   * it. Memory use is bounded by the format, whatever the size. Neither stream is closed. The codec
+   * is never called, so any kind refreshes.
+   *
+   * <pre>{@code
+   * try (InputStream in = blobs.read(id); OutputStream out = blobs.create(tmp)) {
+   *   if (refresher.refresh(ref, in, out) instanceof RefreshOutcome.Replaced<Header> r) {
+   *     blobs.replaceIfUnchanged(id, tmp);
+   *   }
+   * }
+   * }</pre>
    *
    * @param ref what the value belongs to
-   * @param header the detached header
+   * @param in the whole envelope; read to its end, never closed
+   * @param out where the new envelope goes, for {@code Replaced} only; never closed
    * @param options {@link RefreshOption}s, as wanted
-   * @return what was done: {@code Current}, {@code Replaced} or {@code Blocked}
+   * @return what was done: {@code Current}, {@code Replaced} with the new envelope's header, or
+   *     {@code Blocked}
+   * @throws RejectedWriterException if the value authenticated in full but its writer is not one
+   *     the kind accepts; after output was written if a fix applied
+   * @throws RefusedException for any malformed or unauthentic envelope, or a wrong reference; it
+   *     carries no detail; after output was written if a fix applied
+   * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IOException if reading {@code in} or writing {@code out} fails; passed through as it is
+   */
+  public RefreshOutcome<Header> refresh(
+      R ref, InputStream in, OutputStream out, RefreshOption... options) throws IOException {
+    Objects.requireNonNull(ref, "ref");
+    Objects.requireNonNull(in, "in");
+    Objects.requireNonNull(out, "out");
+    Set<RefreshOption> chosen = chosen(options);
+    return reported(
+        as(
+            binding.streaming(
+                () -> engine.refresh(in, out, binding.candidates(ref), binding.rule(), chosen)),
+            Header::fromBytes));
+  }
+
+  /**
+   * Refreshes a header stored apart from its body, without reading the body. Only fixes confined to
+   * the header apply: a rewrap onto the current sealing keys, carrying the signature over unchanged
+   * and unverified (every reader still checks it on open), and moving an unsigned value off a
+   * previous context. Without the body the writer can't be verified, so the kind's writer rule
+   * isn't checked and it never throws {@link RejectedWriterException}, not even for an unsigned
+   * value on a {@code writtenBy} kind (openers still refuse it).
+   *
+   * <p>A fix that changes the body (a cipher change, a re-sign, moving a signed value) remains with
+   * {@link Obstacle.NeedsBody}, and so does a rewrap that must verify the signature over the body
+   * first (a signed value opened by a key that requires signatures, moving onto a sealing key that
+   * doesn't): {@link #refreshBody} applies them. A signed value under a previous context is
+   * rewrapped under that context.
+   *
+   * <pre>{@code
+   * if (refresher.refreshHeader(ref, Header.fromText(row.header()))
+   *     instanceof RefreshOutcome.Replaced<Header>(var fresh, var left)) {
+   *   rows.replaceHeaderIfUnchanged(id, row.header(), fresh.text());
+   * }
+   * }</pre>
+   *
+   * @param ref what the value belongs to
+   * @param header the stored header
+   * @param options {@link RefreshOption}s, as wanted
+   * @return what was done: {@code Current}, {@code Replaced} with the new header (the body is
+   *     unchanged), or {@code Blocked}
    * @throws RefusedException for any malformed or unauthentic header, or a wrong reference; it
    *     carries no detail
    * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public RefreshOutcome<DetachedHeader> refreshHeader(
-      R ref, DetachedHeader header, RefreshOption... options) {
+  public RefreshOutcome<Header> refreshHeader(R ref, Header header, RefreshOption... options) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
     Set<RefreshOption> chosen = chosen(options);
     return reported(
         as(
-            engine.refreshHeader(header.bytes(), binding.candidates(ref), binding.rule(), chosen),
-            DetachedHeader::fromBytes));
+            engine.refreshHeader(header.bytes(), binding.candidates(ref), chosen),
+            Header::fromBytes));
   }
 
   /**
-   * Refreshes a detached header, reading its body, in one pass. The body is checked to belong to
-   * the header and read to its end, every frame and the signature verified, before anything else;
-   * it is never closed. Then, as for {@link #refresh}, a writer the kind doesn't accept throws
-   * {@link RejectedWriterException}, and every rewrap applies. A fix that changes the body (a
-   * cipher change, a re-sign, moving a signed value) still remains with {@link Obstacle.NeedsBody},
-   * since a header refresh never writes a new body: open and seal the value again. A signed value
-   * under a previous context is rewrapped under that context.
+   * Refreshes a header stored apart from its body, reading the body from {@code bodyIn} and, only
+   * for {@link RefreshOutcome.Replaced}, writing the new body to {@code bodyOut}; otherwise as
+   * {@link #refresh(Object, InputStream, OutputStream, RefreshOption...)}, every fix applying. A
+   * {@code Replaced} holds the new header; store it with the new body, which is always written in
+   * its stored form ({@link Body#bytes()}). {@code bodyIn} holds the stored body, which must belong
+   * to the header; or, when {@code header} was read off a whole envelope by {@link
+   * Header#fromStream(InputStream)}, the rest of that same stream. A failure at the end throws
+   * after output was written: discard it.
+   *
+   * <pre>{@code
+   * Header header = Header.fromText(row.header());
+   * try (InputStream bodyIn = blobs.read(id); OutputStream bodyOut = blobs.create(tmp)) {
+   *   if (refresher.refreshBody(ref, header, bodyIn, bodyOut)
+   *       instanceof RefreshOutcome.Replaced<Header>(var fresh, var left)) {
+   *     store.replaceIfUnchanged(id, header, fresh, tmp);
+   *   }
+   * }
+   * }</pre>
    *
    * @param ref what the value belongs to
-   * @param header the detached header
-   * @param body the detached body; read but not closed
+   * @param header the stored header
+   * @param bodyIn the body; read to its end, never closed
+   * @param bodyOut where the new body goes, in its stored form, for {@code Replaced} only; never
+   *     closed
    * @param options {@link RefreshOption}s, as wanted
-   * @return what was done: {@code Current}, {@code Replaced} or {@code Blocked}
-   * @throws RejectedWriterException if the body verified but the writer is not one the kind
-   *     accepts; nothing was applied
-   * @throws RefusedException for any malformed or unauthentic header, a body that isn't the
-   *     header's or doesn't verify, or a wrong reference; it carries no detail
-   * @throws UncheckedIOException if reading the body fails
+   * @return what was done: {@code Current}, {@code Replaced} with the new header, or {@code
+   *     Blocked}
+   * @throws RejectedWriterException as for {@link #refresh(Object, InputStream, OutputStream,
+   *     RefreshOption...)}
+   * @throws RefusedException as for {@link #refresh(Object, InputStream, OutputStream,
+   *     RefreshOption...)}, and for a body that does not belong to the header
    * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
+   * @throws IOException if reading {@code bodyIn} or writing {@code bodyOut} fails; passed through
+   *     as it is
    */
-  public RefreshOutcome<DetachedHeader> refreshHeader(
-      R ref, DetachedHeader header, InputStream body, RefreshOption... options) {
+  public RefreshOutcome<Header> refreshBody(
+      R ref, Header header, InputStream bodyIn, OutputStream bodyOut, RefreshOption... options)
+      throws IOException {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
-    Objects.requireNonNull(body, "body");
+    Objects.requireNonNull(bodyIn, "bodyIn");
+    Objects.requireNonNull(bodyOut, "bodyOut");
     Set<RefreshOption> chosen = chosen(options);
     return reported(
         as(
-            binding.opening(() ->
-                engine.refreshHeader(
-                    header.bytes(), body, binding.candidates(ref), binding.rule(), chosen)),
-            DetachedHeader::fromBytes));
+            binding.streaming(() ->
+                engine.refreshBody(
+                    header.bytes(),
+                    bodyIn,
+                    header.followedByBody(),
+                    bodyOut,
+                    binding.candidates(ref),
+                    binding.rule(),
+                    chosen)),
+            Header::fromBytes));
   }
 
   private static Set<RefreshOption> chosen(RefreshOption... options) {

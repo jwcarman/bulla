@@ -18,6 +18,9 @@ package org.jwcarman.bulla.bouncycastle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -218,10 +221,10 @@ class XWingEnvelopeTest {
             encoder.encodeToString(pair.getPrivate().getEncoded()));
     var sealer = sealer(kem);
     Envelope original = sealer.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
-    // The body (every frame and the signature trailer) is the envelope's tail. Its length is that
-    // of a detached body of the same plaintext and configuration, less the detached body's
-    // six-byte container prefix (spec section 6.1).
-    int bodyLength = sealer.streamSealer(Kind.raw()).sealDetached(CTX, PLAINTEXT).body().length - 6;
+    // The body (every frame and the sealed signature) is the envelope's tail. Its length is that
+    // of a body stored apart for the same plaintext and configuration, less that body's six-byte
+    // container prefix (spec section 6.1).
+    int bodyLength = storedBodyLength(sealer, PLAINTEXT) - 6;
     var migrating = builder(kem, FULL).sealKeys("xwing").sealSigner("writer").build();
 
     var refreshed = migrating.refresher(Kind.raw()).refresh(CTX, original);
@@ -244,5 +247,16 @@ class XWingEnvelopeTest {
   private static int indexOf(byte[] haystack, byte[] needle) {
     var hex = HexFormat.of();
     return hex.formatHex(haystack).indexOf(hex.formatHex(needle)) / 2;
+  }
+
+  /** The length of the body {@code bulla} stores apart from its header, prefix included. */
+  private static int storedBodyLength(Bulla bulla, byte[] plaintext) {
+    var body = new ByteArrayOutputStream();
+    try {
+      bulla.sealer(Kind.raw()).sealBody(CTX, body, out -> out.write(plaintext));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return body.size();
   }
 }

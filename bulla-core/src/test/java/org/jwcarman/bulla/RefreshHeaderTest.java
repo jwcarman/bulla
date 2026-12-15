@@ -17,7 +17,6 @@ package org.jwcarman.bulla;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Named.named;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
 import static org.jwcarman.bulla.EngineFixtures.DSA_44;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65;
@@ -32,23 +31,14 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
-import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Staleness.Reason;
-import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
 
@@ -63,34 +53,23 @@ class RefreshHeaderTest {
   private static final Staleness CURRENT = new Staleness.Current();
   private static final Provenance WRITER =
       new Provenance.Signed("writer", "writer-sid", "ML-DSA-65");
-  private static final Provenance PARTNER =
-      new Provenance.Signed("partner", "partner-sid", "ML-DSA-65");
   private static final Obstacle OUTSIDE = new Obstacle.OutsideIdentity();
   private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
 
-  /** Refreshes a header without its body or with it, so a test can run both ways. */
-  private static RefreshOutcome<DetachedHeader> refresh(
-      Refresher<Context> refresher,
-      Context ref,
-      DetachedEnvelope detached,
-      boolean withBody,
-      RefreshOption... options) {
-    return withBody
-        ? refresher.refreshHeader(
-            ref, detached.header(), new ByteArrayInputStream(detached.body()), options)
-        : refresher.refreshHeader(ref, detached.header(), options);
+  private static List<Slot> slots(Header header) {
+    return Envelopes.header(header.bytes()).slots();
   }
 
-  private static Header header(DetachedHeader header) {
-    return Envelopes.header(header.bytes());
+  private static SignatureSection signature(Header header) {
+    return Envelopes.header(header.bytes()).signature();
   }
 
-  private static List<String> kids(DetachedHeader header) {
-    return header(header).slots().stream().map(Slot::kid).toList();
+  private static List<String> kids(Header header) {
+    return slots(header).stream().map(Slot::kid).toList();
   }
 
-  private static String sid(DetachedHeader header) {
-    return ((SignatureSection.Present) header(header).signature()).sid();
+  private static String sid(Header header) {
+    return ((SignatureSection.Present) signature(header)).sid();
   }
 
   private static Remaining remaining(Reason reason, Obstacle obstacle) {
@@ -101,17 +80,16 @@ class RefreshHeaderTest {
     return new RefreshOutcome.Blocked<>(List.of(remaining));
   }
 
-  private static DetachedHeader updated(RefreshOutcome<DetachedHeader> refreshed) {
-    if (refreshed instanceof RefreshOutcome.Replaced<DetachedHeader>(var value, var remaining)
+  private static Header updated(RefreshOutcome<Header> refreshed) {
+    if (refreshed instanceof RefreshOutcome.Replaced<Header>(var value, var remaining)
         && remaining.isEmpty()) {
       return value;
     }
     throw new AssertionError("expected a complete replacement but was " + refreshed);
   }
 
-  private static RefreshOutcome.Replaced<DetachedHeader> partial(
-      RefreshOutcome<DetachedHeader> refreshed) {
-    if (refreshed instanceof RefreshOutcome.Replaced<DetachedHeader> partial
+  private static RefreshOutcome.Replaced<Header> partial(RefreshOutcome<Header> refreshed) {
+    if (refreshed instanceof RefreshOutcome.Replaced<Header> partial
         && !partial.remaining().isEmpty()) {
       return partial;
     }
@@ -126,9 +104,10 @@ class RefreshHeaderTest {
   }
 
   /** Asserts that only the key section and the header MAC changed. */
-  private static void assertDataUntouched(DetachedHeader before, DetachedHeader after) {
-    assertThat(header(after).data()).isEqualTo(header(before).data());
-    assertThat(header(after).signature()).isEqualTo(header(before).signature());
+  private static void assertDataUntouched(Header before, Header after) {
+    assertThat(Envelopes.header(after.bytes()).data())
+        .isEqualTo(Envelopes.header(before.bytes()).data());
+    assertThat(signature(after)).isEqualTo(signature(before));
   }
 
   private static Refresher<Context> raw(Bulla bulla) {
@@ -158,89 +137,44 @@ class RefreshHeaderTest {
         "writer", signingKey, ConfigFixtures.verifyingKey("writer-sid", "ML-DSA-65", DSA_65));
   }
 
-  private static Opened<byte[]> open(Bulla bulla, DetachedHeader header, byte[] body, Context ctx) {
-    return Ops.openDetached(bulla, header, body, ctx);
-  }
-
-  /** A body whose reads fail. */
-  private static final class FailingStream extends InputStream {
-
-    @Override
-    public int read() throws IOException {
-      throw new IOException("disk on fire");
-    }
-
-    @Override
-    public void close() {
-      // Nothing to release.
-    }
-  }
-
-  /** A body that serves its first {@code limit} bytes, then fails. */
-  private static final class FailingAfter extends InputStream {
-
-    private final ByteArrayInputStream in;
-    private int left;
-
-    FailingAfter(byte[] data, int limit) {
-      in = new ByteArrayInputStream(data);
-      left = limit;
-    }
-
-    @Override
-    public int read() throws IOException {
-      if (left == 0) {
-        throw new IOException("disk on fire");
-      }
-      left--;
-      return in.read();
-    }
-
-    @Override
-    public void close() {
-      // Nothing to release.
-    }
+  private static Opened<byte[]> open(Bulla bulla, Header header, byte[] body, Context ctx) {
+    return Ops.openBody(bulla, header, body, ctx);
   }
 
   @Nested
   class Rewraps {
 
-    private final DetachedEnvelope detached = Ops.sealDetached(signedLocal(), PLAINTEXT, CTX);
+    private final Ops.Stored stored = Ops.sealBody(signedLocal(), PLAINTEXT, CTX);
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").signer(writer()).build();
 
     @Test
     void apply_without_the_body_carrying_the_signature_over_unchanged() {
-      DetachedHeader refreshed = updated(raw(bulla).refreshHeader(CTX, detached.header()));
+      Header refreshed = updated(raw(bulla).refreshHeader(CTX, stored.header()));
 
       assertThat(kids(refreshed)).containsExactly("b-kid");
-      assertDataUntouched(detached.header(), refreshed);
-      Opened<byte[]> opened = open(bulla, refreshed, detached.body(), CTX);
+      assertDataUntouched(stored.header(), refreshed);
+      Opened<byte[]> opened = open(bulla, refreshed, stored.body(), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
     @Test
-    void apply_with_the_body_reading_all_of_it_and_leaving_it_open() {
-      DetachedHeader refreshed;
-      try (var body = new OneByteInputStream(detached.body())) {
-        refreshed = updated(raw(bulla).refreshHeader(CTX, detached.header(), body));
+    void a_current_header_is_unchanged() {
+      var current = Ops.sealBody(bulla, PLAINTEXT, CTX);
 
-        assertThat(body.remaining()).isZero();
-        assertThat(body.closed()).isFalse();
-      }
-      assertThat(kids(refreshed)).containsExactly("b-kid");
-      assertDataUntouched(detached.header(), refreshed);
-      assertThat(open(bulla, refreshed, detached.body(), CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(raw(bulla).refreshHeader(CTX, current.header()))
+          .isEqualTo(new RefreshOutcome.Current<>());
     }
 
     @Test
-    void a_current_header_is_unchanged_either_way() {
-      var current = Ops.sealDetached(bulla, PLAINTEXT, CTX);
-      var refresher = raw(bulla);
+    void a_header_taken_from_an_envelope_refreshes_the_same() {
+      Envelope envelope = Ops.seal(signedLocal(), PLAINTEXT, CTX);
 
-      assertThat(refresh(refresher, CTX, current, false)).isEqualTo(new RefreshOutcome.Current<>());
-      assertThat(refresh(refresher, CTX, current, true)).isEqualTo(new RefreshOutcome.Current<>());
+      Header refreshed = updated(raw(bulla).refreshHeader(CTX, envelope.header()));
+
+      assertThat(kids(refreshed)).containsExactly("b-kid");
+      assertThat(open(bulla, refreshed, envelope.body().bytes(), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -250,8 +184,8 @@ class RefreshHeaderTest {
     private final KeyConfig intake = kem("intake", "ML-KEM-768-SHA256", KEM_768);
     private final Bulla service =
         builder().key(A).key(intake).sealKeys("a").signer(writer()).build();
-    private final DetachedEnvelope genuine =
-        Ops.sealDetached(
+    private final Ops.Stored genuine =
+        Ops.sealBody(
             builder()
                 .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
                 .signer(writer())
@@ -261,9 +195,9 @@ class RefreshHeaderTest {
             CTX);
 
     /** Someone who holds only intake's public key and fakes the writer's signature. */
-    private DetachedEnvelope forged() {
+    private Ops.Stored forged() {
       var impostor = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
-      return Ops.sealDetached(
+      return Ops.sealBody(
           builder()
               .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
               .signer(impostor)
@@ -274,29 +208,13 @@ class RefreshHeaderTest {
     }
 
     @Test
-    void blocks_a_rewrap_that_must_verify_the_body_when_it_is_not_passed() {
+    void blocks_a_rewrap_that_must_verify_the_body() {
       assertThat(raw(service).refreshHeader(CTX, genuine.header()))
           .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_BODY)));
     }
 
     @Test
-    void the_rewrap_applies_when_the_body_is_passed() {
-      DetachedHeader refreshed = updated(refresh(raw(service), CTX, genuine, true));
-
-      assertThat(kids(refreshed)).containsExactly("a-kid");
-      assertThat(open(service, refreshed, genuine.body(), CTX).provenance()).isEqualTo(WRITER);
-    }
-
-    @Test
-    void a_forged_signature_is_refused_when_the_body_is_passed() {
-      var forged = forged();
-      var refresher = raw(service);
-
-      assertGeneric(() -> refresh(refresher, CTX, forged, true));
-    }
-
-    @Test
-    void a_forged_signature_is_never_rewrapped_without_the_body() {
+    void a_forged_signature_is_never_rewrapped() {
       assertThat(raw(service).refreshHeader(CTX, forged().header()))
           .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_BODY)));
     }
@@ -306,7 +224,7 @@ class RefreshHeaderTest {
       var strict =
           builder().key(intake).sealKeys("intake").signer(writer()).sealSigner("writer").build();
 
-      DetachedHeader refreshed =
+      Header refreshed =
           updated(raw(strict).refreshHeader(CTX, forged().header(), RefreshOption.ALWAYS_REWRAP));
 
       assertThat(kids(refreshed)).containsExactly("intake-kid");
@@ -314,56 +232,51 @@ class RefreshHeaderTest {
   }
 
   @Nested
-  class Needs_reseal {
+  class Needs_body {
 
-    private DetachedEnvelope sealedWith(String cipher, Context ctx) {
-      return Ops.sealDetached(
+    private Ops.Stored sealedWith(String cipher, Context ctx) {
+      return Ops.sealBody(
           builder().key(A).sealCipher(cipher).signer(writer()).sealSigner("writer").build(),
           PLAINTEXT,
           ctx);
     }
 
     @Test
-    void for_a_cipher_change_either_way() {
-      var detached = sealedWith(Ciphers.CHACHA20_POLY1305, CTX);
-      var refresher = raw(signedLocal());
+    void for_a_cipher_change() {
+      var stored = sealedWith(Ciphers.CHACHA20_POLY1305, CTX);
 
-      for (boolean withBody : List.of(false, true)) {
-        assertThat(refresh(refresher, CTX, detached, withBody))
-            .isEqualTo(blocked(remaining(Reason.CIPHER, NEEDS_BODY)));
-      }
-    }
-
-    @Test
-    void for_a_cipher_change_of_an_unsigned_value() {
-      var detached =
-          Ops.sealDetached(
-              builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
-
-      assertThat(raw(builder().key(A).build()).refreshHeader(CTX, detached.header()))
+      assertThat(raw(signedLocal()).refreshHeader(CTX, stored.header()))
           .isEqualTo(blocked(remaining(Reason.CIPHER, NEEDS_BODY)));
     }
 
     @Test
-    void a_cipher_change_still_lets_the_rewrap_through_either_way() {
-      var detached = sealedWith(Ciphers.CHACHA20_POLY1305, CTX);
-      var bulla =
-          builder().key(A).key(B).sealKeys("b").signer(writer()).sealSigner("writer").build();
+    void for_a_cipher_change_of_an_unsigned_value() {
+      var stored =
+          Ops.sealBody(
+              builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
 
-      for (boolean withBody : List.of(false, true)) {
-        var refreshed = partial(refresh(raw(bulla), CTX, detached, withBody));
-
-        assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, NEEDS_BODY));
-        assertThat(kids(refreshed.replacement())).containsExactly("b-kid");
-        assertDataUntouched(detached.header(), refreshed.replacement());
-        assertThat(open(bulla, refreshed.replacement(), detached.body(), CTX).staleness())
-            .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
-      }
+      assertThat(raw(builder().key(A).build()).refreshHeader(CTX, stored.header()))
+          .isEqualTo(blocked(remaining(Reason.CIPHER, NEEDS_BODY)));
     }
 
     @Test
-    void for_a_re_sign_either_way() {
-      var detached = sealedWith(Ciphers.AES_256_GCM, CTX);
+    void a_cipher_change_still_lets_the_rewrap_through() {
+      var stored = sealedWith(Ciphers.CHACHA20_POLY1305, CTX);
+      var bulla =
+          builder().key(A).key(B).sealKeys("b").signer(writer()).sealSigner("writer").build();
+
+      var refreshed = partial(raw(bulla).refreshHeader(CTX, stored.header()));
+
+      assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, NEEDS_BODY));
+      assertThat(kids(refreshed.replacement())).containsExactly("b-kid");
+      assertDataUntouched(stored.header(), refreshed.replacement());
+      assertThat(open(bulla, refreshed.replacement(), stored.body(), CTX).staleness())
+          .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
+    }
+
+    @Test
+    void for_a_re_sign() {
+      var stored = sealedWith(Ciphers.AES_256_GCM, CTX);
       var bulla =
           builder()
               .key(A)
@@ -371,44 +284,38 @@ class RefreshHeaderTest {
               .sealSigner("writer")
               .build();
 
-      for (boolean withBody : List.of(false, true)) {
-        assertThat(refresh(raw(bulla), CTX, detached, withBody))
-            .isEqualTo(blocked(remaining(Reason.SIGNER, NEEDS_BODY)));
-      }
+      assertThat(raw(bulla).refreshHeader(CTX, stored.header()))
+          .isEqualTo(blocked(remaining(Reason.SIGNER, NEEDS_BODY)));
     }
 
     @Test
-    void for_a_signed_move_either_way() {
-      var detached = sealedWith(Ciphers.AES_256_GCM, OTHER_CTX);
+    void for_a_signed_move() {
+      var stored = sealedWith(Ciphers.AES_256_GCM, OTHER_CTX);
 
-      for (boolean withBody : List.of(false, true)) {
-        assertThat(refresh(movingFromOther(signedLocal()), CTX, detached, withBody))
-            .isEqualTo(blocked(remaining(Reason.CONTEXT, NEEDS_BODY)));
-      }
+      assertThat(movingFromOther(signedLocal()).refreshHeader(CTX, stored.header()))
+          .isEqualTo(blocked(remaining(Reason.CONTEXT, NEEDS_BODY)));
     }
 
     @Test
     void a_signed_value_under_a_previous_context_is_rewrapped_under_that_context() {
-      var detached = sealedWith(Ciphers.AES_256_GCM, OTHER_CTX);
+      var stored = sealedWith(Ciphers.AES_256_GCM, OTHER_CTX);
       var bulla =
           builder().key(A).key(B).sealKeys("b").signer(writer()).sealSigner("writer").build();
 
-      for (boolean withBody : List.of(false, true)) {
-        var refreshed = partial(refresh(movingFromOther(bulla), CTX, detached, withBody));
+      var refreshed = partial(movingFromOther(bulla).refreshHeader(CTX, stored.header()));
 
-        assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CONTEXT, NEEDS_BODY));
-        DetachedHeader value = refreshed.replacement();
-        assertThat(kids(value)).containsExactly("b-kid");
-        assertDataUntouched(detached.header(), value);
-        assertThat(open(bulla, value, detached.body(), OTHER_CTX).provenance()).isEqualTo(WRITER);
-        byte[] body = detached.body();
-        assertGeneric(() -> open(bulla, value, body, CTX));
-      }
+      assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CONTEXT, NEEDS_BODY));
+      Header value = refreshed.replacement();
+      assertThat(kids(value)).containsExactly("b-kid");
+      assertDataUntouched(stored.header(), value);
+      assertThat(open(bulla, value, stored.body(), OTHER_CTX).provenance()).isEqualTo(WRITER);
+      byte[] body = stored.body();
+      assertGeneric(() -> open(bulla, value, body, CTX));
     }
 
     @Test
     void outside_identity_comes_first() {
-      var detached = sealedWith(Ciphers.CHACHA20_POLY1305, OTHER_CTX);
+      var stored = sealedWith(Ciphers.CHACHA20_POLY1305, OTHER_CTX);
       var reader =
           builder()
               .key(A)
@@ -417,7 +324,7 @@ class RefreshHeaderTest {
               .sealSigner("reader")
               .build();
 
-      assertThat(movingFromOther(reader).refreshHeader(CTX, detached.header()))
+      assertThat(movingFromOther(reader).refreshHeader(CTX, stored.header()))
           .isEqualTo(
               blocked(remaining(Reason.CIPHER, OUTSIDE), remaining(Reason.CONTEXT, OUTSIDE)));
     }
@@ -426,25 +333,21 @@ class RefreshHeaderTest {
   @Nested
   class Unsigned_moves {
 
-    private final DetachedEnvelope detached =
-        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, OTHER_CTX);
+    private final Ops.Stored stored = Ops.sealBody(builder().key(A).build(), PLAINTEXT, OTHER_CTX);
 
     @Test
-    void apply_to_the_header_alone_either_way() {
+    void apply_to_the_header_alone() {
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(A).keyWrapper(backend).build();
 
-      for (boolean withBody : List.of(false, true)) {
-        DetachedHeader refreshed =
-            updated(refresh(movingFromOther(bulla), CTX, detached, withBody));
+      Header refreshed = updated(movingFromOther(bulla).refreshHeader(CTX, stored.header()));
 
-        assertThat(header(refreshed).slots()).isEqualTo(header(detached.header()).slots());
-        assertDataUntouched(detached.header(), refreshed);
-        Opened<byte[]> opened = open(bulla, refreshed, detached.body(), CTX);
-        assertThat(opened.value()).isEqualTo(PLAINTEXT);
-        byte[] body = detached.body();
-        assertGeneric(() -> open(bulla, refreshed, body, OTHER_CTX));
-      }
+      assertThat(slots(refreshed)).isEqualTo(slots(stored.header()));
+      assertDataUntouched(stored.header(), refreshed);
+      Opened<byte[]> opened = open(bulla, refreshed, stored.body(), CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      byte[] body = stored.body();
+      assertGeneric(() -> open(bulla, refreshed, body, OTHER_CTX));
       assertThat(backend.newKwkCalls()).isZero();
     }
   }
@@ -452,73 +355,38 @@ class RefreshHeaderTest {
   @Nested
   class Writer_rules {
 
-    private final ScriptedKeyWrapper backend = new ScriptedKeyWrapper();
     private final Bulla bulla =
         builder()
             .key(A)
             .key(SCRIPTED)
             .sealKeys("s")
-            .keyWrapper(backend)
+            .keyWrapper(new ScriptedKeyWrapper())
             .signer(writer())
             .verifier(partnerVerifier())
             .build();
     private final Refresher<Context> writtenByWriter =
         bulla.refresher(Kind.raw().writtenBy("writer"));
-    private final DetachedEnvelope unsigned =
-        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
-    private final DetachedEnvelope partners =
-        Ops.sealDetached(
-            builder().key(A).signer(partner()).sealSigner("partner").build(), PLAINTEXT, CTX);
 
     @Test
-    void are_not_checked_without_the_body_even_for_an_unsigned_value() {
-      DetachedHeader refreshed = updated(writtenByWriter.refreshHeader(CTX, unsigned.header()));
+    void are_not_checked_even_for_an_unsigned_value() {
+      var unsigned = Ops.sealBody(builder().key(A).build(), PLAINTEXT, CTX);
+
+      Header refreshed = updated(writtenByWriter.refreshHeader(CTX, unsigned.header()));
 
       assertThat(kids(refreshed)).containsExactly("s-kid");
-      assertThat(header(refreshed).signature()).isEqualTo(new SignatureSection.Absent());
+      assertThat(signature(refreshed)).isEqualTo(new SignatureSection.Absent());
     }
 
     @Test
-    void are_not_checked_without_the_body_and_the_writers_signature_is_carried_over() {
-      DetachedHeader refreshed = updated(writtenByWriter.refreshHeader(CTX, partners.header()));
+    void are_not_checked_and_the_writers_signature_is_carried_over() {
+      var partners =
+          Ops.sealBody(
+              builder().key(A).signer(partner()).sealSigner("partner").build(), PLAINTEXT, CTX);
+
+      Header refreshed = updated(writtenByWriter.refreshHeader(CTX, partners.header()));
 
       assertThat(sid(refreshed)).isEqualTo("partner-sid");
       assertDataUntouched(partners.header(), refreshed);
-    }
-
-    @Test
-    void throw_for_an_unsigned_value_once_the_body_is_verified() {
-      assertThatThrownBy(() -> refresh(writtenByWriter, CTX, unsigned, true))
-          .isInstanceOfSatisfying(
-              RejectedWriterException.class,
-              e -> assertThat(e.provenance()).isEqualTo(new Provenance.Unsigned()));
-      assertThat(backend.newKwkCalls()).isZero();
-    }
-
-    @Test
-    void throw_for_a_trusted_writer_the_kind_does_not_accept_once_the_body_is_verified() {
-      assertThatThrownBy(() -> refresh(writtenByWriter, CTX, partners, true))
-          .isInstanceOfSatisfying(
-              RejectedWriterException.class, e -> assertThat(e.provenance()).isEqualTo(PARTNER));
-      assertThat(backend.newKwkCalls()).isZero();
-    }
-
-    @Test
-    void a_forged_body_throws_rather_than_rejects() {
-      byte[] body = partners.body();
-      var forged = new ByteArrayInputStream(Envelopes.flip(body, body.length - 1));
-      var header = partners.header();
-
-      assertGeneric(() -> writtenByWriter.refreshHeader(CTX, header, forged));
-    }
-
-    @Test
-    void an_accepted_writer_is_refreshed_with_the_body() {
-      var detached = Ops.sealDetached(signedLocal(), PLAINTEXT, CTX);
-
-      DetachedHeader refreshed = updated(refresh(writtenByWriter, CTX, detached, true));
-
-      assertThat(open(bulla, refreshed, detached.body(), CTX).provenance()).isEqualTo(WRITER);
     }
   }
 
@@ -526,26 +394,25 @@ class RefreshHeaderTest {
   class Options {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final DetachedEnvelope twoSlots =
-        Ops.sealDetached(builder().key(A).key(X).sealKeys("a", "x").build(), PLAINTEXT, CTX);
+    private final Ops.Stored twoSlots =
+        Ops.sealBody(builder().key(A).key(X).sealKeys("a", "x").build(), PLAINTEXT, CTX);
 
     @Test
-    void foreign_slots_are_kept_unless_dropped_either_way() {
-      for (boolean withBody : List.of(false, true)) {
-        DetachedHeader kept = updated(refresh(raw(bulla), CTX, twoSlots, withBody));
-        DetachedHeader dropped =
-            updated(refresh(raw(bulla), CTX, twoSlots, withBody, RefreshOption.DROP_FOREIGN_SLOTS));
+    void foreign_slots_are_kept_unless_dropped() {
+      Header kept = updated(raw(bulla).refreshHeader(CTX, twoSlots.header()));
+      Header dropped =
+          updated(
+              raw(bulla).refreshHeader(CTX, twoSlots.header(), RefreshOption.DROP_FOREIGN_SLOTS));
 
-        assertThat(kids(kept)).containsExactly("b-kid", "x-kid");
-        assertThat(kids(dropped)).containsExactly("b-kid");
-      }
+      assertThat(kids(kept)).containsExactly("b-kid", "x-kid");
+      assertThat(kids(dropped)).containsExactly("b-kid");
     }
 
     @Test
-    void always_rewrap_rewraps_a_current_header_either_way() {
+    void always_rewrap_rewraps_a_current_header() {
       var backend = new ScriptedKeyWrapper().versions("v2", "v1");
-      var detached =
-          Ops.sealDetached(
+      var stored =
+          Ops.sealBody(
               builder()
                   .key(SCRIPTED)
                   .sealKeys("s")
@@ -555,90 +422,14 @@ class RefreshHeaderTest {
               CTX);
       var refresher = raw(builder().key(SCRIPTED).sealKeys("s").keyWrapper(backend).build());
 
-      for (boolean withBody : List.of(false, true)) {
-        assertThat(refresh(refresher, CTX, detached, withBody))
-            .isEqualTo(new RefreshOutcome.Current<>());
-        DetachedHeader refreshed =
-            updated(refresh(refresher, CTX, detached, withBody, RefreshOption.ALWAYS_REWRAP));
+      assertThat(refresher.refreshHeader(CTX, stored.header()))
+          .isEqualTo(new RefreshOutcome.Current<>());
+      Header refreshed =
+          updated(refresher.refreshHeader(CTX, stored.header(), RefreshOption.ALWAYS_REWRAP));
 
-        assertThat(header(refreshed).slots().getFirst().keyVersion()).hasValue("v2");
-        assertDataUntouched(detached.header(), refreshed);
-      }
-      assertThat(backend.newKwkCalls()).isEqualTo(2);
-    }
-  }
-
-  @Nested
-  class Bodies {
-
-    private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final DetachedEnvelope detached =
-        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
-
-    static Stream<Named<byte[]>> wrongBodies() {
-      Bulla sealer = builder().key(A).build();
-      DetachedEnvelope detached = Ops.sealDetached(sealer, PLAINTEXT, CTX);
-      return Stream.of(
-          named("a body from another envelope", Ops.sealDetached(sealer, PLAINTEXT, CTX).body()),
-          named("an attached envelope", Ops.seal(sealer, PLAINTEXT, CTX).bytes()),
-          named("an empty body", new byte[0]),
-          named("a tampered body", Envelopes.flip(detached.body(), detached.body().length - 1)));
-    }
-
-    @ParameterizedTest
-    @MethodSource("wrongBodies")
-    void a_body_that_does_not_belong_to_the_header_is_refused(byte[] wrong) {
-      var refresher = raw(bulla);
-      var header = detached.header();
-      var body = new ByteArrayInputStream(wrong);
-
-      assertGeneric(() -> refresher.refreshHeader(CTX, header, body));
-    }
-
-    @Test
-    void a_failing_body_prefix_read_is_unchecked() {
-      var refresher = raw(bulla);
-      var header = detached.header();
-
-      try (var body = new FailingStream()) {
-        assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, body))
-            .isExactlyInstanceOf(UncheckedIOException.class)
-            .hasRootCauseMessage("disk on fire");
-      }
-    }
-
-    @Test
-    void a_body_read_failing_mid_frames_is_unchecked() {
-      var refresher = raw(bulla);
-      var header = detached.header();
-
-      try (var body = new FailingAfter(detached.body(), 100)) {
-        assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, body))
-            .isExactlyInstanceOf(UncheckedIOException.class)
-            .hasRootCauseMessage("disk on fire");
-      }
-    }
-
-    @Test
-    void the_body_is_read_through_a_single_unwrap() {
-      var backend = new ScriptedKeyWrapper();
-      var onScripted =
-          Ops.sealDetached(
-              builder()
-                  .key(SCRIPTED)
-                  .sealKeys("s")
-                  .keyWrapper(new ScriptedKeyWrapper())
-                  .signer(writer())
-                  .sealSigner("writer")
-                  .build(),
-              PLAINTEXT,
-              CTX);
-      var counting =
-          builder().key(SCRIPTED).key(B).sealKeys("b").keyWrapper(backend).signer(writer()).build();
-
-      updated(refresh(raw(counting), CTX, onScripted, true));
-
-      assertThat(backend.recoveries()).containsExactly("s");
+      assertThat(slots(refreshed).getFirst().keyVersion()).hasValue("v2");
+      assertDataUntouched(stored.header(), refreshed);
+      assertThat(backend.newKwkCalls()).isEqualTo(1);
     }
   }
 
@@ -646,24 +437,21 @@ class RefreshHeaderTest {
   class Refusals {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final DetachedEnvelope detached =
-        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
+    private final Ops.Stored stored = Ops.sealBody(builder().key(A).build(), PLAINTEXT, CTX);
 
     @Test
-    void a_wrong_reference_throws_the_single_refusal_either_way() {
+    void a_wrong_reference_throws_the_single_refusal() {
       var refresher = raw(bulla);
-      var header = detached.header();
-      var body = new ByteArrayInputStream(detached.body());
+      var header = stored.header();
 
       assertGeneric(() -> refresher.refreshHeader(OTHER_CTX, header));
-      assertGeneric(() -> refresher.refreshHeader(OTHER_CTX, header, body));
     }
 
     @Test
     void an_unknown_signer_throws_the_single_refusal() {
       var stranger = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
       var header =
-          Ops.sealDetached(
+          Ops.sealBody(
                   builder().key(A).signer(stranger).sealSigner("other").build(), PLAINTEXT, CTX)
               .header();
       var refresher = raw(bulla);
@@ -674,9 +462,7 @@ class RefreshHeaderTest {
     @Test
     void nulls_are_refused() {
       var refresher = raw(bulla);
-      var header = detached.header();
-      InputStream body = new ByteArrayInputStream(detached.body());
-      InputStream noBody = null;
+      var header = stored.header();
       RefreshOption[] none = null;
 
       assertThatThrownBy(() -> refresher.refreshHeader(null, header))
@@ -686,14 +472,6 @@ class RefreshHeaderTest {
       assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, none))
           .isExactlyInstanceOf(NullPointerException.class);
       assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, (RefreshOption) null))
-          .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, noBody))
-          .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> refresher.refreshHeader(null, header, body))
-          .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> refresher.refreshHeader(CTX, null, body))
-          .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, body, none))
           .isExactlyInstanceOf(NullPointerException.class);
     }
   }

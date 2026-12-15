@@ -24,7 +24,6 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -230,16 +229,15 @@ class SlotHashSuiteTest {
     void a_streaming_open() throws IOException {
       byte[] envelope = Ops.seal(SEALER, PLAINTEXT, CTX).bytes();
 
-      try (InputStream in = Ops.opening(SEALER, new ByteArrayInputStream(envelope), CTX)) {
-        assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
-      }
+      assertThat(Ops.openStreamed(SEALER, new ByteArrayInputStream(envelope), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
-    void a_detached_open() {
-      DetachedEnvelope detached = Ops.sealDetached(SEALER, PLAINTEXT, CTX);
+    void an_open_of_a_header_stored_apart() {
+      Ops.Stored stored = Ops.sealBody(SEALER, PLAINTEXT, CTX);
 
-      assertThat(Ops.openDetached(SEALER, detached.header(), detached.body(), CTX).value())
+      assertThat(Ops.openBody(SEALER, stored.header(), stored.body(), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
   }

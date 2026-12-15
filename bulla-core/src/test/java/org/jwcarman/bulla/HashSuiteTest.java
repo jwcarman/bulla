@@ -26,9 +26,7 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.Signature;
@@ -151,23 +149,18 @@ class HashSuiteTest {
     @Test
     void streaming() throws IOException {
       var bulla = sealer();
-      var sink = new ByteArrayOutputStream();
-      try (SealingStream out = Ops.sealing(bulla, sink, CTX)) {
-        out.write(PLAINTEXT);
-        out.finish();
-      }
+      byte[] envelope = Ops.sealStreamed(bulla, PLAINTEXT, CTX);
 
-      try (InputStream in = Ops.opening(bulla, new ByteArrayInputStream(sink.toByteArray()), CTX)) {
-        assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
-      }
+      assertThat(Ops.openStreamed(bulla, new ByteArrayInputStream(envelope), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
-    void detached() {
+    void stored_apart() {
       var bulla = sealer();
-      DetachedEnvelope detached = Ops.sealDetached(bulla, PLAINTEXT, CTX);
+      Ops.Stored stored = Ops.sealBody(bulla, PLAINTEXT, CTX);
 
-      assertThat(Ops.openDetached(bulla, detached.header(), detached.body(), CTX).value())
+      assertThat(Ops.openBody(bulla, stored.header(), stored.body(), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
   }
