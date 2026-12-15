@@ -743,8 +743,8 @@ public final class Engine {
    * <p>Since new slots are written before the signature is proven, a value signed under a key that
    * requires signatures is never rewrapped here when a sealing key accepts unsigned values: a
    * forger who can make a slot for the first key could strip the signature under the second. That
-   * rewrap remains with {@code NeedsBody}; only the in-memory {@link #refresh(byte[], List,
-   * WriterRule, Set)}, which proves the whole body first, moves such a value.
+   * rewrap remains with {@code NeedsInMemoryRefresh}; only the in-memory {@link #refresh(byte[],
+   * List, WriterRule, Set)}, which proves the whole body first, moves such a value.
    *
    * @param envelope the attached envelope; read to its end, never closed
    * @param out where the new envelope goes, for {@code Replaced} only; never closed
@@ -790,8 +790,8 @@ public final class Engine {
    * the new body to {@code bodyOut}, in its stored form. Every fix applies, as for a whole envelope
    * but one, and the body is always read to its end and verified, as there: a value signed under a
    * key that requires signatures is not rewrapped onto a sealing key that accepts unsigned values
-   * (that remains with {@code NeedsBody}; the in-memory refresh does it). A failure at the end of a
-   * fix throws after output was written, which the caller must discard.
+   * (that remains with {@code NeedsInMemoryRefresh}; the in-memory refresh does it). A failure at
+   * the end of a fix throws after output was written, which the caller must discard.
    *
    * @param header the stored header
    * @param body the body: its stored form, which must belong to the header, or, with {@code
@@ -1004,8 +1004,8 @@ public final class Engine {
    * <p>Without the body, the signature can't be verified, so {@code rule} isn't checked and nothing
    * is ever refused for its writer: a rewrap carries the signature section over unchanged and
    * unverified, for every reader to check on open, and a rewrap that must verify the body first
-   * ({@link #mustVerifyBody}) is {@code NeedsBody}. An unsigned value's move changes only the
-   * header MAC, so it applies. {@link #refreshBody} applies every fix.
+   * ({@link #mustVerifyBody}) is {@code NeedsInMemoryRefresh}. An unsigned value's move changes
+   * only the header MAC, so it applies. {@link #refreshBody} applies every fix but that rewrap.
    *
    * @param header the stored header
    * @param candidates the contexts to try, the current one first

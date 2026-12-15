@@ -474,9 +474,13 @@ class CommandsTest {
 
     @Test
     void explains_every_obstacle_even_those_this_cli_never_meets() {
-      // Header-only refreshes and more than eight slots never occur here; each still has its words.
+      // Header-only or streamed refreshes and over eight slots never occur here; each has its
+      // words.
       assertThat(RefreshCommand.explain(new Obstacle.NeedsBody())).contains("needs the body");
       assertThat(RefreshCommand.advice(new Obstacle.NeedsBody())).contains("with their bodies");
+      assertThat(RefreshCommand.explain(new Obstacle.NeedsInMemoryRefresh()))
+          .contains("signature must be proven");
+      assertThat(RefreshCommand.advice(new Obstacle.NeedsInMemoryRefresh())).contains("in memory");
       assertThat(RefreshCommand.explain(new Obstacle.SlotLimit()))
           .contains("more than eight slots");
       assertThat(RefreshCommand.advice(new Obstacle.SlotLimit())).contains("too many");

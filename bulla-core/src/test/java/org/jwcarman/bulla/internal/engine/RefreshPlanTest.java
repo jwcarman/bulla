@@ -37,6 +37,7 @@ class RefreshPlanTest {
   private static final Obstacle FOREIGN = new Obstacle.ForeignSlots();
   private static final Obstacle LIMIT = new Obstacle.SlotLimit();
   private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
+  private static final Obstacle NEEDS_IN_MEMORY_REFRESH = new Obstacle.NeedsInMemoryRefresh();
 
   /** A value signed by a signer identity here, with nothing in the way. */
   private static Facts owned(Reason... reasons) {
@@ -364,7 +365,7 @@ class RefreshPlanTest {
     }
 
     @Test
-    void a_rewrap_that_must_verify_the_body_needs_it() {
+    void a_rewrap_that_must_verify_the_body_needs_the_in_memory_refresh() {
       assertThat(owned(Reason.SLOT_SET, Reason.DECRYPT_ONLY_KEY).withoutBody().plan())
           .isEqualTo(
               new RefreshPlan(
@@ -373,14 +374,14 @@ class RefreshPlanTest {
                   false,
                   false,
                   List.of(
-                      new Remaining(Reason.SLOT_SET, NEEDS_BODY),
-                      new Remaining(Reason.DECRYPT_ONLY_KEY, NEEDS_BODY))));
+                      new Remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH),
+                      new Remaining(Reason.DECRYPT_ONLY_KEY, NEEDS_IN_MEMORY_REFRESH))));
     }
 
     @Test
     void body_required_comes_before_the_slot_limit() {
       assertThat(owned(Reason.SLOT_SET).withoutBody().overLimit().plan().remaining())
-          .containsExactly(new Remaining(Reason.SLOT_SET, NEEDS_BODY));
+          .containsExactly(new Remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH));
     }
 
     @Test
@@ -394,7 +395,7 @@ class RefreshPlanTest {
                   false,
                   List.of(
                       new Remaining(Reason.CIPHER, NEEDS_BODY),
-                      new Remaining(Reason.SLOT_SET, NEEDS_BODY),
+                      new Remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH),
                       new Remaining(Reason.CONTEXT, NEEDS_BODY))));
     }
 

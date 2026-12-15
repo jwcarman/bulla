@@ -33,10 +33,11 @@ import org.jwcarman.bulla.Staleness.Reason;
  * move for {@code CONTEXT} (re-signing a signed value), a rewrap for {@code SLOT_SET} and {@code
  * DECRYPT_ONLY_KEY}, a re-sign for {@code SIGNER}; a blocked {@code CIPHER} stays.
  *
- * <p>For a detached header only fixes confined to the header apply: a rewrap (blocked by {@code
- * NeedsBody} when it must verify a body that wasn't passed) and the move of an unsigned value.
- * Everything that changes the body (a re-encrypt, a re-sign, the move of a signed value) is {@code
- * NeedsBody} too.
+ * <p>For a detached header only fixes confined to the header apply: a rewrap and the move of an
+ * unsigned value. Everything that changes the body (a re-encrypt, a re-sign, the move of a signed
+ * value) is {@code NeedsBody}. A rewrap that must prove the signature before it writes the slots is
+ * {@code NeedsInMemoryRefresh} wherever the body isn't held whole (a header alone or any streamed
+ * refresh).
  *
  * @param reencrypt whether to re-encrypt, which fixes everything
  * @param rewrap whether to rewrap the slots onto the current sealing keys
@@ -60,7 +61,7 @@ record RefreshPlan(
    * @param detached whether the value is a detached header, whose body a refresh can't rewrite
    * @param bodyRequired whether a rewrap must verify the body first and can't: a detached header
    *     refreshed without its body, or a streamed refresh, which writes the new slots before the
-   *     body is proven
+   *     body is proven; only the in-memory refresh can make that rewrap
    */
   record Facts(
       Set<Reason> reasons,
@@ -75,6 +76,7 @@ record RefreshPlan(
   private static final Obstacle OUTSIDE_IDENTITY = new Obstacle.OutsideIdentity();
   private static final Obstacle UNSIGNED_VALUE = new Obstacle.UnsignedValue();
   private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
+  private static final Obstacle NEEDS_IN_MEMORY_REFRESH = new Obstacle.NeedsInMemoryRefresh();
   private static final Obstacle FOREIGN_SLOTS = new Obstacle.ForeignSlots();
   private static final Obstacle SLOT_LIMIT = new Obstacle.SlotLimit();
 
@@ -147,7 +149,7 @@ record RefreshPlan(
       return Optional.of(UNSIGNED_VALUE);
     }
     if (facts.bodyRequired()) {
-      return Optional.of(NEEDS_BODY);
+      return Optional.of(NEEDS_IN_MEMORY_REFRESH);
     }
     if (facts.overSlotLimit()) {
       return Optional.of(SLOT_LIMIT);
@@ -157,7 +159,7 @@ record RefreshPlan(
 
   /**
    * A signer-stale value's writer is by definition a local signer identity's key. The new signature
-   * trailer lives after the frames, so a detached value needs a new body.
+   * lives after the frames, so a detached value needs a new body.
    */
   private static Optional<Obstacle> resignObstacle(Facts facts) {
     if (!facts.ownedHere()) {

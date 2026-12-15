@@ -31,6 +31,9 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -55,6 +58,7 @@ class RefreshHeaderTest {
       new Provenance.Signed("writer", "writer-sid", "ML-DSA-65");
   private static final Obstacle OUTSIDE = new Obstacle.OutsideIdentity();
   private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
+  private static final Obstacle NEEDS_IN_MEMORY_REFRESH = new Obstacle.NeedsInMemoryRefresh();
 
   private static List<Slot> slots(Header header) {
     return Envelopes.header(header.bytes()).slots();
@@ -210,13 +214,42 @@ class RefreshHeaderTest {
     @Test
     void blocks_a_rewrap_that_must_verify_the_body() {
       assertThat(raw(service).refreshHeader(CTX, genuine.header()))
-          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_BODY)));
+          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH)));
     }
 
     @Test
     void a_forged_signature_is_never_rewrapped() {
       assertThat(raw(service).refreshHeader(CTX, forged().header()))
-          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_BODY)));
+          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH)));
+    }
+
+    @Test
+    void the_documented_remedy_moves_the_value() {
+      Refresher<Context> refresher = raw(service);
+      assertThat(refresher.refreshHeader(CTX, genuine.header()))
+          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH)));
+
+      Envelope whole = Envelope.of(genuine.header(), Body.fromBytes(genuine.body()));
+      Envelope moved = Ops.replaced(refresher.refresh(CTX, whole));
+
+      assertThat(kids(moved.header())).containsExactly("a-kid");
+      assertThat(Ops.open(service, moved, CTX).value()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void the_streamed_refresh_of_the_whole_envelope_needs_the_in_memory_refresh_too()
+        throws IOException {
+      Envelope whole = Envelope.of(genuine.header(), Body.fromBytes(genuine.body()));
+      var out = new ByteArrayOutputStream();
+
+      RefreshOutcome<Header> streamed =
+          raw(service).refresh(CTX, new ByteArrayInputStream(whole.bytes()), out);
+
+      assertThat(streamed)
+          .isEqualTo(
+              new RefreshOutcome.Blocked<Header>(
+                  List.of(new Remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH))));
+      assertThat(out.size()).isZero();
     }
 
     @Test

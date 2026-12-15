@@ -34,11 +34,20 @@ public sealed interface Obstacle {
   record UnsignedValue() implements Obstacle {}
 
   /**
-   * The fix needs the body, which a header-only refresh doesn't have: a cipher change, a re-sign,
-   * moving a signed value, or a rewrap that must verify the signature over the body first. Refresh
-   * with the body to resolve it.
+   * The fix changes the body, which a header-only refresh doesn't have: a cipher change, a re-sign,
+   * or moving a signed value. Refresh with the body to resolve it: {@code
+   * refresher.refreshBody(ref, header, bodyIn, bodyOut)}, or the whole envelope.
    */
   record NeedsBody() implements Obstacle {}
+
+  /**
+   * A signed value opened with a key that requires signatures is moving onto a key that accepts
+   * unsigned values. The signature must be proven before the data key is wrapped for that key, or a
+   * forger could strip it, and only the in-memory refresh proves it first. Resolve it with {@code
+   * refresher.refresh(ref, envelope)}; for a header and body stored apart, {@code
+   * refresher.refresh(ref, Envelope.of(header, body))}.
+   */
+  record NeedsInMemoryRefresh() implements Obstacle {}
 
   /** A cipher change is needed and slots for keys not configured here are present. */
   record ForeignSlots() implements Obstacle {}

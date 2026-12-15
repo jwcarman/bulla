@@ -638,7 +638,7 @@ class StreamingRefreshTest {
       assertThat(streamed)
           .isEqualTo(
               new RefreshOutcome.Blocked<byte[]>(
-                  List.of(new Remaining(Reason.SLOT_SET, new Obstacle.NeedsBody()))));
+                  List.of(new Remaining(Reason.SLOT_SET, new Obstacle.NeedsInMemoryRefresh()))));
       assertThat(out.size()).isZero();
       assertThat(parsed(inMemory).header().slots()).extracting("kid").containsExactly("b-kid");
     }
