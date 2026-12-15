@@ -290,7 +290,23 @@ public final class Engine {
   }
 
   /** A header built for a streamed seal, with the stream that seals its body. */
-  private record Sealing(byte[] headerBytes, FramingOutputStream body) {}
+  private static final class Sealing {
+    private final byte[] headerBytes;
+    private final FramingOutputStream body;
+
+    Sealing(byte[] headerBytes, FramingOutputStream body) {
+      this.headerBytes = headerBytes;
+      this.body = body;
+    }
+
+    byte[] headerBytes() {
+      return headerBytes;
+    }
+
+    FramingOutputStream body() {
+      return body;
+    }
+  }
 
   /**
    * Opens and fully verifies an attached envelope that may have been sealed under any of {@code
@@ -596,8 +612,28 @@ public final class Engine {
    * and data section, a new signature section and MAC), the old frame keys with the opener that
    * checks the existing signature (or skips one dropped unread), and the new signature.
    */
-  private record Endorsing(byte[] headerBytes, BodyKeys old, TrailerSealer signature)
-      implements AutoCloseable {
+  private static final class Endorsing implements AutoCloseable {
+    private final byte[] headerBytes;
+    private final BodyKeys old;
+    private final TrailerSealer signature;
+
+    Endorsing(byte[] headerBytes, BodyKeys old, TrailerSealer signature) {
+      this.headerBytes = headerBytes;
+      this.old = old;
+      this.signature = signature;
+    }
+
+    byte[] headerBytes() {
+      return headerBytes;
+    }
+
+    BodyKeys old() {
+      return old;
+    }
+
+    TrailerSealer signature() {
+      return signature;
+    }
 
     @Override
     public void close() {

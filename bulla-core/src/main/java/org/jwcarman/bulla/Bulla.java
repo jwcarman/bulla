@@ -57,6 +57,8 @@ import org.jwcarman.bulla.refresh.StaleListener;
 public final class Bulla {
 
   private static final int TEST_KEY_BYTES = 32;
+
+  private static final SecureRandom TEST_KEY_RANDOM = new SecureRandom();
   private static final String OPTIONS = "options";
   private static final String KIND_PREFIX = "kind '";
 
@@ -115,7 +117,7 @@ public final class Bulla {
    */
   public static Bulla forTests() {
     byte[] secret = new byte[TEST_KEY_BYTES];
-    new SecureRandom().nextBytes(secret);
+    TEST_KEY_RANDOM.nextBytes(secret);
     System.getLogger(Bulla.class.getName())
         .log(
             Level.WARNING,
