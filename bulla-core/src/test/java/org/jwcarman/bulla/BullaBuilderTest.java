@@ -878,6 +878,19 @@ class BullaBuilderTest {
     }
 
     @Test
+    void an_unknown_seal_signer_is_refused_among_signers_and_verifiers() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(ConfigFixtures.signer("api", "api-2026", "ML-DSA-65", dsa65))
+              .verifier(ConfigFixtures.verifyOnly("partner", "partner-2026", "ML-DSA-44", dsa44))
+              .sealSigner("ghost");
+
+      assertRefused(builder, "seal.signer", "'ghost'", "not a configured signer");
+    }
+
+    @Test
     void a_signed_deployment_builds_with_a_required_key() {
       var builder =
           Bulla.builder().deployment("prod").key(required("a")).signer(api()).sealSigner("api");
@@ -939,6 +952,25 @@ class BullaBuilderTest {
       assertThat(earlier.signerIdentity()).isTrue();
       assertThat(earlier.signingKey()).isFalse();
       assertThat(policy.identityOf("vault-2025")).contains("vault");
+    }
+
+    @Test
+    void the_default_signer_is_found_among_other_signers_and_verifiers() {
+      var partner = ConfigFixtures.verifyOnly("partner", "partner-2026", "ML-DSA-44", dsa44);
+      var api = ConfigFixtures.signer("api", "api-2026", "ML-DSA-44", dsa44);
+      var vault = ConfigFixtures.signer("vault", "vault-2026", "ML-DSA-65", dsa65);
+      var policy =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .verifier(partner)
+              .signer(api)
+              .signer(vault)
+              .sealSigner("vault")
+              .build()
+              .policy();
+
+      assertThat(policy.sealSigner()).get().extracting(TrustedSigner::sid).isEqualTo("vault-2026");
     }
 
     @Test

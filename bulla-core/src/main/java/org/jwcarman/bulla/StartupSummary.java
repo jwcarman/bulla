@@ -117,7 +117,10 @@ final class StartupSummary {
         built.keys().stream()
             .map(key -> key(policy, built.algorithms(), key, built.warnings()))
             .toList();
-    var signers = built.signers().stream().map(signer -> signer(policy, signer)).toList();
+    Optional<String> sealIdentity =
+        policy.openOnly() ? Optional.empty() : policy.sealSigner().map(TrustedSigner::identity);
+    var signers =
+        built.signers().stream().map(signer -> signer(policy, sealIdentity, signer)).toList();
     var forbidden = built.forbidden();
     var restrictions =
         new Restrictions(
@@ -270,11 +273,11 @@ final class StartupSummary {
         : text.substring(0, text.offsetByCodePoints(0, max));
   }
 
-  private static Signer signer(Policy policy, TrustedSigner signer) {
+  private static Signer signer(Policy policy, Optional<String> sealIdentity, TrustedSigner signer) {
     return new Signer(
         signer.identity(),
         signer.signerIdentity() ? "signers" : "verifiers",
-        role(policy, signer),
+        role(policy, sealIdentity, signer),
         signer.sid(),
         signer.alg(),
         Fingerprint.of(signer.key().publicKey()));
@@ -323,15 +326,16 @@ final class StartupSummary {
         + signer.publicKey();
   }
 
-  private static String role(Policy policy, TrustedSigner signer) {
+  /**
+   * A key's role: {@code seal} for the default signer's signing key, {@code sign} for another
+   * signer identity's, then {@code forbidden}, {@code earlier} or {@code verify}.
+   *
+   * @param sealIdentity the identity of the default signer, empty when there is none or the
+   *     configuration is open-only
+   */
+  private static String role(Policy policy, Optional<String> sealIdentity, TrustedSigner signer) {
     if (signer.signingKey()) {
-      var seal =
-          !policy.openOnly()
-              && policy
-                  .sealSigner()
-                  .filter(key -> key.identity().equals(signer.identity()))
-                  .isPresent();
-      return seal ? SEAL : "sign";
+      return sealIdentity.filter(signer.identity()::equals).isPresent() ? SEAL : "sign";
     }
     if (policy.trustedSigner(signer.sid()).isEmpty()) {
       return "forbidden";

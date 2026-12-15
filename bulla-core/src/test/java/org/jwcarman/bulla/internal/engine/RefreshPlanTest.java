@@ -304,6 +304,36 @@ class RefreshPlanTest {
   class Header_only {
 
     @Test
+    void every_plan_for_a_detached_header_leaves_the_body_alone() {
+      List<Facts> every =
+          List.of(
+              owned(Reason.CIPHER, Reason.SLOT_SET, Reason.SIGNER, Reason.CONTEXT).detached(),
+              owned(Reason.CIPHER, Reason.SIGNER, Reason.CONTEXT).withoutBody(),
+              outside(Reason.CIPHER, Reason.SLOT_SET, Reason.CONTEXT).detached(),
+              unsigned(Reason.CIPHER, Reason.DECRYPT_ONLY_KEY, Reason.CONTEXT).detached());
+
+      for (Facts facts : every) {
+        RefreshPlan plan = facts.plan();
+
+        plan.requireHeaderOnly();
+        assertThat(plan.reencrypt() || plan.resign()).isFalse();
+      }
+    }
+
+    @Test
+    void a_plan_that_re_encrypts_or_re_signs_is_refused_for_a_header_as_a_bug() {
+      var reencrypt = new RefreshPlan(true, false, false, false, List.of());
+      var resign = new RefreshPlan(false, false, true, true, List.of());
+
+      assertThatThrownBy(reencrypt::requireHeaderOnly)
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("a header refresh never rewrites the body");
+      assertThatThrownBy(resign::requireHeaderOnly)
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("a header refresh never rewrites the body");
+    }
+
+    @Test
     void a_cipher_change_needs_the_body() {
       assertThat(owned(Reason.CIPHER).detached().plan())
           .isEqualTo(

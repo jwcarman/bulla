@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.internal.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -58,6 +59,7 @@ import org.jwcarman.bulla.internal.header.Parsed;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.RefreshOption;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
 import org.jwcarman.bulla.refresh.Remaining;
 import org.jwcarman.bulla.spi.SignatureScheme;
@@ -120,25 +122,38 @@ class StreamingRefreshTest {
       int frameSize,
       List<Identity> identities,
       Optional<Identity> sealSigner) {
-    var algorithms =
-        Algorithms.load(
-            new Algorithms.Catalog(List.of(), List.of(), List.of()),
-            new Algorithms.Names(Set.of(), Set.of(), Set.of()));
+    var algorithms = algorithms();
+    return new Engine(
+        policy(keys, sealKeys, cipher, frameSize, identities, sealSigner, algorithms), algorithms);
+  }
+
+  private static Algorithms algorithms() {
+    return Algorithms.load(
+        new Algorithms.Catalog(List.of(), List.of(), List.of()),
+        new Algorithms.Names(Set.of(), Set.of(), Set.of()));
+  }
+
+  private static Policy policy(
+      List<KeyConfig> keys,
+      List<KeyConfig> sealKeys,
+      CheckedCipher cipher,
+      int frameSize,
+      List<Identity> identities,
+      Optional<Identity> sealSigner,
+      Algorithms algorithms) {
     List<TrustedSigner> trusted =
         identities.stream().map(identity -> trusted(identity, algorithms)).toList();
     Optional<TrustedSigner> signer =
         sealSigner.flatMap(identity ->
             trusted.stream().filter(t -> t.identity().equals(identity.name())).findFirst());
-    var policy =
-        new Policy(
-            "test",
-            SeededEngines.refs(keys),
-            trusted,
-            new Seal(cipher, frameSize, sealKeys, signer),
-            new Forbidden(Set.of(), Set.of()),
-            List.of(TestCiphers.AES, TestCiphers.AES_SHA384, TestCiphers.CHACHA),
-            algorithms::wrapper);
-    return new Engine(policy, algorithms);
+    return new Policy(
+        "test",
+        SeededEngines.refs(keys),
+        trusted,
+        new Seal(cipher, frameSize, sealKeys, signer),
+        new Forbidden(Set.of(), Set.of()),
+        List.of(TestCiphers.AES, TestCiphers.AES_SHA384, TestCiphers.CHACHA),
+        algorithms::wrapper);
   }
 
   private static TrustedSigner trusted(Identity identity, Algorithms algorithms) {
@@ -629,6 +644,26 @@ class StreamingRefreshTest {
     }
 
     @Test
+    void a_rewrap_left_for_the_in_memory_refresh_still_lets_a_move_through() throws IOException {
+      Engine onBoth = engine(List.of(REQUIRING, B), List.of(REQUIRING, B), TestCiphers.AES, WRITER);
+      byte[] underOldContext = onBoth.seal(PLAINTEXT, OLD_CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      var outcome =
+          onBoth.refresh(
+              in(underOldContext), out, MOVING, ANY, Set.of(RefreshOption.ALWAYS_REWRAP));
+
+      assertThat(outcome).isInstanceOf(RefreshOutcome.Replaced.class);
+      assertThat(((RefreshOutcome.Replaced<byte[]>) outcome).remaining())
+          .containsExactly(new Remaining(Reason.SLOT_SET, new Obstacle.NeedsInMemoryRefresh()));
+      byte[] moved = out.toByteArray();
+      assertThat(parsed(moved).header().slots())
+          .isEqualTo(parsed(underOldContext).header().slots());
+      assertThat(framesOf(moved)).isEqualTo(framesOf(underOldContext));
+      assertOpens(onBoth, moved, SIGNED);
+    }
+
+    @Test
     void a_genuine_value_needs_the_in_memory_refresh() throws IOException {
       byte[] genuine = underRequiring.seal(PLAINTEXT, CTX, AS_WRITER);
       var out = new ByteArrayOutputStream();
@@ -857,6 +892,73 @@ class StreamingRefreshTest {
               rotating.refreshBody(header, notABody, false, bodyOut, CANDIDATES, ANY, Set.of()))
           .isExactlyInstanceOf(RefusedException.class);
       assertThat(bodyOut.size()).isZero();
+    }
+  }
+
+  @Nested
+  class Guards {
+
+    private final Algorithms algorithms = algorithms();
+    private final Policy policy =
+        policy(
+            List.of(A),
+            List.of(A),
+            TestCiphers.AES,
+            FRAME_SIZE,
+            List.of(WRITER),
+            Optional.of(WRITER),
+            algorithms);
+    private final RefreshEngine refreshes =
+        new RefreshEngine(new Engine(policy, algorithms), policy);
+
+    @Test
+    void a_signed_value_is_never_re_signed_without_the_identity_that_owns_its_writer() {
+      Optional<TrustedSigner> none = Optional.empty();
+
+      assertThatThrownBy(() -> refreshes.resigningAs(SIGNED, none))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("a value may only be re-signed by the signer identity that owns its writer");
+    }
+
+    @Test
+    void a_signed_value_is_never_re_signed_by_another_identity() {
+      Identity other =
+          ConfigFixtures.signer(
+              "other", "other-sid", "ML-DSA-65", ConfigFixtures.pair("ML-DSA-65"));
+      Optional<TrustedSigner> otherKey = Optional.of(trusted(other, algorithms));
+
+      assertThatThrownBy(() -> refreshes.resigningAs(SIGNED, otherKey))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("a value may only be re-signed by the signer identity that owns its writer");
+    }
+
+    @Test
+    void a_result_stale_with_other_reasons_than_the_plan_left_is_a_bug() {
+      Set<Reason> measured = Set.of(Reason.SLOT_SET);
+      Set<Reason> left = Set.of(Reason.CONTEXT);
+
+      assertThatThrownBy(() -> RefreshEngine.requireConverged(measured, left))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("refresh did not converge: [SLOT_SET] remain stale, but [CONTEXT] were left");
+    }
+
+    @Test
+    void a_result_stale_with_exactly_the_reasons_left_converged() {
+      Set<Reason> measured = Set.of(Reason.CONTEXT);
+      Set<Reason> left = Set.of(Reason.CONTEXT);
+
+      assertThatCode(() -> RefreshEngine.requireConverged(measured, left))
+          .doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_seal_as_an_identity_that_is_not_a_signer_here_is_refused() {
+      Engine engine = new Engine(policy, algorithms);
+      var nobody = new SignAs.Identity("nobody");
+
+      assertThatThrownBy(() -> engine.seal(PLAINTEXT, CTX, nobody))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("'nobody' is not a signer identity of this service");
     }
   }
 

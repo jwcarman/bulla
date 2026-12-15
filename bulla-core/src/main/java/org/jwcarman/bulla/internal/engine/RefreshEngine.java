@@ -20,7 +20,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -74,24 +73,23 @@ final class RefreshEngine {
     Engine.require(parsed, Form.ATTACHED);
     int offset = parsed.bodyOffset();
     int length = envelope.length - offset;
-    try (Authenticated authenticated =
-        engine.authenticate(parsed, candidates, Engine.ANY_TRUSTED)) {
-      Unwrapped unwrapped = authenticated.unwrapped();
-      // In memory the whole body is at hand, so it is verified, and the writer rule applied,
-      // before anything else, as an open would; the pipeline then checks it again as it streams.
-      engine.drain(new ByteArrayInputStream(envelope, offset, length), unwrapped);
-      Engine.requireAccepted(rule, unwrapped.provenance());
-      var out = new ByteArrayOutputStream(envelope.length);
-      var streams =
-          new Streams(new ByteArrayInputStream(envelope, offset, length), false, out, true);
-      RefreshOutcome<byte[]> outcome =
-          rewritten(authenticated, parsed, candidates, rule, options, streams, true);
-      return outcome instanceof RefreshOutcome.Replaced<byte[]>(_, var remaining)
-          ? new RefreshOutcome.Replaced<>(out.toByteArray(), remaining)
-          : outcome;
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    return InMemory.call(() -> {
+      try (Authenticated authenticated = engine.authenticate(parsed, candidates)) {
+        Unwrapped unwrapped = authenticated.unwrapped();
+        // In memory the whole body is at hand, so it is verified, and the writer rule applied,
+        // before anything else, as an open would; the pipeline then checks it again as it streams.
+        engine.verifyFrames(new ByteArrayInputStream(envelope, offset, length), unwrapped);
+        Engine.requireAccepted(rule, unwrapped.provenance());
+        var out = new ByteArrayOutputStream(envelope.length);
+        var streams =
+            new Streams(new ByteArrayInputStream(envelope, offset, length), false, out, true);
+        RefreshOutcome<byte[]> outcome =
+            rewritten(authenticated, parsed, candidates, rule, options, streams, true);
+        return outcome instanceof RefreshOutcome.Replaced<byte[]>(_, var remaining)
+            ? new RefreshOutcome.Replaced<>(out.toByteArray(), remaining)
+            : outcome;
+      }
+    });
   }
 
   /** As {@link Engine#refresh(InputStream, OutputStream, List, WriterRule, Set)}. */
@@ -105,8 +103,7 @@ final class RefreshEngine {
     policy.requireSealing();
     Parsed parsed = Engine.headerOf(envelope);
     Engine.require(parsed, Form.ATTACHED);
-    try (Authenticated authenticated =
-        engine.authenticate(parsed, candidates, Engine.ANY_TRUSTED)) {
+    try (Authenticated authenticated = engine.authenticate(parsed, candidates)) {
       return rewritten(
           authenticated,
           parsed,
@@ -134,8 +131,7 @@ final class RefreshEngine {
     policy.requireSealing();
     Parsed parsed = Containers.parse(header);
     Engine.require(parsed, Form.DETACHED_HEADER);
-    try (Authenticated authenticated =
-        engine.authenticate(parsed, candidates, Engine.ANY_TRUSTED)) {
+    try (Authenticated authenticated = engine.authenticate(parsed, candidates)) {
       return rewritten(
           authenticated,
           parsed,
@@ -153,25 +149,30 @@ final class RefreshEngine {
     policy.requireSealing();
     Parsed parsed = Containers.parse(header);
     Engine.require(parsed, Form.DETACHED_HEADER);
-    try (Authenticated authenticated =
-        engine.authenticate(parsed, candidates, Engine.ANY_TRUSTED)) {
-      Unwrapped unwrapped = authenticated.unwrapped();
-      boolean needsInMemoryRefresh = mustVerifyBody(unwrapped);
-      return switch (decide(
-          unwrapped, authenticated.candidate(), options, true, needsInMemoryRefresh)) {
-        case Decision.Settled(var outcome) -> outcome;
-        case Decision.Planned planned -> {
-          if (planned.plan().reencrypt() || planned.plan().resign()) {
-            throw new IllegalStateException("a header refresh never rewrites the body");
-          }
-          try (Rebuilt rebuilt = rebuilt(unwrapped, planned, planned.target(candidates))) {
-            recheck(rebuilt.headerBytes(), unwrapped.provenance(), planned);
-            yield new RefreshOutcome.Replaced<>(
-                Containers.detachedHeader(rebuilt.headerBytes()), planned.plan().remaining());
-          }
-        }
-      };
+    try (Authenticated authenticated = engine.authenticate(parsed, candidates)) {
+      return headerRefreshed(
+          authenticated.unwrapped(), authenticated.candidate(), candidates, options);
     }
+  }
+
+  /**
+   * Plans the refresh of an authenticated header, without its body, and, if a fix applies, builds
+   * the new header, in its stored form.
+   */
+  private RefreshOutcome<byte[]> headerRefreshed(
+      Unwrapped unwrapped, int matched, List<Context> candidates, Set<RefreshOption> options) {
+    boolean needsInMemoryRefresh = mustVerifyBody(unwrapped);
+    return switch (decide(unwrapped, matched, options, true, needsInMemoryRefresh)) {
+      case Decision.Settled(var outcome) -> outcome;
+      case Decision.Planned planned -> {
+        planned.plan().requireHeaderOnly();
+        try (Rebuilt rebuilt = rebuilt(unwrapped, planned, planned.target(candidates))) {
+          recheck(rebuilt.headerBytes(), unwrapped.provenance(), planned);
+          yield new RefreshOutcome.Replaced<>(
+              Containers.detachedHeader(rebuilt.headerBytes()), planned.plan().remaining());
+        }
+      }
+    };
   }
 
   /**
@@ -306,7 +307,7 @@ final class RefreshEngine {
     try (BodyKeys old = engine.bodyKeys(unwrapped);
         Fresh fresh =
             engine.sealWith(
-                candidates.getFirst(), resigningAs(writer, planned.owner()), Fresh::new)) {
+                planned.target(candidates), resigningAs(writer, planned.owner()), Fresh::new)) {
       recheck(fresh.headerBytes(), planned.after(writer), planned);
       // Every key the body needs is built: the old data key is wiped now.
       authenticated.close();
@@ -487,6 +488,15 @@ final class RefreshEngine {
     if (planned.alwaysRewrap() && left.contains(Reason.SLOT_SET)) {
       measured.add(Reason.SLOT_SET);
     }
+    requireConverged(measured, left);
+  }
+
+  /**
+   * Checks that a result is stale with exactly the reasons a plan left.
+   *
+   * @throws IllegalStateException if it is not (a bug: the fixes and the staleness rules disagree)
+   */
+  static void requireConverged(Set<Reason> measured, Set<Reason> left) {
     if (!measured.equals(left)) {
       throw new IllegalStateException(
           "refresh did not converge: " + measured + " remain stale, but " + left + " were left");
@@ -509,7 +519,7 @@ final class RefreshEngine {
    *
    * @throws IllegalStateException if it would sign outside the writer's identity (a bug)
    */
-  private Signing resigningAs(Provenance writer, Optional<TrustedSigner> owner) {
+  Signing resigningAs(Provenance writer, Optional<TrustedSigner> owner) {
     if (!(writer instanceof Provenance.Signed signed)) {
       return (_, _, _, _) -> Footer.unsigned();
     }
@@ -522,10 +532,14 @@ final class RefreshEngine {
     return (dek, hash, data, ctxBytes) -> engine.signWith(signer, dek, hash, data, ctxBytes);
   }
 
+  /**
+   * The writer of a re-signed or re-encrypted value: the owning signer identity's key, which is
+   * present only for a signed value, or the writer unchanged for an unsigned one.
+   */
   private static Provenance resignedWriter(Provenance writer, Optional<TrustedSigner> owner) {
-    return writer instanceof Provenance.Signed && owner.isPresent()
-        ? new Provenance.Signed(owner.get().identity(), owner.get().sid(), owner.get().alg())
-        : writer;
+    return owner
+        .<Provenance>map(key -> new Provenance.Signed(key.identity(), key.sid(), key.alg()))
+        .orElse(writer);
   }
 
   private boolean sealKeysRequireSignatures() {

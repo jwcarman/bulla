@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -31,6 +32,7 @@ import org.jwcarman.bulla.refresh.Obstacle;
 import org.jwcarman.bulla.refresh.RefreshLeftover;
 import org.jwcarman.bulla.refresh.RefreshOption;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
+import org.jwcarman.bulla.refresh.Remaining;
 import org.jwcarman.bulla.refresh.StaleListener;
 
 /**
@@ -285,12 +287,14 @@ public final class Refresher<R> {
 
   /** Reports what the outcome left unfixed, if anything, and returns it as it is. */
   private <E> RefreshOutcome<E> reported(RefreshOutcome<E> outcome) {
-    switch (outcome) {
-      case RefreshOutcome.Replaced<E>(_, var remaining) when !remaining.isEmpty() ->
-          reporter.report(new RefreshLeftover(binding.label(), remaining));
-      case RefreshOutcome.Blocked<E>(var remaining) ->
-          reporter.report(new RefreshLeftover(binding.label(), remaining));
-      case RefreshOutcome.Replaced<E> _, RefreshOutcome.Current<E> _ -> {}
+    List<Remaining> remaining =
+        switch (outcome) {
+          case RefreshOutcome.Current<E> _ -> List.of();
+          case RefreshOutcome.Replaced<E>(_, var left) -> left;
+          case RefreshOutcome.Blocked<E>(var left) -> left;
+        };
+    if (!remaining.isEmpty()) {
+      reporter.report(new RefreshLeftover(binding.label(), remaining));
     }
     return outcome;
   }
