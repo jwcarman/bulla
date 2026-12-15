@@ -44,7 +44,7 @@ it after the last frame.
 | Detached | Header and body stored separately: a small header in a database row, a large body in an object store. Changing keys rewrites only the header. |
 | Text | `bulla1.` followed by unpadded base64url of either of the above, for text-only channels. |
 
-[Operations](../operations.md#detached-envelopes) shows the detached and text-form calls. A
+[Bytes and Streams](../guides/bytes-and-streams.md#detached-envelopes) shows the detached and text-form calls. A
 detached body must belong to its header: a body from another envelope, or with another
 `dataVersion`, is refused.
 

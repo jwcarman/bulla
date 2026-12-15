@@ -21,13 +21,16 @@ data layer untouched. That is a [rewrap](key-rotation.md).
 
 ## What can change, and what it costs
 
-| You change | Bulla does | Data re-encrypted? |
+| You change | A refresh does | Data re-encrypted? |
 |---|---|---|
 | Key, key version, key-wrapping scheme or KMS | Rewrap | No |
 | Add or remove a reader (a slot) | Rewrap | No |
-| The record a value belongs to (its [context](context.md)) | Re-context | No |
-| Signer or signature algorithm (planned rotation) | Resign | No |
-| Data cipher | Reencrypt | Yes |
+| The record a value belongs to (its [context](context.md)) | Context move | No |
+| Signing key or signature algorithm (planned rotation) | Re-sign | No |
+| Data cipher | Re-encrypt | Yes |
+
+You don't choose among these: Bulla reports what is stale on every open, and one call,
+[`refresh`](../guides/keeping-values-current.md), applies every fix this service can.
 
 ## The pieces
 

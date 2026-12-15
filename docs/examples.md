@@ -14,12 +14,13 @@ find that nothing stored before opens, because the keys were never written down.
 
 It shows:
 
-- **A sealed column bound to its row.** The row is inserted first so its id exists, then the
-  token is sealed under `Context.of("connection", id)` and stored in
-  [text form](operations.md#text-form). A token copied onto another row doesn't open.
-- **Rotation driven by staleness.** A maintenance endpoint opens each token and applies the
-  fix its `Staleness` reasons call for (rewrap, reencrypt or resign), storing the result only if
-  the row hasn't changed meanwhile. The README walks through adding a key, making the old
+- **A sealed column bound to its row.** The token is one [kind](guides/own-data.md),
+  `connection.access-token`, whose context is its row's id. The row is inserted first so its id
+  exists, then the token is sealed and stored in [text form](guides/bytes-and-streams.md#text-form).
+  A token copied onto another row doesn't open.
+- **Rotation with a refresher.** A maintenance endpoint calls `refresh` on each token, switches
+  over the outcome, and writes `Updated` and `Partial` results back only if the row hasn't
+  changed meanwhile (compare-and-set). The README walks through adding a key, making the old
   one `decrypt-only`, changing the cipher, and retiring the old key once nothing is stale.
 - **A real key service.** The `openbao` profile seals with a key in
   [OpenBao Transit](backends/openbao.md), using a dev server from `compose.yaml`; only the
@@ -95,26 +96,32 @@ old key without stranding anything, and take an inventory. From the repository r
 ./mvnw -q -pl examples/cli exec:java
 ```
 
-Tab completes commands and their arguments. The commands:
+Every record and sealed file is a [raw kind](guides/bytes-and-streams.md#raw-kinds)
+(`Kind.raw()`): bytes under a context the CLI builds itself, so a sealer, an opener and a
+refresher for it are all it needs. Tab completes commands and their arguments. The commands:
 
 - **`use` and `sign`** rebuild the `Bulla` instance with a new seal key (local,
-  ML-KEM-768-SHA256, ML-KEM-1024-SHA256), data cipher or ML-DSA signer. Bulla refuses an ML-KEM seal key
-  until there is a signer, and the CLI shows the refusal.
+  ML-KEM-768-SHA256, ML-KEM-1024-SHA256), data cipher or ML-DSA key. The CLI has one writer
+  identity, `bulla-cli.writer`: `sign` adds a key to it, and the key that signed before stays as
+  an earlier key, so its records are signer-stale until refreshed. Bulla refuses an ML-KEM seal
+  key until there is a signer, and the CLI shows the refusal.
 - **`write`, `read`, `list` and `show`** seal records under `Context.of("record", id)`,
   open them, and read their headers without a key: `show` draws one field by field, with a
   `symmetric`, `post-quantum` or `classical` badge on each key slot (the 256-bit local key
   is symmetric, and quantum-safe), and `list` reports each record's
-  staleness (see [Key rotation](concepts/key-rotation.md)).
-- **`refresh`** applies the fix each stale record's staleness names (rewrap, reencrypt or
-  resign). An unsigned record needs [`attest`](operations.md#attest) first: a signature on
-  your word, with a reason that goes to the audit log, shown on screen. A signed record
-  needs a signer, since Bulla re-signs what it moves.
+  staleness (see [Keeping values current](guides/keeping-values-current.md)).
+- **`refresh [--drop-foreign]`** refreshes each record with a `Refresher`, which chooses and
+  applies every fix this setup can (rewrap, re-encrypt, re-sign) in one pass, and reports
+  `Updated`, `Partial` or `Blocked` with each reason left and its obstacle. Refresh never
+  vouches for who wrote a record, so an unsigned record that must move onto a key that
+  requires signatures stays (`UnsignedValue`) until **`attest <record> <reason>`** signs it
+  on your word through [`Sealer.vouch`](operations.md#vouch), with a reason that goes to the
+  audit log, shown on screen.
 - **`retire <alg>`** opens every record under the configuration that forbids the algorithm
   before forbidding it, and makes it `decrypt-only` instead while records still need it,
   naming them; `--force` forbids it anyway. `enable` brings it back.
-- **`keys`, `algorithms` and `cbom`** report what is in use from
-  `Bulla.configurationSummary()` and the stored headers; `cbom` writes a CycloneDX 1.6
-  cryptographic bill of materials.
+- **`keys`, `algorithms` and `cbom`** report what is in use from `Bulla.summary()` and the
+  stored headers; `cbom` writes a CycloneDX 1.6 cryptographic bill of materials.
 - **`seal-file` and `open-file`** stream a file of any size in constant memory, through a
   temporary file moved into place only when it is complete.
 
@@ -144,9 +151,9 @@ file to diff:
 
 - **`openbao`:** the Transit key seals and opens every record.
 - **`moving`:** the HSM key is added and seals everything new; the OpenBao key becomes
-  `decrypt-only`, so old records still open and are reported stale. `POST /migrate` rewraps
-  each stale record onto the HSM, proving it opens in full first, without re-encrypting any
-  data, and reports what it moved.
+  `decrypt-only`, so old records still open and are reported stale. `POST /migrate` refreshes
+  each record with a `Refresher`, which proves it opens in full and then rewraps it onto the HSM
+  without re-encrypting any data, and reports what it moved.
 - **`hsm`:** the OpenBao key is forbidden, and with OpenBao stopped every record still opens.
 
 `/actuator/bulla/cbom` shows the custody move, from `openbao` to `pkcs11`. Both keys are

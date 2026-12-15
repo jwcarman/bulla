@@ -1,8 +1,8 @@
 # Getting Started
 
-Bulla is meant to be drop-in: add the starter, configure a key, inject `Bulla`. Every
-cryptographic choice has a safe default, and nothing unsafe can be configured. Not using
-Spring? Skip to [Without Spring](#without-spring).
+Bulla is meant to be drop-in: add the starter, configure a key, declare a kind, inject
+`Bulla`. Every cryptographic choice has a safe default, and nothing unsafe can be configured.
+Not using Spring? Skip to [Without Spring](#without-spring).
 
 ## Requirements
 
@@ -74,25 +74,92 @@ renamed freely. See [Configuration](configuration.md) for everything else.
 Startup fails fast with a `ConfigurationException` naming the setting at fault, never
 at first use.
 
-## 3. Seal and open
+## 3. Declare a kind
 
-Inject `Bulla` and pass a [context](concepts/context.md) naming what the value belongs to,
-on seal and again on open:
+A **kind** says what one kind of value is: its purpose, the reference it belongs to, how it
+becomes bytes, the context that binds it to its record, and who writes it. It holds no keys and
+does nothing by itself. Declare it once, as a constant:
 
 ```java
-Envelope env = bulla.seal(record, Context.of("table", "patients", "id", id));
-byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).value();
+record PatientRef(UUID tenantId, UUID patientId) {}
+
+static final Kind<PatientRef, String> DIAGNOSIS =
+    Kind.ofString("acme.patient-diagnosis", PatientRef.class)
+        .contextUuid("tenant", PatientRef::tenantId)
+        .contextUuid("patient", PatientRef::patientId)
+        .unsigned();
 ```
 
-`open` verifies everything (header, key commitment, signature policy and every frame)
-before it returns. If anything fails, you get one `RefusedException` with one message;
-nothing says which check failed.
+- **The purpose** (`acme.patient-diagnosis`) names the kind of value and goes into the context.
+  Write it by hand and never change it once data exists: it is not derived from a class, field
+  or column name, so a rename can't break stored values.
+- **The reference** (`PatientRef`) is what a reader has when it wants the value back: here a
+  tenant and an id. The context is built from it, so a value copied into another patient's row
+  doesn't open there.
+- **The writer.** `.unsigned()` says this service doesn't sign these values, which suits one
+  application reading its own data with a local or KMS key. A kind that another service reads
+  names its writer with `.writtenBy("acme.billing")` instead; see
+  [One writer, other readers](guides/writer-and-readers.md).
 
-Values of any size work: streaming variants seal and open without holding the whole value
-in memory. See [Operations](operations.md).
+## 4. Seal, open and refresh
 
-[Spring Boot](spring-boot.md) has complete, tested examples for AWS KMS, OpenBao, signing
-and allow and forbid lists, and shows how to supply your own beans and route the audit
+Inject `Bulla` and create a sealer, an opener and a refresher for the kind. They are immutable
+and thread-safe, so create them once, typically as beans:
+
+```java
+@Service
+class DiagnosisStore {
+
+  private final Sealer<PatientRef, String> sealer;
+  private final Opener<PatientRef, String> opener;
+
+  DiagnosisStore(Bulla bulla) {
+    this.sealer = bulla.sealer(DIAGNOSIS);
+    this.opener = bulla.opener(DIAGNOSIS);
+  }
+
+  String protect(PatientRef ref, String diagnosis) {
+    return sealer.seal(ref, diagnosis).text();               // store this in a text column
+  }
+
+  String read(PatientRef ref, String stored) {
+    return opener.open(ref, Envelope.fromText(stored));
+  }
+}
+```
+
+`open` verifies everything (header, context, key commitment, signature policy and every frame)
+before it decodes anything. If anything fails, you get one `RefusedException` with one message;
+nothing says which check failed. Opening never writes anything back.
+
+Keys change over a value's life, so stored values go **stale**: sealed under a key, cipher or
+signing key that is no longer the current one. Opening reports that for you (it is logged by
+default, or counted in Micrometer with the starter), and a refresher brings a value up to date
+in one call:
+
+```java
+Refresher<PatientRef> refresher = bulla.refresher(DIAGNOSIS);
+
+switch (refresher.refresh(ref, envelope)) {
+  case Refreshed.Unchanged<Envelope>() -> { }
+  case Refreshed.Updated<Envelope>(Envelope fresh) -> store.replaceIfUnchanged(ref, envelope, fresh);
+  case Refreshed.Partial<Envelope>(Envelope fresh, List<Remaining> left) -> {
+    store.replaceIfUnchanged(ref, envelope, fresh);
+    residue.add(ref, left);
+  }
+  case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.add(ref, left);
+  case Refreshed.Rejected<Envelope>(Writer writer) -> suspicious.add(ref, writer);
+}
+```
+
+[Keeping values current](guides/keeping-values-current.md) shows the whole sweep, and
+[Your own data](guides/own-data.md) the rest of what a kind can say.
+
+Values of any size work: a byte kind streams without holding the whole value in memory. See
+[Bytes and streams](guides/bytes-and-streams.md).
+
+[Spring Boot](spring-boot.md) has complete, tested configuration examples for AWS KMS, OpenBao,
+signing and allow and forbid lists, and shows how to supply your own beans and route the audit
 logger.
 
 ## Defaults
@@ -103,38 +170,33 @@ logger.
 | Frame size | 64 KiB |
 | Sealing keys | The only configured key, when there is exactly one |
 | Signatures | Required for ML-KEM keys (and add-on KEMs), optional for local and KMS keys |
-| `deployment` | Required only when signers are configured |
+| `deployment` | Required only when signers or verifiers are configured |
+| Stale reads | Logged; counted in Micrometer when the starter finds it |
 
 There are no knobs for nonces, tag sizes, KDFs, wrap modes or frame layout: those are fixed
-by the format or by the cipher's id. Configuration names keys, signers, the seal cipher and
-which add-on ciphers to allow.
+by the format or by the cipher's id. Configuration names keys, signer and verifier identities,
+the seal cipher and which add-on ciphers to allow.
 
-## One key per service, one context per record
+## Post-quantum: one ML-KEM key
 
-A common shape for an application that stores encrypted records: one key whose secret comes
-from the environment, and a context that names each record by a stable id. The context is
-what stops a ciphertext copied into another row from opening there.
-
-```java
-byte[] seal(String recordId, byte[] value) {
-  return bulla.seal(value, Context.of("record", recordId));
-}
-
-byte[] open(String recordId, byte[] envelope) {
-  return bulla.open(envelope, Context.of("record", recordId)).value();
-}
-```
-
-Use a logical name and an id that never changes (a primary key, not a row number), and add a
-tenant entry if one deployment serves several tenants. See [Context](concepts/context.md).
-
-For post-quantum protection, make that one key an ML-KEM key instead. Its key pair comes
-from the environment too, and because anyone with the public key can seal, ML-KEM keys
-require a [writer signature](concepts/signatures.md) by default, so the service also needs
-a signer:
+For post-quantum protection, make the one key an ML-KEM key instead. Its key pair comes from the
+environment too, and because anyone with the public key can seal, ML-KEM keys require a
+[writer signature](concepts/signatures.md) by default, so the service also needs a signer
+identity:
 
 ```yaml
 --8<-- "bulla-autoconfigure/src/test/resources/examples/ml-kem-one-key.yml"
+```
+
+The kind then says who writes it, rather than `.unsigned()`, which a key that requires
+signatures refuses:
+
+```java
+static final Kind<PatientRef, String> DIAGNOSIS =
+    Kind.ofString("acme.patient-diagnosis", PatientRef.class)
+        .contextUuid("tenant", PatientRef::tenantId)
+        .contextUuid("patient", PatientRef::patientId)
+        .writtenBy("app");
 ```
 
 [Generating keys](backends/ml-kem.md#generating-keys) shows how to make all four values with
@@ -152,9 +214,11 @@ Bulla bulla =
         .key(KeyConfig.local("main", "main-2026", System.getenv("BULLA_LOCAL_KEY")))
         .build();
 
-Context ctx = Context.of("record", recordId);
-Envelope envelope = bulla.seal(value, ctx);
-byte[] opened = bulla.open(envelope, ctx).value();
+Sealer<PatientRef, String> sealer = bulla.sealer(DIAGNOSIS);
+Opener<PatientRef, String> opener = bulla.opener(DIAGNOSIS);
+
+Envelope envelope = sealer.seal(ref, diagnosis);
+String opened = opener.open(ref, envelope);
 ```
 
 `"main"` is the entry name, yours to rename; `"main-2026"` is the `kid`, stored in every
@@ -187,6 +251,8 @@ Bulla bulla =
         .build();
 ```
 
+With this configuration the kind is `.writtenBy("app")`, as above.
+
 `KeyConfig.mlKemWriterOnly(name, alg, kid, publicKey)` makes a key that seals but cannot
 open, and `withState(KeyState.DECRYPT_ONLY)` or `withSignatures(SignaturePolicy.OPTIONAL)`
 adjust any key. The key algorithm ids are constants on `KeyAlgs`, beside `Ciphers` and
@@ -205,9 +271,11 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 | `bulla.deployment` | `.deployment("prod")` |
 | `bulla.seal.keys` | `.sealKeys("main", "dr")` |
 | `bulla.seal.signer` | `.sealSigner("app")` |
+| `bulla.open-only` | `.openOnly()` |
 | `bulla.seal.cipher` | `.sealCipher(Ciphers.CHACHA20_POLY1305)` |
 | `bulla.allow.ciphers` | `.allowCipher(id)` |
 | `bulla.forbid.keys`, `algs` | `.forbidKid(kid)`, `.forbidAlg(alg)` |
+| (a `StaleListener` bean) | `.staleListener(listener)`, or `.staleListener(StaleListener.ignore())` |
 
 Backend settings (`secret`, `public-key`, `call-as`, `address`, …) go into the key's
 `KeySettings` under the same names as in YAML. Identity keys are raw bytes here, not base64.

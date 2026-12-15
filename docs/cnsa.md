@@ -27,7 +27,8 @@ bulla:
   deployment: prod
   seal:
     cipher: AES-256-GCM-SHA384
-    keys: [ main ]
+    keys:
+      - main
     signer: api-svc
   keys:
     main:
@@ -44,7 +45,8 @@ bulla:
           public-key: ${API_SVC_PUBLIC_KEY}
           private-key: ${API_SVC_PRIVATE_KEY}
   allow:
-    ciphers: [ AES-256-GCM-SHA384 ]     # exactly this cipher; nothing else opens or seals
+    ciphers:                            # exactly this cipher; nothing else opens or seals
+      - AES-256-GCM-SHA384
 ```
 
 [`allow.ciphers`](configuration.md#bullaallow) pins the profile's data cipher. Every other
@@ -90,13 +92,15 @@ or in [OpenBao Transit](backends/openbao.md#held-ml-dsa-signing-keys).
 
 Existing envelopes keep opening as long as their cipher is allowed. While data still uses
 another cipher, list it too, for example
-`allow.ciphers: [ AES-256-GCM-SHA384, AES-256-GCM-SHA256 ]`, and drop it once `reencrypt` has
-moved everything. Move them when you choose:
+`allow.ciphers: [ AES-256-GCM-SHA384, AES-256-GCM-SHA256 ]`, and drop it once a refresh sweep has
+moved everything. A refresh applies both moves below as needed, in one call:
 
-- **Slots:** `rewrap` replaces the slots with ones for the current `seal.keys`, so data
+- **Slots:** a [rewrap](operations.md#rewrap) replaces the slots with ones for the current `seal.keys`, so data
   protected by a SHA-256 slot moves onto `ML-KEM-1024-SHA384` without touching the data.
-- **Data:** the data cipher is part of the data, so only `reencrypt` moves it onto
-  `AES-256-GCM-SHA384`. A signed envelope is re-signed, so the service needs a `seal.signer`.
+- **Data:** the data cipher is part of the data, so only a [re-encrypt](operations.md#re-encrypt)
+  moves it onto `AES-256-GCM-SHA384`. A signed value is re-signed by the identity that wrote it,
+  so the service must hold that identity's signing key; otherwise the cipher change is left
+  with `OutsideIdentity`.
 
 Opened envelopes report themselves [stale](concepts/key-rotation.md#stale-data) until they
 match. The profile is complete for an envelope only when its cipher, slots and signature are
@@ -129,7 +133,9 @@ bulla:
   deployment: prod
   seal:
     cipher: AES-256-GCM-SHA384
-    keys: [ main, kms ]
+    keys:
+      - main
+      - kms
     signer: api-svc
   keys:
     main:
@@ -148,7 +154,8 @@ bulla:
           public-key: ${API_SVC_PUBLIC_KEY}
           private-key: ${API_SVC_PRIVATE_KEY}
   allow:
-    ciphers: [ AES-256-GCM-SHA384 ]
+    ciphers:
+      - AES-256-GCM-SHA384
 ```
 
 `allow.ciphers` takes data ciphers only, and for a strict profile it is exactly

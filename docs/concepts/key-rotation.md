@@ -27,13 +27,14 @@ Keys move through states set in [configuration](../configuration.md):
 | `decrypt-only` | Never | Yes | Always |
 | forbidden (in `forbid.keys`) | Never | Never | — |
 
-Forbidding a key strands its data, so retire keys through `decrypt-only` first: rewrap
+Forbidding a key strands its data, so retire keys through `decrypt-only` first: refresh
 everything off the key, then forbid it.
 
 ```yaml
 bulla:
   seal:
-    keys: [ prod-aws ]          # the new key
+    keys:
+      - prod-aws                # the new key
   keys:
     prod-aws:
       alg: AWS-KMS-AES-256-GCM-SHA256
@@ -47,51 +48,105 @@ bulla:
 
 ## Stale data
 
-When Bulla opens an envelope it reports whether the envelope is **stale**: protected
-differently from what the policy says new data uses. An envelope is stale when:
+When Bulla opens a value it measures whether the value is **stale**: protected differently from
+what the policy says new data uses. A value is stale when:
 
-- its cipher differs from the current cipher,
-- the set of slots for keys configured here differs from `seal.keys`,
-- any slot uses a `decrypt-only` or forbidden key, or
-- an earlier key of one of this service's signer identities signed it: the identity now
-  signs with another key (see [Signers](signatures.md#signers)). Values a verifier
-  identity signed are never stale for their signer.
+- its cipher differs from the current cipher (`CIPHER`),
+- the set of slots for keys configured here differs from `seal.keys` (`SLOT_SET`),
+- any slot uses a `decrypt-only` or forbidden key (`DECRYPT_ONLY_KEY`),
+- an earlier key of one of this service's signer identities signed it (`SIGNER`): the identity
+  now signs with another key (see [Signers](signatures.md#signers)). Values a verifier
+  identity signed are never stale for their signer, or
+- it authenticated only under a previous context of its kind (`CONTEXT`).
 
 A changed `keyVersion` alone never makes data stale, and an unsigned envelope under a key
-whose signatures are `optional` is not stale. The opened result says whether a rewrap or a
-re-encrypt fixes it. Stale status always uses the values recovered and authenticated on
-open, never header values, so editing a stored header cannot hide stale data.
+whose signatures are `optional` is not stale. Stale status always uses the values recovered and
+authenticated on open, never header values, so editing a stored header cannot hide stale data.
 
-The staleness report names one fix, the one for the most serious reason, but its reasons
-may need more than one operation. A rewrap keeps the old signature, for example, so an
-envelope stale for both its slots and its signer reports a rewrap and still needs a resign
-afterwards. A reencrypt fixes every reason, but a signed envelope must be re-signed by the
-identity that wrote it, so when that writer is not one of this service's signer identities
-reencrypt refuses it rather than drop the signature. Open the result again to see what is
-left.
-
-The report is `Opened.staleness()`: `Current`, `Stale` with every reason (`CIPHER`,
-`SLOT_SET`, `DECRYPT_ONLY_KEY`, `SIGNER`, `CONTEXT`) or `Unmeasured`.
+Staleness is reported on every open, by default to a log line, or to Micrometer with the
+starter; `openDetailed` returns it as `Current`, `Stale(reasons)` or `Unmeasured`. It says what
+is wrong, not what to do. A [refresher](../guides/keeping-values-current.md) decides that, and
+applies every fix this service can in one call:
 
 ```java
-Opened<byte[]> opened = bulla.open(env, ctx);
-if (opened.staleness() instanceof Staleness.Stale stale) {
-  Set<Staleness.Reason> reasons = stale.reasons();
-  if (reasons.contains(Staleness.Reason.CIPHER)) {
-    store(bulla.reencrypt(env, ctx));
-  } else if (reasons.contains(Staleness.Reason.SLOT_SET)
-      || reasons.contains(Staleness.Reason.DECRYPT_ONLY_KEY)) {
-    store(bulla.rewrap(env, ctx));
-  } else if (reasons.contains(Staleness.Reason.SIGNER)) {
-    store(bulla.resign(env, ctx));
+switch (refresher.refresh(ref, envelope)) {
+  case Refreshed.Unchanged<Envelope>() -> { }
+  case Refreshed.Updated<Envelope>(Envelope fresh) -> store.replaceIfUnchanged(ref, envelope, fresh);
+  case Refreshed.Partial<Envelope>(Envelope fresh, List<Remaining> left) -> {
+    store.replaceIfUnchanged(ref, envelope, fresh);
+    residue.add(ref, left);
   }
+  case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.add(ref, left);
+  case Refreshed.Rejected<Envelope>(Writer writer) -> suspicious.add(ref, writer);
 }
 ```
 
+A key is retired when the sweep reports nothing on it any more. A `Rejected` value (one from a
+writer the kind doesn't accept) is left where it is, so if it sits on a `decrypt-only` key it
+holds that key back from retirement until a person vouches for it or deletes it.
+
+## Rotating a signing key
+
+A signer identity owns a list of keys: exactly one signs, and the others are earlier keys whose
+values are re-signed. Rotating its signing key is a change to that list, in four steps:
+
+1. **Trust the new key everywhere first.** Add its public key to the identity on every reader
+   (under `verifiers`) and to the signer identity on every writer, without private material,
+   and deploy. Writers still sign with the old key, so a rolling deploy never produces values
+   some instances refuse.
+2. **Switch the signing key.** On the writers, add the private material to the new key and
+   remove it from the old one, and deploy. **Pause sweeps until every writer runs the new
+   configuration:** an instance still signing with the old key would re-sign new values back.
+3. **Sweep.** Values signed by the old key are stale with `SIGNER`; a refresh re-signs them with
+   the new key, verifying with the old public key.
+4. **Retire the old key.** When the sweep reports nothing stale with `SIGNER`, remove the old
+   key from writers and readers, and **destroy its private key** in its key service or secret
+   store: while its public key is in the lineage, a leak would let forgeries be swept onto the
+   new key.
+
+```yaml
+# step 2, on the writers
+bulla:
+  signers:
+    acme.api-svc:
+      keys:
+        - sid: api-svc-2027              # signs from now on
+          alg: ML-DSA-65
+          public-key: ${API_SVC_2027_PUBLIC_KEY}
+          private-key: ${API_SVC_2027_PRIVATE_KEY}
+        - sid: api-svc-2026              # earlier: its values are re-signed with api-svc-2027
+          alg: ML-DSA-65
+          public-key: ${API_SVC_2026_PUBLIC_KEY}
+```
+
+!!! warning "Behaviour change from 0.2"
+    Rotating by pointing `seal.signer` at a new `bulla.signers` entry now creates a **new
+    identity**: the old identity's values are never signer-stale and never re-signed, and kinds
+    `writtenBy` the old name don't accept the new one. Add the key to the identity instead.
+
+### After a compromise
+
+Anyone holding a leaked key can forge values that verify. A sweep would re-sign them and
+`vouch` would endorse them, so neither may be used on that key's values.
+
+- **A compromised earlier key:** remove it from every writer and reader in one change. Its
+  values stop opening; signing is not interrupted.
+- **A compromised signing key:** an identity can't run without one, so removal and replacement
+  happen together, in two deploys:
+    1. **Readers first,** in one change: remove the compromised key and add the new public key.
+       Readers now refuse everything it signed, including values written until step 2 lands;
+       that window is the price of not accepting forgeries, so keep it short.
+    2. **Writers,** in one change: replace the compromised key with the new key, private
+       material included.
+- **Recovery** comes from a source you trust: re-sealing from the system of record, or restoring
+  from a backup known to predate the compromise. Bulla cannot tell a genuine value from a forgery
+  signed by the same key, so it offers no automatic recovery. Values you re-establish that way
+  can be [vouched for](../operations.md#vouch), one by one, with a reason.
+
 ## When the data does get re-encrypted
 
-Changing the **data cipher** changes the data layer, so it is a
-[reencrypt](../operations.md#reencrypt): a new data key, new frames, new slots. Bulla
+Changing the **data cipher** changes the data layer, so refresh
+[re-encrypts](../operations.md#re-encrypt): a new data key, new frames, new slots. Bulla
 supports it the same way, through configuration, but it costs a full read and write of the
 value.
 
@@ -99,4 +154,4 @@ value.
 
 Bulla doesn't create, rotate or delete keys in a KMS; that stays with your KMS tooling. It
 has no read cache of unwrapped keys either: a cache would bypass KMS authorization,
-revocation and audit. A bulk rewrap job is planned as an add-on module.
+revocation and audit. A bulk refresh job is planned as an add-on module.

@@ -15,7 +15,7 @@ re-signing that launders forgeries; patient ids leaking into KMS audit logs.
 
 **One data key per value.** No API seals with a supplied or reused data key.
 
-**A fresh key-wrapping key for every wrap.** Seal, rewrap and reencrypt each get a new KWK
+**A fresh key-wrapping key for every wrap.** Seal, rewrap and re-encrypt each get a new KWK
 from the backend. The wrap key is also derived from values unique to the envelope, so even a
 backend that wrongly repeats a KWK never repeats a (key, nonce) pair.
 
@@ -84,21 +84,24 @@ What format v1 does fix ([spec §6.7](format/spec.md#67-fixed-in-format-v1)):
 - AES-256-GCM for the slot wrap and for the signature box;
 - the format limits.
 
-**No automation launders data.** The library never signs or attests data it has not
-authenticated, header and body. A rewrap authenticates the header and carries an existing
-signature over unchanged; it never creates one. When the key that opened the envelope
-requires signatures and a sealing key does not, the rewrap first verifies the signature over
-the body, and a header-only rewrap of a detached envelope refuses: otherwise anyone who can
-make a slot for the first key (any holder of an ML-KEM public key) could fake a signature,
-have it moved onto the second key, strip it, and open the result as unsigned. In every other
-case the body is read only when asked (`RewrapOption.VERIFY_BODY`), and a forged body that is carried
-over still fails under a key that requires signatures. It would open as unsigned wherever the
-same key is configured as optional, so keep a key's signature policy the same in every service
-that uses it, and rewrap with `VERIFY_BODY` before relaxing a key from required to optional. `attest`, which is operator-run, verifies an
-existing signature over the body before it replaces it when its signer is configured and its
-algorithm not forbidden, so a reader's re-bodied forgery under a trusted writer is refused, not re-signed. The one gap is by design: an envelope
-signed by a retired signer (unknown here, or of a forbidden algorithm) has its signature dropped unread, so
-the operator who attests it vouches for it unchecked.
+**No automation launders data.** The library never signs or vouches for data it has not
+authenticated, header and body, and never re-signs a value as anyone but its writer. A refresh
+of an attached value verifies the whole body and its signature before it changes anything, and
+re-signs only with the identity that owns the writer's key; a rewrap carries an existing
+signature over unchanged and never creates one. A detached header refreshed without its body
+carries the signature over unverified, except when the key that opened it requires signatures
+and a sealing key does not: then the refresh reports `BodyRequired` until the body is passed,
+because otherwise anyone who can make a slot for the first key (any holder of an ML-KEM public
+key) could fake a signature, have it moved onto the second key, strip it, and open the result
+as unsigned. A forged body that is carried over in any other case still fails under a key that
+requires signatures. It would open as unsigned wherever the same key is configured as optional,
+so keep a key's signature policy the same in every service that uses it, and refresh detached
+values with their bodies before relaxing a key from required to optional. `vouch`, which is
+operator-run, verifies an existing signature over the body before it replaces it when its
+signer is configured and its algorithm not forbidden, so a reader's re-bodied forgery under a
+trusted writer is refused, not re-signed. The one gap is by design: a value signed by a retired
+signing key (unknown here, or of a forbidden algorithm) has its signature dropped unread, so the
+operator who vouches for it does so unchecked.
 
 ## Accepted limits
 

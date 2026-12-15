@@ -1,348 +1,204 @@
 # Operations
 
-Beyond seal and open, Bulla has five operations for changing how stored data is protected.
-Each takes an envelope and the context it was sealed under, and returns a new envelope to
-store in place of the old one. [`Envelope.header()`](#reading-a-header-without-keys) reads
-what protects an envelope without any key, to plan them.
+Bulla has four verbs: `seal`, `open`, `refresh` and `vouch`. Sealing and opening are covered in
+the guides ([Your own data](guides/own-data.md), [Bytes and streams](guides/bytes-and-streams.md));
+this page is the reference for what `refresh` does to an envelope, for `vouch`, and for the
+key-less and configuration views: the header view, the startup summary and the CBOM.
 
 ```java
-Envelope env    = bulla.seal(bytes, ctx);
-Opened<byte[]> opened = bulla.open(env, ctx);             // fully verified before returning
-Envelope moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
-Envelope moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign if signed
-Envelope fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
-Envelope signed = bulla.resign(env, ctx);
-Envelope att    = bulla.attest(env, ctx, reason);    // deliberate only
-HeaderView h    = env.header();                      // no keys; unauthenticated view
+Sealer<R, V> sealer       = bulla.sealer(kind);         // seal, vouch
+Opener<R, V> opener       = bulla.opener(kind);         // open, openDetailed
+Refresher<R> refresher    = bulla.refresher(kind);      // refresh, refreshHeader
+Refresher<R> onReader     = bulla.readerRefresher(kind);
+StreamSealer<R> streams   = bulla.streamSealer(byteKind); // sealing, sealDetached, sealingDetached
+StreamOpener<R> reading   = bulla.streamOpener(byteKind); // opening, openingDetached, openDetached, openVerified
+HeaderView h              = envelope.header();          // no keys; unauthenticated view
 ```
-
-| Operation | Use it to | Data re-encrypted? | Reads the body? |
-|---|---|---|---|
-| [`rewrap`](#rewrap) | Move to the current keys | No | No (optional) |
-| [`recontext`](#recontext) | Change the context | No | No |
-| [`reencrypt`](#reencrypt) | Change the data cipher | Yes | Yes |
-| [`resign`](#resign) | Rotate the signer | No | No |
-| [`attest`](#attest) | Sign unsigned data | No | Yes |
 
 !!! note "Open-only services"
     An [open-only](configuration.md#open-only-services) instance opens envelopes and never
-    produces one. `seal` (with `sealing`, `sealDetached` and `sealingDetached`) and every
-    operation in the table above throw
-    `IllegalStateException("this Bulla instance is open-only")` before anything is read or
-    any key service is called. What an open returns reports `Staleness.Unmeasured`. Every open and
-    `Envelope.header()` work as usual.
+    produces one. Creating a sealer, a stream sealer, a refresher or a reader refresher there
+    fails with a `ConfigurationException` naming the kind; openers, stream openers and
+    `Envelope.header()` work as usual. What an open returns reports `Staleness.Unmeasured()`.
 
-!!! note "Detached envelopes"
-    Only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
-    `resign` and `attest` take attached envelopes only; detached variants are
-    planned.
+## Refresh
 
-## Seal and open
+`refresher.refresh(ref, envelope, options...)` authenticates the value fully (header, context,
+key commitment, every frame and the signature), checks the kind's writer rule, computes what is
+stale, and applies every fix this service can, choosing them itself. It returns a
+[`Refreshed`](guides/keeping-values-current.md#the-outcome) saying what it did and what is left.
+It authenticates and unwraps once and applies its steps from that state: a re-encrypt fixes
+cipher, slots and signer in one step; otherwise at most a context move, a rewrap and a re-sign
+are needed. Refresh bounds its steps, and throws `IllegalStateException` if they don't converge,
+which would be a bug.
 
-`seal` returns an `Envelope`, and `open` takes one. `open` verifies everything (header, context, key
-commitment, signature policy and every frame) before it returns anything.
+| Fix | For | Data re-encrypted? | Changes |
+|---|---|---|---|
+| [Rewrap](#rewrap) | `SLOT_SET`, `DECRYPT_ONLY_KEY` | No | the slots and the header MAC |
+| [Context move](#context-move) | `CONTEXT` | No | the header MAC, and the signature of a signed value |
+| [Re-encrypt](#re-encrypt) | `CIPHER` | Yes | everything: a new data key, frames, slots and signature |
+| [Re-sign](#re-sign) | `SIGNER` | No | the signature and the header MAC |
 
-```java
-Envelope envelope = bulla.seal(bytes, ctx);
-Opened<byte[]> opened = bulla.open(envelope, ctx);
-```
+A detached header is refreshed with `refreshHeader`, which applies only the fixes confined to
+the header; see [Refreshing a detached header](guides/bytes-and-streams.md#refreshing-a-detached-header).
 
-### Streaming
-
-`sealing` and `opening` wrap streams, for values of any size. Both streams hold the frame key
-and **must be closed**, also when you stop early: closing wipes the key and closes the
-underlying stream. A stream that is abandoned without being closed keeps the key in memory
-until it is garbage collected. Always use try-with-resources.
-
-`sealing` returns a `SealingStream`, and **only its `finish()` completes the envelope**: it
-writes the final frame and any writer signature, then closes the stream. Call it once the whole
-value is written. Closing without `finish()` abandons the envelope: no final frame and no
-signature are written, so if the value's source fails part-way (a dropped upload, a read
-error), the exception leaves the try block before `finish()` and what reached the target never
-opens. It is never a valid envelope of the part that was read. A failed write, flush or
-`finish()` abandons it the same way. Don't hand the stream to code that closes it when done,
-as some serializers do: that abandons the envelope too. With a wrapper such as a `Writer`,
-flush the wrapper, then call `finish()`; closing the wrapper afterwards is harmless.
-
-The streaming methods take over the stream you give them: it is closed when the returned
-stream is closed, or at once if the call itself throws (a refused header, an unavailable key
-service), so the idiom below never leaks a file handle.
-
-```java
-try (SealingStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
-  value.transferTo(out);
-  out.finish();                                                 // only on success
-}
-
-try (InputStream in = bulla.opening(Files.newInputStream(path), ctx)) {
-  in.transferTo(sink);                                          // see caveat
-}
-
-Opened<byte[]> all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
-```
-
-`sealing` makes every key service call before it returns, and writes nothing to the target
-until the first frame is sealed. Its envelope is the same as `seal` would produce for the same
-bytes, apart from the random values; a writer signature is made by `finish()`, after the final
-frame, and written after it. `opening` authenticates the header (context, key commitment and
-the signer allowlist, and refuses an unsigned envelope a key requires to be signed) before it
-returns, so no byte is released from an envelope whose header is unauthentic; after that, each
-frame is released once it authenticates. The final frame, and the end of the stream, are
-released only after the writer signature over the whole body verifies.
-
-!!! warning "Streaming caveat"
-    `opening()` releases plaintext frame by frame, and truncation, and the writer signature,
-    are only checked at the end of the stream: a stream cut at a frame boundary, with bytes
-    after the last frame, or with a body the signature does not cover, fails only on the read
-    that reaches the end. Don't act on partial output. `openVerified`
-    buffers, verifies and then returns: it is the default for anything that fits in memory.
-
-`openVerified` stops reading as soon as the envelope is certainly larger than `maxBytes` and
-throws `IllegalStateException`. Otherwise it reads up to the end of the envelope. It never
-closes the source: you own it.
-
-### Detached envelopes
-
-The [detached form](concepts/envelopes.md#forms) keeps a small header (for a database row)
-apart from the body (for an object store). Each part must belong to the other: a body from
-another envelope fails the key commitment, and a body with another `dataVersion` is refused.
-
-```java
-DetachedEnvelope detached = bulla.sealDetached(bytes, ctx);
-Opened<byte[]> opened = bulla.openDetached(detached.header(), detached.body(), ctx);
-
-try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
-  value.transferTo(sealing.body());                             // the header is ready already
-  sealing.body().finish();                                      // only on success
-  rows.saveHeader(id, sealing.header().text());
-}
-
-try (InputStream in = bulla.openingDetached(header, objectStoreIn, ctx)) {
-  in.transferTo(sink);                                          // same caveat as opening()
-}
-```
-
-### Text form
-
-`Envelope` and `DetachedHeader` are values you store. `text()` gives `bulla1.` followed by
-unpadded base64url, for text columns, JSON and caches; `bytes()` gives the raw bytes, for
-binary columns, files and queues. `fromText` and `fromBytes` rebuild them, parsing the header
-eagerly. Decoding is strict: padding, whitespace, the standard base64 alphabet, non-zero
-trailing bits, a header of another form and anything malformed are refused with the generic
-`RefusedException`. A detached body is plain bytes (`DetachedEnvelope.body()`) and has no
-text form.
-
-```java
-String text       = envelope.text();
-Envelope envelope = Envelope.fromText(text);        // or Envelope.fromBytes(bytes)
-String headerText = detached.header().text();       // a DetachedHeader, the same shape
-```
-
-## Rewrap
+### Rewrap
 
 Moves an envelope onto the current [sealing keys](concepts/slots.md#sealing-keys) without
-touching the data. Bulla unwraps the data key through a usable slot, then builds the new
-slot set:
+touching the data. Bulla unwraps the data key through a usable slot, then builds the new slot
+set:
 
-- a fresh slot for every key in `seal.keys`, in that order, each with a new key-wrapping
-  key (slots already present for those keys are rewrapped too),
-- then the **slots for keys not configured here**, unchanged and in their original order
-  (they still wrap the same data key), unless called with `RewrapOption.DROP_FOREIGN`,
-- and nothing else: slots for `decrypt-only` keys, forbidden keys and configured keys no
-  longer in `seal.keys` are dropped.
+- a fresh slot for every key in `seal.keys`, in that order, each with a new key-wrapping key
+  (slots already present for those keys are rewrapped too),
+- then the **slots for keys not configured here**, unchanged and in their original order (they
+  still wrap the same data key), unless refreshed with `RefreshOption.DROP_FOREIGN_SLOTS`,
+- and nothing else: slots for `decrypt-only` keys, forbidden keys and configured keys no longer
+  in `seal.keys` are dropped.
 
-The data key, the data section (cipher, frame size, nonce prefix, key commitment), the body
-and the signature section stay byte for byte the same; only the header MAC is recomputed.
+The data key, the data section (cipher, frame size, nonce prefix, key commitment), the body and
+the signature section stay byte for byte the same; only the header MAC is recomputed. An existing
+signature stays valid, because it covers the data section, the context and the body, not the
+slots. A key version alone never makes a value stale; `RefreshOption.ALWAYS_REWRAP` rewraps a
+current value anyway, onto each sealing key's current version.
 
-```java
-Envelope moved   = bulla.rewrap(env, ctx);
-Envelope checked = bulla.rewrap(env, ctx, RewrapOption.VERIFY_BODY);  // also open every frame
-Envelope trimmed = bulla.rewrap(env, ctx, RewrapOption.DROP_FOREIGN); // drop foreign slots
+A rewrap that can't apply is left in `Remaining`:
 
-DetachedHeader header2 = bulla.rewrapHeader(header, ctx);                    // detached: body untouched
-DetachedHeader header3 = bulla.rewrapHeader(header, bodyIn, ctx, RewrapOption.VERIFY_BODY);
-```
+- an **unsigned** value going onto a sealing key that requires signatures: `UnsignedValue()`. It
+  would be unopenable there, and signing it automatically would launder it;
+  [vouch for it first](#moving-unsigned-data-onto-a-key-that-requires-signatures);
+- a result with more than 8 slots: `SlotLimit()`. Drop the foreign slots with
+  `DROP_FOREIGN_SLOTS`;
+- for a detached header refreshed without its body, a signed value whose opening key requires
+  signatures going onto a sealing key that doesn't: `BodyRequired()`. A holder of an ML-KEM public
+  key can fake a signature; carried onto a key that accepts unsigned envelopes, it could be
+  stripped and the forgery would open as unsigned, so the signature must be verified first.
 
-Rewrap authenticates the whole header first (it unwraps the data key, verifies the header
-MAC under the given context, checks the key commitment and checks any signer against the
-allowlist and signature policy), before any key service is asked for a new key. It usually
-doesn't read the body, so a detached multi-gigabyte body is never read to change keys, and it
-then can't verify the signature, which covers the body; the body and the signature are still
-checked on every open. With `RewrapOption.VERIFY_BODY` every frame and the signature are
-verified too, for migrations that want proof before retiring a key. `rewrapHeader` then streams the body frame
-by frame and never buffers it; it reads the stream you pass to the end but never closes it.
+### Context move
 
-One case always verifies the signature: a signed envelope whose opening key requires
-signatures, rewrapped onto a set of sealing keys that includes one that does not. A holder of
-an ML-KEM public key can fake a signature; carried onto a key that accepts unsigned
-envelopes, it could be stripped and the forgery would open as unsigned. So `rewrap` verifies
-it first, the `rewrapHeader` that takes the body reads it, and the header-only
-`rewrapHeader` refuses with `IllegalStateException`: pass the body.
+Moves a value read under one of its kind's [previous contexts](guides/changing-context.md) onto
+the kind's context. Every slot, the data key, the data section and the frames are kept byte for
+byte, and the header MAC is recomputed under the new context. No key service is asked for a new
+key.
 
-Rewrap keeps an existing signature, which stays valid because the signature covers the data
-section, the context and the body, not the slots; the body and the signature after it are
-carried over unchanged. Rewrapping an **unsigned** envelope onto a key that
-requires signatures is refused with `IllegalStateException`: it would be unopenable, and
-signing it automatically would launder it. [Attest it first](#moving-unsigned-data-onto-a-key-that-requires-signatures).
-A rewrap whose result would have more than 8 slots is refused the same way; drop the
-foreign slots with `RewrapOption.DROP_FOREIGN`.
+A signed value is re-signed over the new context, because the context is signed: the signing key
+of the identity that wrote it signs the same frames with a fresh salt, so the value keeps its
+writer. When that writer is not one of this service's
+[signer identities](configuration.md#bullasignersname-and-bullaverifiersname) (a verifier, say),
+the move is left with `OutsideIdentity()`. An unsigned value stays unsigned.
 
-## Recontext
+### Re-encrypt
 
-`recontext(env, oldCtx, newCtx)` changes the [context](concepts/context.md) an envelope is bound
-to: for example after a record's id changes. It authenticates the header under `oldCtx`
-exactly as an open would, keeps every slot, the data key, the data section and the frames
-byte for byte, and recomputes the header MAC under `newCtx`. No key service is called.
-Afterwards the envelope opens only under `newCtx`.
+Changes the data layer: a new data key, new frames under the current cipher and frame size, and
+a fresh slot for every key in `seal.keys`. It is only ever chosen for a stale **cipher**; key
+changes never need it. To re-encrypt a value whose cipher is current (a new data key, same
+cipher), open and seal it again.
 
-```java
-Envelope moved = bulla.recontext(env, oldCtx, newCtx);
-```
+Because the data key changes, every slot is replaced, including slots for keys not configured
+here, which this service can't recreate. So a re-encrypt is left with `ForeignSlots()` when they
+are present, unless refreshed with `DROP_FOREIGN_SLOTS`: a disaster-recovery copy is never lost
+silently. (Writer-only ML-KEM keys configured here *can* be recreated, since only the public key
+is needed.)
 
-A signed envelope is re-signed over the new context, because the context is signed: Bulla
-reads the body and verifies the existing signature over it (a changed body fails with the
-generic `RefusedException`), then the signing key of the identity that wrote it signs the
-same frames with a fresh salt, so the value keeps its writer. When that writer is not one of
-this service's [signer identities](configuration.md#bullasignersname-and-bullaverifiersname)
-(a verifier, say), re-contexting it is refused with `IllegalStateException`, before the body
-is read. An unsigned envelope stays unsigned, and its body is not read.
+A signed value is re-signed by the signing key of the identity that wrote it, after its existing
+signature verified; when its writer is not one of this service's signer identities, the
+re-encrypt is left with `OutsideIdentity()` rather than drop the signature. An unsigned value
+stays unsigned, and re-encrypting it onto a key that requires signatures is left with
+`UnsignedValue()`.
 
-## Reencrypt
+### Re-sign
 
-Changes the data layer: a new data key, new frames under the current cipher, new slots. Use
-it when the **cipher** is stale; key changes never need it.
+Re-signs a value with the signing key of the identity that wrote it, for planned signing-key or
+signature-algorithm rotation: the value is stale with `SIGNER` because an earlier key of one of
+this service's signer identities signed it. A value never moves to another identity. Only the
+signature (with a fresh salt, over the same frames) and the header MAC change; every slot, the
+data section and the frames are kept byte for byte, and no key service is called.
 
-Because the data key changes, every slot is invalidated, including foreign slots this
-service can't recreate. Reencrypt therefore **refuses** when foreign slots are present unless
-told to drop them, so a disaster-recovery copy is never lost silently. (Writer-only ML-KEM
-keys configured here *can* be recreated, since only the public key is needed.)
+Re-signing can't recover from a compromised signing key: it would re-sign the attacker's
+forgeries too. See [Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key).
 
-```java
-byte[] fresh   = bulla.reencrypt(env, ctx);
-Envelope dropped = bulla.reencrypt(env, ctx, RewrapOption.DROP_FOREIGN);
-```
+## Vouch
 
-Reencrypt always fully opens and verifies the envelope first, every frame included, then
-seals the same bytes with a new data key and nonce prefix, the current cipher and frame
-size, and a fresh slot for every key in `seal.keys`.
-
-A signed envelope is re-signed by the signing key of the identity that wrote it, but only if
-its existing signature verified under a trusted signer, so the value keeps its writer. A
-signed envelope whose writer is not one of this service's signer identities is refused (its
-provenance would be lost silently); an unsigned one stays unsigned, and
-reencrypting it onto a key that requires signatures is refused, as for rewrap. Every refusal
-is an `IllegalStateException`, raised before the body is decrypted.
-
-## Resign
-
-Re-signs an envelope with the signing key of the identity that wrote it, for **planned**
-signer or signature-algorithm rotation: the envelope reported stale for its signer
-(`Reason.SIGNER`), because an earlier key of one of this service's signer identities signed it.
-A value never moves to another identity.
+`sealer.vouch(ref, envelope, reason)` is the deliberate escape hatch: it signs a value as this
+sealer's identity whoever wrote it, and returns the new envelope under the context it was found
+under (the kind's, or a previous one). It asserts provenance that **you** established out of
+band, so it is never run by library automation and always takes a reason.
 
 ```java
-Envelope signed = bulla.resign(env, ctx);
+Envelope vouched = sealer.vouch(ref, envelope, "restored from the 2026-11 audited backup");
 ```
 
-Resign authenticates the header first exactly as an open would: it unwraps the data key,
-verifies the header MAC under the given context and checks the key commitment and that the
-existing signature names a trusted, non-forbidden signer. It then reads the body and
-verifies the existing signature over it. Anything else (an untrusted, forbidden or invalid
-signature, a changed body, a wrong context, a tampered header) fails with the generic
-`RefusedException`.
+!!! danger "Vouch signs whatever it is given"
+    Vouch signs **any** value whose header MAC verifies under the kind's context or a previous
+    one. That includes content forged by anyone who can make such an envelope (a holder of an
+    ML-KEM public key), a value from a writer the kind doesn't accept, an unsigned value, and a
+    value signed by a **retired** signing key (one that is unknown here or of a forbidden
+    algorithm): such a signature is dropped unread, so Bulla can't tell it from genuine data.
+    Your reason and the audit record are the only control: vouch only for what you have
+    established some other way. A sweep must never vouch for `Rejected` or `UnsignedValue`
+    results without a person deciding to.
 
-Only the signature and the header MAC change. Every slot, the data section and the frames
-are kept byte for byte, and no key service is called. The new signature covers the same
-data, context and frames, under a fresh salt, and names the identity's signing key.
+Vouch runs every check of a normal open (unwrap, header MAC, commitment, every frame) except the
+kind's writer rule and the opening key's signature policy, which are the things being replaced,
+so it can reach an unsigned value on a key whose policy is `required`. What happens to the old
+signature depends on who signed it:
 
-Resigning an **unsigned** envelope is refused with `IllegalStateException` (use
-[`attest`](#attest)), and so is resigning a value whose writer is not one of this service's
-signer identities.
-Both refusals come only after the header authenticates.
+- **A trusted signer whose algorithm is not forbidden:** the signature is verified over the body
+  as it stands before it is replaced. A body that fails is refused with the generic
+  `RefusedException`; vouch does not launder it.
+- **A retired signer** (unknown here, or of a forbidden algorithm): the signature is dropped
+  unread. Nothing checks that the body is what that signer signed, so you are vouching for it
+  unchecked.
+- **No signature:** the value is signed as it is.
 
-It cannot recover from a compromised signer: that would re-sign the attacker's forgeries
-too. For that, see [attest](#attest).
-
-## Attest
-
-Signs a previously unsigned envelope (or one from a retired signer) with the current
-`seal.signer`. It asserts provenance that **you** established out of band, so it is never
-run by library automation and always takes a reason.
-
-```java
-Envelope attested = bulla.attest(env, ctx, "restored from the 2026-11 audited backup");
-```
-
-!!! danger "Attest signs whatever it is given"
-    Attest signs **any** envelope whose header MAC verifies under the context you pass. That
-    includes content forged by anyone who can make such an envelope (a holder of an ML-KEM
-    public key), envelopes sealed in another deployment, and envelopes signed by a **retired
-    signer** (one that is unknown here or of a forbidden algorithm): their signature is dropped unread, so
-    Bulla can't tell them from genuine data. Your reason and the audit record are the only
-    control: attest only what you have vouched for some other way.
-
-Attest runs an *attest-open*: every check of a normal open (allowlist, unwrap, header MAC,
-commitment, every frame) except signature policy, which is the thing being replaced. What
-happens to the old signature depends on who signed it:
-
-- **A signer configured here whose algorithm is not forbidden:** the signature is
-  verified over the body as it stands before it is replaced. A body that fails, such as one a
-  reader re-bodied under a trusted writer's header, or a header whose algorithm or signature
-  length isn't that signer's configured scheme, is refused with the generic
-  `RefusedException`; attest does not launder it.
-- **A retired signer** (unknown here, or of a forbidden algorithm): the trailer is dropped unread. Nothing
-  checks that the body is what that signer signed, so you are vouching for it unchecked.
-- **No signature:** the envelope is signed as it is.
-
-Every slot, the data section and the frames are kept byte for byte, and no key service is
-asked for a new key; only the signature (with a fresh salt, over the same frames) and the
-header MAC change.
+Every slot, the data section and the frames are kept byte for byte, and no key service is asked
+for a new key; only the signature (with a fresh salt, over the same frames) and the header MAC
+change.
 
 On success it logs one `INFO` record on the `org.jwcarman.bulla.audit` logger:
 
 ```
-attest sid=api-svc-2026 header=3f9a… out=81c0… reason="restored from the 2026-11 audited backup"
+vouch kind="acme.plaid-access-token" sid=api-svc-2026 previous=unsigned header=3f9a… out=81c0… reason="restored from the 2026-11 audited backup"
 ```
 
-`header` and `out` are the hex SHA-256 of the attested envelope's header and of the returned
-envelope's header, each without its MAC, so a stored envelope can be matched to the record
-that produced it. The record never contains the context or the content.
+- `kind` is the purpose, or `raw` for a raw kind; `sid` is the key that signed the new value.
+- `previous` is who signed the value before: `identity/sid`, `unsigned`, or `dropped unread`.
+- `header` and `out` are the hex SHA-256 of the vouched envelope's header and of the returned
+  envelope's header, each without its MAC, so a stored envelope can be matched to the record that
+  produced it. The record never contains the context or the content.
 
 The reason must be non-blank and may not contain control, format, line-separator or
-paragraph-separator characters, so the record is always a single line. It is always the
-last field, in double quotes, with `\` and `"` escaped as `\\` and `\"`. Every field before it
-is written by Bulla, so a reason can't change what `sid`, `header` or `out` say to a parser
-that reads the fields in order and the reason as a quoted string. It can still contain text
-that looks like fields (`reason="ok sid=x"`), so don't match fields by searching the whole
-line.
+paragraph-separator characters, so the record is always a single line. It is always the last
+field, in double quotes, with `\` and `"` escaped as `\\` and `\"`. Every field before it is
+written by Bulla, so a reason can't change what the fields before it say to a parser that reads
+them in order and the reason as a quoted string. It can still contain text that looks like
+fields (`reason="ok sid=x"`), so don't match fields by searching the whole line.
 
-Attest refuses with `IllegalStateException`, before anything is read or any key service is
-called, when there is no `seal.signer`, or when the `org.jwcarman.bulla.audit` logger
-doesn't record `INFO`: the record is what accounts for bypassing signature policy, so attest
-never runs without it.
+Vouch throws `IllegalStateException`, before anything is read or any key service is called, on a
+sealer that doesn't sign (an `.unsigned()` kind, or no `writtenBy` and no default signer), and
+when the `org.jwcarman.bulla.audit` logger doesn't record `INFO`: the record is what accounts for
+bypassing signature policy, so vouch never runs without it. Route that logger to durable storage:
+Bulla can only check that `INFO` is enabled, not that a handler keeps the record. With Spring
+Boot, see [The audit logger](spring-boot.md#the-audit-logger).
 
-Route the `org.jwcarman.bulla.audit` logger to durable storage: Bulla can only check that
-`INFO` is enabled, not that a handler keeps the record. With Spring Boot, see
-[The audit logger](spring-boot.md#the-audit-logger) for the level setting and a Logback
-appender.
-
-**Signer compromise:** remove the signer (its envelopes stop opening), then attest the
-envelopes whose provenance you can re-establish. Because an unknown signer's signature is
-dropped unread, this is exactly the case where attest vouches for the body unchecked.
+**A compromised signing key:** remove it (its values stop opening), then vouch for the values
+whose provenance you can re-establish from a source you trust. Because an unknown signer's
+signature is dropped unread, this is exactly the case where vouch endorses the body unchecked.
 
 ## Moving unsigned data onto a key that requires signatures
 
-A rewrap refuses to put an unsigned envelope onto a key that requires signatures, such as an
-ML-KEM key: this is the main post-quantum migration path (local or KMS keys onto ML-KEM).
-Add the key to `seal.keys`, then attest each envelope and rewrap the result:
+A refresh never puts an unsigned value onto a key that requires signatures, such as an ML-KEM
+key: it reports `UnsignedValue()`. This is the main post-quantum migration path (local or KMS keys
+onto ML-KEM). Add the key to `seal.keys`, have a person vouch for each value, then refresh the
+result:
 
 ```java
-Envelope moved = bulla.rewrap(bulla.attest(env, ctx, "legacy intake, verified in OPS-7"), ctx);
+Envelope vouched = sealer.vouch(ref, envelope, "legacy intake, verified in OPS-7");
+Refreshed<Envelope> moved = refresher.refresh(ref, vouched);
 ```
 
-The warning on [`attest`](#attest) applies in full. Run it only from an operator-invoked tool
-that records the reason; it is never invoked by library automation, such as stale handling
-on read.
+The warning on [vouch](#vouch) applies in full. Run it only from an operator-invoked tool that
+records the reason; it is never invoked by library automation, such as stale handling on read or
+a sweep.
 
 ## Reading a header without keys
 
@@ -363,14 +219,14 @@ boolean stillOnOldKey = h.slots().stream().anyMatch(s -> s.kid().equals("local-2
 
 Typical uses: find the envelopes that still have a slot for a key you want to retire, the
 ones that use a cipher you want to move away from, or the ones signed by a signer you are
-rotating, then rewrap, reencrypt or resign them.
+rotating, then refresh them.
 
 !!! danger "The view is unauthenticated"
     The header MAC needs the data key, so nothing in this view is checked. Anyone who can
     edit stored envelopes can make it say anything: add or hide slots, name another signer,
     claim another cipher. **Never make a security decision from it** (whether to trust, open,
-    skip or delete a record). Use it only to choose what to process; `rewrap`, `reencrypt`,
-    `resign` and `open` authenticate every header byte before acting, and Bulla's own
+    skip or delete a record). Use it only to choose what to process; `refresh`, `vouch`
+    and `open` authenticate every header byte before acting, and Bulla's own
     decisions (stale status, the reported key and key version) always use values
     authenticated on open.
 
@@ -406,6 +262,10 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
 
 - The first line has the deployment and the mode, `sealing` or `open-only`. A sealing
   instance adds its data cipher and frame size.
+- `stale reads:` says what happens to [stale reads](guides/keeping-values-current.md#the-stale-listener):
+  `logged` (no listener configured), `reported to <class>` (the listener's class, such as the
+  starter's `org.jwcarman.bulla.autoconfigure.MicrometerStaleListener`), `ignored`
+  (`StaleListener.ignore()`), or `not measured (open-only)`.
 - Each key has a line in configuration order. Its role is `seal` (it gets a slot in every new
   envelope), `open`, `decrypt-only` or `forbidden`. The line also gives its alg and the
   signature policy in force, then its `description`, which is what its backend reports:
@@ -428,7 +288,7 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
 
 The same summary, as JSON, is what Spring Boot's read-only
 [`bulla` actuator endpoint](spring-boot.md#actuator-endpoint) shows, and
-`Bulla.configurationSummary()` returns it as a `ConfigurationSummary` record. The log is
+`Bulla.summary()` returns it as a `ConfigurationSummary` record. The log is
 rendered from that record, so neither can show something the other leaves out. The record
 is computed once and holds raw strings; each view escapes them for its own medium.
 

@@ -204,12 +204,13 @@ seals with `sealer.seal(id, token)` and opens with `opener.open(id, envelope)`.
 `POST /maintenance/refresh` calls `refresher.refresh(id, envelope)` on each token. One refresh
 applies every fix this service can, in one write: a rewrap onto the current sealing keys, a
 re-encrypt under the current cipher, a re-sign with the signer's current key. It switches over the
-outcome: `Unchanged` and `Updated` are counted; `Partial` is written back and, with `Blocked`, lists
-each reason left and what stood in the way under `remaining` (`OutsideIdentity`, say, which only
-the value's writer can fix); `Rejected`, a value from a writer the kind doesn't accept, is only
-counted, for a person to look at. It stores a result only if the row still holds the token it
-read, so a token that was replaced meanwhile is not overwritten; it counts that row in
-`changedMeanwhile` for the next pass to look at. A token that doesn't open is counted in
+outcome and counts each one. `Updated` and `Partial` are written back, with compare-and-set: the
+result is stored only if the row still holds the token it read, so a token that was replaced
+meanwhile is not overwritten, and that row is counted in `changedMeanwhile` for the next pass to
+look at. `Partial` and `Blocked` list each reason left and what stood in the way under
+`remaining` (`OutsideIdentity`, say, which only the value's writer can fix). `Unchanged` needs no
+write. `Rejected`, a value from a writer the kind doesn't accept, is only counted, for a person to
+look at. A token that doesn't open is counted in
 `refused` and the pass goes on. It loads every row at once, which suits a demo; a real job pages
 through the table and runs where your batch work runs.
 

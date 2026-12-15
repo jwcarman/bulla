@@ -47,6 +47,10 @@ configuration change:
   See [Key Rotation](concepts/key-rotation.md).
 - **Policy, not code.** Configuration says what new data uses, what old data may still use
   (and is reported stale), and what is refused. See [Configuration](configuration.md).
+- **One way in.** A [kind](guides/own-data.md) declares a value's purpose, context, encoding
+  and writer once, shared by writer and readers; sealers, openers and refreshers do the rest.
+  Staleness is reported by default, and [keeping values current](guides/keeping-values-current.md)
+  is one call.
 - **Safe by default.** A fresh data key per value, key commitment, framed streaming with
   truncation detection, context binding, optional writer signatures for post-quantum KEMs,
   and one generic error for every failed check. See [Security](security.md).

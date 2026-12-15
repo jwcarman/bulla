@@ -21,12 +21,14 @@ all do the same thing.
 
 `bulla.seal.keys` lists the keys every new envelope gets a slot for (at least one, at most
 8); the first is the primary. Adding a disaster-recovery key to *existing* data is just
-adding it to `seal.keys` and [rewrapping](../operations.md#rewrap): no re-encryption.
+adding it to `seal.keys` and refreshing, which [rewraps](../operations.md#rewrap): no re-encryption.
 
 ```yaml
 bulla:
   seal:
-    keys: [ prod-aws, dr-kem ]
+    keys:
+      - prod-aws
+      - dr-kem
 ```
 
 Writer-only keys (an ML-KEM key with only its public key configured here) can be sealing
@@ -48,9 +50,12 @@ through: a slot that unwraps but fails the MAC means a wrong context or an alter
 A slot for a key not configured on this service (say, a disaster-recovery key another team
 holds) is parsed structurally, kept, and authenticated by the header MAC, but never used.
 A rewrap **keeps** those foreign slots unchanged (after the fresh slots for `seal.keys`,
-in their original order) unless called with `RewrapOption.DROP_FOREIGN`, so a disaster-recovery
-copy is never lost silently. A reencrypt can't keep them, because the data key changes, so
-it refuses an envelope that has them unless called with `RewrapOption.DROP_FOREIGN`.
+in their original order) unless refreshed with `RefreshOption.DROP_FOREIGN_SLOTS`, so a
+disaster-recovery copy is never lost silently. A re-encrypt can't keep them, because the data key
+changes, so a cipher change on a value that has them is left undone (`ForeignSlots`) unless
+refreshed with `DROP_FOREIGN_SLOTS`. Foreign slots never make a value stale by themselves, so
+`DROP_FOREIGN_SLOTS` alone leaves a current value `Unchanged`; combine it with
+`RefreshOption.ALWAYS_REWRAP` to drop them from current values too.
 
 ## Why a slot can't be forged or moved
 

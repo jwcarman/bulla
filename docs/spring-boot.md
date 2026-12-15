@@ -1,7 +1,8 @@
 # Spring Boot
 
 `bulla-spring-boot-starter` binds the `bulla.*` properties into one `Bulla` bean. Add the
-starter, configure at least one key, inject `Bulla`.
+starter, configure at least one key, and build sealers, openers and refreshers for your kinds
+from the `Bulla` bean.
 
 ```xml
 <dependencyManagement>
@@ -53,28 +54,60 @@ variable. With exactly one key, it is the key every new envelope is sealed with.
 --8<-- "bulla-autoconfigure/src/test/resources/examples/drop-in.yml"
 ```
 
+Declare each kind of value once, as a constant, and make its sealer, opener and refresher
+beans. They are immutable and thread-safe, and each is checked against the configuration
+when it is created, so a mistake stops startup:
+
 ```java
+@Configuration
+class PatientKinds {
+
+  static final Kind<Long, String> DIAGNOSIS =
+      Kind.ofString("acme.patient-diagnosis", Long.class)
+          .contextLong("patient", Long::longValue)
+          .unsigned();
+
+  @Bean
+  Sealer<Long, String> diagnosisSealer(Bulla bulla) {
+    return bulla.sealer(DIAGNOSIS);
+  }
+
+  @Bean
+  Opener<Long, String> diagnosisOpener(Bulla bulla) {
+    return bulla.opener(DIAGNOSIS);
+  }
+
+  @Bean
+  Refresher<Long> diagnosisRefresher(Bulla bulla) {
+    return bulla.refresher(DIAGNOSIS);
+  }
+}
+
 @Service
 class PatientStore {
 
-  private final Bulla bulla;
+  private final Sealer<Long, String> sealer;
+  private final Opener<Long, String> opener;
 
-  PatientStore(Bulla bulla) {
-    this.bulla = bulla;
+  PatientStore(Sealer<Long, String> sealer, Opener<Long, String> opener) {
+    this.sealer = sealer;
+    this.opener = opener;
   }
 
-  byte[] protect(String id, byte[] record) {
-    return bulla.seal(record, Context.of("table", "patients", "id", id));
+  String protect(long id, String diagnosis) {
+    return sealer.seal(id, diagnosis).text();
   }
 
-  byte[] read(String id, byte[] envelope) {
-    return bulla.open(envelope, Context.of("table", "patients", "id", id)).value();
+  String read(long id, String stored) {
+    return opener.open(id, Envelope.fromText(stored));
   }
 }
 ```
 
-The [context](concepts/context.md) names the record the value belongs to: an envelope
-copied to another record doesn't open. Make a master key with
+The kind's context names the record the value belongs to: an envelope copied to another
+record doesn't open. There are no properties for kinds, sealers, openers or refreshers: they
+are code, built from the `Bulla` bean. See [Your own data](guides/own-data.md) for what a kind
+can say, and [Keeping values current](guides/keeping-values-current.md) for the refresh sweep. Make a master key with
 `openssl rand -base64 32`, and keep it in your secret store: [Where secrets live](secrets.md)
 shows how to load it from Spring Cloud Vault, Spring Cloud AWS, a mounted secret or the
 environment.
@@ -82,7 +115,7 @@ environment.
 An ML-KEM key from the environment works the same way: `alg: ML-KEM-768-SHA256`, with
 `public-key` and `private-key` placeholders instead of `secret`. ML-KEM keys require
 [writer signatures](concepts/signatures.md) by default, so add a signer as in
-[Signing](#signing).
+[Signing](#signing), and declare the kind `.writtenBy` that signer rather than `.unsigned()`.
 
 ## AWS KMS with several keys
 
@@ -128,7 +161,9 @@ an ML-KEM key, which requires signatures, and an ML-DSA signer.
 A signer is an identity with a list of keys: exactly one has the private key and signs; any
 others are earlier keys, public keys only, whose values are re-signed with it. To rotate,
 add the new key with the private key and keep the old one as an earlier key
-([Configuration](configuration.md#bullasignersname-and-bullaverifiersname)). Keys are
+([Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key)). A kind written by
+this signer says so, `.writtenBy("app")`, and its readers then accept only that identity; see
+[One writer, other readers](guides/writer-and-readers.md). Keys are
 base64, in the scheme's own encoding. For ML-DSA that is the raw FIPS 204 public key and the
 32-byte private seed (not X.509 or PKCS#8). Services that only read list their writers under
 `bulla.verifiers`, public keys only, and run [open-only](#reading-only). `deployment` is bound into every signature, so a signed
@@ -145,7 +180,8 @@ writer signed and can neither seal nor sign:
 ```
 
 On an open-only service no `bulla.seal.*` setting and no `bulla.signers` may be set, every key must be able to
-open, and every operation that produces an envelope throws `IllegalStateException`.
+open, and creating a sealer or a refresher fails with a `ConfigurationException`, so a bean
+that makes one stops startup. Openers work as usual.
 Setting `bulla.seal.keys` to an empty list does **not** make a service open-only: an empty
 list is the same as leaving it unset. [Open-only services](configuration.md#open-only-services)
 lists every rule.
@@ -162,7 +198,7 @@ lists every rule.
   `allow.ciphers` names it. Allowing an id that no module provides fails startup.
 - `forbid` refuses things outright: envelopes that use them don't open. Keys are
   forbidden by `kid`, never by entry name. Forbidding strands data, so retire a key through
-  `state: decrypt-only` and a rewrap first. To stop trusting a signer or verifier, remove its entry.
+  `state: decrypt-only` and a refresh first. To stop trusting a signing key, remove it from its identity.
 
 [Configuration](configuration.md) describes every setting.
 
@@ -282,10 +318,48 @@ expected to configure a key, or to define its own `Bulla` bean.
 
   See [OpenBao Transit](backends/openbao.md#the-server).
 
+## Stale reads
+
+Every open of a stale value is reported to the `Bulla`'s
+[stale listener](guides/keeping-values-current.md#the-stale-listener). The starter chooses it:
+
+- **An application `StaleListener` bean** is used, and replaces anything below. Two
+  `StaleListener` beans need one marked `@Primary`; otherwise startup fails, since the starter
+  can't tell which to use. `StaleListener.ignore()` as a bean turns reporting off.
+- **Otherwise, with Micrometer** on the classpath and a `MeterRegistry` bean (Spring Boot's
+  Actuator brings both), the starter registers a `MicrometerStaleListener` that counts stale reads
+  in the counter **`bulla.stale.reads`**. Each stale read increments it once per reason, tagged:
+    - `purpose`: the kind's purpose, or `raw` for a raw kind;
+    - `reason`: the `Staleness.Reason` name in lower case: `cipher`, `slot_set`,
+      `decrypt_only_key`, `signer` or `context`.
+
+  The counter carries no value, reference or context. Purposes are your own constants, so its
+  cardinality is at most the number of kinds times five.
+- **Without Micrometer,** stale reads are logged: a count per purpose and reason, at `WARN` on
+  the `org.jwcarman.bulla.stale` logger, at most one line a minute.
+
+An open-only service measures nothing, so the listener, whichever it is, is accepted and never
+called. The startup summary's `stale reads:` line, and the actuator endpoint's `staleReads`,
+say which is in effect: `logged`, `reported to <class>` (for the Micrometer counter,
+`reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener`), `ignored`, or
+`not measured (open-only)`.
+
+```java
+@Bean
+@Primary
+StaleListener staleAlerts(AlertService alerts) {
+  return read -> alerts.raise(read.purpose(), read.stale().reasons());
+}
+```
+
+A listener is called on the opening thread, so it must be thread-safe and quick; one that throws
+is logged, and the open still succeeds. Watch the counter fall to zero for a purpose to know a
+rotation's sweep is done.
+
 ## The audit logger
 
-`attest` refuses to run unless the `org.jwcarman.bulla.audit` logger records
-`INFO` (see [Attest](operations.md#attest)). Bulla logs through `System.Logger`, which
+`Sealer.vouch` refuses to run unless the `org.jwcarman.bulla.audit` logger records
+`INFO` (see [Vouch](operations.md#vouch)). Bulla logs through `System.Logger`, which
 Spring Boot's default Logback setup receives through its `java.util.logging` bridge, and
 Spring Boot passes the level you set on to that bridge. Bulla's tests check that, with
 this configuration, an audit record reaches a Logback appender while the rest of the log
@@ -322,7 +396,7 @@ Bulla can only check that `INFO` is enabled, not that a handler keeps the record
 The read-only `bulla` [Actuator](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)
 endpoint shows what the application's `Bulla` uses, as JSON: the same redacted summary as
 the [startup summary](operations.md#startup-summary), from the same model
-(`Bulla.configurationSummary()`), so it never shows a secret or a hash of one, and the
+(`Bulla.summary()`), so it never shows a secret or a hash of one, and the
 built-in backends never show a full ARN or an account id. A third-party key wrapper shows no
 description unless it overrides `KeyWrapper.describe`, and must leave out of it any `kid` that
 carries a sensitive identifier. It has no write or delete operation.
@@ -370,8 +444,8 @@ every endpoint with `include: "*"` does not grant access by itself. `GET /actuat
 ```
 
 - `header`: the deployment (empty when none is set), the mode (`sealing` or `open-only`),
-  and for a sealing instance the data cipher and frame size. An open-only instance has no
-  `cipher` or `frameSize`.
+  for a sealing instance the data cipher and frame size, and `staleReads`, what happens to
+  [stale reads](#stale-reads). An open-only instance has no `cipher` or `frameSize`.
 - `keys`: one entry per key, in configuration order, with its role (`seal`, `open`,
   `decrypt-only` or `forbidden`), alg, signature policy and the backend's `description`.
   The description is empty when the backend reports nothing, and absent when asking it

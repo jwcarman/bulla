@@ -114,7 +114,8 @@ permissions `encrypt` and `decrypt`.
 Rotate the key in Azure (`az keyvault key rotate`, or a rotation policy). New slots use the new
 current version; slots sealed earlier name their own version and keep opening while it is
 enabled. Disabling an old version makes its slots fail with `KeyUnusableException`, so
-[rewrap](../operations.md#rewrap) them first.
+[rewrap](../operations.md#rewrap) them first: a key version alone never makes a value stale, so
+refresh with `RefreshOption.ALWAYS_REWRAP`, selecting the rows still on that version.
 
 ## Errors
 

@@ -46,8 +46,8 @@ KEM, and [writer signatures](concepts/signatures.md) use ML-DSA (FIPS 204), both
 SLH-DSA (FIPS 205), the hash-based post-quantum signature, comes in the
 [`bulla-bouncycastle`](concepts/signatures.md#slh-dsa) module, and other schemes can be added
 as `SignatureScheme` modules.
-Moving existing data onto ML-KEM is a rewrap (unsigned data is
-[attested first](operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures)). The data layer uses 256-bit symmetric ciphers.
+Moving existing data onto ML-KEM is a rewrap, done by a refresh (unsigned data is
+[vouched for first](operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures)). The data layer uses 256-bit symmetric ciphers.
 
 ## Why do ML-KEM keys require signatures?
 
@@ -63,6 +63,14 @@ the listed ciphers are allowed, so list any built-in you still need too.
 The built-ins, `AES-256-GCM-SHA256`, `AES-256-GCM-SHA384` and `ChaCha20-Poly1305-SHA256`, can't be replaced, and every cipher id
 means one thing forever. Key backends and signature schemes are pluggable too, through the
 `KeyWrapper` and `SignatureScheme` SPIs. See [Key Backends](backends/index.md#the-keywrapper-spi).
+
+## Why is the data key 32 bytes? Can it be larger?
+
+The data key is fixed at 32 bytes by format version 1, and that fixes its **strength**, 256 bits,
+not the size of any key derived from it: HKDF derives the cipher, MAC and commitment keys of
+whatever length each cipher needs. Every cipher, key wrapper and standard in scope tops out at
+256-bit strength, including the CNSA 2.0 profile, so a larger key would add nothing but parsing
+and downgrade surface. If one is ever needed, it will be a new format version, not a setting.
 
 ## Does Bulla cache unwrapped keys?
 
@@ -98,7 +106,8 @@ JDK; backends load through `ServiceLoader` and you configure a builder.
 
 ## What about JPA?
 
-Planned as an add-on module after the core settles, along with a bulk rewrap job. Google Cloud
+Planned as an add-on module built on kinds (an annotated entity field becomes a kind), along
+with a bulk refresh job. Google Cloud
 KMS and Azure Key Vault are supported: see [Key Backends](backends/index.md).
 
 ## Will Bulla support more algorithms, such as X-Wing?

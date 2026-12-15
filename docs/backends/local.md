@@ -37,6 +37,6 @@ Local keys default to `signatures: optional`.
 
 ## Retiring a local key
 
-Set the key to `state: decrypt-only`, add the new key to `seal.keys`, and
-[rewrap](../operations.md#rewrap) existing data. When nothing is left on the old key, remove
+Set the key to `state: decrypt-only`, add the new key to `seal.keys`, and refresh existing
+data, which [rewraps](../operations.md#rewrap) it. When nothing is left on the old key, remove
 or forbid it.
