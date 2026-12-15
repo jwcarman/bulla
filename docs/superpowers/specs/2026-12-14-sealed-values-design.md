@@ -1,7 +1,6 @@
 # Bulla's public API: kinds, sealers, openers and refreshers
 
-Status: draft, revision 6 (after the review of revision 5), for a check of the changes and then
-approval. Revisions 1 to 4 designed a layer over the 0.2 API; revisions 5 and 6 design Bulla's
+Status: draft, revision 7 (after the review of revision 6), for approval. Revisions 1 to 4 designed a layer over the 0.2 API; revisions 5 and 6 design Bulla's
 whole public API from first principles instead, keeping every mechanic underneath (the byte
 format, slots, key backends, signatures, staleness, rotation). The revision history is at the
 end.
@@ -153,7 +152,9 @@ Every outcome type follows one rule:
   exhaustively with no `default`, so a new case is a compile error.
 - **A closed set of plain labels**, where no case carries data, is an enum.
 - **A single shape** is a record. Records holding arrays copy them in and out and define
-  equality by content.
+  equality by content. The one exception is a generic record whose type parameter happens to
+  be an array (`Opened<byte[]>`): it hands the array over once, fresh, and compares it by
+  reference, as documented on the type.
 
 Three refinements keep the cases consistent:
 
@@ -192,7 +193,7 @@ store.put(ref, env.text());
 Opener<QuoteRef, Quote> prices = bulla.opener(PRICE);
 Quote quote = prices.open(ref, Envelope.fromText(stored)); // accepts only pricing-svc
 
-// keeping values current (a sweep, on any service that can seal)
+// keeping values current (a sweep, on the writer)
 Refresher<QuoteRef> refresher = bulla.refresher(PRICE);
 switch (refresher.refresh(ref, env)) {
   case Refreshed.Unchanged() -> { }
@@ -206,11 +207,15 @@ switch (refresher.refresh(ref, env)) {
 }
 ```
 
+(A real sweep also catches `RefusedException` per row: a value that doesn't authenticate at all,
+such as a planted unsigned value on a key that requires signatures, is refused, not
+`Rejected`.)
+
 ## The public surface
 
 | Type | What it is | Members |
 |---|---|---|
-| `Bulla` | the configured instance | `sealer`, `opener`, `refresher`, `streamSealer`, `streamOpener` (each for a `Kind` or a `RawKind`), `summary()`, `cbom(options)` |
+| `Bulla` | the configured instance | `sealer`, `opener`, `refresher`, `readerRefresher`, `streamSealer`, `streamOpener` (each for a `Kind` or a `RawKind`), `summary()`, `cbom(options)` |
 | `Kind<R, V>` | what a value is | `of`, `ofString`, `ofBytes`; `.context`, `.contextUuid`, `.contextLong`, `.contextInt`, `.writtenBy`, `.unsigned`, `.previously` |
 | `RawKind` | a kind whose reference is a caller-built `Context` and whose value is bytes | `Kind.raw()`; `.writtenBy`, `.unsigned`, `.previously` |
 | `Sealer<R, V>` | this service's writing for one kind | `seal`, `vouch` |
@@ -220,6 +225,10 @@ switch (refresher.refresh(ref, env)) {
 | `Envelope` | the stored form, attached | `text()`, `bytes()`, `header()`, `fromText`, `fromBytes` |
 | `DetachedHeader` | the header of a detached envelope | `text()`, `bytes()`, `header()`, `fromText`, `fromBytes` |
 | `DetachedEnvelope` | record | `(DetachedHeader header, byte[] body)` |
+| `SealingStream` | an `OutputStream` that seals as it is written | `finish()`; `close()` without `finish()` abandons |
+| `DetachedSealing` | record | `(DetachedHeader header, SealingStream body)` |
+| `OpeningStream` | an `InputStream` of plaintext | `result()` → `StreamResult` |
+| `StreamResult` | sealed | `Unfinished()`, `Finished(writer, staleness, openedBy)` |
 | `HeaderView` | the key-less view of a header | as today |
 | `Context` | flat associated data | as today |
 | `Opened<V>` | record | `(V value, Writer writer, Staleness staleness, OpenedBy openedBy)` |
@@ -227,9 +236,9 @@ switch (refresher.refresh(ref, env)) {
 | `Writer` | sealed | `Signed(identity, sid, alg)`, `Unsigned()` |
 | `Staleness` | sealed | `Current()`, `Stale(Set<Reason> reasons)`, `Unmeasured()` |
 | `Staleness.Reason` | enum | `CIPHER`, `SLOT_SET`, `DECRYPT_ONLY_KEY`, `SIGNER`, `CONTEXT` |
-| `Refreshed<E>` | sealed | `Unchanged()`, `Updated(E)`, `Partial(E, remaining)`, `Blocked(remaining)`, `Rejected(writer)` |
+| `Refreshed<E>` | sealed; every arm generic in `E` | `Unchanged<E>()`, `Updated<E>(E)`, `Partial<E>(E, remaining)`, `Blocked<E>(remaining)`, `Rejected<E>(writer)` |
 | `Remaining` | record | `(Staleness.Reason reason, Obstacle obstacle)` |
-| `Obstacle` | sealed | `BodyRequired()`, `OutsideIdentity()`, `UnsignedValue()`, `ForeignSlots()`, `SlotLimit()` |
+| `Obstacle` | sealed | `OutsideIdentity()`, `UnsignedValue()`, `NeedsReseal()`, `BodyRequired()`, `ForeignSlots()`, `SlotLimit()` |
 | `RefreshOption` | enum | `DROP_FOREIGN_SLOTS`, `ALWAYS_REWRAP` |
 | `ValueCodec<V>` | interface | `encode`, `decode`; `utf8()`, `bytes()`, `of(...)` |
 | `StaleListener` | interface | `staleRead(StaleRead)`; `StaleListener.ignore()` |
@@ -286,13 +295,20 @@ previous-context function returning `null`, or a string function returning a bla
 refused with an exception naming the purpose and the key (or "previous context"), never a
 value; the null check runs before any conversion.
 
-**Equality and identity.** Two kinds are equal when their purpose, context keys and static
-values, codec (by `equals`), writer rule and previous-context functions (by identity) are
-equal. A purpose is unique per `Bulla`: it refuses to create a sealer, opener or refresher for a
-kind whose purpose it has already seen on a kind that isn't equal to this one, naming the
-purpose. A refused creation is not recorded. The record of kinds seen is thread-safe. Because
-codecs from `ValueCodec.of` and lambdas are equal only to themselves, kinds are meant to be
-constants, and the docs say so; a kind rebuilt inside a method is refused on its second use.
+**Equality and identity.** Two kinds are equal when they have the same purpose, reference class,
+writer rule, and context entries (each entry's key, its type, and its static value or function),
+the same codec (by `equals`) and the same previous-context functions. Functions are compared by
+identity. A purpose is unique per `Bulla`: it refuses to create a sealer, opener or refresher
+for a kind whose purpose it has already seen on a kind that isn't equal to this one, naming the
+purpose. A refused creation is not recorded. The record of kinds seen is thread-safe. Since
+functions and codecs from `ValueCodec.of` are compared by identity, and whether the JVM reuses a
+lambda instance is not something to rely on, kinds are meant to be constants, and the docs say
+so: a kind rebuilt inside a method may be refused on its second use.
+
+**Large values.** Streaming bypasses the codec, so only byte kinds stream (see Streams), and a
+purpose can belong to only one kind. A value too large to hold in memory is therefore declared
+as a byte kind from the start (`Kind.ofBytes`), with the application doing its own encoding
+around the stream. The docs say so.
 
 ## `RawKind`: a caller-built context
 
@@ -335,6 +351,8 @@ Built by the configured `Bulla`, each for one kind:
 - `bulla.sealer(kind)`: `seal` and `vouch`.
 - `bulla.opener(kind)`: `open` and `openDetailed`.
 - `bulla.refresher(kind)`: `refresh` and `refreshHeader`.
+- `bulla.readerRefresher(kind)`: the same, for a service that reads a kind someone else writes
+  (see Creating a refresher).
 
 They have no configuration methods: everything they need is on the kind and in the service's
 configuration. All are immutable and thread-safe.
@@ -352,9 +370,24 @@ identities) when:
 identity in either section. A listed identity that isn't configured is logged once at creation,
 naming it; values it signed are refused here, which fails closed.
 
-**Creating a refresher** is refused only on an open-only `Bulla`, which has no seal policy to
-refresh towards. Any other service can refresh any kind, whether or not it can sign for it:
-fixes that need a signature it can't make come back as obstacles.
+**Creating a refresher.** Refreshing moves values onto *this* service's seal policy: its sealing
+keys and cipher. A rewrap writes a fresh slot for each sealing key, keeps foreign slots, and
+drops slots for every other key this service configures, even active ones. On the writer that is
+exactly right. On a reader with seal settings of its own it would quietly move the writer's
+values onto the reader's keys and drop the writer's slot; the signature survives, so nothing
+looks wrong, but the writer and other readers could no longer open them. So:
+
+- `bulla.refresher(kind)` is refused on an open-only `Bulla`, and refused for a `writtenBy` kind
+  when none of the kind's identities is under this service's `signers`. The message names
+  `readerRefresher` and its precondition. It is allowed for kinds with no `writtenBy`, for
+  `.unsigned()` kinds and for raw kinds, where the service is assumed to be the writer.
+- `bulla.readerRefresher(kind)` is the explicit opt-in for a reader that is meant to refresh,
+  such as an ML-KEM reader holding the private key. Its precondition, stated in the docs and
+  logged once at creation at `WARN` with this service's sealing keys and cipher: this service's
+  sealing keys and cipher must be the writer's, or refreshing will cut the writer off. Fixes
+  that need the writer's signature come back `OutsideIdentity()`.
+- Either way, a `writtenBy` name that isn't configured here is logged once at creation, as for
+  openers.
 
 ### Seal
 
@@ -402,9 +435,16 @@ survives codec or schema problems, and never reports to the stale listener.
 
 **What it accepts.** It authenticates the value under the kind's context or a previous one,
 accepting any trusted writer, and unsigned values per the opening key's signature policy, so it
-sees the values it reports on. It then checks the kind's writer rule: a value from a writer the
-kind doesn't accept (a writer outside `writtenBy`, or an unsigned value on a `writtenBy` kind) is
+sees the values it reports on. Only after the value has fully authenticated (header MAC, body,
+and signature) does it check the kind's writer rule: a value from a writer the kind doesn't
+accept (a writer outside `writtenBy`, or an unsigned value on a `writtenBy` kind) is
 `Rejected(writer)`, and nothing is applied. It may be a planted value; the sweep reports it.
+Because the writer in `Rejected` has been verified, it can't be used to pin a trusted identity
+onto a suspicious-values list. A value that doesn't authenticate at all throws
+`RefusedException`, as on open.
+
+A `Rejected` value is left where it is, so if it sits on a decrypt-only key it holds that key
+back from retirement until a person vouches for it or deletes it. The rotation docs say so.
 
 **What it fixes.** It computes staleness and applies every fix this service can:
 
@@ -425,16 +465,23 @@ rewrap and a re-sign are needed. The implementation bounds the loop and throws
 disagree. Refresh authenticates and unwraps once and applies its steps from that state.
 
 **Body and slots.** For attached envelopes it always verifies the body (0.2 skipped that unless
-asked; the migration notes say so). Foreign slots (keys this service doesn't configure) are
-kept, since they may be how another service opens the value, unless the caller passes
-`RefreshOption.DROP_FOREIGN_SLOTS`. Forbidden slots are always dropped.
-`RefreshOption.ALWAYS_REWRAP` rewraps even a current value, re-wrapping every slot this service
-configures with its key's current version (for backends such as OpenBao, whose key versions
-staleness deliberately ignores).
+asked; the migration notes say so). A rewrap writes a fresh slot for each current sealing key,
+keeps foreign slots (keys this service doesn't configure), since they may be how another service
+opens the value, and drops slots for every other configured key. `RefreshOption.DROP_FOREIGN_SLOTS`
+drops foreign slots too. Forbidden slots are always dropped.
 
-**Outcome** (`Refreshed<E>`, where `E` is `Envelope` here and `DetachedHeader` for headers):
+**`RefreshOption.ALWAYS_REWRAP`** treats every value as stale with `SLOT_SET`, so even a current
+value is rewrapped: a fresh slot for each current sealing key, wrapped with that key's current
+version. It is for backends such as OpenBao, whose key versions staleness deliberately ignores.
+It never reports `Unchanged`; a rewrap it can't apply is reported like any `SLOT_SET` that can't
+be fixed. Since every row it touches comes back `Updated`, a sweep using it should select only
+rows still on an old version, which the docs show using `Envelope.header().slots()` and each
+slot's key version (unauthenticated, but only used to choose rows; refresh authenticates).
 
-- `Unchanged()`: nothing was stale (and `ALWAYS_REWRAP` wasn't passed).
+**Outcome** (`Refreshed<E>`, where `E` is `Envelope` here and `DetachedHeader` for headers;
+every arm is generic in `E`, so a switch over a `Refreshed<Envelope>` is exhaustive):
+
+- `Unchanged()`: nothing was stale.
 - `Updated(e)`: fixed; the value is now current.
 - `Partial(e, remaining)`: some fixes applied; `remaining` (non-empty) is what this service
   couldn't fix.
@@ -442,15 +489,32 @@ staleness deliberately ignores).
 - `Rejected(writer)`: authenticated, but written by a writer the kind doesn't accept.
 
 **Remaining.** There is exactly one `Remaining(reason, obstacle)` per stale reason refresh
-couldn't fix, carrying the first obstacle that applies, in this order:
+couldn't fix, carrying the first obstacle that applies, in this order, which is the order of
+who can resolve it:
 
-1. `BodyRequired()`: the fix needs the body and refresh doesn't have it (detached headers).
-2. `OutsideIdentity()`: the fix must re-sign a value whose writer is not one of this service's
+1. `OutsideIdentity()`: the fix must re-sign a value whose writer is not one of this service's
    signer identities. Only its writer can fix it.
-3. `UnsignedValue()`: the target sealing keys require signatures and the value is unsigned;
-   someone must vouch for it first.
-4. `ForeignSlots()`: a cipher change is needed and foreign slots are present.
-5. `SlotLimit()`: the fix would exceed eight slots.
+2. `UnsignedValue()`: the target sealing keys require signatures and the value is unsigned;
+   a person must decide to vouch for it.
+3. `NeedsReseal()`: the fix changes the body of a detached value (see Streams), so it can only
+   be done by opening and sealing the value again.
+4. `BodyRequired()`: the fix is a rewrap that must verify the body first, and the body wasn't
+   passed. Passing it resolves this.
+5. `ForeignSlots()`: a cipher change is needed and foreign slots are present.
+6. `SlotLimit()`: the rewrap would exceed eight slots.
+
+Which obstacles can occur for which reason, from what each fix does in core:
+
+| Reason | Fix | Possible obstacles |
+|---|---|---|
+| `CONTEXT` | move to the kind's context (re-signs a signed value) | `OutsideIdentity`, `NeedsReseal` (signed, detached) |
+| `SLOT_SET`, `DECRYPT_ONLY_KEY` | rewrap | `UnsignedValue`, `BodyRequired` (detached), `SlotLimit` |
+| `CIPHER` | re-encrypt | `OutsideIdentity`, `UnsignedValue`, `NeedsReseal` (detached), `ForeignSlots` |
+| `SIGNER` | re-sign | `NeedsReseal` (detached) |
+
+`SIGNER` never meets `OutsideIdentity`, since a signer-stale value's writer is by definition a
+local identity's key. A context move doesn't change slots, so it never meets `UnsignedValue`
+(as `Engine.recontext` doesn't check signing requirements today).
 
 Example: a value on a decrypt-only key that also needs a cipher change but has foreign slots is
 rewrapped off the retiring key (the urgent part) and comes back `Partial` with
@@ -470,34 +534,49 @@ same writer rules and refusal behaviour.
 
 `StreamSealer<R>`:
 
-- `sealing(ref, OutputStream target)` returns an `OutputStream` that seals an attached envelope
-  as it is written; closing it finishes the envelope.
+- `sealing(ref, OutputStream target)` returns a `SealingStream`, which seals an attached
+  envelope as it is written. Only `finish()` completes the envelope; `close()` without `finish()`
+  abandons it, as in 0.2, so a value whose source fails part-way (an exception inside
+  try-with-resources) can never be sealed as a complete, signed, truncated envelope.
 - `sealDetached(ref, byte[] body)` returns a `DetachedEnvelope`.
 - `sealingDetached(ref, OutputStream bodyTarget)` returns a `DetachedSealing`: the
-  `DetachedHeader`, available at once, and an `OutputStream` for the body.
+  `DetachedHeader`, available at once, and a `SealingStream` for the body, with the same
+  `finish()` rule.
 
 `StreamOpener<R>`:
 
 - `opening(ref, InputStream source)` and `openingDetached(ref, DetachedHeader, InputStream body)`
-  return an `OpeningStream`, an `InputStream` of the plaintext. Its `opened()` returns the
-  writer, staleness and `OpenedBy` once the stream has been read to its end and the signature
-  verified, and throws `IllegalStateException` before then. The stale listener is called at that
-  moment. As in 0.2, a streamed read releases plaintext frame by frame, each authenticated, and
-  a truncation or signature failure surfaces at the end as `RefusedException`.
+  return an `OpeningStream`, an `InputStream` of the plaintext. Its `result()` returns
+  `StreamResult.Unfinished()` until the stream has been read to its end (a read returning `-1`;
+  reading exactly the expected length is not enough) and the signature verified, and
+  `StreamResult.Finished(writer, staleness, openedBy)` after. The stale listener is called at
+  that moment, on the reading thread. As in 0.2, a streamed read releases plaintext frame by
+  frame, each authenticated, and a truncation or signature failure surfaces at the end as
+  `RefusedException`.
 - `openDetached(ref, DetachedEnvelope)` and `openVerified(ref, InputStream, long maxBytes)` read
   everything first and return `Opened<byte[]>`.
 
-**Refreshing a detached header:** `refresher.refreshHeader(ref, header)` and
-`refreshHeader(ref, header, InputStream body)` return `Refreshed<DetachedHeader>`.
+Detached bodies are bytes only; unlike 0.2's `Envelope.toText`, nothing offers a text form for a
+body.
 
-- Without the body, only fixes confined to the header apply: rewraps. A rewrap that must verify
-  the body first (a signed value whose opening key requires signatures while a sealing key
-  doesn't, which `Engine.mustVerifyBody` decides today) reports `BodyRequired()`.
-- With the body, the body is verified first, so every rewrap applies.
+**Refreshing a detached header:** `refresher.refreshHeader(ref, header, options...)` and
+`refreshHeader(ref, header, InputStream body, options...)` return `Refreshed<DetachedHeader>`,
+taking the same `RefreshOption`s as `refresh`.
+
+- Without the body, only fixes confined to the header apply: rewraps, and moving an unsigned
+  value's context (which changes only the header MAC). A rewrap that must verify the body first
+  (a signed value whose opening key requires signatures while a sealing key doesn't, which
+  `Engine.mustVerifyBody` decides today) reports `BodyRequired()`. Without the body the writer
+  can't be verified, so the kind's writer rule isn't checked and `Rejected` is never reported:
+  a rewrap carries the existing signature over unchanged, unverified, exactly as 0.2's
+  `rewrapHeader` does, so every reader still checks it on open, and nothing is re-signed.
+- With the body, the body and signature are verified first, so every rewrap applies and
+  `Rejected` is reported as for attached values.
 - Fixes that change the body (a re-encrypt, a re-sign, whose signature trailer lives after the
-  frames, and a context move of a signed value) need a new body, so on a detached header they
-  are always `BodyRequired()`. Such values are fixed by opening and sealing them again, which the
-  docs show. (0.2 supported these operations on attached envelopes only, too.)
+  frames, and a context move of a signed value) need a new body, which a header refresh can't
+  produce even when it is given the body to read, so they report `NeedsReseal()`. Such values are
+  fixed by opening and sealing them again, which the docs show. (0.2 supported these operations
+  on attached envelopes only, too.)
 
 ## Identities: who signs and who is trusted
 
@@ -651,13 +730,20 @@ Staleness is reported by default, so the easy path can't drop it.
   been read to the end). `purpose` is `raw` for a `RawKind`. It is for metrics and alerts; it
   carries no reference, and sweeps find values by scanning storage, not from it.
 - **With no listener configured,** Bulla logs stale reads: a count per purpose and reason, at
-  `WARN`, at most once a minute, never a value or reference. `StaleListener.ignore()` turns
-  reporting off explicitly. The startup summary says which is in effect ("stale reads: logged",
-  "reported to <listener class>" or "ignored").
+  `WARN`, never a value or reference. Counts accumulate, and the first stale read after a minute
+  has passed since the last log line writes one line with everything counted since; there is no
+  background thread, so counts gathered after the last line are not written at shutdown.
+  `StaleListener.ignore()` turns reporting off explicitly.
 - A listener that throws is logged (naming the purpose, never the value) and the open still
   succeeds.
-- An open-only `Bulla` measures nothing, so it reports nothing; configuring a listener there is
-  refused at startup.
+- An open-only `Bulla` measures nothing (staleness is `Unmeasured()`), so it never calls a
+  listener. Configuring one there is accepted, so a listener shared across profiles or the
+  starter's default never stops a reader from starting.
+- The startup summary says which is in effect: "stale reads: logged", "reported to <listener
+  class>", "ignored", or "not measured (open-only)".
+- A reader with seal settings of its own measures against its own policy, so it may log values
+  only the writer can fix. The docs say a reader that doesn't refresh should set
+  `StaleListener.ignore()` or run open-only.
 - The Spring starter registers a Micrometer counter as the listener when Micrometer is present,
   tagged by purpose and reason; an application's own `StaleListener` bean replaces it. Without
   Micrometer the logging default applies.
@@ -671,9 +757,10 @@ Staleness is reported by default, so the easy path can't drop it.
   writer's data is stale (an open-only reader measures nothing; a reader that also seals
   measures against its own policy and identities), so progress is measured on the writer.
 - **ML-KEM (the writer holds only the public key):** the writer can't open, so it can't refresh.
-  A reader holding the private key and its own seal settings can refresh: rewraps apply, and
-  fixes that need the writer's signature come back `OutsideIdentity()`. A cipher or signer
-  change needs the writer to seal again from the source.
+  A reader holding the private key can refresh with `bulla.readerRefresher(kind)`, provided its
+  sealing keys and cipher are the writer's (otherwise it would move values onto its own keys and
+  cut the writer off): rewraps apply, and fixes that need the writer's signature come back
+  `OutsideIdentity()`. A cipher or signer change needs the writer to seal again from the source.
 
 ## Changing a kind's context
 
@@ -695,15 +782,16 @@ static final Kind<TokenRef, String> TOKEN =
   one key-service call. Only an authentication failure falls through;
   `KeyServiceUnavailableException` and `KeyUnusableException` propagate. A value that fails under
   all of them is refused.
-- **A previous context equal to the current one** for some reference is a mistake that would
-  hide nothing, and is refused with `IllegalStateException` naming the purpose when it occurs.
+- **A previous context equal to the current one** for some reference is skipped: it would try
+  the same check twice. That is normal for a raw kind's mapping over mixed contexts (one that
+  drops a `version` key, say, maps contexts without it to themselves).
 - **Migrating:** a value read under a previous context is stale with `CONTEXT`, so the ordinary
   refresh sweep moves it (with any other fixes, in one write). Moving re-signs a signed value
   within its owning identity, so a value from outside this service's identities is
   `OutsideIdentity()`.
 - **Unsigned values** stay unsigned when moved, since refresh never vouches. On a key whose
-  signature policy is `optional`, they open and move; if the current sealing keys require
-  signatures, refresh reports `UnsignedValue()`. On a key whose policy is `required` (it changed
+  signature policy is `optional`, they open and move (a context move doesn't touch slots); a
+  rewrap onto current sealing keys that require signatures reports `UnsignedValue()`. On a key whose policy is `required` (it changed
   after sealing), the value can't be opened, but `vouch` can still reach it, so an operator who
   stands behind it vouches first and the sweep then moves it.
 - **While a previous context is declared, its weaker binding still opens values.** If the new
@@ -713,9 +801,22 @@ static final Kind<TokenRef, String> TOKEN =
   the previous context should be removed when the sweep finishes.
 - **Finishing:** when the sweep reports nothing stale with `CONTEXT`, delete the `.previously`
   line from the kind, on writer and readers alike.
-- **Not covered:** moving a single value to a different reference (another id or tenant) without
-  decrypting. That is opening and sealing again, which the docs show; 0.2's `recontext` could do
-  it in place, and this design accepts the loss.
+### Moving one value to another reference
+
+Moving a single value to a different reference (another id or tenant) without decrypting it, as
+0.2's `recontext` could, is done with a raw kind whose previous context is the value's current
+one, refreshed under the new context:
+
+```java
+Context from = Context.of("purpose", "api-token", "tenant", oldTenant, "id", id);
+Context to = Context.of("purpose", "api-token", "tenant", newTenant, "id", id);
+Refreshed<Envelope> moved = bulla.refresher(Kind.raw().previously(c -> from)).refresh(to, env);
+```
+
+The value authenticates under `from`, is stale with `CONTEXT`, and is moved to `to`, re-signed
+within its owning identity as any move is. This is the one supported way, and the docs show it;
+the caller spells out both contexts in full, `purpose` included, which is the deliberate cost of
+stepping outside a kind.
 
 ## Codecs
 
@@ -761,9 +862,9 @@ Add-on signature schemes and key wrappers report configuration problems with
 
 Plain Java exceptions are for programming errors only: `IllegalArgumentException` when a kind is
 built wrongly or a context function returns null or blank; `NullPointerException` for null
-arguments; `IllegalStateException` for `vouch` on a sealer that doesn't sign, a previous context
-equal to the current one, `opened()` on an unfinished stream, a refresh that doesn't converge,
-and a re-sign outside the owning identity.
+arguments; `IllegalStateException` for `vouch` on a sealer that doesn't sign, a refresh that
+doesn't converge, a re-sign outside the owning identity, and `openVerified` reading more than
+`maxBytes`, as today.
 
 ## Spring
 
@@ -775,7 +876,8 @@ and a re-sign outside the owning identity.
   whose values this service accepts, move it to `bulla.verifiers.x.keys`; if it is an earlier
   key of one of this service's signers, add it to that signer's `keys`." Removed in 0.4.
 - It registers the Micrometer stale listener when Micrometer is present and no `StaleListener`
-  bean exists; otherwise the logging default applies.
+  bean exists; otherwise the logging default applies. On an open-only service the listener is
+  accepted and never called.
 - No properties for kinds, sealers, openers or refreshers: applications build them from the
   `Bulla` bean, typically as `@Bean`s.
 
@@ -786,19 +888,21 @@ and a re-sign outside the owning identity.
 | `bulla.seal(bytes, ctx)` | `bulla.sealer(Kind.raw()).seal(ctx, bytes)` |
 | `bulla.open(bytes, ctx)` | `bulla.opener(Kind.raw()).openDetailed(ctx, env)` |
 | `sealDetached`, `Detached` | `streamSealer(kind).sealDetached(ref, bytes)`, `DetachedEnvelope` |
-| `sealing`, `SealingStream` | `streamSealer(kind).sealing(ref, out)` |
-| `sealingDetached`, `DetachedSealing` | `streamSealer(kind).sealingDetached(ref, out)`, `DetachedSealing` |
-| `opening`, `openingDetached` | `streamOpener(kind).opening(...)`, `openingDetached(...)`, returning `OpeningStream` |
+| `sealing`, `SealingStream`, `finish()` | `streamSealer(kind).sealing(ref, out)`, `SealingStream`, `finish()`, unchanged |
+| `sealingDetached`, `DetachedSealing` | `streamSealer(kind).sealingDetached(ref, out)`, `DetachedSealing` with a `DetachedHeader` and a `SealingStream` |
+| `opening`, `openingDetached` | `streamOpener(kind).opening(...)`, `openingDetached(...)`, returning `OpeningStream` with `result()` |
 | `openDetached(header, body, ctx)`, `openVerified` | `streamOpener(kind).openDetached(ref, detached)`, `openVerified(ref, in, max)` |
-| `Envelope` utility class (`toText`, `fromText`, `header`) | `Envelope` and `DetachedHeader` value types |
+| `Envelope` utility class (`toText`, `fromText`, `header`) | `Envelope` and `DetachedHeader` value types; detached bodies have no text form |
 | `Opened(bytes, writer, keyName, keyVersion, staleness)` | `Opened<V>(value, writer, staleness, openedBy)`; `bytes()` is `value()`; key name and version are `openedBy()` |
 | `Staleness(stale, fix, reasons)`, `stale()`, `Fix` | `Current()` / `Stale(reasons)` / `Unmeasured()`; no `Fix` |
 | `Opened.staleness()` throwing on open-only | `Unmeasured()` |
-| `rewrap`, `reencrypt`, `resign` | `bulla.refresher(kind).refresh(ref, env)` |
+| `rewrap`, `reencrypt`, `resign` | `bulla.refresher(kind).refresh(ref, env)` (`readerRefresher` on a reader) |
 | unconditional `rewrap` (onto new key versions) | `refresh(ref, env, ALWAYS_REWRAP)` |
-| `rewrapHeader(header, ctx)`, with or without a body | `refreshHeader(ref, header)`, `refreshHeader(ref, header, body)` |
+| unconditional `reencrypt` (a new data key, cipher unchanged) | open and seal again |
+| `resign` of a value signed by a different signer entry | add that key to the identity, then `refresh`; or `vouch` |
+| `rewrapHeader(header, ctx, options)`, with or without a body | `refreshHeader(ref, header, options)`, `refreshHeader(ref, header, body, options)` |
 | `recontext` (kind-wide) | `.previously(...)` on the kind or raw kind, plus `refresh` |
-| `recontext` (one value to another reference) | open and seal again |
+| `recontext` (one value to another reference) | a raw refresher with the old context as previous (see Moving one value) |
 | `attest` | `Sealer.vouch` |
 | `RewrapOption.VERIFY_BODY`, `DROP_FOREIGN` | `RefreshOption`: always verifies attached bodies; `DROP_FOREIGN_SLOTS`, `ALWAYS_REWRAP` |
 | `IllegalStateException` from fix operations that can't proceed | `Obstacle`s in `Refreshed` |
@@ -811,10 +915,17 @@ and a re-sign outside the owning identity.
 | rotating by pointing `seal.signer` at a new entry | adding a key to the identity (see Rotating) |
 | rewrap reads only the header unless asked | refresh always verifies an attached body (a cost on large values; detached headers use `refreshHeader`) |
 
-Every example moves: the agility example's `Migration` and `RecordController`, the CLI's
-`StoreCommands` (which prints the key name, now `openedBy().keyName()`) and `RefreshCommand`
-(which switches on `Fix`, now on `Refreshed`), and the spring-boot example's
-`ConnectionService`.
+Every example moves:
+
+- agility: `Migration`, `RecordController`.
+- spring-boot: `ConnectionService`, `DemoKeys`, `EnvelopeView`.
+- cli: every command that touches the API (`StoreCommands`, which prints the key name, now
+  `openedBy().keyName()`; `RefreshCommand`, which switches on `Fix`, now on `Refreshed`;
+  `AttestCommand`, `FileCommands`, `RetireCommand`, `InventoryCommands`, `CbomCommand`,
+  `SetupCommands`) and its `Workspace` and `DemoKeys`. The CLI's `sign <alg>` demo switches
+  `sealSigner` between separate signer entries; under identities those would never be
+  signer-stale, so the demo becomes one identity whose key list grows, and the `CommandsTest`
+  expectations for "re-signed" and "still stale" change with it.
 
 ## Verification-key sources (deferred)
 
@@ -838,11 +949,16 @@ covering only the two 128s sets. X.509 is the first candidate.
 - API conventions: sealed outcomes, exhaustive switches, exceptions vs outcomes.
 - Configuration: identities, `signers` and `verifiers`, qualified identity names, the migration
   from 0.2.
-- Rotation: routine and after a compromise, and the behaviour change.
-- Keeping values current: the sweep with compare-and-set, `Rejected` and obstacles, who refreshes
-  per topology, the stale listener and its defaults, and never vouching automatically.
-- Changing a kind's context with `.previously`, its weaker binding while declared, and unsigned
-  legacy values.
+- Rotation: routine and after a compromise, the behaviour change, and `Rejected` values holding
+  a key back from retirement.
+- Keeping values current: the sweep with compare-and-set and a catch for `RefusedException`,
+  `Rejected` and obstacles, who refreshes per topology, `readerRefresher` and its precondition,
+  `ALWAYS_REWRAP` with row selection by key version, the stale listener and its defaults, and
+  never vouching automatically.
+- Streams: `finish()`, reading to the end before `result()`.
+- Large values are byte kinds from the start.
+- Changing a kind's context with `.previously`, its weaker binding while declared, unsigned
+  legacy values, and moving one value to another reference.
 - Why the data key is 32 bytes (strength, not size, is what it fixes; HKDF derives cipher keys
   of any length).
 - The committed development key recipe (`application-dev.yml` plus `bulla.forbid.keys` in
@@ -876,6 +992,34 @@ covering only the two 128s sets. X.509 is the first candidate.
   row of the errors and migration tables is covered.
 
 ## Revision history
+
+### Revision 7 (after the review of revision 6)
+
+- **Refreshers can't cut a writer off:** refresh moves values onto this service's seal policy and
+  drops other configured slots, so `bulla.refresher(kind)` is refused for a `writtenBy` kind
+  this service doesn't sign for; `bulla.readerRefresher(kind)` is the explicit opt-in, with the
+  precondition that the reader's sealing keys and cipher are the writer's (B1).
+- **Streams keep `SealingStream.finish()`:** closing without it abandons, so a failure can't
+  seal a truncated value (B2).
+- **`Rejected` only after full verification;** a header-only refresh checks no writer rule and
+  carries the signature over unverified; the sweep example catches `RefusedException` (S1).
+- **Obstacles ordered by who can resolve them,** with a reason-by-obstacle table (S2).
+- **`BodyRequired` split** from `NeedsReseal`; an unsigned context move applies without the body
+  (S3).
+- **`refreshHeader` takes options** (S4).
+- **`ALWAYS_REWRAP` defined:** treats values as `SLOT_SET`, never `Unchanged`, with row selection
+  by key version in the docs (S5).
+- **Open-only services accept a listener and never call it;** a fourth summary state (S6).
+- **An equal previous context is skipped,** not refused (S7).
+- **Kind equality** includes the reference class and entry types; rebuilt kinds "may" be refused;
+  large values are byte kinds (S8).
+- **Migration table** gained unconditional `reencrypt`, cross-entry `resign`, `finish()`, header
+  options and the full example list; moving one value to another reference is documented through
+  a raw refresher (S9).
+- Considers: every `Refreshed` arm generic; `OpeningStream.result()` returns a sealed
+  `StreamResult` instead of throwing; `Opened<byte[]>` exempt from array copying; `Rejected`
+  holds keys back from retirement; refresher creation logs unconfigured `writtenBy` names; the
+  stale log's flush rule.
 
 ### Revision 6 (after the review of revision 5)
 
