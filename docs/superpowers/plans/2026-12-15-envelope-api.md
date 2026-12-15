@@ -203,7 +203,7 @@ Use the most capable model for this task.
 Rulings:
 - The pipeline authenticates the header (MAC, slot unwrap) first, plans the fixes from the header (revision 7's `RefreshPlan`, now with `NeedsBody`), then — only if the plan applies — writes the new header and streams the body: each old frame is authenticated before anything derived from it is written; frames are copied unchanged for a rewrap or re-sign, decrypted and re-sealed for a re-encrypt; the body hash is computed as frames pass; at the end the old signature is decrypted and verified, the writer rule is applied, and only then is the new sealed signature (re-sign, re-encrypt of a signed value, endorse) or the old one (rewrap) written.
 - A failure at the end (bad old signature → `RefusedException`; writer not accepted → `RejectedWriterException`) throws after bytes have reached `out`. Javadoc on the three methods says the caller must discard the output.
-- `Current` and `Blocked` write nothing to `out`, and are decided before any body byte is read. `Blocked` and `Current` do not read the body at all.
+- `Current` and `Blocked` write nothing to `out`. They are decided from the header, but like `open` the streamed refresh then reads the rest of the body and checks every frame, the signature and the writer rule before returning, so every size gives the same answer for the same envelope (a forged body is `RefusedException`, an unaccepted writer `RejectedWriterException`). The cheap no-body path is `refreshHeader`.
 - Memory stays bounded by the format: at most one frame, the held-back sealed signature, and the header, whatever the body size.
 - `recheck` (the result's staleness equals what the plan left) still runs, on the new header.
 
