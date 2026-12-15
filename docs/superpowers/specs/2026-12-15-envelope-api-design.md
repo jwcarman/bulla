@@ -1,7 +1,6 @@
 # Bulla's public API, revision 8: envelopes, headers and bodies
 
-Status: draft. The in-memory API is settled; the streamed API is sketched and still to be
-settled. This revision amends [revision 7](2026-12-14-sealed-values-design.md): it replaces the
+Status: draft, with the in-memory and streamed APIs settled; not yet built. This revision amends [revision 7](2026-12-14-sealed-values-design.md): it replaces the
 sections named under "What this supersedes" and leaves everything else in revision 7 standing
 (kinds, identities and signing rules, staleness, the stale listener, changing context, codecs,
 Spring, documentation). The byte format does not change: no header field, container, test vector
@@ -55,6 +54,13 @@ Every part of the API follows these. A change that breaks one needs a reason wri
    "trailer" never appear in the API or its docs outside the format specification.
 8. **Wrong code doesn't compile where the type system can say so,** and every exception
    message names its fix: the setting, the method, or the docs page.
+9. **A stream argument means streamed processing.** Nothing takes a stream and then loads it
+   all into memory. A method takes `maxBytes` exactly when it reads into memory and nothing
+   else bounds the read; going over throws `RefusedException` naming the limit. Today no method
+   needs one: the format bounds every read Bulla makes (a header is at most 512 KiB, a frame
+   at most 4 MiB, a sealed signature under 64 KiB).
+10. **Streamed operations return the `Header` where the in-memory form returns an
+    `Envelope`:** the body is already in your stream.
 
 Revision 7's API conventions stand, with one refinement: a collection inside an arm may be
 empty when emptiness changes nothing the caller does (see `Replaced` below).
@@ -74,7 +80,6 @@ opaque bytes, and it covers the body's hash, so it always travels with the body.
 // Envelope: the whole thing
 Envelope env = Envelope.fromBytes(bytes);
 Envelope env = Envelope.fromText(text);               // "bulla1...."
-Envelope env = Envelope.fromStream(in, maxBytes);     // reads it all into memory; refuses more
 byte[] b = env.bytes();
 String t = env.text();
 Header h = env.header();
@@ -86,7 +91,7 @@ Header h = Header.fromBytes(b);   Header h = Header.fromText(t);   h.bytes();   
 Body   y = Body.fromBytes(b);     Body   y = Body.fromText(t);     y.bytes();   y.text();
 
 // Reading a header without keys
-Header h = Envelope.readHeader(in);                   // reads only the header off a stream
+Header h = Header.fromStream(in);                     // reads only the header (see below)
 h.cipher();  h.frameSize();  h.slots();  h.signed();  h.signer();   // and the rest of HeaderView
 ```
 
@@ -99,7 +104,12 @@ h.cipher();  h.frameSize();  h.slots();  h.signed();  h.signer();   // and the r
   warning that it must never drive a security decision. `signed()` reads the signature fields
   (algorithm set and `encSigLength` > 0; the format refuses a header where they disagree).
 - `Body` has no accessors about its contents; it is stored bytes.
-- Parsing failures (malformed input, the wrong part, over `maxBytes`) throw `RefusedException`
+- `Header.fromStream(in)` accepts either a whole-envelope stream, which it leaves positioned at
+  the body, or a stream holding only a stored header. It takes no limit: the format caps a
+  header at 512 KiB. There is no `Envelope.fromStream` or `Body.fromStream` (rule 9): a small
+  value arriving as a stream is `Envelope.fromBytes(in.readAllBytes())`, and anything large or
+  of unknown size goes through the streamed operations.
+- Parsing failures (malformed input, the wrong part) throw `RefusedException`
   with a specific message. Parsing needs no keys, so a specific message reveals nothing secret.
 - `Envelope`, `Header` and `Body` define equality by content and a `toString` that never prints
   bytes.
@@ -111,10 +121,10 @@ Sealer<R, V>    sealer    = bulla.sealer(kind);
 Opener<R, V>    opener    = bulla.opener(kind);
 Refresher<R>    refresher = bulla.refresher(kind);
 
-Envelope       env = sealer.seal(ref, value);
-Opened<V>      o   = opener.open(ref, env);
-RefreshOutcome r   = refresher.refresh(ref, env, options...);
-Envelope       e   = sealer.endorse(ref, env, reason);
+Envelope                 env = sealer.seal(ref, value);
+Opened<V>                o   = opener.open(ref, env);
+RefreshOutcome<Envelope> r   = refresher.refresh(ref, env, options...);
+Envelope                 e   = sealer.endorse(ref, env, reason);
 ```
 
 The everyday database column:
@@ -156,15 +166,17 @@ keeps the original writer's signature wherever it can, and keeps other teams' sl
 result changes.
 
 ```java
-sealed interface RefreshOutcome {
-  record Current() implements RefreshOutcome {}                                     // nothing was stale
-  record Replaced(Envelope envelope, List<Remaining> remaining) implements RefreshOutcome {}
-  record Blocked(List<Remaining> remaining) implements RefreshOutcome {}          // never empty
+sealed interface RefreshOutcome<E> {
+  record Current<E>() implements RefreshOutcome<E> {}                             // nothing was stale
+  record Replaced<E>(E replacement, List<Remaining> remaining) implements RefreshOutcome<E> {}
+  record Blocked<E>(List<Remaining> remaining) implements RefreshOutcome<E> {}  // never empty
 }
 record Remaining(Staleness.Reason reason, Obstacle obstacle) {}
 ```
 
-- `Replaced`: store `envelope` in place of the old one, with compare-and-set. `remaining` lists
+`E` is `Envelope` in memory and `Header` when streamed or header-only (rule 10).
+
+- `Replaced`: store `replacement` in place of the old one, with compare-and-set. `remaining` lists
   what this service couldn't fix and is empty when everything was. Revision 7's `Updated` and
   `Partial` are both `Replaced`: the caller does the same thing in either case.
 - `Blocked`: stale, and nothing could be applied.
@@ -285,42 +297,71 @@ abstract sealed class BullaException extends RuntimeException
 A header-only refresh can't verify the writer, so it never throws `RejectedWriterException`,
 exactly as revision 7's header refresh never reported `Rejected`.
 
-## The streamed API (to settle next)
+## The streamed API
 
-The streamed forms follow the same rules, so they are mostly determined already. What is
-settled in direction:
+Streamed forms are overloads of the same four verbs on the same three objects, for byte kinds
+(`RawKind`, or a kind whose codec is `ValueCodec.bytes()`; any other kind is refused when the
+streamed overload is called, since streaming bypasses the codec). There is no separate
+streaming object.
 
-- **The lambda form is the main streamed API,** using the same verbs as in memory:
+```java
+Header                 h = sealer.seal(ref, out, body -> Files.copy(path, body));     // body: OutputStream
+Opened<T>              o = opener.open(ref, in, body -> Report.parse(body));           // body: InputStream
+RefreshOutcome<Header> r = refresher.refresh(ref, in, out, options...);
+Header                 e = sealer.endorse(ref, in, out, reason);
+```
+
+- **The lambda is the only streamed form.** Its type is a small Bulla functional interface
+  that may throw `IOException`. The open lambda's return value becomes `Opened.value()`, so
+  `T` is whatever it computes; copying with `body.transferTo(out)` gives `Opened<Long>`, the
+  byte count. There is no `void` overload: two overloads differing only in the lambda's shape
+  cause ambiguous-call errors, and a `void` form would need a null value. The docs say "return
+  what you computed, or the byte count".
+- **Open checks everything before it returns.** If the lambda returns without reading to the
+  end, Bulla reads and discards the rest and checks the signature, so if `open` returns, the
+  whole envelope checked out. Each frame is authenticated before the lambda sees it; the
+  signature, which says who wrote it, can only be checked at the end.
+- **A failure at the end means discard the output.** Streamed `open`, `refresh` and `endorse`
+  can throw after output was written (a failed signature, `RejectedWriterException`); the
+  caller discards what was written. One rule, documented once, for all three.
+- **Streamed `refresh` writes to `out` only for `Replaced`.** For `Current` and `Blocked`
+  nothing is written.
+- **Streamed methods declare `IOException`** and pass plain I/O failures through untouched;
+  Bulla's own failures are `BullaException`s as in memory.
+- Internally a streamed open holds back the last `encSigLength` bytes to find the signature, as
+  the format requires; callers never see this. Memory use is bounded by the format: one frame,
+  the held-back signature, and the header.
+
+**A header stored apart from its body** (the large-object case: header in a database row, body
+in object storage):
+
+```java
+Header                 h = sealer.sealBody(ref, bodyOut, body -> ...);      // returns the header to store
+Opened<T>              o = opener.openBody(ref, h, bodyIn, body -> ...);
+RefreshOutcome<Header> r = refresher.refreshHeader(ref, h, options...);     // body untouched
+RefreshOutcome<Header> r = refresher.refreshBody(ref, h, bodyIn, bodyOut, options...);
+```
+
+- `refreshHeader` applies the fixes confined to the header (rewraps, and moving an unsigned
+  value's context) and reports `NeedsBody` for the rest; `refreshBody` applies every fix and
+  writes the new body to `bodyOut` (only for `Replaced`). Revision 7's header-refresh rules
+  otherwise stand, including that a header-only refresh can't verify the writer.
+- **A proxy that inspects the header first** needs nothing more:
 
   ```java
-  sealer.seal(ref, out, body -> source.transferTo(body));          // body is an OutputStream
-  Opened<T> o = opener.open(ref, in, body -> Report.parse(body));   // body is an InputStream
-  refresher.refresh(ref, in, out, options...);
-  sealer.endorse(ref, in, out, reason);
+  Header h = Header.fromStream(in);      // a claim; decide whether to continue
+  Opened<Long> o = opener.openBody(ref, h, in, body -> body.transferTo(out));
   ```
 
-  The lambda type allows `IOException` (a small Bulla functional interface). If the open lambda
-  returns without reading to the end, Bulla reads and discards the rest and checks the
-  signature, so if `open` returns, the whole envelope checked out. Each frame is authenticated
-  before the lambda sees it; the signature, which says who wrote it, can only be checked at the
-  end, so a caller must discard what the lambda produced if `open` throws there.
-- **Streamed methods declare `IOException`** and pass plain I/O failures through untouched.
-- **Body variants for a header stored apart:** `sealBody(ref, bodyOut, lambda)` returns the
-  `Header`; `openBody(ref, header, bodyIn, lambda)`; `refreshHeader(ref, header)` when the body
-  needn't change; `refreshBody(ref, header, bodyIn, bodyOut)` when it must.
-- **A step-by-step form for the rare caller who must stop between phases** (a proxy inspecting
-  the header before streaming the body), behind a clearly separate entry point so autocomplete
-  leads with the lambda form. Both sides have the same shape: a header phase that returns the
-  `Header`, a body phase, then `finish()`. `HeaderWriter`/`BodyWriter` and
-  `HeaderReader`/`BodyReader` are `AutoCloseable`; `BodyReader.finish()` refuses unless the
-  body was read to the end and returns `Provenance`; staleness is available from the header
-  reader once the header is read.
-- Internally a streamed open holds back the last `encSigLength` bytes to find the signature, as
-  the format requires; callers never see this.
-
-Still to decide: the names and return values of the step-by-step form, what streamed `seal` and
-`refresh` return (rule 4 says nothing when the result has gone to the stream; the body variants
-return the `Header`), and whether `Envelope.readHeader` belongs on `Header` instead.
+**Not in this revision: a step-by-step form.** The lambda form covers everything except
+returning an `InputStream` for something to read later and data that arrives through callbacks.
+Those are rare in a blocking library, the phased objects are the easiest part to misuse, and
+adding them later breaks nothing. The sketch, for when someone asks: `sealer.writer(ref, out)`
+returns a `HeaderWriter` whose `write()` returns the `Header` and whose `body()` returns a
+`BodyWriter` (an `OutputStream`) with `finish()`; `opener.reader(ref, in)` returns a
+`HeaderReader` whose `read()` returns the `Header` and whose `body()` returns a `BodyReader` (an
+`InputStream`) whose `finish()` refuses unless it was read to the end and returns `Provenance`.
+All `AutoCloseable`.
 
 ## Agent-friendliness requirements
 
@@ -337,17 +378,17 @@ return the `Header`), and whether `Envelope.readHeader` belongs on `Header` inst
 |---|---|
 | `Envelope.header()` returning `HeaderView` | `Header`, which also has `bytes()`/`text()`/`fromBytes`/`fromText` |
 | `DetachedHeader`, `DetachedEnvelope`, `DetachedSealing` | `Header`, `Body`, `Envelope.of(header, body)` and the body variants |
-| `StreamSealer`, `StreamOpener`, `SealingStream`, `OpeningStream`, `StreamResult` | the streamed overloads on `Sealer`, `Opener`, `Refresher`, and the step-by-step form |
+| `StreamSealer`, `StreamOpener`, `SealingStream`, `OpeningStream`, `StreamResult` | the streamed overloads on `Sealer`, `Opener` and `Refresher` |
 | `bulla.streamSealer(kind)`, `bulla.streamOpener(kind)` | removed; `bulla.sealer`/`opener` cover both sizes |
 | `opener.open` returning `V` and `openDetailed` returning `Opened<V>` | `open` returning `Opened<V>` |
 | `Opened(value, writer, staleness, openedBy)` | `Opened(value, provenance, staleness)` |
 | `Writer` (`Signed`, `Unsigned`) | `Provenance` (`Signed`, `Unsigned`) |
 | `Refreshed<E>` with `Unchanged`, `Updated`, `Partial`, `Blocked`, `Rejected` | `RefreshOutcome` with `Current`, `Replaced`, `Blocked`, plus `RejectedWriterException` |
-| `refreshHeader` returning `Refreshed<DetachedHeader>` | `refreshHeader` returning `RefreshOutcome` over a `Header` (the builder adapts the arms' envelope type) |
+| `refreshHeader` returning `Refreshed<DetachedHeader>` | `refreshHeader` returning `RefreshOutcome<Header>`, and `refreshBody` |
 | `Obstacle.NeedsReseal`, `Obstacle.BodyRequired` | `Obstacle.NeedsBody` |
 | `Sealer.vouch` | `Sealer.endorse`; the migration table maps 0.2's `attest` to `endorse` |
 | `IllegalStateException` for vouch on a sealer that doesn't sign | `IllegalStateException` only when the kind is `unsigned()`; `ConfigurationException` when the settings lack a signer |
-| `openVerified(ref, in, maxBytes)` | `opener.open(ref, Envelope.fromStream(in, maxBytes))` |
+| `openVerified(ref, in, maxBytes)` | `opener.open(ref, Envelope.fromBytes(...))` for small values, or the streamed `open` |
 
 ## Approaches considered
 
@@ -362,6 +403,11 @@ return the `Header`), and whether `Envelope.readHeader` belongs on `Header` inst
 - **`Refreshed` as a record** of `Optional<Envelope>` and a list. Rejected for the sealed
   `RefreshOutcome`: named states read better in code, logs and the debugger, and mirror
   `Staleness`.
+- **A step-by-step streamed form now.** Deferred; see the streamed API.
+- **`Envelope.fromStream(in, maxBytes)`.** Dropped: it takes a stream and loads it all, which
+  misleads, and `fromBytes(in.readAllBytes())` covers small values.
+- **Streamed operations returning nothing.** Rejected for returning the `Header` (rule 10): one
+  mapping from the in-memory forms, and the header is what a caller storing it apart needs.
 - **Errors as arms** (a `Forged` or `Rejected` case). Rejected: foreign to Java, and easy to
   ignore, the worst possible property for a forged value. Crypto libraries (the JDK's
   `AEADBadTagException`, Tink, Bouncy Castle) throw when a value fails to authenticate.
@@ -369,8 +415,7 @@ return the `Header`), and whether `Envelope.readHeader` belongs on `Header` inst
 ## Left to the builder
 
 - The name of the `StaleListener` method that hears refresh leftovers, and the log line's format.
-- How `RefreshOutcome.Replaced` carries a `Header` for `refreshHeader` (a separate outcome type
-  or a type parameter), provided the arm names and the rules stay the same.
+- The names of the two lambda interfaces.
 - Whether `Header`'s accessors keep `HeaderView`'s names one for one.
 
 ## Revision history
@@ -378,5 +423,5 @@ return the `Header`), and whether `Envelope.readHeader` belongs on `Header` inst
 ### Revision 8
 
 Designed conversationally after revision 7 was built on PR #15, because its vocabulary and
-result types made the API hard to learn. Settled the in-memory API, the result and error rules,
-`endorse`, and the shape of the streamed API.
+result types made the API hard to learn. Settled the in-memory and streamed APIs, the result
+and error rules, and `endorse`.
