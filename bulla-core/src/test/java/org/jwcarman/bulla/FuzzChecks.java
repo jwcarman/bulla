@@ -33,8 +33,8 @@ import java.util.logging.Logger;
  * ClusterFuzzLite entry points ({@link HeaderDecodeFuzzer}, {@link OpenMutationFuzzer}, {@link
  * EntryPointFuzzer}) so both run one implementation.
  *
- * <p>The only accepted outcomes are success and the bare generic {@link EnvelopeOpenException}.
- * Every other {@code Throwable} escapes and the fuzzer records it as a finding.
+ * <p>The only accepted outcomes are success and the bare generic {@link RefusedException}. Every
+ * other {@code Throwable} escapes and the fuzzer records it as a finding.
  */
 final class FuzzChecks {
 
@@ -236,7 +236,7 @@ final class FuzzChecks {
     }
     try {
       open.apply(mutated);
-    } catch (EnvelopeOpenException e) {
+    } catch (RefusedException e) {
       requireGeneric(e);
       return;
     }
@@ -246,17 +246,17 @@ final class FuzzChecks {
   private static void allowGenericFailure(Runnable action) {
     try {
       action.run();
-    } catch (EnvelopeOpenException e) {
+    } catch (RefusedException e) {
       requireGeneric(e);
     }
   }
 
-  private static void requireGeneric(EnvelopeOpenException e) {
-    if (e.getClass() != EnvelopeOpenException.class
+  private static void requireGeneric(RefusedException e) {
+    if (e.getClass() != RefusedException.class
         || e.getCause() != null
         || !OPEN_FAILURE.equals(e.getMessage())
         || e.getSuppressed().length != 0) {
-      throw new AssertionError("not the bare generic EnvelopeOpenException", e);
+      throw new AssertionError("not the bare generic RefusedException", e);
     }
   }
 

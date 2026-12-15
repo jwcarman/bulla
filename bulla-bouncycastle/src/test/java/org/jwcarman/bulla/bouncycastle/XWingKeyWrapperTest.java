@@ -45,10 +45,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -335,7 +335,7 @@ class XWingKeyWrapperTest {
       var key = heldKey(FIRST, holding(RECORDS.get(1)));
 
       assertThatThrownBy(() -> WRAPPER.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key setting does not match the public key: private-key-ref");
     }
 
@@ -352,7 +352,7 @@ class XWingKeyWrapperTest {
                   REF));
 
       assertThatThrownBy(() -> WRAPPER.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("set private-key or private-key-ref, not both");
     }
 
@@ -361,7 +361,7 @@ class XWingKeyWrapperTest {
       var key = heldKey(FIRST, null);
 
       assertThatThrownBy(() -> WRAPPER.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("private-key-ref is not held by any private key holder");
     }
 
@@ -371,7 +371,7 @@ class XWingKeyWrapperTest {
       var key = heldKey(FIRST, holding(FIRST).fail(failure));
 
       assertThatThrownBy(() -> WRAPPER.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "private-key-ref could not be checked: the key service was unreachable at startup")
           .hasCause(failure);
@@ -379,7 +379,7 @@ class XWingKeyWrapperTest {
 
     @Test
     void a_holder_that_cannot_decapsulate_x_wing_is_refused_with_its_own_message() {
-      var refusal = new BullaConfigurationException("this holder holds only ML-KEM keys");
+      var refusal = new ConfigurationException("this holder holds only ML-KEM keys");
       var key = heldKey(FIRST, holding(FIRST).fail(refusal));
 
       assertThatThrownBy(() -> WRAPPER.validate(key)).isSameAs(refusal);
@@ -404,7 +404,7 @@ class XWingKeyWrapperTest {
       var key = key(settings);
 
       assertThatThrownBy(() -> WRAPPER.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining(message);
     }
 
@@ -515,7 +515,7 @@ class XWingKeyWrapperTest {
       var fields = kemct(new byte[1119]);
 
       assertThatThrownBy(() -> WRAPPER.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -524,7 +524,7 @@ class XWingKeyWrapperTest {
       var fields = Fields.of(Map.of("kemct", new byte[1120], "extra", new byte[1]));
 
       assertThatThrownBy(() -> WRAPPER.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -532,7 +532,7 @@ class XWingKeyWrapperTest {
       var fields = Fields.of(Map.of("blob", new byte[1120]));
 
       assertThatThrownBy(() -> WRAPPER.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -541,7 +541,7 @@ class XWingKeyWrapperTest {
       var fields = kemct(new byte[1088]);
 
       assertThatThrownBy(() -> WRAPPER.recoverKwk(key, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 
@@ -572,7 +572,7 @@ class XWingKeyWrapperTest {
       var fields = kemct(ct);
 
       assertThatThrownBy(() -> WRAPPER.recoverKwk(key, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
   }

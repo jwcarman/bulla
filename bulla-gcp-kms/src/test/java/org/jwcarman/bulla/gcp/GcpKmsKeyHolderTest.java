@@ -58,13 +58,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
@@ -203,7 +203,7 @@ class GcpKmsKeyHolderTest {
     @Test
     void a_missing_digest_is_a_configuration_error() {
       assertThatThrownBy(() -> GcpKmsKeyHolder.digest("NO-SUCH-DIGEST"))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("MessageDigest NO-SUCH-DIGEST is not available");
     }
   }
@@ -273,7 +273,7 @@ class GcpKmsKeyHolderTest {
       kms.mlKem(KEM_REF, kemPair());
 
       assertThatThrownBy(() -> reader.open(envelope, CTX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -300,7 +300,7 @@ class GcpKmsKeyHolderTest {
       var ciphertext = new byte[1088];
 
       assertThatThrownBy(() -> holder.decapsulate("kem", KEM_REF, ciphertext))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -309,7 +309,7 @@ class GcpKmsKeyHolderTest {
       var builder = reader(heldKem());
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "key 'kem': private-key-ref could not be checked: the key service was unreachable"
                   + " at startup")
@@ -322,7 +322,7 @@ class GcpKmsKeyHolderTest {
       var builder = reader(heldKem());
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key 'kem': private-key-ref could not be checked: KeyUnusableException")
           .hasCauseInstanceOf(KeyUnusableException.class);
     }
@@ -333,7 +333,7 @@ class GcpKmsKeyHolderTest {
       var builder = reader(heldKem());
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("does not match the public key: private-key-ref");
     }
   }
@@ -405,7 +405,7 @@ class GcpKmsKeyHolderTest {
     @Test
     void refuses_an_alg_kms_cannot_sign_with() {
       assertThatThrownBy(() -> holder.signer("w", DSA_REF, "SLH-DSA-SHA2-128f", DSA_PUBLIC))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "Cloud KMS signs only with ML-DSA-44, ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-128s");
     }
@@ -415,7 +415,7 @@ class GcpKmsKeyHolderTest {
       kms.mlDsa(DSA_REF, DSA, CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65);
 
       assertThatThrownBy(() -> holder.signer("w", DSA_REF, "ML-DSA-65", DSA_PUBLIC))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "the Cloud KMS key version's algorithm is PQ_SIGN_ML_DSA_65; ML-DSA-65 needs"
                   + " PQ_SIGN_ML_DSA_65_EXTERNAL_MU, because Bulla signs an externally computed"
@@ -428,7 +428,7 @@ class GcpKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("signer 'writer': private-key-ref cannot sign with ML-DSA-65")
           .cause()
           .hasMessageContaining("needs PQ_SIGN_ML_DSA_65_EXTERNAL_MU");
@@ -439,7 +439,7 @@ class GcpKmsKeyHolderTest {
       kms.mlDsa(DSA_REF, DSA, CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_87_EXTERNAL_MU);
 
       assertThatThrownBy(() -> holder.signer("w", DSA_REF, "ML-DSA-65", DSA_PUBLIC))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("is PQ_SIGN_ML_DSA_87_EXTERNAL_MU;");
     }
 
@@ -457,7 +457,7 @@ class GcpKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "signer 'writer': private-key-ref could not be checked: the key service was"
                   + " unreachable at startup")
@@ -470,7 +470,7 @@ class GcpKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
           .hasCauseInstanceOf(KeyUnusableException.class);
     }
@@ -534,7 +534,7 @@ class GcpKmsKeyHolderTest {
       var builder = sealer();
 
       assertThatThrownBy(builder::build)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("signer 'writer': private-key-ref does not match public-key");
     }
 
@@ -601,7 +601,7 @@ class GcpKmsKeyHolderTest {
       kms.slhDsa(SLH_REF, SLH, CryptoKeyVersionAlgorithm.PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256);
 
       assertThatThrownBy(() -> holder.signer("w", SLH_REF, SLH_DSA, SLH_PUBLIC))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "the Cloud KMS key version's algorithm is PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256;"
                   + " SLH-DSA-SHA2-128s needs PQ_SIGN_SLH_DSA_SHA2_128S");
@@ -610,7 +610,7 @@ class GcpKmsKeyHolderTest {
     @Test
     void refuses_an_ml_dsa_alg_on_an_slh_dsa_key_version() {
       assertThatThrownBy(() -> holder.signer("w", SLH_REF, "ML-DSA-65", SLH_PUBLIC))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith(
               "the Cloud KMS key version's algorithm is PQ_SIGN_SLH_DSA_SHA2_128S; ML-DSA-65");
     }

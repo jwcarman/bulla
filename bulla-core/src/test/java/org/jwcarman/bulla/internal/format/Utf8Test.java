@@ -23,7 +23,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class Utf8Test {
@@ -58,19 +58,19 @@ class Utf8Test {
     @Test
     void rejects_overlong_encoding() {
       assertThatThrownBy(() -> Utf8.decode(new byte[] {(byte) 0xC0, (byte) 0x80}))
-          .isInstanceOf(EnvelopeOpenException.class);
+          .isInstanceOf(RefusedException.class);
     }
 
     @Test
     void rejects_truncated_sequence() {
       assertThatThrownBy(() -> Utf8.decode(new byte[] {(byte) 0xC3}))
-          .isInstanceOf(EnvelopeOpenException.class);
+          .isInstanceOf(RefusedException.class);
     }
 
     @Test
     void rejects_encoded_surrogate() {
       assertThatThrownBy(() -> Utf8.decode(new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80}))
-          .isInstanceOf(EnvelopeOpenException.class);
+          .isInstanceOf(RefusedException.class);
     }
   }
 

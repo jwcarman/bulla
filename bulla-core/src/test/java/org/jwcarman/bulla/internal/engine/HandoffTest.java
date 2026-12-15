@@ -23,7 +23,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class HandoffTest {
@@ -85,7 +85,7 @@ class HandoffTest {
     @Test
     void a_close_failure_is_dropped_from_the_generic_open_failure() {
       var resource = new Resource(true);
-      var failure = new EnvelopeOpenException();
+      var failure = new RefusedException();
 
       assertThatThrownBy(() -> Handoff.closingOnFailure(resource, () -> raise(failure)))
           .isSameAs(failure)

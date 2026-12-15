@@ -182,7 +182,7 @@ actions on the us-west-2 replica ARN instead.
 
 | AWS error | Bulla exception |
 |---|---|
-| On open: `InvalidCiphertextException`, `IncorrectKeyException`, `AccessDeniedException` (including encryption-context policy conditions), any other refusal not listed here | `EnvelopeOpenException` (generic) |
+| On open: `InvalidCiphertextException`, `IncorrectKeyException`, `AccessDeniedException` (including encryption-context policy conditions), any other refusal not listed here | `RefusedException` (generic) |
 | On seal: `AccessDeniedException`, `InvalidKeyUsageException`, any other refusal not listed here | `KeyUnusableException` |
 | Throttling (any throttling error code, HTTP 429), timeouts, network errors, credentials that could not be loaded, 5xx, `KMSInternalException`, `DependencyTimeoutException`, `KeyUnavailableException` | `KeyServiceUnavailableException` |
 | Credential and authentication refusals: `ExpiredTokenException`, `UnrecognizedClientException`, `InvalidSignatureException`, `MissingAuthenticationToken`, `ExpiredToken`, `InvalidClientTokenId`, `RequestExpired`, `IncompleteSignature` | `KeyServiceUnavailableException` |
@@ -192,7 +192,7 @@ A throttled or unavailable key on open falls through to the envelope's next usab
 if every usable slot is unavailable, the open throws `KeyServiceUnavailableException`, which
 is safe to retry. The two distinguishable exceptions name the configured key and carry the
 SDK exception as their cause; the generic one carries nothing. A `call-as` alias that can't
-be resolved at startup is a `BullaConfigurationException`.
+be resolved at startup is a `ConfigurationException`.
 
 Credential and authentication errors are treated like a credentials-load failure: they are
 about the service's own identity (often an expired session that the SDK will refresh), and
@@ -200,7 +200,7 @@ nobody can trigger them by editing an envelope, so reporting them distinctly lea
 A credential that is permanently wrong therefore looks retryable; watch for repeated
 `KeyServiceUnavailableException` causes.
 
-**Troubleshooting an open that fails with `EnvelopeOpenException`.** On open, an IAM
+**Troubleshooting an open that fails with `RefusedException`.** On open, an IAM
 `AccessDenied` (a missing `kms:Decrypt` grant, a key policy that does not name the role, or an
 encryption-context condition that does not match) is reported as the generic failure, the
 same as a tampered envelope, because KMS answers a forged ciphertext and a refused request
@@ -243,7 +243,7 @@ Bulla bulla = Bulla.builder().keyWrapper(wrapper).key(...).build();
 The factory is called at most once per Region. **You own the clients it returns**: the
 wrapper never closes them, so close them yourself when you are done with the wrapper. A
 factory that returns `null` makes the call fail with `KeyServiceUnavailableException` (at
-startup, resolving an alias: `BullaConfigurationException`), never a
+startup, resolving an alias: `ConfigurationException`), never a
 `NullPointerException`.
 
 ## Post-quantum keys in KMS
@@ -350,7 +350,7 @@ or the seal fails with `KeyUnusableException`.
 
 At **startup**, each KMS-held ML-KEM key decapsulates one test ciphertext and each KMS-held
 signer signs one test message, which catches an ARN that doesn't match its `public-key`. So
-startup needs KMS. Each failure is a `BullaConfigurationException` naming the entry:
+startup needs KMS. Each failure is a `ConfigurationException` naming the entry:
 
 - `private-key-ref does not match public-key` (a signer) or `key setting does not match the
   public key: private-key-ref` (an ML-KEM key): KMS answered, but with another key pair.
@@ -361,7 +361,7 @@ startup needs KMS. Each failure is a `BullaConfigurationException` naming the en
 
 For a signer, the exception from the holder is the cause, with the AWS request details. For an
 ML-KEM key, a refused `Decapsulate` is the generic open failure, as it is on open: the message
-ends `EnvelopeOpenException` and the cause carries no AWS detail. Look for the `Decapsulate`
+ends `RefusedException` and the cause carries no AWS detail. Look for the `Decapsulate`
 event in CloudTrail to see why KMS refused it.
 
 ### Permissions

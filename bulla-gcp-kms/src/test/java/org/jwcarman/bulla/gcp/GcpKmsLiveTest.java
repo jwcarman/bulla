@@ -50,11 +50,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.bouncycastle.XWingKeyWrapper;
@@ -176,7 +176,7 @@ class GcpKmsLiveTest {
     var other = bind(2);
 
     assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, other))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasNoCause();
   }
 

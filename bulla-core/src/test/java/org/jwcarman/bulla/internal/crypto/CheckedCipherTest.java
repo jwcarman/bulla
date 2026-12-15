@@ -29,8 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.SuiteHash;
@@ -210,7 +210,7 @@ class CheckedCipherTest {
       var checked = new CheckedCipher(new Scripted(UnaryOperator.identity(), result));
 
       assertThatThrownBy(() -> checked.open(KEY, NONCE, input, AAD))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -219,13 +219,13 @@ class CheckedCipherTest {
       return new Scripted(
           UnaryOperator.identity(),
           _ -> {
-            throw new BullaConfigurationException("open says: missing");
+            throw new ConfigurationException("open says: missing");
           });
     }
 
     @Test
     void a_missing_algorithm_that_its_check_confirms_is_the_check_s_configuration_error() {
-      var confirmed = new BullaConfigurationException("Cipher TOY is not available");
+      var confirmed = new ConfigurationException("Cipher TOY is not available");
       var cipher = missingOnOpen();
       cipher.availability =
           () -> {
@@ -246,7 +246,7 @@ class CheckedCipherTest {
       byte[] input = new byte[21];
 
       assertThatThrownBy(() -> checked.open(KEY, NONCE, input, AAD))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }

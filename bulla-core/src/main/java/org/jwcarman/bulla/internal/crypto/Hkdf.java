@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * HKDF (RFC 5869) via the JDK, over the {@link JcaHash} every caller passes: the data or slot
@@ -31,7 +31,7 @@ public final class Hkdf {
   /**
    * Looks up the JDK's HKDF over {@code hash}, and nothing more: a startup check.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public static void checkAvailable(JcaHash hash) {
     kdf(hash);
@@ -42,7 +42,7 @@ public final class Hkdf {
    * which RFC 5869 defines as HashLen zero bytes; the JDK applies exactly that when no salt is
    * supplied.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public static byte[] derive(JcaHash hash, byte[] ikm, byte[] salt, byte[] info, int length) {
     KDF kdf = kdf(hash);

@@ -25,7 +25,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
@@ -85,7 +85,7 @@ public record BullaProperties(
    * Applies every setting to a builder.
    *
    * @param builder the builder
-   * @throws BullaConfigurationException naming the entry and setting at fault, never a value
+   * @throws ConfigurationException naming the entry and setting at fault, never a value
    */
   void applyTo(BullaBuilder builder) {
     Optional.ofNullable(deployment).ifPresent(builder::deployment);
@@ -107,7 +107,7 @@ public record BullaProperties(
 
   private static String required(String label, String setting, String value) {
     if (value == null) {
-      throw new BullaConfigurationException(label + setting + " is required");
+      throw new ConfigurationException(label + setting + " is required");
     }
     return resolved(label, setting, value);
   }
@@ -119,7 +119,7 @@ public record BullaProperties(
    */
   static String resolved(String label, String setting, String value) {
     if (value.contains("${")) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           label
               + setting
               + " still contains an unresolved ${...} placeholder: check that the environment"
@@ -233,8 +233,8 @@ public record BullaProperties(
      *
      * @param name the entry name
      * @return the key
-     * @throws BullaConfigurationException if alg or kid is missing, or a setting is given both
-     *     directly and under extra
+     * @throws ConfigurationException if alg or kid is missing, or a setting is given both directly
+     *     and under extra
      */
     public KeyConfig toConfig(String name) {
       var label = "key '" + name + "': ";
@@ -253,7 +253,7 @@ public record BullaProperties(
       folded(label)
           .forEach((setting, value) -> {
             if (settings.putIfAbsent(setting, value) != null) {
-              throw new BullaConfigurationException(
+              throw new ConfigurationException(
                   label + "setting " + setting + " is set both directly and under extra");
             }
           });
@@ -304,9 +304,8 @@ public record BullaProperties(
       }
     }
 
-    private static BullaConfigurationException extraError(
-        String label, String setting, String problem) {
-      return new BullaConfigurationException(label + "extra setting " + setting + " " + problem);
+    private static ConfigurationException extraError(String label, String setting, String problem) {
+      return new ConfigurationException(label + "extra setting " + setting + " " + problem);
     }
 
     /** The backend settings Bulla names, under their dashed names; absent ones left out. */
@@ -369,7 +368,7 @@ public record BullaProperties(
      *
      * @param name the entry name
      * @return the signer
-     * @throws BullaConfigurationException if a setting is missing or a key is not valid base64
+     * @throws ConfigurationException if a setting is missing or a key is not valid base64
      */
     public SignerConfig toConfig(String name) {
       var label = "signer '" + name + "': ";
@@ -394,7 +393,7 @@ public record BullaProperties(
       try {
         return Base64.getDecoder().decode(resolved(label, setting, value));
       } catch (IllegalArgumentException _) {
-        throw new BullaConfigurationException(label + setting + " is not valid base64");
+        throw new ConfigurationException(label + setting + " is not valid base64");
       }
     }
 
@@ -444,7 +443,7 @@ public record BullaProperties(
     // 0.1.0 kill switch set there would vanish silently: refuse it explicitly.
     void applyTo(BullaBuilder builder) {
       if (!ciphers.isEmpty()) {
-        throw new BullaConfigurationException(
+        throw new ConfigurationException(
             "forbid.ciphers was removed in 0.2.0; list the ciphers to keep in allow.ciphers"
                 + " instead");
       }

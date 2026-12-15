@@ -37,7 +37,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
@@ -213,7 +213,7 @@ class VaultProfileTest {
 
       assertThat(failure)
           .rootCause()
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("signer 'app': public-key is required");
     }
 
@@ -237,7 +237,7 @@ class VaultProfileTest {
 
       assertThat(failure)
           .rootCause()
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("key 'main': missing required key setting: secret");
     }
   }

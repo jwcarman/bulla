@@ -31,15 +31,15 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -136,7 +136,7 @@ class HqcEnvelopeTest {
     var builder = builder(WRITER_ONLY).openOnly();
 
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessageContaining("key 'hqc': a writer-only key can neither seal nor open");
   }
 
@@ -145,7 +145,7 @@ class HqcEnvelopeTest {
     var builder = Bulla.builder().deployment("test").key(WRITER_ONLY);
 
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessageContaining("seal.signer must be set because key 'hqc' requires signatures");
   }
 
@@ -165,7 +165,7 @@ class HqcEnvelopeTest {
     var opener = sealer(FULL);
 
     assertThatThrownBy(() -> opener.open(envelope, CTX))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
   }

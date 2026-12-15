@@ -33,7 +33,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.Aes256GcmCipher;
 import org.jwcarman.bulla.internal.crypto.ChaCha20Poly1305Cipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -183,7 +183,7 @@ public final class Algorithms {
    * @param explicit add-ons registered on the builder
    * @param named the ids configuration names
    * @return the registry
-   * @throws BullaConfigurationException if an add-on breaks an id or length rule, a needed provider
+   * @throws ConfigurationException if an add-on breaks an id or length rule, a needed provider
    *     cannot be loaded, or two discovered add-ons provide a named id
    */
   public static Algorithms load(Catalog explicit, Names named) {
@@ -265,7 +265,7 @@ public final class Algorithms {
       var id = addOnId(kind, add, reserved);
       var previous = registered.put(id, add);
       if (previous != null) {
-        throw new BullaConfigurationException(
+        throw new ConfigurationException(
             kind.noun()
                 + " "
                 + id
@@ -288,7 +288,7 @@ public final class Algorithms {
     for (String id : missing) {
       var matches = found.stream().filter(entry -> entry.id().equals(id)).toList();
       if (matches.size() > 1) {
-        throw new BullaConfigurationException(
+        throw new ConfigurationException(
             "more than one "
                 + kind.noun()
                 + " provides "
@@ -308,7 +308,7 @@ public final class Algorithms {
     try {
       discovered.forEach(found::add);
     } catch (ServiceConfigurationError _) {
-      throw new BullaConfigurationException("a " + kind.noun() + " could not be loaded");
+      throw new ConfigurationException("a " + kind.noun() + " could not be loaded");
     }
     return found;
   }
@@ -341,7 +341,7 @@ public final class Algorithms {
 
   private static <T> String checkId(Kind<T> kind, T add, String id, Map<String, String> reserved) {
     if (id == null || !isId(id)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           kind.noun()
               + " "
               + className(add)
@@ -349,7 +349,7 @@ public final class Algorithms {
     }
     var builtin = reserved.get(id.toLowerCase(Locale.ROOT));
     if (builtin != null) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           kind.noun()
               + " "
               + id
@@ -367,7 +367,7 @@ public final class Algorithms {
       for (String id : ids) {
         var previous = seen.put(id.toLowerCase(Locale.ROOT), id);
         if (previous != null) {
-          throw new BullaConfigurationException(
+          throw new ConfigurationException(
               "algorithm id " + id + " clashes with " + previous + "; ids must be unique");
         }
       }
@@ -378,7 +378,7 @@ public final class Algorithms {
   private static JcaHash wrapperHash(String alg, KeyWrapper wrapper) {
     SuiteHash hash = report(WRAPPER_KIND.noun(), wrapper, "hash", wrapper::hash);
     if (hash == null) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           describe(WRAPPER_KIND, alg, wrapper) + ": hash must not be null");
     }
     return JcaHash.of(hash);
@@ -389,7 +389,7 @@ public final class Algorithms {
     if (!builtins.contains(id)) {
       var who = describe(CIPHER_KIND, id, cipher);
       if (checked.hash() == null) {
-        throw new BullaConfigurationException(who + ": hash must not be null");
+        throw new ConfigurationException(who + ": hash must not be null");
       }
       requireRange(who, "key length", checked.keyLength(), 32, 64);
       requireRange(who, "nonce length", checked.nonceLength(), 12, 32);
@@ -418,7 +418,7 @@ public final class Algorithms {
 
   private static void requireRange(String who, String what, int value, int min, int max) {
     if (value < min || value > max) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           who + ": " + what + " must be from " + min + " to " + max + " bytes");
     }
   }

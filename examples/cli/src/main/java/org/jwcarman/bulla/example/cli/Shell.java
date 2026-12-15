@@ -21,8 +21,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * Runs one command line at a time against a {@link Workspace}, writing to the given writer. The
@@ -162,7 +162,7 @@ final class Shell {
       failed = false;
     } catch (UsageException e) {
       out.println(paint.red("  " + e.getMessage()));
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       out.println(paint.red(REFUSED + e.getMessage()));
     } catch (IllegalStateException | IllegalArgumentException e) {
       out.println(paint.red(fromBulla(e) ? REFUSED + e.getMessage() : failure(e)));

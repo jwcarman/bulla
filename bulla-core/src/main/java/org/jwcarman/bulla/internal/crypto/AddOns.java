@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /** Reads what an add-on reports about itself at startup, naming its class if that fails. */
 public final class AddOns {
@@ -33,14 +33,14 @@ public final class AddOns {
    * @param getter reads the value
    * @param <R> the value's type
    * @return the value
-   * @throws BullaConfigurationException naming the add-on's class if the getter throws
+   * @throws ConfigurationException naming the add-on's class if the getter throws
    */
   public static <R> R report(String noun, Object addOn, String what, Supplier<R> getter) {
     try {
       return getter.get();
     } catch (Exception _) {
       // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           noun + " " + className(addOn) + " failed to report its " + what);
     }
   }
@@ -53,46 +53,46 @@ public final class AddOns {
    * @param id its id, for the message
    * @param remedy what the operator can do instead, appended to the message after {@code "; "}
    * @param check the check
-   * @throws BullaConfigurationException naming the id and the remedy: with the check's own message
-   *     if it reported a missing algorithm, as unavailable without a message if a class or native
-   *     library would not link, and as a failed check without a message for anything else
+   * @throws ConfigurationException naming the id and the remedy: with the check's own message if it
+   *     reported a missing algorithm, as unavailable without a message if a class or native library
+   *     would not link, and as a failed check without a message for anything else
    */
   public static void checkAvailable(String noun, String id, String remedy, Runnable check) {
     String unavailable = noun + " " + id + " is unavailable";
     try {
       check.run();
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       String detail = e.getMessage() == null ? "" : ": " + e.getMessage();
-      throw new BullaConfigurationException(unavailable + detail + "; " + remedy, e);
+      throw new ConfigurationException(unavailable + detail + "; " + remedy, e);
     } catch (LinkageError _) {
       // A class or native library the add-on needs will not link, such as an
       // UnsatisfiedLinkError: the algorithm is not there.
-      throw new BullaConfigurationException(unavailable + "; " + remedy);
+      throw new ConfigurationException(unavailable + "; " + remedy);
     } catch (Exception _) {
       // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           noun + " " + id + " failed its availability check; " + remedy);
     }
   }
 
   /**
-   * Decides, on the open path, whether a {@link BullaConfigurationException} an algorithm threw
-   * while working on an envelope may reach the caller. It may only if the algorithm's own
-   * argument-free {@code checkAvailable()} also reports the algorithm missing; then that report is
-   * what the caller sees. Otherwise the failure is treated as the generic open failure. So an
-   * add-on that keeps the retention contract of its SPI ({@code DataCipher}, {@code KeyWrapper},
-   * {@code SignatureScheme}) cannot turn an envelope into a distinguishable error: its check never
-   * sees one. (An add-on that kept envelope data and threw it from its check could, but it would
-   * break that contract.)
+   * Decides, on the open path, whether a {@link ConfigurationException} an algorithm threw while
+   * working on an envelope may reach the caller. It may only if the algorithm's own argument-free
+   * {@code checkAvailable()} also reports the algorithm missing; then that report is what the
+   * caller sees. Otherwise the failure is treated as the generic open failure. So an add-on that
+   * keeps the retention contract of its SPI ({@code DataCipher}, {@code KeyWrapper}, {@code
+   * SignatureScheme}) cannot turn an envelope into a distinguishable error: its check never sees
+   * one. (An add-on that kept envelope data and threw it from its check could, but it would break
+   * that contract.)
    *
    * @param check the algorithm's {@code checkAvailable}
    * @return the check's own report, or empty when it passes or fails in any other way
    */
-  public static Optional<BullaConfigurationException> confirmedUnavailable(Runnable check) {
+  public static Optional<ConfigurationException> confirmedUnavailable(Runnable check) {
     try {
       check.run();
       return Optional.empty();
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       return Optional.of(e);
     } catch (Exception | LinkageError _) {
       // Exception, not only RuntimeException: an add-on may throw an undeclared checked one.

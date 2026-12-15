@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.spi;
 
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * A writer-signature scheme.
@@ -39,7 +39,7 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       except as below. {@link Signer} and {@link Verifier} are thread-safe and never print
  *       secrets.
  *   <li>An algorithm the scheme needs that this runtime lacks (a provider without it) is a {@link
- *       BullaConfigurationException} naming it, never a failed verification. From {@link
+ *       ConfigurationException} naming it, never a failed verification. From {@link
  *       #checkAvailable} it refuses startup. From {@link #signer} and {@link #verifier} at startup
  *       core replaces it with a message saying the key is not valid, but {@link #checkAvailable}
  *       runs first, so a missing algorithm is reported there. From {@link Signer#sign} it reaches
@@ -82,7 +82,7 @@ public interface SignatureScheme {
    *
    * @param encodedPrivateKey the private key in the scheme's documented encoding
    * @return a signer bound to the key
-   * @throws BullaConfigurationException if the key is not valid for this scheme; the message never
+   * @throws ConfigurationException if the key is not valid for this scheme; the message never
    *     contains key bytes
    */
   Signer signer(byte[] encodedPrivateKey);
@@ -92,7 +92,7 @@ public interface SignatureScheme {
    *
    * @param encodedPublicKey the public key in the scheme's documented encoding
    * @return a verifier bound to the key
-   * @throws BullaConfigurationException if the key is not valid for this scheme; the message never
+   * @throws ConfigurationException if the key is not valid for this scheme; the message never
    *     contains key bytes
    */
   Verifier verifier(byte[] encodedPublicKey);
@@ -104,12 +104,12 @@ public interface SignatureScheme {
    * that needs no provider. On open, core calls it again to confirm a configuration error from
    * {@link Verifier#verify}.
    *
-   * <p>Throw a {@link BullaConfigurationException} naming the missing algorithm; startup refuses
-   * the configuration with that message. A {@link LinkageError} (a class or native library that
-   * will not link) is refused as unavailable, without its message; anything else is refused as a
-   * failed check, also without its message.
+   * <p>Throw a {@link ConfigurationException} naming the missing algorithm; startup refuses the
+   * configuration with that message. A {@link LinkageError} (a class or native library that will
+   * not link) is refused as unavailable, without its message; anything else is refused as a failed
+   * check, also without its message.
    *
-   * @throws BullaConfigurationException naming the missing algorithm
+   * @throws ConfigurationException naming the missing algorithm
    */
   default void checkAvailable() {}
 
@@ -135,8 +135,7 @@ public interface SignatureScheme {
      * @param message the signed bytes
      * @param signature the signature, possibly malformed
      * @return whether the signature is valid
-     * @throws BullaConfigurationException if an algorithm the scheme needs is missing from this
-     *     runtime
+     * @throws ConfigurationException if an algorithm the scheme needs is missing from this runtime
      */
     boolean verify(byte[] message, byte[] signature);
   }

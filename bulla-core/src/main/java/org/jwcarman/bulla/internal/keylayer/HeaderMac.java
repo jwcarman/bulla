@@ -15,7 +15,7 @@
  */
 package org.jwcarman.bulla.internal.keylayer;
 
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.Hmac;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
@@ -42,7 +42,7 @@ public final class HeaderMac {
   /**
    * Checks {@code expected} in constant time.
    *
-   * @throws EnvelopeOpenException if it does not match
+   * @throws RefusedException if it does not match
    */
   public static void verify(
       JcaHash hash,
@@ -53,7 +53,7 @@ public final class HeaderMac {
       byte[] expected) {
     byte[] actual = compute(hash, hdrKey, headerVersion, bytesBeforeMac, ctxBytes);
     if (!ConstantTime.equals(actual, expected)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 }

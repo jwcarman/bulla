@@ -17,7 +17,7 @@ package org.jwcarman.bulla.openbao;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * A Transit key's path, {@code <mount>/keys/<name>}, such as {@code transit/keys/orders} or {@code
@@ -66,13 +66,12 @@ record TransitKeyPath(String mount, String name) {
    *
    * @param path the setting's value
    * @return the path
-   * @throws BullaConfigurationException if it is not {@code <mount>/keys/<name>}, never with its
-   *     value
+   * @throws ConfigurationException if it is not {@code <mount>/keys/<name>}, never with its value
    */
   static TransitKeyPath setting(String path) {
     return parse(path)
         .orElseThrow(() ->
-            new BullaConfigurationException(
+            new ConfigurationException(
                 "key must be <mount>/keys/<name>, such as transit/keys/orders ([A-Za-z0-9._-]"
                     + " segments, none starting with a dot)"));
   }

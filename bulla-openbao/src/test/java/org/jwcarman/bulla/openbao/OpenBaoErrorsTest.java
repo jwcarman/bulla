@@ -28,9 +28,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.openbao.client.OpenBaoException;
 import org.jwcarman.bulla.openbao.client.TestClients;
 
@@ -53,7 +53,7 @@ class OpenBaoErrorsTest {
   }
 
   private static Class<?> generic() {
-    return EnvelopeOpenException.class;
+    return RefusedException.class;
   }
 
   private static OpenBaoException failure(int status, String message) {
@@ -62,7 +62,7 @@ class OpenBaoErrorsTest {
 
   private static void assertMapped(RuntimeException mapped, int status, Class<?> expected) {
     assertThat(mapped).isExactlyInstanceOf(expected);
-    if (expected == EnvelopeOpenException.class) {
+    if (expected == RefusedException.class) {
       assertThat(mapped).hasMessage("envelope could not be opened").hasNoCause();
     } else {
       assertThat(mapped)
@@ -197,7 +197,7 @@ class OpenBaoErrorsTest {
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasCause(failure);
       assertThat(OpenBaoErrors.onDecrypt(KEY, failure))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
   }

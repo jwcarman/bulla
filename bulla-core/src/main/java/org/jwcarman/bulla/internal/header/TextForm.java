@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.header;
 
 import java.util.Base64;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 /** The text form of an envelope: {@code "bulla1."} followed by unpadded base64url. */
 public final class TextForm {
@@ -33,20 +33,20 @@ public final class TextForm {
    * Decodes strictly: the result must re-encode to exactly the input, which rejects padding,
    * whitespace and non-zero trailing bits.
    *
-   * @throws EnvelopeOpenException if the text is not the canonical text form of some bytes
+   * @throws RefusedException if the text is not the canonical text form of some bytes
    */
   public static byte[] decode(String text) {
     if (!text.startsWith(PREFIX)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     byte[] decoded;
     try {
       decoded = Base64.getUrlDecoder().decode(text.substring(PREFIX.length()));
     } catch (IllegalArgumentException _) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     if (!encode(decoded).equals(text)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return decoded;
   }

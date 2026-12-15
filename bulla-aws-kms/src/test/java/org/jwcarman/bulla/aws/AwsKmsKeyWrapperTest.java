@@ -36,16 +36,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -215,8 +215,7 @@ class AwsKmsKeyWrapperTest {
       var alias = key(ALIAS);
 
       assertThat(lazy.clientCount()).isZero();
-      assertThatThrownBy(() -> lazy.validate(alias))
-          .isInstanceOf(BullaConfigurationException.class);
+      assertThatThrownBy(() -> lazy.validate(alias)).isInstanceOf(ConfigurationException.class);
       assertThat(lazy.clientCount()).isZero();
     }
   }
@@ -283,7 +282,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(kid);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("kid must be a KMS key ARN")
           .hasMessageNotContaining(kid);
     }
@@ -295,7 +294,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key("arn:aws:kms:" + region + ":" + ACCOUNT + ":key/mrk-1234abcd");
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("kid must be a KMS key ARN");
     }
 
@@ -322,7 +321,7 @@ class AwsKmsKeyWrapperTest {
       var ref = new KeyRef("prod-aws", ALG, EAST, KeySettings.of(Map.of("region", "us-east-2")));
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("unknown setting")
           .hasMessageContaining("region")
           .hasMessageNotContaining("us-east-2");
@@ -363,7 +362,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, callAs);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("must name the same key as kid")
           .hasMessageNotContaining(callAs);
     }
@@ -373,7 +372,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(SINGLE, SINGLE_IN_WRONG_REGION);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("must name the same key as kid")
           .hasMessageNotContaining(SINGLE_IN_WRONG_REGION);
     }
@@ -384,7 +383,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, ALIAS);
 
       assertThatThrownBy(() -> broken.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("KeyServiceUnavailableException");
     }
 
@@ -394,7 +393,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, callAs);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("call-as must be a KMS key ARN or alias ARN")
           .hasMessageNotContaining(callAs);
     }
@@ -405,7 +404,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, callAs);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("same account");
     }
 
@@ -414,7 +413,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, FOREIGN_ALIAS);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("same account");
     }
 
@@ -423,7 +422,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, BROKEN_ALIAS);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("did not resolve to a key ARN");
     }
 
@@ -432,7 +431,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST, MISSING_ALIAS);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("could not be resolved")
           .hasMessageContaining("NotFoundException")
           .hasMessageNotContaining(MISSING_ALIAS);
@@ -626,7 +625,7 @@ class AwsKmsKeyWrapperTest {
       var fields = wrapper.newKwk(ref, BIND).fields();
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, OTHER_BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -636,7 +635,7 @@ class AwsKmsKeyWrapperTest {
       var ref = key(EAST);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -661,7 +660,7 @@ class AwsKmsKeyWrapperTest {
       var fields = blob(100);
 
       assertThatThrownBy(() -> stubbed.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -671,7 +670,7 @@ class AwsKmsKeyWrapperTest {
       kms.reportKeyId(EAST, SINGLE);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -690,7 +689,7 @@ class AwsKmsKeyWrapperTest {
       var fields = blob(0);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(kms.decryptRequests()).isEmpty();
     }
   }
@@ -707,7 +706,7 @@ class AwsKmsKeyWrapperTest {
       assertThatCode(() -> wrapper.validateFields(fields)).doesNotThrowAnyException();
       // Accepted, so it reaches KMS, which refuses the zero bytes as a ciphertext.
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(kms.decryptRequests())
           .singleElement()
           .satisfies(r -> assertThat(r.ciphertextBlob().asByteArray()).hasSize(length));
@@ -719,7 +718,7 @@ class AwsKmsKeyWrapperTest {
       var fields = blob(length);
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -727,7 +726,7 @@ class AwsKmsKeyWrapperTest {
       var fields = Fields.of(Map.of("blob", new byte[10], "salt", new byte[32]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -735,7 +734,7 @@ class AwsKmsKeyWrapperTest {
       var fields = Fields.of(Map.of("ciphertext", new byte[10]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 

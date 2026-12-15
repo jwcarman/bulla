@@ -33,10 +33,10 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
@@ -170,7 +170,7 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
     }
     if (secret.length != SHARED_SECRET_LENGTH) {
       Arrays.fill(secret, (byte) 0);
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return secret;
   }
@@ -180,7 +180,7 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
    *
    * <p>Reads the key version's algorithm with {@code GetPublicKey}.
    *
-   * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65},
+   * @throws ConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65},
    *     {@code ML-DSA-87} or {@code SLH-DSA-SHA2-128s}, or the key version's algorithm is not that
    *     parameter set's external-μ algorithm or, for SLH-DSA, {@code PQ_SIGN_SLH_DSA_SHA2_128S}
    * @throws KeyServiceUnavailableException if Cloud KMS could not be reached
@@ -191,13 +191,13 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
       String signerName, String ref, String alg, byte[] publicKey) {
     var needed = ALGORITHMS.get(alg);
     if (needed == null) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "Cloud KMS signs only with ML-DSA-44, ML-DSA-65, ML-DSA-87 and " + SLH_DSA);
     }
     var pure = SLH_DSA.equals(alg);
     var actual = publicKey(signerName, ref).getAlgorithm();
     if (actual != needed) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "the Cloud KMS key version's algorithm is "
               + actual
               + "; "
@@ -227,7 +227,7 @@ public final class GcpKmsKeyHolder implements PrivateKeyHolder {
     try {
       return MessageDigest.getInstance(alg);
     } catch (NoSuchAlgorithmException _) {
-      throw new BullaConfigurationException("MessageDigest " + alg + " is not available");
+      throw new ConfigurationException("MessageDigest " + alg + " is not available");
     }
   }
 

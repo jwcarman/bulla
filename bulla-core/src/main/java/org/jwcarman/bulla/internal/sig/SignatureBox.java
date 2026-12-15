@@ -16,8 +16,8 @@
 package org.jwcarman.bulla.internal.sig;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
@@ -73,8 +73,8 @@ public final class SignatureBox implements AutoCloseable {
   /**
    * Decrypts; the caller wipes the result.
    *
-   * @throws EnvelopeOpenException if authentication fails
-   * @throws BullaConfigurationException if no provider offers AES-256-GCM
+   * @throws RefusedException if authentication fails
+   * @throws ConfigurationException if no provider offers AES-256-GCM
    */
   public byte[] open(byte[] encSig) {
     requireOpen();

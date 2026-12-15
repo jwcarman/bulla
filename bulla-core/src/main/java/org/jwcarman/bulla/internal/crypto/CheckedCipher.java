@@ -17,9 +17,9 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.util.Arrays;
 import java.util.function.Function;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.SuiteHash;
 
@@ -28,9 +28,9 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * on the open path before the header MAC; passes fresh copies of key, nonce, input and AAD on every
  * call and wipes its key copy; checks every output length and refuses null. A bad output on seal is
  * an {@link IllegalStateException} naming the id, so nothing unopenable is written; on open, any
- * failure at all is the generic {@link EnvelopeOpenException} with no cause, except a {@link
- * BullaConfigurationException} that the cipher's argument-free {@code checkAvailable()} confirms,
- * which reports an algorithm missing from this runtime.
+ * failure at all is the generic {@link RefusedException} with no cause, except a {@link
+ * ConfigurationException} that the cipher's argument-free {@code checkAvailable()} confirms, which
+ * reports an algorithm missing from this runtime.
  */
 public final class CheckedCipher {
 
@@ -47,7 +47,7 @@ public final class CheckedCipher {
    * Reads the id and the lengths of {@code cipher} once.
    *
    * @param cipher the cipher
-   * @throws BullaConfigurationException naming the cipher's class if a getter throws
+   * @throws ConfigurationException naming the cipher's class if a getter throws
    */
   public CheckedCipher(DataCipher cipher) {
     this.cipher = cipher;
@@ -114,9 +114,9 @@ public final class CheckedCipher {
   /**
    * Opens one frame.
    *
-   * @throws EnvelopeOpenException on any failure: authentication, any exception from the cipher, a
-   *     null result or the wrong length
-   * @throws BullaConfigurationException the cipher's own {@code checkAvailable()} report, when the
+   * @throws RefusedException on any failure: authentication, any exception from the cipher, a null
+   *     result or the wrong length
+   * @throws ConfigurationException the cipher's own {@code checkAvailable()} report, when the
    *     cipher threw one on open and that argument-free check confirms an algorithm is missing
    */
   public byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad) {
@@ -124,21 +124,21 @@ public final class CheckedCipher {
     byte[] opened;
     try {
       opened = cipher.open(keyCopy, nonce.clone(), ciphertext.clone(), aad.clone());
-    } catch (BullaConfigurationException _) {
+    } catch (ConfigurationException _) {
       // An algorithm missing from this runtime is a configuration error, not tampering, but only
       // when the cipher's argument-free check confirms it; that report is what escapes.
       throw AddOns.confirmedUnavailable(cipher::checkAvailable)
           .<BullaException>map(Function.identity())
-          .orElseGet(EnvelopeOpenException::new);
+          .orElseGet(RefusedException::new);
     } catch (Exception _) {
       // Exception, not only the declared AuthenticationException: an add-on may throw an
       // undeclared checked exception, and letting its type escape would be an oracle.
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     } finally {
       Arrays.fill(keyCopy, (byte) 0);
     }
     if (opened == null || opened.length != ciphertext.length - tagLength) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return opened;
   }

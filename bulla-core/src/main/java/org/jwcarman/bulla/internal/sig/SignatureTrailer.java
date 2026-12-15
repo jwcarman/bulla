@@ -18,8 +18,8 @@ package org.jwcarman.bulla.internal.sig;
 import java.util.Arrays;
 import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.frame.TrailerOpener;
@@ -62,13 +62,13 @@ public final class SignatureTrailer {
   /**
    * Returns the signature inside {@code sigPlain}.
    *
-   * @throws EnvelopeOpenException if {@code sigLength} exceeds {@code maxSignatureLength} or any
-   *     padding byte is not zero
+   * @throws RefusedException if {@code sigLength} exceeds {@code maxSignatureLength} or any padding
+   *     byte is not zero
    */
   static byte[] unpad(byte[] sigPlain, int maxSignatureLength) {
     int sigLength = new ByteReader(sigPlain).u16();
     if (sigLength > maxSignatureLength) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     int end = LENGTH_PREFIX + sigLength;
     int padding = 0;
@@ -76,7 +76,7 @@ public final class SignatureTrailer {
       padding |= sigPlain[i];
     }
     if (padding != 0) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return Arrays.copyOfRange(sigPlain, LENGTH_PREFIX, end);
   }
@@ -148,7 +148,7 @@ public final class SignatureTrailer {
      * @param input the signature input, to be completed with the body hash
      * @param maxSignatureLength the configured scheme's longest signature
      * @param verify tests a signature (second argument) over a complete input (first argument); may
-     *     throw {@link BullaConfigurationException} for an algorithm missing from the runtime
+     *     throw {@link ConfigurationException} for an algorithm missing from the runtime
      */
     public Opener(
         SignatureBox box,
@@ -179,7 +179,7 @@ public final class SignatureTrailer {
       try {
         sig = unpad(plain, maxSignatureLength);
         if (!verify.test(input.withBodyHash(hash.digest()), sig)) {
-          throw new EnvelopeOpenException();
+          throw new RefusedException();
         }
       } finally {
         Arrays.fill(plain, (byte) 0);

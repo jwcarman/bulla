@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.engine;
 
 import java.util.function.Supplier;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 /**
  * Hands a resource to whatever {@code action} builds, closing it if the build fails. The streaming
@@ -29,8 +29,8 @@ final class Handoff {
 
   /**
    * Returns what {@code action} builds; if it throws, closes {@code resource} and rethrows. A
-   * failure to close is added as suppressed, except on the generic {@link EnvelopeOpenException},
-   * which must carry nothing; there it is dropped.
+   * failure to close is added as suppressed, except on the generic {@link RefusedException}, which
+   * must carry nothing; there it is dropped.
    */
   static <T> T closingOnFailure(AutoCloseable resource, Supplier<T> action) {
     try {
@@ -45,7 +45,7 @@ final class Handoff {
     try {
       resource.close();
     } catch (Exception closeFailure) {
-      if (!(primary instanceof EnvelopeOpenException)) {
+      if (!(primary instanceof RefusedException)) {
         primary.addSuppressed(closeFailure);
       }
     }

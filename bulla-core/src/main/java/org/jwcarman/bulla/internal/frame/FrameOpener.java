@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.frame;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 /** Opens a whole STREAM body held in memory (spec section 6.5). */
 public final class FrameOpener {
@@ -29,7 +29,7 @@ public final class FrameOpener {
    * its exact size, and wiped; the plaintext is returned only once both have passed, and wiped
    * otherwise.
    *
-   * @throws EnvelopeOpenException on any framing, authentication or trailer failure
+   * @throws RefusedException on any framing, authentication or trailer failure
    * @throws IllegalStateException if the plaintext would exceed {@code maxPlaintext}
    */
   public static byte[] openAll(
@@ -38,12 +38,12 @@ public final class FrameOpener {
     int full = p.fullFrameLength();
     long frames = ((long) bodyLength + full - 1) / full;
     if (frames <= 0) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     long lastLength = bodyLength - (frames - 1) * full;
     int tag = p.tagLength();
     if (lastLength < tag || (frames > 1 && lastLength == tag)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     long plaintextLength = bodyLength - frames * tag;
     if (plaintextLength > maxPlaintext) {

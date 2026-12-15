@@ -41,7 +41,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class HeaderCodecTest {
@@ -50,7 +50,7 @@ class HeaderCodecTest {
 
   private static void assertRefused(byte[] bytes) {
     assertThatThrownBy(() -> HeaderCodec.decode(bytes))
-        .isExactlyInstanceOf(EnvelopeOpenException.class)
+        .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(MESSAGE)
         .hasNoCause();
   }
@@ -504,7 +504,7 @@ class HeaderCodecTest {
         }
         try {
           HeaderCodec.decode(mutated);
-        } catch (EnvelopeOpenException expected) {
+        } catch (RefusedException expected) {
           assertThat(expected).hasMessage(MESSAGE).hasNoCause();
         }
       }

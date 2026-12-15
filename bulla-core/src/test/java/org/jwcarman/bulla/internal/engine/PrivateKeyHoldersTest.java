@@ -25,7 +25,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.LocalKeyHolder;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 
@@ -89,7 +89,7 @@ class PrivateKeyHoldersTest {
     var holders = PrivateKeyHolders.of(List.of(first), discovering(second));
 
     assertThatThrownBy(() -> holders.holder("secret-arn"))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessageContaining("private-key-ref is not held by any private key holder")
         .hasMessageContaining("never an alias")
         .hasMessageContaining("openbao:<mount>/keys/<name>/versions/<n> and needs bulla-openbao")
@@ -101,7 +101,7 @@ class PrivateKeyHoldersTest {
     var holders = PrivateKeyHolders.of(List.of(first, second), discovering());
 
     assertThatThrownBy(() -> holders.holder(REF))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessageContaining("more than one registered private key holder; register only one");
   }
 
@@ -110,7 +110,7 @@ class PrivateKeyHoldersTest {
     var holders = PrivateKeyHolders.of(List.of(), discovering(first, second));
 
     assertThatThrownBy(() -> holders.holder(REF))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessageContaining("register one with privateKeyHolder(...)");
   }
 
@@ -124,7 +124,7 @@ class PrivateKeyHoldersTest {
             });
 
     assertThatThrownBy(() -> holders.holder(REF))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("a private key holder could not be loaded");
   }
 
@@ -132,6 +132,6 @@ class PrivateKeyHoldersTest {
   void load_discovers_with_the_service_loader_and_core_registers_no_holder() {
     var holders = PrivateKeyHolders.load(List.of());
 
-    assertThatThrownBy(() -> holders.holder(REF)).isInstanceOf(BullaConfigurationException.class);
+    assertThatThrownBy(() -> holders.holder(REF)).isInstanceOf(ConfigurationException.class);
   }
 }

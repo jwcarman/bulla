@@ -16,10 +16,10 @@
 package org.jwcarman.bulla.spi;
 
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 
 /**
  * A key backend: produces and recovers the 32-byte key-wrapping key (KWK) of one envelope slot.
@@ -29,15 +29,15 @@ import org.jwcarman.bulla.KeyUnusableException;
  * plaintext: core wraps the data key itself with the KWK a wrapper returns.
  *
  * <p>Error contract: only {@link KeyServiceUnavailableException}, {@link KeyUnusableException} and
- * {@link EnvelopeOpenException} may escape {@link #newKwk} and {@link #recoverKwk}; {@link
- * #validate} may throw only {@link BullaConfigurationException} and {@link #validateFields} only
- * {@link EnvelopeOpenException}. Do not collapse every failure into {@code EnvelopeOpenException}:
- * core retries the next slot on {@code KeyServiceUnavailableException} and reports {@code
- * KeyUnusableException} distinctly. Build the first two with {@code key.name()} as the key name.
- * Messages never contain key bytes, setting values or field values.
+ * {@link RefusedException} may escape {@link #newKwk} and {@link #recoverKwk}; {@link #validate}
+ * may throw only {@link ConfigurationException} and {@link #validateFields} only {@link
+ * RefusedException}. Do not collapse every failure into {@code RefusedException}: core retries the
+ * next slot on {@code KeyServiceUnavailableException} and reports {@code KeyUnusableException}
+ * distinctly. Build the first two with {@code key.name()} as the key name. Messages never contain
+ * key bytes, setting values or field values.
  *
  * <p>Missing algorithms: an algorithm the wrapper needs locally that this runtime lacks (a provider
- * without it) is a {@link BullaConfigurationException} naming it. This is the one addition to the
+ * without it) is a {@link ConfigurationException} naming it. This is the one addition to the
  * contract above, and core treats it per method:
  *
  * <ul>
@@ -108,8 +108,8 @@ public interface KeyWrapper {
    * @param bind the binding hash of the envelope being opened
    * @return the recovered KWK, the {@code kid} of the key that recovered it, and the backend's key
    *     version if it has one
-   * @throws EnvelopeOpenException if the fields are malformed or the backend rejects them as
-   *     authentic failures of this envelope (no detail, no cause)
+   * @throws RefusedException if the fields are malformed or the backend rejects them as authentic
+   *     failures of this envelope (no detail, no cause)
    * @throws KeyServiceUnavailableException if the backend is unreachable, throttled or otherwise
    *     temporarily failing; retryable, and core falls through to the next slot; built with {@code
    *     key.name()}
@@ -189,12 +189,12 @@ public interface KeyWrapper {
    * accepts, for a wrapper whose cryptography happens in a remote service. On open, core calls it
    * again to confirm a configuration error from {@link #recoverKwk} or {@link #validateFields}.
    *
-   * <p>Throw a {@link BullaConfigurationException} naming the missing algorithm; startup refuses
-   * the configuration with that message. A {@link LinkageError} (a class or native library that
-   * will not link) is refused as unavailable, without its message; anything else is refused as a
-   * failed check, also without its message.
+   * <p>Throw a {@link ConfigurationException} naming the missing algorithm; startup refuses the
+   * configuration with that message. A {@link LinkageError} (a class or native library that will
+   * not link) is refused as unavailable, without its message; anything else is refused as a failed
+   * check, also without its message.
    *
-   * @throws BullaConfigurationException naming the missing algorithm
+   * @throws ConfigurationException naming the missing algorithm
    */
   default void checkAvailable() {}
 
@@ -202,7 +202,7 @@ public interface KeyWrapper {
    * Startup check of a configured key. The default accepts everything.
    *
    * @param key the configured key
-   * @throws BullaConfigurationException if the key's settings are unusable; the message names the
+   * @throws ConfigurationException if the key's settings are unusable; the message names the
    *     setting and never contains its value
    */
   default void validate(KeyRef key) {}
@@ -212,7 +212,7 @@ public interface KeyWrapper {
    * everything.
    *
    * @param fields the backend fields read from the slot
-   * @throws EnvelopeOpenException if the fields do not have the exact shape this wrapper writes
+   * @throws RefusedException if the fields do not have the exact shape this wrapper writes
    */
   default void validateFields(Fields fields) {}
 }

@@ -226,7 +226,7 @@ class HeaderViewTest {
     @MethodSource("malformed")
     void malformed_input_throws_envelope_open(String label, byte[] input) {
       assertThatThrownBy(() -> Envelope.header(input))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -293,7 +293,7 @@ class HeaderViewTest {
 
     private static void assertRefused(byte[] input) {
       assertThatThrownBy(() -> Envelope.header(input))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -312,7 +312,7 @@ class HeaderViewTest {
 
     if (thrown != null) {
       assertThat(thrown)
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }

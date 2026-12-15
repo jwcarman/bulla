@@ -16,9 +16,9 @@
 package org.jwcarman.bulla.azure;
 
 import com.azure.core.exception.HttpResponseException;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 
 /**
  * Maps Key Vault failures to Bulla's exceptions, by HTTP status. The statuses were observed against
@@ -36,7 +36,7 @@ import org.jwcarman.bulla.KeyUnusableException;
  *       KeyUnusableException}.
  *   <li>On seal, everything else is {@link KeyUnusableException}: a 400 there means the key can't
  *       do A256GCM (it is not a 256-bit AES key).
- *   <li>On open, everything else is the generic {@link EnvelopeOpenException}, with no cause and no
+ *   <li>On open, everything else is the generic {@link RefusedException}, with no cause and no
  *       detail. A wrong AAD, tag, IV or ciphertext is 400 {@code BadParameter}, "Unable to decrypt
  *       specified value with this key."
  * </ul>
@@ -84,7 +84,7 @@ final class AzureErrors {
     if (status == 403 || status == 404) {
       return new KeyUnusableException(keyName, e);
     }
-    return new EnvelopeOpenException();
+    return new RefusedException();
   }
 
   private static boolean retryable(RuntimeException e) {

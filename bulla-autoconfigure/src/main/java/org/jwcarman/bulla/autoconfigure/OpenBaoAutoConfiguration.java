@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.openbao.OpenBaoKeyHolder;
 import org.jwcarman.bulla.openbao.OpenBaoKeyWrapper;
 import org.jwcarman.bulla.openbao.client.Auth;
@@ -92,8 +92,8 @@ public class OpenBaoAutoConfiguration {
    *
    * @param properties the {@code bulla.*} properties
    * @return the client, from the environment and then {@code bulla.openbao.*}
-   * @throws BullaConfigurationException if a setting or variable holds a value the client cannot
-   *     use; the message names the setting, never the value
+   * @throws ConfigurationException if a setting or variable holds a value the client cannot use;
+   *     the message names the setting, never the value
    */
   @Bean
   @ConditionalOnMissingBean
@@ -106,9 +106,9 @@ public class OpenBaoAutoConfiguration {
    * unset, as an empty variable does). A value the client cannot use doesn't fail here: every call
    * then fails naming it, so only an application that uses OpenBao fails to start.
    *
-   * @throws BullaConfigurationException if a {@code bulla.openbao.*} setting can't be read (not a
-   *     path, an unresolved placeholder) or the {@code bulla.openbao.auth} settings don't fit
-   *     together, naming the setting, never a value; values from the environment never throw
+   * @throws ConfigurationException if a {@code bulla.openbao.*} setting can't be read (not a path,
+   *     an unresolved placeholder) or the {@code bulla.openbao.auth} settings don't fit together,
+   *     naming the setting, never a value; values from the environment never throw
    */
   static OpenBaoClient client(BullaProperties.OpenBao properties, Map<String, String> environment) {
     var builder = OpenBaoClient.builder().settingPrefix(PREFIX).fromEnvironment(environment);
@@ -127,7 +127,7 @@ public class OpenBaoAutoConfiguration {
     try {
       return Path.of(value);
     } catch (InvalidPathException _) {
-      throw new BullaConfigurationException(PREFIX + setting + " is not a file path");
+      throw new ConfigurationException(PREFIX + setting + " is not a file path");
     }
   }
 
@@ -150,14 +150,13 @@ public class OpenBaoAutoConfiguration {
     var named = method == null ? TOKEN : method;
     var allowed = METHODS.get(named);
     if (allowed == null) {
-      throw new BullaConfigurationException(
-          PREFIX + "auth.method must be token, approle or kubernetes");
+      throw new ConfigurationException(PREFIX + "auth.method must be token, approle or kubernetes");
     }
     settings.keySet().stream()
         .filter(setting -> !allowed.contains(setting))
         .findFirst()
         .ifPresent(setting -> {
-          throw new BullaConfigurationException(
+          throw new ConfigurationException(
               PREFIX + setting + " does not apply to auth.method " + named);
         });
     return Optional.of(
@@ -197,12 +196,11 @@ public class OpenBaoAutoConfiguration {
   /** {@code setting}, which must be set when {@code other} is not, and must not be when it is. */
   private static String one(Map<String, String> settings, String setting, String other) {
     if (settings.containsKey(other)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "set " + PREFIX + setting + " or " + PREFIX + other + ", not both");
     }
     if (!settings.containsKey(setting)) {
-      throw new BullaConfigurationException(
-          PREFIX + setting + " or " + PREFIX + other + " is required");
+      throw new ConfigurationException(PREFIX + setting + " or " + PREFIX + other + " is required");
     }
     return settings.get(setting);
   }
@@ -210,7 +208,7 @@ public class OpenBaoAutoConfiguration {
   private static String required(Map<String, String> settings, String setting) {
     var value = settings.get(setting);
     if (value == null) {
-      throw new BullaConfigurationException(PREFIX + setting + " is required");
+      throw new ConfigurationException(PREFIX + setting + " is required");
     }
     return value;
   }

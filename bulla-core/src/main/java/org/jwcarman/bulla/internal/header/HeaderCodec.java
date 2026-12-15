@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Utf8;
@@ -60,7 +60,7 @@ public final class HeaderCodec {
     Header readBack;
     try {
       readBack = decode(bytes);
-    } catch (EnvelopeOpenException _) {
+    } catch (RefusedException _) {
       throw new IllegalArgumentException("header violates the envelope format limits");
     }
     if (!readBack.equals(header)) {
@@ -95,11 +95,11 @@ public final class HeaderCodec {
   /**
    * Parses header bytes, which must be consumed exactly.
    *
-   * @throws EnvelopeOpenException if the bytes are not a well-formed header within every limit
+   * @throws RefusedException if the bytes are not a well-formed header within every limit
    */
   public static Header decode(byte[] headerBytes) {
     if (headerBytes.length > MAX_HEADER_BYTES) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     ByteReader reader = new ByteReader(headerBytes);
     DataSection data = readData(reader);
@@ -171,7 +171,7 @@ public final class HeaderCodec {
 
   private static void refuseUnless(boolean condition) {
     if (!condition) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 }

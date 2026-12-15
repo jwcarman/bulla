@@ -37,8 +37,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
@@ -288,7 +288,7 @@ class BullaAutoConfigurationTest {
           .run(context -> {
             assertThat(context).hasFailed();
             assertThat(rootCause(context))
-                .isInstanceOf(BullaConfigurationException.class)
+                .isInstanceOf(ConfigurationException.class)
                 .hasMessageContaining(message);
           });
     }
@@ -346,7 +346,7 @@ class BullaAutoConfigurationTest {
           .run(context -> {
             assertThat(context).hasFailed();
             assertThat(rootCause(context))
-                .isInstanceOf(BullaConfigurationException.class)
+                .isInstanceOf(ConfigurationException.class)
                 .hasMessageStartingWith(
                     setting + " still contains an unresolved ${...} placeholder")
                 .hasMessageContaining("environment variable")
@@ -589,7 +589,7 @@ class BullaAutoConfigurationTest {
               "bulla.keys.azure.kid=https://acme-kv.vault.azure.net/secrets/kwk")
           .run(context ->
               assertThat(rootCause(context))
-                  .isInstanceOf(BullaConfigurationException.class)
+                  .isInstanceOf(ConfigurationException.class)
                   .hasMessageStartingWith(
                       "key 'azure': kid must be a Key Vault or Managed HSM key URL"));
     }
@@ -812,7 +812,7 @@ class BullaAutoConfigurationTest {
         assertThat(context).hasFailed();
         assertThat(context.getStartupFailure())
             .rootCause()
-            .isInstanceOf(BullaConfigurationException.class)
+            .isInstanceOf(ConfigurationException.class)
             .hasMessage(REMOVED);
       });
     }

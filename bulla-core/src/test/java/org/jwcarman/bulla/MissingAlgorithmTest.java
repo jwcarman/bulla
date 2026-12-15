@@ -81,14 +81,12 @@ class MissingAlgorithmTest {
 
   private static void assertRefused(BullaBuilder builder, String message) {
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(message);
   }
 
   private static void assertConfigurationError(ThrowingCallable call, String message) {
-    assertThatThrownBy(call)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
-        .hasMessage(message);
+    assertThatThrownBy(call).isExactlyInstanceOf(ConfigurationException.class).hasMessage(message);
   }
 
   /**
@@ -104,14 +102,14 @@ class MissingAlgorithmTest {
 
     void require() {
       if (!available || failsOnUse) {
-        throw new BullaConfigurationException(MISSING_ON_USE);
+        throw new ConfigurationException(MISSING_ON_USE);
       }
     }
 
     void check() {
       checks.incrementAndGet();
       if (!available) {
-        throw new BullaConfigurationException(PRIMITIVE_MISSING);
+        throw new ConfigurationException(PRIMITIVE_MISSING);
       }
     }
   }
@@ -384,7 +382,7 @@ class MissingAlgorithmTest {
           new VanishingCipher() {
             @Override
             public void checkAvailable() {
-              throw new BullaConfigurationException(null);
+              throw new ConfigurationException(null);
             }
           };
 
@@ -623,7 +621,7 @@ class MissingAlgorithmTest {
         var second = catchThrowable(() -> stream.read(buffer));
 
         assertThat(first)
-            .isExactlyInstanceOf(BullaConfigurationException.class)
+            .isExactlyInstanceOf(ConfigurationException.class)
             .hasMessage(CIPHER + " " + CHACHA + MISSING);
         assertThat(second).isSameAs(first);
       }

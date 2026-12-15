@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.keylayer;
 
 import java.util.Arrays;
 import java.util.Optional;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;
@@ -120,11 +120,11 @@ public final class SlotCrypto {
   /**
    * Recovers the data key; the caller should wipe the result.
    *
-   * @throws EnvelopeOpenException if {@code ek} is not 48 bytes or fails authentication
+   * @throws RefusedException if {@code ek} is not 48 bytes or fails authentication
    */
   public static byte[] unwrap(JcaHash hash, Kwk kwk, byte[] slotId, byte[] slotAad, byte[] ek) {
     if (ek.length != EK_LENGTH) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     byte[] material = wrapMaterial(hash, kwk, slotId);
     byte[] wrapKey = Arrays.copyOfRange(material, 0, WRAP_KEY_LENGTH);

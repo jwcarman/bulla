@@ -32,11 +32,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -85,7 +85,7 @@ import org.jwcarman.bulla.spi.SuiteHash;
  * logs in and finds the key again on its next use; a failed attempt is remembered and tried again
  * at most every 30 seconds, and a refused pin never (see {@code TokenKey}). A key that never passed
  * {@link #validate} is {@link KeyUnusableException}. A wrong key or an edited slot derives a
- * different KWK, which core refuses with the generic {@link EnvelopeOpenException}.
+ * different KWK, which core refuses with the generic {@link RefusedException}.
  *
  * <p>Instances are thread-safe.
  */
@@ -127,8 +127,8 @@ public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper {
     /**
      * Creates a wrapper over another way to reach the token, and another salt source; for tests.
      *
-     * @param opener opens a configured key at startup, throwing {@link BullaConfigurationException}
-     *     if it can't; called once per key
+     * @param opener opens a configured key at startup, throwing {@link ConfigurationException} if
+     *     it can't; called once per key
      * @param random draws the salts
      */
     Sha256(Function<KeyRef, HsmKey> opener, SecureRandom random) {
@@ -147,8 +147,8 @@ public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper {
     /**
      * Creates a wrapper over another way to reach the token, and another salt source; for tests.
      *
-     * @param opener opens a configured key at startup, throwing {@link BullaConfigurationException}
-     *     if it can't; called once per key
+     * @param opener opens a configured key at startup, throwing {@link ConfigurationException} if
+     *     it can't; called once per key
      * @param random draws the salts
      */
     Sha384(Function<KeyRef, HsmKey> opener, SecureRandom random) {
@@ -183,8 +183,7 @@ public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper {
   public void validate(KeyRef key) {
     for (var name : key.settings().names()) {
       if (!SETTINGS.contains(name)) {
-        throw new BullaConfigurationException(
-            "unknown setting for key " + key.name() + ": " + name);
+        throw new ConfigurationException("unknown setting for key " + key.name() + ": " + name);
       }
     }
     keys.computeIfAbsent(key, opener);
@@ -205,7 +204,7 @@ public abstract sealed class Pkcs11KeyWrapper implements KeyWrapper {
   @Override
   public void validateFields(Fields fields) {
     if (!Set.of(SALT).equals(fields.names()) || fields.require(SALT).length != SALT_LENGTH) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 

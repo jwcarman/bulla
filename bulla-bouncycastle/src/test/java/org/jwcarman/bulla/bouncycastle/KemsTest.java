@@ -23,7 +23,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class KemsTest {
@@ -44,7 +44,7 @@ class KemsTest {
     @Test
     void names_the_bouncy_castle_it_needs_when_the_known_answer_differs() {
       assertThatThrownBy(() -> Kems.requireBouncyCastle(() -> new byte[] {'a', 'b'}, ABC_SHA256))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("needs bcprov-jdk18on 1.87 or later");
     }
 
@@ -56,7 +56,7 @@ class KemsTest {
           };
 
       assertThatThrownBy(() -> Kems.requireBouncyCastle(olderBouncyCastle, ABC_SHA256))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("needs bcprov-jdk18on 1.87 or later");
     }
 
@@ -68,7 +68,7 @@ class KemsTest {
           };
 
       assertThatThrownBy(() -> Kems.requireBouncyCastle(olderBouncyCastle, ABC_SHA256))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("needs bcprov-jdk18on 1.87 or later");
     }
   }

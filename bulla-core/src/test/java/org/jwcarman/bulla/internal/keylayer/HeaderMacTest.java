@@ -29,7 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Hex;
@@ -115,7 +115,7 @@ class HeaderMacTest {
       byte[] mac = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
       mac[0] ^= 1;
       assertThatThrownBy(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, ctx, mac))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -125,7 +125,7 @@ class HeaderMacTest {
       byte[] mac = HeaderMac.compute(JcaHash.SHA_256, hdrKey, 1, before, ctx);
       byte[] otherCtx = {1, 0, 1};
       assertThatThrownBy(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, otherCtx, mac))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @ParameterizedTest
@@ -133,7 +133,7 @@ class HeaderMacTest {
     void rejects_a_mac_of_the_wrong_length(int length) {
       byte[] mac = new byte[length];
       assertThatThrownBy(() -> HeaderMac.verify(JcaHash.SHA_256, hdrKey, 1, before, ctx, mac))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 }

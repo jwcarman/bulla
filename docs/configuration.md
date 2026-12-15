@@ -270,7 +270,7 @@ the cipher's id, fixes them. Master keys must be exactly 32 bytes (no passwords)
 ## Startup validation
 
 Bulla validates the whole configuration at startup and fails fast with a
-`BullaConfigurationException` naming the setting at fault (never its value):
+`ConfigurationException` naming the setting at fault (never its value):
 
 - every algorithm the configuration uses is available from the installed security providers:
   the format's own (HKDF, HMAC and the hash of each suite in use: SHA-256 or SHA-384, and AES-256-GCM), every allowed cipher

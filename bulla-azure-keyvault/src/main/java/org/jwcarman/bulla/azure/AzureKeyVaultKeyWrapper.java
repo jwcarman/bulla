@@ -39,11 +39,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -270,7 +270,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
     var plaintext = nonNull(result.getPlainText());
     try {
       if (plaintext.length != Kwk.LENGTH) {
-        throw new EnvelopeOpenException();
+        throw new RefusedException();
       }
       return new RecoveredKwk(Kwk.of(plaintext), Optional.of(version));
     } finally {
@@ -282,11 +282,11 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
   public void validate(KeyRef key) {
     var names = key.settings().names();
     if (!names.isEmpty()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "unknown setting for key " + key.name() + ": " + names.first());
     }
     if (!KEY_URL.matcher(key.kid()).matches()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "kid must be a Key Vault or Managed HSM key URL without a version"
               + " (https://<vault>.vault.azure.net/keys/<name>)");
     }
@@ -312,7 +312,7 @@ public abstract sealed class AzureKeyVaultKeyWrapper implements KeyWrapper {
                 IV, fields.require(IV),
                 TAG, fields.require(TAG),
                 CIPHERTEXT, fields.require(CIPHERTEXT)))) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 

@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.SuiteHash;
@@ -181,7 +181,7 @@ class DataCipherContractTest {
       byte[] sealed = flip(KeyLayerAead.seal(KEY, NONCE, PLAIN, AAD), 0);
 
       assertThatThrownBy(() -> KeyLayerAead.open(KEY, NONCE, sealed, AAD))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }

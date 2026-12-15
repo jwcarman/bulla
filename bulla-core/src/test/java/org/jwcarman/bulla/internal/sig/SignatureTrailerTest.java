@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.Hex;
 
@@ -99,7 +99,7 @@ class SignatureTrailerTest {
       byte[] plain = Hex.decode("0009" + "0000000000000000");
 
       assertThatThrownBy(() -> SignatureTrailer.unpad(plain, MAX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -110,7 +110,7 @@ class SignatureTrailerTest {
       plain[index] = 1;
 
       assertThatThrownBy(() -> SignatureTrailer.unpad(plain, MAX))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
   }

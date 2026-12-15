@@ -45,15 +45,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -301,7 +301,7 @@ class GcpKmsKeyWrapperTest {
       var ref = key(kid);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith("kid must be a Cloud KMS crypto key name");
     }
 
@@ -310,7 +310,7 @@ class GcpKmsKeyWrapperTest {
       var ref = new KeyRef("prod-gcp", ALG, KID, KeySettings.of(Map.of("location", "us")));
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("unknown setting for key prod-gcp: location");
     }
   }
@@ -448,7 +448,7 @@ class GcpKmsKeyWrapperTest {
       var other = bind(4);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, other))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -459,7 +459,7 @@ class GcpKmsKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -521,7 +521,7 @@ class GcpKmsKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -531,7 +531,7 @@ class GcpKmsKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(kms.requests(DecryptRequest.class)).isEmpty();
     }
   }
@@ -568,7 +568,7 @@ class GcpKmsKeyWrapperTest {
       var fields = ciphertext(new byte[length]);
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -576,7 +576,7 @@ class GcpKmsKeyWrapperTest {
       var fields = Fields.of(Map.of("ciphertext", new byte[8], "blob", new byte[8]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 

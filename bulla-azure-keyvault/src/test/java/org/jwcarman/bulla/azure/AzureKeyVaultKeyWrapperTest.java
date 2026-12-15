@@ -42,15 +42,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -246,7 +246,7 @@ class AzureKeyVaultKeyWrapperTest {
       var ref = key(kid);
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageStartingWith("kid must be a Key Vault or Managed HSM key URL");
       assertThat(vault.requests("encrypt")).isEmpty();
     }
@@ -256,7 +256,7 @@ class AzureKeyVaultKeyWrapperTest {
       var ref = new KeyRef("prod-azure", ALG, KID, KeySettings.of(Map.of("version", "1")));
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("unknown setting for key prod-azure: version");
     }
   }
@@ -499,7 +499,7 @@ class AzureKeyVaultKeyWrapperTest {
       var other = bind(4);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, other))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -514,7 +514,7 @@ class AzureKeyVaultKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, tampered, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -572,7 +572,7 @@ class AzureKeyVaultKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -586,7 +586,7 @@ class AzureKeyVaultKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -597,7 +597,7 @@ class AzureKeyVaultKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -607,7 +607,7 @@ class AzureKeyVaultKeyWrapperTest {
       var bind = bind(3);
 
       assertThatThrownBy(() -> wrapper.recoverKwk(ref, fields, bind))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThat(vault.requests("decrypt")).isEmpty();
     }
   }
@@ -637,7 +637,7 @@ class AzureKeyVaultKeyWrapperTest {
       var fields = slot(version, 12, 16, 32);
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @ParameterizedTest
@@ -647,7 +647,7 @@ class AzureKeyVaultKeyWrapperTest {
       var fields = slot(VERSION, parts[0], parts[1], parts[2]);
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -657,9 +657,9 @@ class AzureKeyVaultKeyWrapperTest {
       var extra = with(slot(VERSION, 12, 16, 32), "blob", new byte[8]);
 
       assertThatThrownBy(() -> wrapper.validateFields(missing))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
       assertThatThrownBy(() -> wrapper.validateFields(extra))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 

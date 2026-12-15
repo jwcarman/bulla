@@ -29,8 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SpiValueTypesTest {
@@ -190,7 +190,7 @@ class SpiValueTypesTest {
     void fields_require_missing_throws_envelope_open() {
       var fields = Fields.of(Map.of("a", filled(1, 1)));
       assertThatThrownBy(() -> fields.require("missing"))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened")
           .hasNoCause();
     }
@@ -234,7 +234,7 @@ class SpiValueTypesTest {
     void key_settings_require_missing_names_setting() {
       var settings = KeySettings.of(Map.of("other", "secret-value"));
       assertThatThrownBy(() -> settings.require("master-key"))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("master-key")
           .hasMessageNotContaining("secret-value");
     }
@@ -256,7 +256,7 @@ class SpiValueTypesTest {
     void key_settings_require_base64_missing_names_setting() {
       var settings = KeySettings.of(Map.of());
       assertThatThrownBy(() -> settings.requireBase64("k"))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("k");
     }
 
@@ -264,7 +264,7 @@ class SpiValueTypesTest {
     void key_settings_require_base64_invalid_names_setting_not_value() {
       var settings = KeySettings.of(Map.of("k", "!!not-base64-secret!!"));
       assertThatThrownBy(() -> settings.requireBase64("k"))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("k")
           .hasMessageNotContaining("not-base64-secret")
           .hasNoCause();

@@ -39,7 +39,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -66,7 +66,7 @@ class TokenKeyTest {
     var ref = ref("slot", "0\nlibrary = /tmp/other.so");
 
     assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("key setting slot must be a PKCS#11 slot id: a decimal number");
   }
 
@@ -75,7 +75,7 @@ class TokenKeyTest {
     var ref = ref("library", "/opt/hsm/lib.so\nslot = 9");
 
     assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("key setting library contains a control character, $, \" or #");
   }
 
@@ -84,7 +84,7 @@ class TokenKeyTest {
     var ref = ref("library", "${java.home}/lib/libpkcs11.so");
 
     assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("key setting library contains a control character, $, \" or #");
   }
 
@@ -93,7 +93,7 @@ class TokenKeyTest {
     var ref = ref("slot", "0");
 
     assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("the PKCS#11 library could not be loaded, or its slot 0 opened")
         .hasStackTraceContaining("/nonexistent/bulla/libpkcs11.so");
   }
@@ -103,7 +103,7 @@ class TokenKeyTest {
     var ref = ref("slot", "0");
 
     assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256, "NoSuchPkcs11Provider"))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("the JDK has no NoSuchPkcs11Provider provider (module jdk.crypto.cryptoki)");
   }
 
@@ -112,7 +112,7 @@ class TokenKeyTest {
     var ref = new KeyRef("hsm", SoftHsm.ALG, "hsm-kid", KeySettings.of(Map.of("slot", "0")));
 
     assertThatThrownBy(() -> TokenKey.open(ref, Prf.HMAC_SHA256))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("missing required key setting: library");
   }
 
@@ -124,7 +124,7 @@ class TokenKeyTest {
       var provider = Security.getProvider("SunJCE");
 
       assertThatThrownBy(() -> TokenKey.find(provider, "bulla-kek", PIN))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("could not log in to the token or read its keys")
           .hasCauseInstanceOf(KeyStoreException.class);
     }
@@ -134,7 +134,7 @@ class TokenKeyTest {
       var provider = new FailingProvider();
 
       assertThatThrownBy(() -> TokenKey.find(provider, "bulla-kek", PIN))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("could not log in to the token or read its keys")
           .hasCauseInstanceOf(ProviderException.class);
     }
@@ -161,7 +161,7 @@ class TokenKeyTest {
           () -> {
             finds.incrementAndGet();
             var next = found.removeFirst();
-            if (next instanceof BullaConfigurationException e) {
+            if (next instanceof ConfigurationException e) {
               throw e;
             }
             return (SecretKey) next;
@@ -205,7 +205,7 @@ class TokenKeyTest {
 
     @Test
     void a_failed_login_is_remembered_and_tried_again_once_the_interval_passes() throws Exception {
-      var failed = new BullaConfigurationException("could not log in", new IOException());
+      var failed = new ConfigurationException("could not log in", new IOException());
       var key = key(LOST, failed, GOOD);
       var message = new byte[1];
       assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);
@@ -227,7 +227,7 @@ class TokenKeyTest {
     @Test
     void a_refused_pin_is_never_tried_again() {
       var refused =
-          new BullaConfigurationException(
+          new ConfigurationException(
               "the token refused the pin", new IOException(new Exception("CKR_PIN_INCORRECT")));
       var key = key(LOST, refused, GOOD);
       var message = new byte[1];
@@ -244,7 +244,7 @@ class TokenKeyTest {
 
     @Test
     void a_locked_pin_is_never_tried_again() {
-      var locked = new BullaConfigurationException("locked", new Exception("CKR_PIN_LOCKED"));
+      var locked = new ConfigurationException("locked", new Exception("CKR_PIN_LOCKED"));
       var key = key(LOST, locked, GOOD);
       var message = new byte[1];
       assertThatThrownBy(() -> key.hmac(message)).isInstanceOf(InvalidKeyException.class);

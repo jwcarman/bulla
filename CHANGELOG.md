@@ -29,6 +29,8 @@ version they introduce.
   the starter `bulla.keys.<name>` with `alg`, `kid` and its material) instead of only saying that a
   key is required. The check runs after every `BullaBuilderCustomizer`, so keys added by a
   customizer alone still count.
+- `BullaConfigurationException` is now `ConfigurationException` and `EnvelopeOpenException` is now
+  `RefusedException`.
 
 ## [0.2.0] - 2026-12-14
 

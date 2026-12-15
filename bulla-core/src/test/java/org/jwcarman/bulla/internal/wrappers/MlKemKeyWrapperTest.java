@@ -44,11 +44,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.LocalKeyHolder;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Hex;
@@ -448,7 +448,7 @@ class MlKemKeyWrapperTest {
       var fields = Fields.of(Map.of("kemct", new byte[length]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -461,7 +461,7 @@ class MlKemKeyWrapperTest {
           Fields.of(Map.of("kemct", new byte[variant.ciphertextLength], "extra", new byte[1]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -473,7 +473,7 @@ class MlKemKeyWrapperTest {
       var fields = Fields.of(Map.of("other", new byte[variant.ciphertextLength]));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -486,7 +486,7 @@ class MlKemKeyWrapperTest {
       var fields = Fields.of(Map.of("kemct", new byte[variant.ciphertextLength - 1]));
 
       assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
     }
@@ -521,7 +521,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", otherPrivate));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("private-key")
           .hasMessageNotContaining(otherPrivate)
           .hasNoCause();
@@ -536,7 +536,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(settings);
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("privte-key")
           .hasMessageNotContaining("secret-value")
           .hasNoCause();
@@ -549,7 +549,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("private-key", variant.privateKey()));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("public-key")
           .hasNoCause();
     }
@@ -561,7 +561,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", "not base64 !!"));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("public-key")
           .hasMessageNotContaining("not base64")
           .hasNoCause();
@@ -574,7 +574,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", b64(new byte[length])));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("public-key")
           .hasNoCause();
     }
@@ -588,7 +588,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", b64(raw)));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("public-key")
           .hasNoCause();
     }
@@ -601,7 +601,7 @@ class MlKemKeyWrapperTest {
           variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", b64(new byte[50])));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("private-key")
           .hasNoCause();
     }
@@ -615,7 +615,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", corrupt));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("private-key")
           .hasMessageNotContaining(corrupt)
           .hasNoCause();
@@ -631,7 +631,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", corrupt));
 
       assertThatThrownBy(() -> wrapper.recoverKwk(key, fields, BIND))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("private-key")
           .hasNoCause();
     }
@@ -644,7 +644,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", variant.rawPublic(), "private-key", foreign));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("private-key")
           .hasMessageNotContaining(foreign)
           .hasNoCause();
@@ -659,7 +659,7 @@ class MlKemKeyWrapperTest {
       var key = variant.ref(Map.of("public-key", b64(raw)));
 
       assertThatThrownBy(() -> wrapper.newKwk(key, BIND))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("public-key")
           .hasNoCause();
     }
@@ -708,7 +708,7 @@ class MlKemKeyWrapperTest {
       var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.other));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("key setting does not match the public key: private-key-ref");
     }
 
@@ -727,7 +727,7 @@ class MlKemKeyWrapperTest {
                   HELD_REF));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("set private-key or private-key-ref, not both");
     }
 
@@ -738,7 +738,7 @@ class MlKemKeyWrapperTest {
       var key = variant.heldKey();
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("private-key-ref is not held by any private key holder");
     }
 
@@ -750,7 +750,7 @@ class MlKemKeyWrapperTest {
       var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
               "private-key-ref could not be checked: the key service was unreachable at startup")
           .hasCause(failure);
@@ -759,13 +759,13 @@ class MlKemKeyWrapperTest {
     @Test
     void a_holder_refusing_at_startup_is_named_with_its_cause() {
       var variant = Variant.ML_KEM_768;
-      var failure = new EnvelopeOpenException();
+      var failure = new RefusedException();
       var wrapper = variant.wrapper();
       var key = variant.heldKey(new LocalKeyHolder().hold(HELD_REF, variant.pair).fail(failure));
 
       assertThatThrownBy(() -> wrapper.validate(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
-          .hasMessage("private-key-ref could not be checked: EnvelopeOpenException")
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessage("private-key-ref could not be checked: RefusedException")
           .hasCause(failure);
     }
 

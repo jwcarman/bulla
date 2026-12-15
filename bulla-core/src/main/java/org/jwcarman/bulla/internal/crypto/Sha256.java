@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.security.MessageDigest;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /** SHA-256 over concatenated parts. */
 public final class Sha256 {
@@ -26,7 +26,7 @@ public final class Sha256 {
   /**
    * Looks up SHA-256, and nothing more: a startup check.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public static void checkAvailable() {
     messageDigest();
@@ -35,7 +35,7 @@ public final class Sha256 {
   /**
    * Returns SHA-256 of the concatenation of {@code parts}.
    *
-   * @throws BullaConfigurationException if no provider offers SHA-256
+   * @throws ConfigurationException if no provider offers SHA-256
    */
   public static byte[] digest(byte[]... parts) {
     return JcaHash.SHA_256.digest(parts);

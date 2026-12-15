@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 
@@ -66,7 +66,7 @@ public final class Containers {
    * which is not checked here: the header is authoritative, so the caller compares it with the
    * header's (spec section 6.1).
    *
-   * @throws EnvelopeOpenException on any malformed input
+   * @throws RefusedException on any malformed input
    */
   public static Parsed parse(byte[] input) {
     ByteReader reader =
@@ -77,12 +77,12 @@ public final class Containers {
     }
     long length = reader.u32();
     if (length > HeaderCodec.MAX_HEADER_BYTES || length > input.length - reader.position()) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     int bodyOffset = reader.position() + (int) length;
     byte[] headerBytes = Arrays.copyOfRange(input, reader.position(), bodyOffset);
     if (form == FORM_DETACHED_HEADER && bodyOffset != input.length) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return withHeader(form, headerBytes, bodyOffset);
   }
@@ -92,7 +92,7 @@ public final class Containers {
    * allocating more than the largest legal header. Tolerates a stream that returns one byte per
    * read.
    *
-   * @throws EnvelopeOpenException on a malformed or truncated prefix or header
+   * @throws RefusedException on a malformed or truncated prefix or header
    * @throws UncheckedIOException if the stream itself fails
    */
   public static Parsed parseHeaderPrefix(InputStream in) {
@@ -104,11 +104,11 @@ public final class Containers {
     }
     long length = new ByteReader(readExactly(in, LENGTH_FIELD)).u32();
     if (length > HeaderCodec.MAX_HEADER_BYTES) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     byte[] headerBytes = readExactly(in, (int) length);
     if (form == FORM_DETACHED_HEADER && readByte(in) != -1) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return withHeader(form, headerBytes, PREFIX_LENGTH + LENGTH_FIELD + (int) length);
   }
@@ -124,12 +124,12 @@ public final class Containers {
    */
   private static int readPrefix(ByteReader reader) {
     if (!Arrays.equals(reader.raw(MAGIC.length), MAGIC)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     int version = reader.u8();
     int form = reader.u8();
     if (form > FORM_DETACHED_BODY || (form != FORM_DETACHED_BODY && version != VERSION)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return form;
   }
@@ -151,7 +151,7 @@ public final class Containers {
       while (filled < length) {
         int read = in.read(bytes, filled, length - filled);
         if (read < 0) {
-          throw new EnvelopeOpenException();
+          throw new RefusedException();
         }
         filled += read;
       }

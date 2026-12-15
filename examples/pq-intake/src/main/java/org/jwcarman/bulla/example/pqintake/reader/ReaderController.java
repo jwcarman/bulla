@@ -20,8 +20,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.pqintake.SubmissionStore;
 import org.springframework.http.HttpStatus;
@@ -63,8 +63,8 @@ class ReaderController {
     return new Read(id, new String(opened.bytes(), UTF_8), opened.writer());
   }
 
-  @ExceptionHandler(EnvelopeOpenException.class)
-  ResponseEntity<Refusal> refused(EnvelopeOpenException e) {
+  @ExceptionHandler(RefusedException.class)
+  ResponseEntity<Refusal> refused(RefusedException e) {
     return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
         .body(new Refusal(e.getMessage()));
   }

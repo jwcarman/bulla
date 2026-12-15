@@ -20,9 +20,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.function.Function;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 import software.amazon.awssdk.core.SdkBytes;
@@ -109,13 +109,13 @@ public final class AwsKmsKeyHolder implements PrivateKeyHolder {
   /**
    * {@inheritDoc}
    *
-   * @throws BullaConfigurationException if the ciphertext is not an ML-KEM-768 or ML-KEM-1024 one,
-   *     as for a key of another algorithm, such as X-Wing, that names an AWS KMS key
+   * @throws ConfigurationException if the ciphertext is not an ML-KEM-768 or ML-KEM-1024 one, as
+   *     for a key of another algorithm, such as X-Wing, that names an AWS KMS key
    */
   @Override
   public byte[] decapsulate(String keyName, String ref, byte[] ciphertext) {
     if (!ML_KEM_CIPHERTEXT_LENGTHS.contains(ciphertext.length)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "AWS KMS holds only ML-KEM-768 and ML-KEM-1024 decapsulation keys");
     }
     var request =
@@ -133,7 +133,7 @@ public final class AwsKmsKeyHolder implements PrivateKeyHolder {
     var secret = AwsKmsKeyWrapper.unsafeBytes(response.sharedSecret());
     if (secret.length != SHARED_SECRET_LENGTH || !ref.equals(response.keyId())) {
       Arrays.fill(secret, (byte) 0);
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return secret;
   }
@@ -141,14 +141,14 @@ public final class AwsKmsKeyHolder implements PrivateKeyHolder {
   /**
    * {@inheritDoc}
    *
-   * @throws BullaConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65}
-   *     or {@code ML-DSA-87}
+   * @throws ConfigurationException if {@code alg} is not {@code ML-DSA-44}, {@code ML-DSA-65} or
+   *     {@code ML-DSA-87}
    */
   @Override
   public SignatureScheme.Signer signer(
       String signerName, String ref, String alg, byte[] publicKey) {
     if (!ML_DSA.contains(alg)) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "AWS KMS signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
     }
     return new KmsSigner(signerName, ref, digest(SHAKE256).digest(publicKey));
@@ -159,7 +159,7 @@ public final class AwsKmsKeyHolder implements PrivateKeyHolder {
     try {
       return MessageDigest.getInstance(alg);
     } catch (NoSuchAlgorithmException _) {
-      throw new BullaConfigurationException("MessageDigest " + alg + " is not available");
+      throw new ConfigurationException("MessageDigest " + alg + " is not available");
     }
   }
 

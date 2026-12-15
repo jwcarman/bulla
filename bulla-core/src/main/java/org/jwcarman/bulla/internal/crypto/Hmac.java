@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /** HMAC over a {@link JcaHash}. */
 public final class Hmac {
@@ -27,7 +27,7 @@ public final class Hmac {
   /**
    * Looks up HMAC over {@code hash}, and nothing more: a startup check.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public static void checkAvailable(JcaHash hash) {
     mac(hash);
@@ -36,7 +36,7 @@ public final class Hmac {
   /**
    * Returns HMAC over {@code hash} of the concatenation of {@code parts} under {@code key}.
    *
-   * @throws BullaConfigurationException if no provider offers it
+   * @throws ConfigurationException if no provider offers it
    */
   public static byte[] mac(JcaHash hash, byte[] key, byte[]... parts) {
     Mac mac = mac(hash);

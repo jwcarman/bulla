@@ -20,9 +20,9 @@ import com.google.api.gax.rpc.StatusCode.Code;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.zip.CRC32C;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 
 /**
  * Maps Cloud KMS failures (the client's {@link ApiException}, by status code) to Bulla's
@@ -45,8 +45,8 @@ import org.jwcarman.bulla.KeyUnusableException;
  *       permission refusal; it is reported as such.
  *   <li>On seal, everything else is {@link KeyUnusableException}.
  *   <li>On open, everything else ({@code INVALID_ARGUMENT} for a wrong associated data or a damaged
- *       ciphertext, and any unlisted code) is the generic {@link EnvelopeOpenException}, with no
- *       cause and no detail.
+ *       ciphertext, and any unlisted code) is the generic {@link RefusedException}, with no cause
+ *       and no detail.
  * </ul>
  *
  * <p>The two distinguishable exceptions carry the client's exception as their cause, for operators.
@@ -102,7 +102,7 @@ final class GcpErrors {
     if (UNUSABLE.contains(code) || preconditionFailed(e)) {
       return new KeyUnusableException(keyName, e);
     }
-    return new EnvelopeOpenException();
+    return new RefusedException();
   }
 
   /** Whether the failure carries a {@code PreconditionFailure}: the key version's state. */

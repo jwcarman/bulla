@@ -73,7 +73,7 @@ public record KeyConfig(
    * @param kid the permanent key id written into slots
    * @param secret the 32-byte master key, base64
    * @return the key
-   * @throws BullaConfigurationException if {@code secret} is null, naming the key
+   * @throws ConfigurationException if {@code secret} is null, naming the key
    */
   public static KeyConfig local(String name, String kid, String secret) {
     return local(name, KeyAlgs.LOCAL_HKDF_SHA256, kid, secret);
@@ -87,7 +87,7 @@ public record KeyConfig(
    * @param kid the permanent key id written into slots
    * @param secret the 32-byte master key, base64
    * @return the key
-   * @throws BullaConfigurationException if {@code secret} is null, naming the key
+   * @throws ConfigurationException if {@code secret} is null, naming the key
    */
   public static KeyConfig local(String name, String alg, String kid, String secret) {
     return active(name, alg, kid, Map.of(SECRET, required(name, SECRET, secret)));
@@ -104,7 +104,7 @@ public record KeyConfig(
    * @param publicKey the raw FIPS 203 encapsulation key, base64
    * @param privateKey the decapsulation key, base64 of the PKCS#8 encoding the JDK produces
    * @return the key
-   * @throws BullaConfigurationException if a key is null, naming the entry and the setting
+   * @throws ConfigurationException if a key is null, naming the entry and the setting
    */
   public static KeyConfig mlKem(
       String name, String alg, String kid, String publicKey, String privateKey) {
@@ -132,7 +132,7 @@ public record KeyConfig(
    * @param publicKey the raw FIPS 203 encapsulation key, base64
    * @param privateKeyRef the held key's reference, such as an AWS KMS key ARN
    * @return the key
-   * @throws BullaConfigurationException if an argument is null, naming the entry and the setting
+   * @throws ConfigurationException if an argument is null, naming the entry and the setting
    */
   public static KeyConfig mlKemHeld(
       String name, String alg, String kid, String publicKey, String privateKeyRef) {
@@ -157,7 +157,7 @@ public record KeyConfig(
    * @param kid the permanent key id written into slots
    * @param publicKey the raw FIPS 203 encapsulation key, base64
    * @return the key
-   * @throws BullaConfigurationException if {@code publicKey} is null, naming the entry
+   * @throws ConfigurationException if {@code publicKey} is null, naming the entry
    */
   public static KeyConfig mlKemWriterOnly(String name, String alg, String kid, String publicKey) {
     return active(name, alg, kid, Map.of(PUBLIC_KEY, required(name, PUBLIC_KEY, publicKey)));
@@ -200,7 +200,7 @@ public record KeyConfig(
   private static String required(String name, String setting, String value) {
     Objects.requireNonNull(name, "name");
     if (value == null) {
-      throw new BullaConfigurationException("key '" + name + "': " + setting + " is required");
+      throw new ConfigurationException("key '" + name + "': " + setting + " is required");
     }
     return value;
   }

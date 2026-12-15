@@ -109,7 +109,7 @@ gcloud kms keys add-iam-policy-binding kwk --keyring=bulla --location=us-east1 \
 | `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`, `INTERNAL`, `ABORTED`, `UNAUTHENTICATED`, and `UNKNOWN` (the HTTP/JSON transport's code for a network failure) | `KeyServiceUnavailableException` |
 | `PERMISSION_DENIED`, `NOT_FOUND`, `FAILED_PRECONDITION`, or a `PreconditionFailure` detail (a disabled or destroyed version) | `KeyUnusableException` |
 | On seal, anything else | `KeyUnusableException` |
-| On open, anything else (`INVALID_ARGUMENT` for another binding hash or a damaged ciphertext) | `EnvelopeOpenException` (generic) |
+| On open, anything else (`INVALID_ARGUMENT` for another binding hash or a damaged ciphertext) | `RefusedException` (generic) |
 | A response whose ciphertext, plaintext, shared secret or signature fails its CRC32C (damage in transit) | `KeyServiceUnavailableException` |
 
 A key service that is unavailable on open falls through to the envelope's next usable slot. The
@@ -267,7 +267,7 @@ reference and the secret 32 bytes, or the open fails generically. The version re
 
 At startup, each held ML-KEM or X-Wing key decapsulates one test ciphertext and each held signer signs one
 test message, which catches a version that doesn't match its `public-key`, a missing role, or a
-key service that can't be reached; the failure is a `BullaConfigurationException` naming the
+key service that can't be reached; the failure is a `ConfigurationException` naming the
 entry, with the holder's exception as its cause, as with AWS KMS. Errors
 map as in [Errors](#errors): `Decapsulate` as an open, `AsymmetricSign` and `GetPublicKey` as a
 seal.

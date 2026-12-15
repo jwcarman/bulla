@@ -31,14 +31,14 @@ class ExceptionsTest {
 
     @Test
     void has_the_single_fixed_message_and_no_cause() {
-      EnvelopeOpenException exception = new EnvelopeOpenException();
+      RefusedException exception = new RefusedException();
 
       assertThat(exception).hasMessage("envelope could not be opened").hasNoCause();
     }
 
     @Test
     void has_exactly_one_constructor_and_it_takes_no_arguments() {
-      Constructor<?>[] constructors = EnvelopeOpenException.class.getDeclaredConstructors();
+      Constructor<?>[] constructors = RefusedException.class.getDeclaredConstructors();
 
       assertThat(constructors).hasSize(1);
       assertThat(constructors[0].getParameterCount()).isZero();
@@ -46,7 +46,7 @@ class ExceptionsTest {
 
     @Test
     void has_a_writable_stack_trace() {
-      assertThat(new EnvelopeOpenException().getStackTrace()).isNotEmpty();
+      assertThat(new RefusedException().getStackTrace()).isNotEmpty();
     }
   }
 
@@ -71,27 +71,27 @@ class ExceptionsTest {
 
     @Test
     void configuration_exception_carries_its_message() {
-      assertThat(new BullaConfigurationException("bulla.keys[0].kid is missing"))
+      assertThat(new ConfigurationException("bulla.keys[0].kid is missing"))
           .hasMessage("bulla.keys[0].kid is missing");
     }
 
     @Test
     void every_exception_is_a_bulla_exception() {
       assertThat(BullaException.class)
-          .isAssignableFrom(EnvelopeOpenException.class)
+          .isAssignableFrom(RefusedException.class)
           .isAssignableFrom(KeyServiceUnavailableException.class)
           .isAssignableFrom(KeyUnusableException.class)
-          .isAssignableFrom(BullaConfigurationException.class);
+          .isAssignableFrom(ConfigurationException.class);
     }
 
     @Test
     void bulla_exception_is_sealed_over_exactly_the_four_subtypes() {
       assertThat(BullaException.class.getPermittedSubclasses())
           .containsExactlyInAnyOrder(
-              EnvelopeOpenException.class,
+              RefusedException.class,
               KeyServiceUnavailableException.class,
               KeyUnusableException.class,
-              BullaConfigurationException.class);
+              ConfigurationException.class);
     }
   }
 }

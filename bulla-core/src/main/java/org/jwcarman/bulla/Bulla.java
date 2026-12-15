@@ -136,7 +136,7 @@ public final class Bulla {
    * @param envelope the envelope
    * @param ctx the context it was sealed with
    * @return the plaintext with its verified writer, which key opened it and whether it is stale
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, or a wrong
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if every usable slot failed and the last one tried was
    *     unavailable, with no slot failing for any other reason (retryable)
@@ -231,8 +231,8 @@ public final class Bulla {
    * @param body the detached body
    * @param ctx the context it was sealed with
    * @return the plaintext with its verified writer, which key opened it and whether it is stale
-   * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope,
-   *     or a wrong context; it carries no detail
+   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope, or a
+   *     wrong context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    */
@@ -253,9 +253,9 @@ public final class Bulla {
    *
    * <p><strong>Truncation and the signature are only checked at the end.</strong> A stream cut at a
    * frame boundary, with bytes after the last frame, or whose body the signature does not cover,
-   * fails only on the read that reaches the end, with {@link EnvelopeOpenException} thrown from
-   * {@code read}. Every frame but the last may be released before then. Do not act on partial
-   * output; use {@link #openVerified} for anything that fits in memory.
+   * fails only on the read that reaches the end, with {@link RefusedException} thrown from {@code
+   * read}. Every frame but the last may be released before then. Do not act on partial output; use
+   * {@link #openVerified} for anything that fits in memory.
    *
    * <p>The returned stream holds the frame key and <strong>must be closed</strong>, also when
    * reading stops early; closing wipes the key and closes {@code source}. An abandoned stream keeps
@@ -271,9 +271,9 @@ public final class Bulla {
    *     closed, or at once if this method throws (for example on a refused header)
    * @param ctx the context it was sealed with
    * @return the plaintext stream
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused header, or a wrong
-   *     context; it carries no detail. Reads throw it for any bad frame, truncation, trailing bytes
-   *     or bad signature
+   * @throws RefusedException for any malformed, unauthentic or refused header, or a wrong context;
+   *     it carries no detail. Reads throw it for any bad frame, truncation, trailing bytes or bad
+   *     signature
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws UncheckedIOException if reading the header fails
@@ -293,8 +293,8 @@ public final class Bulla {
    *     is closed, or at once if this method throws
    * @param ctx the context it was sealed with
    * @return the plaintext stream
-   * @throws EnvelopeOpenException for any malformed, unauthentic, mismatched or refused envelope,
-   *     or a wrong context; it carries no detail
+   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope, or a
+   *     wrong context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws UncheckedIOException if reading the start of the body fails
@@ -317,7 +317,7 @@ public final class Bulla {
    * @param maxBytes the largest plaintext to accept; values beyond the largest array are capped
    *     there
    * @return the plaintext with its verified writer, which key opened it and whether it is stale
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, or a wrong
    *     context; it carries no detail
    * @throws IllegalStateException if the plaintext is larger than {@code maxBytes}
    * @throws IllegalArgumentException if {@code maxBytes} is negative
@@ -360,8 +360,8 @@ public final class Bulla {
    * @param options {@link RewrapOption#DROP_FOREIGN} and {@link RewrapOption#VERIFY_BODY}, as
    *     wanted
    * @return the rewrapped envelope, with the same data section, body and signature
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope or body, or a
-   *     wrong context; it carries no detail
+   * @throws RefusedException for any malformed, unauthentic or refused envelope or body, or a wrong
+   *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned and a
@@ -384,7 +384,7 @@ public final class Bulla {
    * @param ctx the context it was sealed with
    * @param options {@link RewrapOption#DROP_FOREIGN}, if wanted
    * @return the rewrapped detached header
-   * @throws EnvelopeOpenException as for {@link #rewrap}
+   * @throws RefusedException as for {@link #rewrap}
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalArgumentException if {@link RewrapOption#VERIFY_BODY} is given
@@ -410,8 +410,8 @@ public final class Bulla {
    * @param options {@link RewrapOption#DROP_FOREIGN} and {@link RewrapOption#VERIFY_BODY}, as
    *     wanted
    * @return the rewrapped detached header
-   * @throws EnvelopeOpenException as for {@link #rewrap}, and for a body that does not belong to
-   *     the header
+   * @throws RefusedException as for {@link #rewrap}, and for a body that does not belong to the
+   *     header
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException as for {@link #rewrap}, including on an open-only instance
@@ -440,8 +440,8 @@ public final class Bulla {
    * @param oldCtx the context it was sealed with
    * @param newCtx the context to bind it to
    * @return the re-contexted envelope; it no longer opens under {@code oldCtx}
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
-   *     {@code oldCtx}; it carries no detail
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, or a wrong {@code
+   *     oldCtx}; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalStateException if this instance is open-only; if the envelope is signed and no
@@ -471,7 +471,7 @@ public final class Bulla {
    * @param ctx the context it was sealed with
    * @param options {@link RewrapOption#DROP_FOREIGN}, if wanted
    * @return the re-encrypted envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, or a wrong
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, or a wrong
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
@@ -500,7 +500,7 @@ public final class Bulla {
    * @param envelope the envelope
    * @param ctx the context it was sealed with
    * @return the re-signed envelope
-   * @throws EnvelopeOpenException for any malformed, unauthentic or refused envelope, including an
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, including an
    *     untrusted, forbidden or invalid signature, a body the signature does not cover, or a wrong
    *     context; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
@@ -548,8 +548,8 @@ public final class Bulla {
    * @param ctx the context it was sealed with
    * @param reason why its provenance is trusted, for the audit log; one non-blank line
    * @return the attested envelope
-   * @throws EnvelopeOpenException for any malformed or unauthentic envelope or body, or a wrong
-   *     context; it carries no detail
+   * @throws RefusedException for any malformed or unauthentic envelope or body, or a wrong context;
+   *     it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalArgumentException if {@code reason} is blank or holds a control, format, line

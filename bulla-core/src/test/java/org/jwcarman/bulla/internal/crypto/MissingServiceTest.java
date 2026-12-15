@@ -33,7 +33,7 @@ import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.HiddenAlgorithm;
 import org.jwcarman.bulla.spi.AuthenticationException;
 
@@ -84,7 +84,7 @@ class MissingServiceTest {
   private static void assertMissing(String type, String algorithm, ThrowingCallable call) {
     try (var _ = HiddenAlgorithm.hide(type, algorithm)) {
       assertThatThrownBy(call)
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(type + " " + algorithm + MISSING)
           .hasCauseExactlyInstanceOf(NoSuchAlgorithmException.class);
     }

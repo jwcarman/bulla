@@ -29,11 +29,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -218,7 +218,7 @@ public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper {
         throw new KeyServiceUnavailableException(key.name(), null);
       }
       if (plaintext.length != Kwk.LENGTH) {
-        throw new EnvelopeOpenException();
+        throw new RefusedException();
       }
       return new RecoveredKwk(Kwk.of(plaintext), Optional.empty());
     } finally {
@@ -230,11 +230,11 @@ public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper {
   public void validate(KeyRef key) {
     var names = key.settings().names();
     if (!names.isEmpty()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "unknown setting for key " + key.name() + ": " + names.first());
     }
     if (!CRYPTO_KEY.matcher(key.kid()).matches()) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "kid must be a Cloud KMS crypto key name"
               + " (projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>),"
               + " not a key version");
@@ -260,7 +260,7 @@ public abstract sealed class GcpKmsKeyWrapper implements KeyWrapper {
   public void validateFields(Fields fields) {
     if (!Set.of(CIPHERTEXT).equals(fields.names())
         || !validCiphertext(fields.require(CIPHERTEXT))) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 

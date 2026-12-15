@@ -35,10 +35,10 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.BullaConfigurationException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
 import org.jwcarman.bulla.spi.KeyRef;
@@ -262,7 +262,7 @@ class Pkcs11KeyWrapperTest {
       var fields = salt(new byte[31]);
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -270,7 +270,7 @@ class Pkcs11KeyWrapperTest {
       var fields = Fields.of(Map.of("blob", SALT));
 
       assertThatThrownBy(() -> wrapper.validateFields(fields))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
@@ -278,7 +278,7 @@ class Pkcs11KeyWrapperTest {
       var fields = Fields.of(Map.of("salt", SALT, "extra", SALT));
 
       assertThatThrownBy(() -> wrapper.recoverKwk(REF, fields, BIND))
-          .isExactlyInstanceOf(EnvelopeOpenException.class);
+          .isExactlyInstanceOf(RefusedException.class);
     }
   }
 
@@ -299,7 +299,7 @@ class Pkcs11KeyWrapperTest {
           new KeyRef("hsm", SoftHsm.ALG, "hsm-kid", KeySettings.of(Map.of("slot-label", "x")));
 
       assertThatThrownBy(() -> wrapper.validate(ref))
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessage("unknown setting for key hsm: slot-label");
       assertThat(opened).hasValue(0);
     }

@@ -19,8 +19,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.util.HexFormat;
 import java.util.List;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -137,9 +137,9 @@ class ConnectionController {
    * A token that doesn't open, or an envelope whose header can't be read, answers 422 with Bulla's
    * one message, which never says why.
    */
-  @ExceptionHandler(EnvelopeOpenException.class)
+  @ExceptionHandler(RefusedException.class)
   @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
-  Refusal refused(EnvelopeOpenException e) {
+  Refusal refused(RefusedException e) {
     return new Refusal(e.getMessage(), null);
   }
 }

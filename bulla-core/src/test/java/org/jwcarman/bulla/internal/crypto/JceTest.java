@@ -27,7 +27,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class JceTest {
@@ -75,7 +75,7 @@ class JceTest {
         };
 
     assertThatThrownBy(() -> Jce.lookup("Cipher", "ChaCha20-Poly1305", lookup))
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(
             "Cipher ChaCha20-Poly1305 is not available from any installed security provider")
         .hasCause(cause);

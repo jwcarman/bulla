@@ -121,7 +121,7 @@ class PrivateKeyHolderTest {
     var builder = Bulla.builder().deployment("prod").openOnly().key(heldKem());
 
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessageStartingWith("key 'kem': private-key-ref is not held");
   }
 
@@ -207,7 +207,7 @@ class PrivateKeyHolderTest {
             .privateKeyHolder(holder);
 
     assertThatThrownBy(builder::build)
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("signer 'writer': set private-key or private-key-ref, not both");
   }
 
@@ -220,7 +220,7 @@ class PrivateKeyHolderTest {
             .signer(heldSigner(Optional.empty()));
 
     assertThatThrownBy(builder::build)
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessageStartingWith("signer 'writer': private-key-ref is not held");
   }
 
@@ -238,7 +238,7 @@ class PrivateKeyHolderTest {
             .privateKeyHolder(holder);
 
     assertThatThrownBy(builder::build)
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("signer 'toy': private-key-ref cannot sign with TOY")
         .cause()
         .hasMessage("cannot sign with TOY");
@@ -251,7 +251,7 @@ class PrivateKeyHolderTest {
     var builder = sealer();
 
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(
             "signer 'writer': private-key-ref could not be checked: the key service was"
                 + " unreachable at startup")
@@ -269,7 +269,7 @@ class PrivateKeyHolderTest {
             .privateKeyHolder(other);
 
     assertThatThrownBy(builder::build)
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("signer 'writer': private-key-ref does not match public-key")
         .hasNoCause();
   }
@@ -281,7 +281,7 @@ class PrivateKeyHolderTest {
     var builder = sealer();
 
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage(
             "signer 'writer': private-key-ref could not be checked: the key service was"
                 + " unreachable at startup")
@@ -295,7 +295,7 @@ class PrivateKeyHolderTest {
     var builder = sealer();
 
     assertThatThrownBy(builder::build)
-        .isExactlyInstanceOf(BullaConfigurationException.class)
+        .isExactlyInstanceOf(ConfigurationException.class)
         .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
         .hasCause(failure);
   }

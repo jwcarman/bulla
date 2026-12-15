@@ -26,7 +26,7 @@ Code:
 
 - [ ] A rewrap can exceed the 512 KiB header cap after KWKs are issued; it is refused only at encode (`Engine.java:1036`, `HeaderCodec.java:64`). Task 14 review
 - [ ] Large detached envelopes have no attest path; recontext, reencrypt and resign are attached-only too (`Bulla.java:543,585`, `operations.md:38`). Task 15 ledger
-- [ ] The `canOpen` guard replaces a wrapper's `BullaConfigurationException` message with "validation failed" (`BullaBuilder.java:399-404`). Task 26a review
+- [ ] The `canOpen` guard replaces a wrapper's `ConfigurationException` message with "validation failed" (`BullaBuilder.java:399-404`). Task 26a review
 - [ ] The forbidden-signer message: the open-only refusal says a signer "must be configured" even when one is configured but forbidden (`BullaBuilder.java:425`). Task 26a review
 - [ ] `Opened` imports internal `Policy` for its refusal text; revisit with a module-info (`Opened.java:21`). Task 26a review
 - [ ] `Handoff` catches `RuntimeException` but not `Error` (`Handoff.java:38`). Task 13 review

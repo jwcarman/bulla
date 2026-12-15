@@ -22,7 +22,7 @@ import org.bouncycastle.crypto.params.SLHDSAParameters;
 import org.bouncycastle.crypto.params.SLHDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.params.SLHDSAPublicKeyParameters;
 import org.bouncycastle.crypto.signers.SLHDSASigner;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
@@ -73,13 +73,13 @@ public class SlhDsaScheme implements SignatureScheme {
 
   /**
    * @param encodedPrivateKey the raw FIPS 205 private key, {@code 4n} bytes
-   * @throws BullaConfigurationException if it has the wrong length for this parameter set
+   * @throws ConfigurationException if it has the wrong length for this parameter set
    */
   @Override
   public final Signer signer(byte[] encodedPrivateKey) {
     int length = 4 * parameters.getN();
     if (encodedPrivateKey.length != length) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           alg + " private key must be the raw " + length + "-byte encoding");
     }
     var key = new SLHDSAPrivateKeyParameters(parameters, encodedPrivateKey);
@@ -89,13 +89,13 @@ public class SlhDsaScheme implements SignatureScheme {
 
   /**
    * @param encodedPublicKey the raw FIPS 205 public key, {@code 2n} bytes
-   * @throws BullaConfigurationException if it has the wrong length for this parameter set
+   * @throws ConfigurationException if it has the wrong length for this parameter set
    */
   @Override
   public final Verifier verifier(byte[] encodedPublicKey) {
     int length = 2 * parameters.getN();
     if (encodedPublicKey.length != length) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           alg + " public key must be the raw " + length + "-byte encoding");
     }
     return new SlhDsaVerifier(alg, new SLHDSAPublicKeyParameters(parameters, encodedPublicKey));

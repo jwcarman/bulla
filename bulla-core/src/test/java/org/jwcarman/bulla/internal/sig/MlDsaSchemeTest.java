@@ -44,8 +44,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.HiddenAlgorithm;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.format.Hex;
@@ -226,7 +226,7 @@ class MlDsaSchemeTest {
       var key = new byte[length];
 
       assertThatThrownBy(() -> scheme.verifier(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(message)
           .hasNoCause();
     }
@@ -238,7 +238,7 @@ class MlDsaSchemeTest {
       var key = new byte[length];
 
       assertThatThrownBy(() -> scheme.signer(key))
-          .isExactlyInstanceOf(BullaConfigurationException.class)
+          .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage("ML-DSA-65 private key must be the 32-byte seed")
           .hasNoCause();
     }
@@ -331,7 +331,7 @@ class MlDsaSchemeTest {
 
       try (var _ = HiddenAlgorithm.hide(type, ML_DSA_65)) {
         assertThatThrownBy(() -> use(use, signer, verifier, signature))
-            .isExactlyInstanceOf(BullaConfigurationException.class)
+            .isExactlyInstanceOf(ConfigurationException.class)
             .hasMessage(
                 type + " " + ML_DSA_65 + " is not available from any installed security provider")
             .hasCauseExactlyInstanceOf(NoSuchAlgorithmException.class);

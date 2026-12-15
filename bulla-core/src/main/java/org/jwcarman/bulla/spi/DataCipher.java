@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.spi;
 
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 
 /**
  * A nonce-based AEAD that encrypts the data frames of an envelope.
@@ -42,21 +42,21 @@ import org.jwcarman.bulla.BullaConfigurationException;
  *       ciphertext shorter than the tag. A key or nonce of the wrong length is a core bug and may
  *       be an {@link IllegalArgumentException}.
  *   <li>An algorithm the cipher needs that this runtime lacks (a provider without it) is a {@link
- *       BullaConfigurationException} naming it, never an {@link AuthenticationException}. From
- *       {@link #checkAvailable} it refuses startup. From {@link #seal} it reaches the caller
- *       unchanged. From {@link #open} it reaches the caller only if {@link #checkAvailable}, which
- *       takes no arguments, also throws one, and then as that report; otherwise it is the generic
- *       open failure. A cipher that keeps the retention contract below therefore cannot make an
- *       envelope a distinguishable error: the check that decides is given no envelope data. The
- *       startup self-test refuses a cipher that throws, naming only its id.
+ *       ConfigurationException} naming it, never an {@link AuthenticationException}. From {@link
+ *       #checkAvailable} it refuses startup. From {@link #seal} it reaches the caller unchanged.
+ *       From {@link #open} it reaches the caller only if {@link #checkAvailable}, which takes no
+ *       arguments, also throws one, and then as that report; otherwise it is the generic open
+ *       failure. A cipher that keeps the retention contract below therefore cannot make an envelope
+ *       a distinguishable error: the check that decides is given no envelope data. The startup
+ *       self-test refuses a cipher that throws, naming only its id.
  *   <li>Retention contract: never keeps a call's arguments (key, nonce, plaintext, ciphertext,
  *       AAD), or anything derived from them, beyond the call; never logs them and never mutates
  *       them. Stateless and thread-safe.
  *   <li>Never registers JCE providers globally ({@code Security.addProvider} or {@code
  *       insertProviderAt}), anywhere; use a provider instance or a non-JCE API.
  *   <li>The lengths are constants of the instance. They are checked once at registration: key 32 to
- *       64 bytes, nonce 12 to 32, tag 16 to 32; out of range is a {@link
- *       BullaConfigurationException} naming the id.
+ *       64 bytes, nonce 12 to 32, tag 16 to 32; out of range is a {@link ConfigurationException}
+ *       naming the id.
  * </ul>
  *
  * <p>The id names the whole data cipher suite, as a slot algorithm id names its key-layer suite:
@@ -134,8 +134,7 @@ public interface DataCipher {
    * @param aad the additional authenticated data
    * @return exactly {@code ciphertext.length - tagLength()} bytes
    * @throws AuthenticationException if the input does not authenticate or is shorter than the tag
-   * @throws BullaConfigurationException if an algorithm the cipher needs is missing from this
-   *     runtime
+   * @throws ConfigurationException if an algorithm the cipher needs is missing from this runtime
    */
   byte[] open(byte[] key, byte[] nonce, byte[] ciphertext, byte[] aad)
       throws AuthenticationException;
@@ -146,12 +145,12 @@ public interface DataCipher {
    * nothing more: no key material, no I/O. The default accepts, for a cipher that needs no
    * provider. On open, core calls it again to confirm a configuration error from {@link #open}.
    *
-   * <p>Throw a {@link BullaConfigurationException} naming the missing algorithm; startup refuses
-   * the configuration with that message. A {@link LinkageError} (a class or native library that
-   * will not link) is refused as unavailable, without its message; anything else is refused as a
-   * failed check, also without its message.
+   * <p>Throw a {@link ConfigurationException} naming the missing algorithm; startup refuses the
+   * configuration with that message. A {@link LinkageError} (a class or native library that will
+   * not link) is refused as unavailable, without its message; anything else is refused as a failed
+   * check, also without its message.
    *
-   * @throws BullaConfigurationException naming the missing algorithm
+   * @throws ConfigurationException naming the missing algorithm
    */
   default void checkAvailable() {}
 }

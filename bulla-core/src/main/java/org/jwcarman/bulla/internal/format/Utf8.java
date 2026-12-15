@@ -21,7 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 /** Strict UTF-8: malformed input is an error, never replaced. */
 public final class Utf8 {
@@ -48,7 +48,7 @@ public final class Utf8 {
   }
 
   /**
-   * @throws EnvelopeOpenException if the bytes are not well-formed UTF-8
+   * @throws RefusedException if the bytes are not well-formed UTF-8
    */
   public static String decode(byte[] bytes) {
     try {
@@ -59,7 +59,7 @@ public final class Utf8 {
           .decode(ByteBuffer.wrap(bytes))
           .toString();
     } catch (CharacterCodingException _) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 

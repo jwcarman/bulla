@@ -30,9 +30,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.jwcarman.bulla.EnvelopeOpenException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class GcpErrorsTest {
@@ -113,7 +113,7 @@ class GcpErrorsTest {
               ErrorDetails.builder().setRawErrorMessages(List.of(Any.pack(info))).build());
 
       assertThat(GcpErrors.onOpen("k", error))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
@@ -126,7 +126,7 @@ class GcpErrorsTest {
 
       assertThat(GcpErrors.onSeal("k", error)).isExactlyInstanceOf(KeyUnusableException.class);
       assertThat(GcpErrors.onOpen("k", error))
-          .isExactlyInstanceOf(EnvelopeOpenException.class)
+          .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
   }

@@ -33,7 +33,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
 import org.jwcarman.bulla.spi.DataCipher;
@@ -283,7 +283,7 @@ class FramingOutputStreamTest {
       assertThat(partial).hasSize(FramesTest.FULL);
       var in =
           new FramingInputStream(new ByteArrayInputStream(partial), params(), TrailerOpener.none());
-      assertThatThrownBy(in::readAllBytes).isInstanceOf(EnvelopeOpenException.class);
+      assertThatThrownBy(in::readAllBytes).isInstanceOf(RefusedException.class);
     }
 
     @Test

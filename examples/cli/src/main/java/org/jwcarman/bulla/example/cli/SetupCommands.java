@@ -20,8 +20,8 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignatureSchemes;
 import org.jwcarman.bulla.SignerConfig;
@@ -113,7 +113,7 @@ final class SetupCommands {
   private void useKey(Setup setup, String alg) throws IOException {
     try {
       ws.apply(setup.withSealAlg(alg));
-    } catch (BullaConfigurationException e) {
+    } catch (ConfigurationException e) {
       if (!e.getMessage().contains("requires signatures")) {
         throw e;
       }

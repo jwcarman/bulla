@@ -51,7 +51,7 @@ public final class Envelope {
    *
    * @param text the text form
    * @return the container bytes
-   * @throws EnvelopeOpenException if the text is not a canonical text form
+   * @throws RefusedException if the text is not a canonical text form
    */
   public static byte[] fromText(String text) {
     Objects.requireNonNull(text, "text");
@@ -71,7 +71,7 @@ public final class Envelope {
    *
    * @param envelopeOrDetachedHeader an attached envelope or a detached header
    * @return the header's unauthenticated view
-   * @throws EnvelopeOpenException if the bytes are not a well-formed attached envelope or detached
+   * @throws RefusedException if the bytes are not a well-formed attached envelope or detached
    *     header (a detached body has no header), with the usual single message
    * @throws NullPointerException if {@code envelopeOrDetachedHeader} is null
    */
@@ -79,7 +79,7 @@ public final class Envelope {
     Objects.requireNonNull(envelopeOrDetachedHeader, "envelopeOrDetachedHeader");
     Parsed parsed = Containers.parse(envelopeOrDetachedHeader);
     if (parsed.form() == Form.DETACHED_BODY) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return view(parsed.header());
   }

@@ -136,7 +136,7 @@ byte[] opened = bulla.open(envelope, ctx).bytes();
 ```
 
 The envelope opens only under the same context: copied into another patient's row, it
-refuses to open. Every failed check is one `EnvelopeOpenException` with one message.
+refuses to open. Every failed check is one `RefusedException` with one message.
 See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for ML-KEM keys,
 signers and policy.
 

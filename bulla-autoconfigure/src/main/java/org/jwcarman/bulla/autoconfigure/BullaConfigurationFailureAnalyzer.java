@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.autoconfigure;
 
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.springframework.boot.context.properties.bind.UnboundConfigurationPropertiesException;
 import org.springframework.boot.context.properties.source.ConfigurationProperty;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
@@ -29,7 +29,7 @@ import org.springframework.core.Ordered;
  * never a value. It handles two failures:
  *
  * <ul>
- *   <li>a {@link BullaConfigurationException}, whose message names the entry and setting;
+ *   <li>a {@link ConfigurationException}, whose message names the entry and setting;
  *   <li>properties under {@code bulla.*} that Bulla does not know (an {@link
  *       UnboundConfigurationPropertiesException}), usually misspellings. Spring Boot's own analyzer
  *       for these prints each value, which may be a secret, so this one runs first and prints only
@@ -47,7 +47,7 @@ class BullaConfigurationFailureAnalyzer implements FailureAnalyzer, Ordered {
 
   @Override
   public FailureAnalysis analyze(Throwable failure) {
-    var invalid = cause(failure, BullaConfigurationException.class);
+    var invalid = cause(failure, ConfigurationException.class);
     if (invalid != null) {
       return new FailureAnalysis(
           "Bulla's configuration is invalid: " + invalid.getMessage(),

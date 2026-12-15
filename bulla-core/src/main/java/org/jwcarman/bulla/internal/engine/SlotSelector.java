@@ -19,12 +19,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Stream;
-import org.jwcarman.bulla.BullaConfigurationException;
 import org.jwcarman.bulla.BullaException;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.header.Header;
@@ -67,13 +67,13 @@ final class SlotSelector {
   /**
    * Unwraps the data key through the first candidate slot that succeeds.
    *
-   * @throws EnvelopeOpenException if no candidate unwraps and any failed generically, or there is
-   *     no candidate
+   * @throws RefusedException if no candidate unwraps and any failed generically, or there is no
+   *     candidate
    * @throws KeyServiceUnavailableException if every candidate failed and the last tried was
    *     unavailable
    * @throws KeyUnusableException if every candidate failed and the last tried was unusable
-   * @throws BullaConfigurationException if every candidate failed and the last tried lacked an
-   *     algorithm in this runtime
+   * @throws ConfigurationException if every candidate failed and the last tried lacked an algorithm
+   *     in this runtime
    */
   Selection select(Header header) {
     List<Candidate> candidates =
@@ -83,9 +83,7 @@ final class SlotSelector {
     for (Candidate candidate : candidates) {
       try {
         return candidate.unwrap(header);
-      } catch (KeyServiceUnavailableException
-          | KeyUnusableException
-          | BullaConfigurationException e) {
+      } catch (KeyServiceUnavailableException | KeyUnusableException | ConfigurationException e) {
         // A configuration error reports an algorithm missing from this runtime (spec section 10):
         // core's own, or the wrapper's as its argument-free check confirms it (Candidate.recover).
         last = e;
@@ -96,7 +94,7 @@ final class SlotSelector {
       }
     }
     if (generic || last == null) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     throw last;
   }
@@ -140,10 +138,10 @@ final class SlotSelector {
       try {
         wrapper.validateFields(fields);
         return wrapper.recoverKwk(ref, fields, bind);
-      } catch (BullaConfigurationException _) {
+      } catch (ConfigurationException _) {
         throw AddOns.confirmedUnavailable(wrapper::checkAvailable)
             .<BullaException>map(Function.identity())
-            .orElseGet(EnvelopeOpenException::new);
+            .orElseGet(RefusedException::new);
       }
     }
 

@@ -31,7 +31,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.openbao.client.Auth;
@@ -149,7 +149,7 @@ class OpenBaoKeyHolderTest {
     var ciphertext = new byte[1088];
 
     assertThatThrownBy(() -> holder.decapsulate("kem", REF, ciphertext))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("OpenBao holds no KEM keys; it signs only");
   }
 
@@ -159,7 +159,7 @@ class OpenBaoKeyHolderTest {
     var publicKey = new byte[32];
 
     assertThatThrownBy(() -> holder.signer("w", REF, alg, publicKey))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("OpenBao signs only with ML-DSA-44, ML-DSA-65 and ML-DSA-87");
     assertThat(bao.requests()).isEmpty();
   }
@@ -169,7 +169,7 @@ class OpenBaoKeyHolderTest {
     var publicKey = new byte[1312];
 
     assertThatThrownBy(() -> holder.signer("w", REF, "ML-DSA-44", publicKey))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("the Transit key is mldsa-65; ML-DSA-44 needs mldsa-44");
   }
 
@@ -179,7 +179,7 @@ class OpenBaoKeyHolderTest {
     var publicKey = new byte[1952];
 
     assertThatThrownBy(() -> holder.signer("w", REF, "ML-DSA-65", publicKey))
-        .isInstanceOf(BullaConfigurationException.class)
+        .isInstanceOf(ConfigurationException.class)
         .hasMessage("the Transit key is of no known type; ML-DSA-65 needs mldsa-65");
   }
 

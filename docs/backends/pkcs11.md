@@ -191,9 +191,9 @@ seals and opens are safe.
 | What happens | Bulla exception |
 |---|---|
 | The HSM fails or refuses a call (device error, lost session, logout, token reset), or the key can't be found again afterwards | `KeyServiceUnavailableException` (retryable) |
-| A wrong key, or an edited slot or envelope | `EnvelopeOpenException` (generic): the derived key is simply different |
-| A malformed slot (not exactly one 32-byte `salt`) | `EnvelopeOpenException` |
-| Bad settings, a wrong PIN, a missing key label or a key that can't HMAC, at startup | `BullaConfigurationException` |
+| A wrong key, or an edited slot or envelope | `RefusedException` (generic): the derived key is simply different |
+| A malformed slot (not exactly one 32-byte `salt`) | `RefusedException` |
+| Bad settings, a wrong PIN, a missing key label or a key that can't HMAC, at startup | `ConfigurationException` |
 
 After a failed call, the key's own provider instance logs in and looks the key up again on
 its next use. No new provider is ever made. So a token that was reset or logged out

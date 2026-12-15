@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.Arrays;
 import java.util.stream.IntStream;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.format.Labels;
@@ -41,7 +41,7 @@ public final class CipherSelfTest {
    * Runs the self-test.
    *
    * @param cipher the cipher, inside core's guard
-   * @throws BullaConfigurationException naming the id if any check fails or the cipher throws
+   * @throws ConfigurationException naming the id if any check fails or the cipher throws
    */
   public static void run(CheckedCipher cipher) {
     boolean passed;
@@ -52,7 +52,7 @@ public final class CipherSelfTest {
       passed = false;
     }
     if (!passed) {
-      throw new BullaConfigurationException(
+      throw new ConfigurationException(
           "data cipher " + cipher.id() + " failed its startup self-test");
     }
   }

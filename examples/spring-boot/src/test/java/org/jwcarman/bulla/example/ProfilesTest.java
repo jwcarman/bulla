@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.jwcarman.bulla.BullaConfigurationException;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -66,7 +66,7 @@ class ProfilesTest {
 
       assertThat(failure)
           .rootCause()
-          .isInstanceOf(BullaConfigurationException.class)
+          .isInstanceOf(ConfigurationException.class)
           .hasMessageContaining("key 'main': secret still contains an unresolved ${...}");
     }
 

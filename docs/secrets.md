@@ -260,7 +260,7 @@ Bulla bulla =
 ```
 
 `KeyConfig.local` and `KeyConfig.mlKem` take the base64 strings directly; an unset value fails
-at once with a `BullaConfigurationException` that names the key and the setting, never the
+at once with a `ConfigurationException` that names the key and the setting, never the
 value.
 
 ## The key still reaches memory

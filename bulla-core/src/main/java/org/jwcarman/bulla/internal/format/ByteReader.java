@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.format;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.EnvelopeOpenException;
+import org.jwcarman.bulla.RefusedException;
 
 /** Reads what {@link ByteWriter} wrote. Every malformed or short read is an open failure. */
 public final class ByteReader {
@@ -53,7 +53,7 @@ public final class ByteReader {
 
   public byte[] raw(int n) {
     if (n < 0) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     require(n);
     byte[] bytes = Arrays.copyOfRange(data, position, position + n);
@@ -68,7 +68,7 @@ public final class ByteReader {
   public String ascii8() {
     byte[] bytes = raw(u8());
     if (!Utf8.isAscii(bytes)) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return Utf8.decode(bytes);
   }
@@ -80,7 +80,7 @@ public final class ByteReader {
   public byte[] bytes16(int max) {
     int length = u16();
     if (length > max) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
     return raw(length);
   }
@@ -95,13 +95,13 @@ public final class ByteReader {
 
   public void requireEnd() {
     if (!atEnd()) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 
   private void require(int n) {
     if (n > data.length - position) {
-      throw new EnvelopeOpenException();
+      throw new RefusedException();
     }
   }
 }
