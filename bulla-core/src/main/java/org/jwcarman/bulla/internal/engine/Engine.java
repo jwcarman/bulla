@@ -853,7 +853,11 @@ public final class Engine {
           return new Refreshed.Rejected<>(unwrapped.writer());
         }
         return refreshed(
-            new Opening(unwrapped, body, plaintext, candidates, authenticated.candidate()),
+            new Opening(
+                unwrapped,
+                new Body.Attached(body, plaintext),
+                candidates,
+                authenticated.candidate()),
             options);
       } finally {
         Arrays.fill(plaintext, (byte) 0);
@@ -861,13 +865,90 @@ public final class Engine {
     }
   }
 
-  /** A fully verified attached envelope a refresh works from: one unwrap, one opened body. */
-  private record Opening(
-      Unwrapped unwrapped, byte[] body, byte[] plaintext, List<Context> candidates, int matched) {
+  /**
+   * As {@link #refresh}, for a detached header (spec "Refreshing a detached header"). The result is
+   * always a detached header, and the body is never rewritten, so a fix that changes the body (a
+   * re-encrypt, a re-sign, the move of a signed value) is {@code NeedsReseal}; a signed value under
+   * a previous context is rewrapped under that context.
+   *
+   * <p>Without the body, the signature can't be verified, so {@code rule} isn't checked and nothing
+   * is ever {@code Rejected}: a rewrap carries the signature section over unchanged and unverified,
+   * for every reader to check on open, and a rewrap that must verify the body first ({@link
+   * #mustVerifyBody}) is {@code BodyRequired}. An unsigned value's move changes only the header
+   * MAC, so it applies.
+   *
+   * <p>With the body, it is checked to belong to the header and every frame and the signature after
+   * them are verified as it streams past, before anything else; then {@code rule} is applied as for
+   * attached envelopes, and every rewrap applies. The body is read to its end and never closed.
+   *
+   * @param header the detached header
+   * @param body the detached body, or empty to refresh the header alone
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers the kind accepts, applied only with the body
+   * @param options the refresh options
+   * @return what the refresh did, the value a detached header
+   * @throws RefusedException for any malformed, unauthentic or refused header, or a body that does
+   *     not belong to it or does not verify
+   * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
+   *     not what the plan left
+   * @throws UncheckedIOException if reading the body fails
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   */
+  public Refreshed<byte[]> refreshHeader(
+      byte[] header,
+      Optional<InputStream> body,
+      List<Context> candidates,
+      WriterRule rule,
+      Set<RefreshOption> options) {
+    policy.requireSealing();
+    Parsed parsed = Containers.parse(header);
+    require(parsed, Form.DETACHED_HEADER);
+    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
+      Unwrapped unwrapped = authenticated.unwrapped();
+      if (body.isPresent()) {
+        verifyBody(parsed, body.get(), unwrapped);
+        if (!accepts(rule, unwrapped.writer())) {
+          return new Refreshed.Rejected<>(unwrapped.writer());
+        }
+      }
+      return refreshed(
+          new Opening(
+              unwrapped,
+              new Body.Detached(body.isPresent()),
+              candidates,
+              authenticated.candidate()),
+          options);
+    }
+  }
+
+  /** A verified value a refresh works from: one unwrap, and what it holds of the body. */
+  private record Opening(Unwrapped unwrapped, Body body, List<Context> candidates, int matched) {
 
     Context current() {
       return candidates.getFirst();
     }
+
+    /**
+     * The attached body, for the fixes that rewrite it; the plan never picks them for a detached
+     * header.
+     */
+    Body.Attached attached() {
+      if (body instanceof Body.Attached attached) {
+        return attached;
+      }
+      throw new IllegalStateException("a detached header's body is never rewritten");
+    }
+  }
+
+  /** What a refresh holds of a value's body. */
+  private sealed interface Body {
+
+    /** An attached envelope's verified body and its plaintext, for a re-encrypt. */
+    record Attached(byte[] bytes, byte[] plaintext) implements Body {}
+
+    /** A detached header's body: verified (and read past) or never passed. */
+    record Detached(boolean verified) implements Body {}
   }
 
   private Refreshed<byte[]> refreshed(Opening opening, Set<RefreshOption> options) {
@@ -887,6 +968,8 @@ public final class Engine {
         options.contains(RefreshOption.DROP_FOREIGN_SLOTS)
             ? List.of()
             : foreignSlots(unwrapped.header());
+    boolean detached = opening.body() instanceof Body.Detached;
+    boolean bodyMissing = opening.body() instanceof Body.Detached(boolean verified) && !verified;
     RefreshPlan plan =
         RefreshPlan.of(
             new RefreshPlan.Facts(
@@ -895,13 +978,16 @@ public final class Engine {
                 owner.isPresent(),
                 !signed && sealKeysRequireSignatures(),
                 !kept.isEmpty(),
-                policy.sealKeys().size() + kept.size() > MAX_SLOTS));
+                policy.sealKeys().size() + kept.size() > MAX_SLOTS,
+                detached,
+                bodyMissing && mustVerifyBody(unwrapped)));
     if (!plan.applies()) {
       return new Refreshed.Blocked<>(plan.remaining());
     }
     byte[] result =
         plan.reencrypt()
-            ? sealAttached(opening.plaintext(), opening.current(), resigningAs(writer, owner))
+            ? sealAttached(
+                opening.attached().plaintext(), opening.current(), resigningAs(writer, owner))
             : rebuilt(opening, plan, kept, owner);
     Writer after = plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
     recheck(result, after, plan, opening, alwaysRewrap);
@@ -922,7 +1008,8 @@ public final class Engine {
    * Builds the one new header a refresh without a re-encrypt writes: the rewrapped slots or the old
    * ones, under the current context if the move applies or the matched one otherwise, with a new
    * signature by the owning identity if a re-sign applies (the frames kept, a new trailer) or the
-   * old signature section and body otherwise.
+   * old signature section and body otherwise. A detached header comes back as a detached header;
+   * the plan never re-signs one.
    */
   private byte[] rebuilt(
       Opening opening, RefreshPlan plan, List<Slot> kept, Optional<TrustedSigner> owner) {
@@ -939,16 +1026,21 @@ public final class Engine {
           List<Slot> slots =
               plan.rewrap() ? wrapSlots(policy.sealKeys(), kept, dek, data) : header.slots();
           if (resigning.isEmpty()) {
-            return Containers.attached(
-                sealHeader(keys, data, slots, header.signature(), ctxBytes), opening.body());
+            byte[] headerBytes = sealHeader(keys, data, slots, header.signature(), ctxBytes);
+            return switch (opening.body()) {
+              case Body.Attached attached -> Containers.attached(headerBytes, attached.bytes());
+              case Body.Detached _ -> Containers.detachedHeader(headerBytes);
+            };
           }
+          // The frames first: once signed, the footer's trailer is open until sealed closes it.
+          byte[] frames = framesOf(header, opening.attached().bytes());
           return sealed(
               keys,
               data,
               slots,
               resigning.get().sign(dek, keys.hash(), data, ctxBytes),
               ctxBytes,
-              framesOf(header, opening.body()));
+              frames);
         });
   }
 

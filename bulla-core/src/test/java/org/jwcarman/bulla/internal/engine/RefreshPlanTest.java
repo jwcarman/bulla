@@ -36,6 +36,8 @@ class RefreshPlanTest {
   private static final Obstacle UNSIGNED = new Obstacle.UnsignedValue();
   private static final Obstacle FOREIGN = new Obstacle.ForeignSlots();
   private static final Obstacle LIMIT = new Obstacle.SlotLimit();
+  private static final Obstacle RESEAL = new Obstacle.NeedsReseal();
+  private static final Obstacle BODY = new Obstacle.BodyRequired();
 
   /** A value signed by a signer identity here, with nothing in the way. */
   private static Facts owned(Reason... reasons) {
@@ -60,6 +62,8 @@ class RefreshPlanTest {
     private boolean unsignedOntoRequired;
     private boolean foreignKept;
     private boolean overSlotLimit;
+    private boolean detached;
+    private boolean bodyRequired;
 
     Facts(
         Set<Reason> reasons,
@@ -91,10 +95,29 @@ class RefreshPlanTest {
       return this;
     }
 
+    Facts detached() {
+      detached = true;
+      return this;
+    }
+
+    /** Detached, and a rewrap must verify the body, which wasn't passed. */
+    Facts withoutBody() {
+      detached = true;
+      bodyRequired = true;
+      return this;
+    }
+
     RefreshPlan plan() {
       return RefreshPlan.of(
           new RefreshPlan.Facts(
-              reasons, signed, ownedHere, unsignedOntoRequired, foreignKept, overSlotLimit));
+              reasons,
+              signed,
+              ownedHere,
+              unsignedOntoRequired,
+              foreignKept,
+              overSlotLimit,
+              detached,
+              bodyRequired));
     }
   }
 
@@ -274,6 +297,122 @@ class RefreshPlanTest {
       assertThat(plan.remaining())
           .extracting(Remaining::reason)
           .containsExactly(Reason.CIPHER, Reason.SLOT_SET, Reason.CONTEXT);
+    }
+  }
+
+  @Nested
+  class Detached {
+
+    @Test
+    void a_cipher_change_needs_a_reseal() {
+      assertThat(owned(Reason.CIPHER).detached().plan())
+          .isEqualTo(
+              new RefreshPlan(
+                  false, false, false, false, List.of(new Remaining(Reason.CIPHER, RESEAL))));
+    }
+
+    @Test
+    void an_unsigned_value_needs_a_reseal_for_a_cipher_change_too() {
+      assertThat(unsigned(Reason.CIPHER).detached().plan().remaining())
+          .containsExactly(new Remaining(Reason.CIPHER, RESEAL));
+    }
+
+    @Test
+    void outside_identity_comes_before_needs_reseal() {
+      assertThat(outside(Reason.CIPHER, Reason.CONTEXT).detached().plan().remaining())
+          .containsExactly(
+              new Remaining(Reason.CIPHER, OUTSIDE), new Remaining(Reason.CONTEXT, OUTSIDE));
+    }
+
+    @Test
+    void unsigned_value_comes_before_needs_reseal() {
+      assertThat(unsigned(Reason.CIPHER).ontoRequired().detached().plan().remaining())
+          .containsExactly(new Remaining(Reason.CIPHER, UNSIGNED));
+    }
+
+    @Test
+    void needs_reseal_comes_before_foreign_slots() {
+      assertThat(owned(Reason.CIPHER).foreign().detached().plan().remaining())
+          .containsExactly(new Remaining(Reason.CIPHER, RESEAL));
+    }
+
+    @Test
+    void a_re_sign_needs_a_reseal() {
+      assertThat(owned(Reason.SIGNER).detached().plan())
+          .isEqualTo(
+              new RefreshPlan(
+                  false, false, false, false, List.of(new Remaining(Reason.SIGNER, RESEAL))));
+    }
+
+    @Test
+    void moving_a_signed_value_needs_a_reseal() {
+      assertThat(owned(Reason.CONTEXT).detached().plan())
+          .isEqualTo(
+              new RefreshPlan(
+                  false, false, false, false, List.of(new Remaining(Reason.CONTEXT, RESEAL))));
+    }
+
+    @Test
+    void an_unsigned_value_is_moved_by_its_header_alone() {
+      assertThat(unsigned(Reason.CONTEXT).withoutBody().plan())
+          .isEqualTo(new RefreshPlan(false, false, true, false, List.of()));
+    }
+
+    @Test
+    void a_rewrap_applies_when_the_body_is_not_required() {
+      assertThat(outside(Reason.SLOT_SET, Reason.DECRYPT_ONLY_KEY).detached().plan())
+          .isEqualTo(new RefreshPlan(false, true, false, false, List.of()));
+    }
+
+    @Test
+    void a_rewrap_that_must_verify_the_body_needs_it() {
+      assertThat(owned(Reason.SLOT_SET, Reason.DECRYPT_ONLY_KEY).withoutBody().plan())
+          .isEqualTo(
+              new RefreshPlan(
+                  false,
+                  false,
+                  false,
+                  false,
+                  List.of(
+                      new Remaining(Reason.SLOT_SET, BODY),
+                      new Remaining(Reason.DECRYPT_ONLY_KEY, BODY))));
+    }
+
+    @Test
+    void body_required_comes_before_the_slot_limit() {
+      assertThat(owned(Reason.SLOT_SET).withoutBody().overLimit().plan().remaining())
+          .containsExactly(new Remaining(Reason.SLOT_SET, BODY));
+    }
+
+    @Test
+    void each_reason_without_the_body_gets_its_own_obstacle() {
+      assertThat(owned(Reason.CIPHER, Reason.SLOT_SET, Reason.CONTEXT).withoutBody().plan())
+          .isEqualTo(
+              new RefreshPlan(
+                  false,
+                  false,
+                  false,
+                  false,
+                  List.of(
+                      new Remaining(Reason.CIPHER, RESEAL),
+                      new Remaining(Reason.SLOT_SET, BODY),
+                      new Remaining(Reason.CONTEXT, RESEAL))));
+    }
+
+    @Test
+    void a_cipher_change_needing_a_reseal_still_lets_the_rewrap_through() {
+      RefreshPlan plan = owned(Reason.CIPHER, Reason.DECRYPT_ONLY_KEY).detached().plan();
+
+      assertThat(plan.rewrap()).isTrue();
+      assertThat(plan.reencrypt()).isFalse();
+      assertThat(plan.remaining()).containsExactly(new Remaining(Reason.CIPHER, RESEAL));
+    }
+
+    @Test
+    void a_signer_stale_value_this_service_cannot_re_sign_is_still_a_bug() {
+      Facts facts = outside(Reason.SIGNER).detached();
+
+      assertThatThrownBy(facts::plan).isExactlyInstanceOf(IllegalStateException.class);
     }
   }
 }
