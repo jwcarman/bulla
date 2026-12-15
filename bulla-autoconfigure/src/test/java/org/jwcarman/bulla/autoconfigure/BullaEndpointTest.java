@@ -358,13 +358,14 @@ class BullaEndpointTest {
           .run(context -> {
             var response = context.getBean(BullaEndpoint.class).configuration();
             assertThat(response.header())
-                .isEqualTo(new Header("prod", "sealing", "AES-256-GCM-SHA256", 65536));
+                .isEqualTo(new Header("prod", "sealing", "AES-256-GCM-SHA256", 65536, "logged"));
             assertThat(response.keys())
                 .containsExactly(new Key("main", "seal", LOCAL, "optional", "kid main-2026"));
             assertThat(json(context))
                 .isEqualTo(
                     "{\"header\":{\"deployment\":\"prod\",\"mode\":\"sealing\","
-                        + "\"cipher\":\"AES-256-GCM-SHA256\",\"frameSize\":65536},"
+                        + "\"cipher\":\"AES-256-GCM-SHA256\",\"frameSize\":65536,"
+                        + "\"staleReads\":\"logged\"},"
                         + "\"keys\":[{\"name\":\"main\",\"role\":\"seal\","
                         + "\"alg\":\"LOCAL-HKDF-SHA256\",\"signatures\":\"optional\","
                         + "\"description\":\"kid main-2026\"}],"
@@ -391,7 +392,8 @@ class BullaEndpointTest {
               "bulla.verifiers.writer.keys[0].public-key=" + TestKeys.rawPublic(TestKeys.ML_DSA_65))
           .run(context -> {
             var response = context.getBean(BullaEndpoint.class).configuration();
-            assertThat(response.header()).isEqualTo(new Header("prod", "open-only", null, null));
+            assertThat(response.header())
+                .isEqualTo(new Header("prod", "open-only", null, null, "not measured (open-only)"));
             assertThat(response.keys())
                 .singleElement()
                 .satisfies(key -> {
@@ -403,7 +405,8 @@ class BullaEndpointTest {
                 .containsExactly(tuple("writer-2026", "verify"));
             assertThat(json(context))
                 .startsWith(
-                    "{\"header\":{\"deployment\":\"prod\",\"mode\":\"open-only\"},\"keys\":[");
+                    "{\"header\":{\"deployment\":\"prod\",\"mode\":\"open-only\","
+                        + "\"staleReads\":\"not measured (open-only)\"},\"keys\":[");
           });
     }
 

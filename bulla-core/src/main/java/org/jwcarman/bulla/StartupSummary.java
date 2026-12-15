@@ -21,6 +21,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -73,7 +74,8 @@ final class StartupSummary {
       List<TrustedSigner> signers,
       Set<String> allowCiphers,
       Forbidden forbidden,
-      System.Logger warnings) {}
+      System.Logger warnings,
+      Optional<StaleListener> staleListener) {}
 
   /**
    * The model of a build, computed on first use and then shared: by the startup summary and by
@@ -96,9 +98,13 @@ final class StartupSummary {
     var policy = built.policy();
     var header =
         policy.openOnly()
-            ? new Header(policy.deployment(), "open-only", null, null)
+            ? new Header(policy.deployment(), "open-only", null, null, staleReads(built))
             : new Header(
-                policy.deployment(), "sealing", policy.sealCipher().id(), policy.frameSize());
+                policy.deployment(),
+                "sealing",
+                policy.sealCipher().id(),
+                policy.frameSize(),
+                staleReads(built));
     var keys =
         built.keys().stream()
             .map(key -> key(policy, built.algorithms(), key, built.warnings()))
@@ -125,6 +131,7 @@ final class StartupSummary {
           .append(", frame-size ")
           .append(header.frameSize());
     }
+    out.append(LINE).append("stale reads: ").append(header.staleReads());
     for (Key key : summary.keys()) {
       out.append(LINE).append(line(key));
     }
@@ -143,6 +150,20 @@ final class StartupSummary {
     }
     list(out, "forbid.algs", restrictions.forbidAlgs());
     return out.toString();
+  }
+
+  /** What happens to stale reads: see {@link StaleListener}. */
+  private static String staleReads(Built built) {
+    if (built.policy().openOnly()) {
+      return "not measured (open-only)";
+    }
+    return built
+        .staleListener()
+        .map(listener ->
+            listener == StaleListener.ignore()
+                ? "ignored"
+                : "reported to " + listener.getClass().getName())
+        .orElse("logged");
   }
 
   private static Key key(

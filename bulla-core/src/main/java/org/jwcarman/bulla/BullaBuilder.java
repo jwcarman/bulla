@@ -87,6 +87,7 @@ public final class BullaBuilder {
   private final Set<String> allowCiphers = new LinkedHashSet<>();
   private final Set<String> forbidKids = new HashSet<>();
   private final Set<String> forbidAlgs = new HashSet<>();
+  private StaleListener staleListener;
 
   BullaBuilder(System.Logger logger) {
     this.logger = Objects.requireNonNull(logger, "logger");
@@ -250,6 +251,19 @@ public final class BullaBuilder {
   }
 
   /**
+   * Sets the listener stale reads are reported to (see {@link StaleListener}); without one, Bulla
+   * logs them. {@link StaleListener#ignore()} turns reporting off. An open-only configuration
+   * accepts one and never calls it, since it measures nothing.
+   *
+   * @param listener the listener
+   * @return this builder
+   */
+  public BullaBuilder staleListener(StaleListener listener) {
+    this.staleListener = Objects.requireNonNull(listener, "listener");
+    return this;
+  }
+
+  /**
    * Registers a key wrapper explicitly. It settles a conflict between {@code
    * ServiceLoader}-discovered wrappers with the same algorithm id; it may not use a built-in id.
    *
@@ -344,7 +358,8 @@ public final class BullaBuilder {
             trusted,
             Set.copyOf(allowCiphers),
             forbidden,
-            logger);
+            logger,
+            Optional.ofNullable(staleListener));
     var summary = StartupSummary.lazy(built);
     StartupSummary.log(summary);
     return new Bulla(built, summary);

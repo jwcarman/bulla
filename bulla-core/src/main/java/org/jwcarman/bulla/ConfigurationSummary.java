@@ -67,14 +67,17 @@ public record ConfigurationSummary(
   }
 
   /**
-   * The deployment, the mode and the seal settings.
+   * The deployment, the mode, the seal settings and what happens to stale reads.
    *
    * @param deployment the deployment name, raw; empty when none is set
    * @param mode {@code sealing} or {@code open-only}
    * @param cipher the data cipher id for new envelopes; {@code null} when open-only
    * @param frameSize the frame size for new envelopes; {@code null} when open-only
+   * @param staleReads {@code logged}, {@code reported to <listener class>}, {@code ignored}, or
+   *     {@code not measured (open-only)}; see {@link StaleListener}
    */
-  public record Header(String deployment, String mode, String cipher, Integer frameSize) {}
+  public record Header(
+      String deployment, String mode, String cipher, Integer frameSize, String staleReads) {}
 
   /**
    * One configured key.
