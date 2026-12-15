@@ -17,8 +17,15 @@ package org.jwcarman.bulla;
 
 import java.util.Arrays;
 import java.util.Objects;
+import org.jwcarman.bulla.error.CodecException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.error.RejectedWriterException;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.OpenResult;
+import org.jwcarman.bulla.refresh.StaleListener;
+import org.jwcarman.bulla.refresh.StaleRead;
 
 /**
  * Opens values of one kind. Create one with {@link Bulla#opener(Kind)} or {@link
@@ -52,6 +59,21 @@ public sealed class Opener<R, V> permits ByteOpener {
     this.binding = binding;
     this.engine = engine;
     this.reporter = reporter;
+  }
+
+  /** The kind's binding, for {@link ByteOpener}'s streamed methods. */
+  Binding<R, V> binding() {
+    return binding;
+  }
+
+  /** The engine, for {@link ByteOpener}'s streamed methods. */
+  Engine engine() {
+    return engine;
+  }
+
+  /** Where stale reads go, for {@link ByteOpener}'s streamed methods. */
+  StaleReporter reporter() {
+    return reporter;
   }
 
   /**

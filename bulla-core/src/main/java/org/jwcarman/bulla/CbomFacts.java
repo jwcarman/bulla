@@ -19,6 +19,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.SignatureSchemes;
 
 /**
  * What a cryptography bill of materials needs to know about one algorithm: what kind it is and how

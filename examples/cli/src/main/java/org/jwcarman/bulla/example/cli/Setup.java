@@ -23,8 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
-import org.jwcarman.bulla.Ciphers;
-import org.jwcarman.bulla.KeyAlgs;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyAlgs;
 
 /**
  * The choices the commands change, which in a real system would be a few lines of configuration:

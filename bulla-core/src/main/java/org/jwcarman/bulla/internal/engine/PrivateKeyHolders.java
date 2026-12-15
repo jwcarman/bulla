@@ -21,8 +21,8 @@ import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 
 /**

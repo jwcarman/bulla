@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Utf8;

@@ -19,11 +19,11 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Slot;
 

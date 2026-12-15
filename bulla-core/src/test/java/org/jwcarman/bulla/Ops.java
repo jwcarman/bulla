@@ -20,6 +20,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import org.jwcarman.bulla.refresh.RefreshOption;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
 
 /**
  * What the 0.2 byte-level operations of {@link Bulla} became, for tests about mechanics (vectors,

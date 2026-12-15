@@ -45,10 +45,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.jwcarman.bulla.ConfigurationSummary.Header;
-import org.jwcarman.bulla.ConfigurationSummary.Key;
-import org.jwcarman.bulla.ConfigurationSummary.Restrictions;
-import org.jwcarman.bulla.ConfigurationSummary.Signer;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.ConfigurationSummary;
+import org.jwcarman.bulla.config.ConfigurationSummary.Header;
+import org.jwcarman.bulla.config.ConfigurationSummary.Key;
+import org.jwcarman.bulla.config.ConfigurationSummary.Restrictions;
+import org.jwcarman.bulla.config.ConfigurationSummary.Signer;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.KeyState;
+import org.jwcarman.bulla.config.SignaturePolicy;
+import org.jwcarman.bulla.config.SignatureSchemes;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.spi.KeyRef;
 
 /**

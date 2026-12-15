@@ -17,6 +17,9 @@ package org.jwcarman.bulla;
 
 import java.lang.System.Logger.Level;
 import org.jwcarman.bulla.internal.engine.StaleLog;
+import org.jwcarman.bulla.refresh.RefreshLeftover;
+import org.jwcarman.bulla.refresh.StaleListener;
+import org.jwcarman.bulla.refresh.StaleRead;
 
 /** Hands stale reads to a {@link Bulla}'s listener, which may never fail an open. */
 final class StaleReporter {

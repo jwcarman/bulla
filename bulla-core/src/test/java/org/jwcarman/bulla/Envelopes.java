@@ -24,6 +24,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;

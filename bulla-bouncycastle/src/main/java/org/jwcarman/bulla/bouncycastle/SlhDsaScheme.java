@@ -22,7 +22,7 @@ import org.bouncycastle.crypto.params.SLHDSAParameters;
 import org.bouncycastle.crypto.params.SLHDSAPrivateKeyParameters;
 import org.bouncycastle.crypto.params.SLHDSAPublicKeyParameters;
 import org.bouncycastle.crypto.signers.SLHDSASigner;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**

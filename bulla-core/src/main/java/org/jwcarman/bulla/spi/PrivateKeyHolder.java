@@ -18,10 +18,10 @@ package org.jwcarman.bulla.spi;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.engine.PrivateKeyHolders;
 
 /**

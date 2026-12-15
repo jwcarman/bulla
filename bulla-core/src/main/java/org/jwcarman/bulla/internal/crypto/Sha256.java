@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.crypto;
 
 import java.security.MessageDigest;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /** SHA-256 over concatenated parts. */
 public final class Sha256 {

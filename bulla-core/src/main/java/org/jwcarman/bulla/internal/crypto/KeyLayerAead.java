@@ -15,8 +15,8 @@
  */
 package org.jwcarman.bulla.internal.crypto;
 
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.spi.AuthenticationException;
 
 /**

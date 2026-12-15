@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.autoconfigure;
 
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.springframework.boot.context.properties.bind.UnboundConfigurationPropertiesException;
 import org.springframework.boot.context.properties.source.ConfigurationProperty;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;

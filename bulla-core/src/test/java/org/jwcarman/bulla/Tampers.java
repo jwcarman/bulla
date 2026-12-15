@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.internal.crypto.DataKeys;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.format.ByteWriter;

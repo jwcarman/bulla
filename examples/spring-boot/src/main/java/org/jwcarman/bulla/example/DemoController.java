@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.example;
 
 import java.util.HexFormat;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
 import org.jwcarman.bulla.example.ConnectionController.Refusal;
 import org.springframework.context.annotation.Profile;

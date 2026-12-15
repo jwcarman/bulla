@@ -21,8 +21,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import org.jwcarman.bulla.BullaException;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.BullaException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * Runs one command line at a time against a {@link Workspace}, writing to the given writer. The

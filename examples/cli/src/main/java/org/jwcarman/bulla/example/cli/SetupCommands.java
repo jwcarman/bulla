@@ -20,11 +20,11 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.jwcarman.bulla.Ciphers;
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.IdentityKey;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignatureSchemes;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignatureSchemes;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * {@code use} and {@code sign}: the one-line configuration changes. Each builds a new {@code Bulla}

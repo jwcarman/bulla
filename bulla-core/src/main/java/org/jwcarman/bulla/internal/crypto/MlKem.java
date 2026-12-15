@@ -23,7 +23,7 @@ import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import javax.crypto.KEM;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * Thin wrappers over the JDK's ML-KEM key factory and {@link KEM}. A provider without them is a

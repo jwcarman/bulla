@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
-import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.config.Ciphers;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /** The built-in {@code ChaCha20-Poly1305-SHA256} data cipher (RFC 8439). */

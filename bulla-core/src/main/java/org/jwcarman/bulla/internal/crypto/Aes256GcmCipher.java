@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.spec.GCMParameterSpec;
-import org.jwcarman.bulla.Ciphers;
+import org.jwcarman.bulla.config.Ciphers;
 import org.jwcarman.bulla.spi.SuiteHash;
 
 /**

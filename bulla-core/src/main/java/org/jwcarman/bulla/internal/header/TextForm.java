@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.header;
 
 import java.util.Base64;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /** The text form of an envelope: {@code "bulla1."} followed by unpadded base64url. */
 public final class TextForm {

@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.engine;
 
 import java.util.function.Supplier;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /**
  * Hands a resource to whatever {@code action} builds, closing it if the build fails. The streaming

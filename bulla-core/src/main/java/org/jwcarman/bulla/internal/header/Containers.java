@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.format.ByteReader;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 

@@ -47,8 +47,14 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignaturePolicy;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.SignatureSection;
+import org.jwcarman.bulla.refresh.RefreshOption;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**

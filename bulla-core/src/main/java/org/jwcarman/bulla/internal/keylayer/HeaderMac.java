@@ -15,7 +15,7 @@
  */
 package org.jwcarman.bulla.internal.keylayer;
 
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
 import org.jwcarman.bulla.internal.crypto.Hmac;
 import org.jwcarman.bulla.internal.crypto.JcaHash;

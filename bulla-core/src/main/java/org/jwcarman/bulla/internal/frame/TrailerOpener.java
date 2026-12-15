@@ -15,8 +15,8 @@
  */
 package org.jwcarman.bulla.internal.frame;
 
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /** Checks the trailer of a body being opened. */
 public interface TrailerOpener extends Trailer {

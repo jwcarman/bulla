@@ -18,10 +18,10 @@ package org.jwcarman.bulla.example;
 import java.util.ArrayList;
 import java.util.List;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.RefreshOutcome;
-import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.example.ConnectionService.Swept;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
+import org.jwcarman.bulla.refresh.Remaining;
 
 /**
  * What a refresh pass did, one count per {@link RefreshOutcome} outcome.

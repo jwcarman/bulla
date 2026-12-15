@@ -18,7 +18,7 @@ package org.jwcarman.bulla.example;
 import java.util.HexFormat;
 import java.util.List;
 import org.jwcarman.bulla.Opened;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

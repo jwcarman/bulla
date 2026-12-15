@@ -28,7 +28,7 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.spi.KeyRef;
 
 /**

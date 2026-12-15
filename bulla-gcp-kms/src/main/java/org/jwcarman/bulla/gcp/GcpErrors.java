@@ -20,9 +20,9 @@ import com.google.api.gax.rpc.StatusCode.Code;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.zip.CRC32C;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /**
  * Maps Cloud KMS failures (the client's {@link ApiException}, by status code) to Bulla's

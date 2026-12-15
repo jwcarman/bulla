@@ -26,6 +26,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.function.ToLongFunction;
+import org.jwcarman.bulla.config.ValueCodec;
+import org.jwcarman.bulla.config.WriterRule;
 
 /**
  * What a value is: its purpose, the reference it belongs to, its codec, its context, who writes it

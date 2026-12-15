@@ -18,7 +18,7 @@ package org.jwcarman.bulla.autoconfigure;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.StaleListener;
+import org.jwcarman.bulla.refresh.StaleListener;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;

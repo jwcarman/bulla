@@ -23,6 +23,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -31,6 +34,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.ValueCodec;
+import org.jwcarman.bulla.config.WriterRule;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class ByteKindTest {
@@ -104,6 +110,23 @@ class ByteKindTest {
       Kind<Scan, String> notes = Kind.ofString("simple-scans", Scan.class).contextUuid("id", ID);
 
       assertThat(SIMPLE).isNotEqualTo(notes);
+    }
+
+    @Test
+    void it_overrides_every_kind_builder_to_return_a_byte_kind() throws NoSuchMethodException {
+      var builders =
+          Arrays.stream(Kind.class.getDeclaredMethods())
+              .filter(m -> Modifier.isPublic(m.getModifiers()))
+              .filter(m -> !Modifier.isStatic(m.getModifiers()))
+              .filter(m -> m.getReturnType() == Kind.class)
+              .toList();
+
+      assertThat(builders).isNotEmpty();
+      for (Method builder : builders) {
+        Method override =
+            ByteKind.class.getDeclaredMethod(builder.getName(), builder.getParameterTypes());
+        assertThat(override.getReturnType()).as(override.toString()).isEqualTo(ByteKind.class);
+      }
     }
   }
 

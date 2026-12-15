@@ -16,7 +16,7 @@
 package org.jwcarman.bulla.internal.frame;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /** Opens a whole STREAM body held in memory (spec section 6.5). */
 public final class FrameOpener {

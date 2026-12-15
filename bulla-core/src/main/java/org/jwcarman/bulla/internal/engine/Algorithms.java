@@ -33,7 +33,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.internal.crypto.Aes256GcmCipher;
 import org.jwcarman.bulla.internal.crypto.ChaCha20Poly1305Cipher;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;

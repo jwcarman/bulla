@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.SortedSet;
 import java.util.TreeMap;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /**
  * The backend-specific fields of one envelope slot, such as {@code salt}, {@code kemct} or {@code

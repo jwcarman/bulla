@@ -17,9 +17,9 @@ package org.jwcarman.bulla.example.cli;
 
 import java.util.Map;
 import java.util.Optional;
-import org.jwcarman.bulla.Ciphers;
-import org.jwcarman.bulla.KeyAlgs;
-import org.jwcarman.bulla.SignatureSchemes;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.SignatureSchemes;
 
 /**
  * What the {@code algorithms} table and the envelope drawing need to know about one algorithm: what

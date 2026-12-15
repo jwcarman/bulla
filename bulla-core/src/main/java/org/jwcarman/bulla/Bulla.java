@@ -27,11 +27,20 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import org.jwcarman.bulla.config.CbomOption;
+import org.jwcarman.bulla.config.ConfigurationSummary;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignaturePolicy;
+import org.jwcarman.bulla.config.WriterRule;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.Policy;
 import org.jwcarman.bulla.internal.engine.SignAs;
 import org.jwcarman.bulla.internal.engine.StaleLog;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.StaleListener;
 
 /**
  * Envelope encryption under a configured policy. Create one with {@link #builder()}; an instance is
@@ -172,6 +181,9 @@ public final class Bulla {
    * that is a signer of this service, nobody for an {@code unsigned} kind, and otherwise the
    * default signer ({@link BullaBuilder#sealSigner}), if any.
    *
+   * <p>A {@link ByteKind} held as a {@code Kind<R, byte[]>} gets a plain {@code Sealer}; keep it
+   * typed {@code ByteKind} (or {@code var}) to stream.
+   *
    * <p>A purpose names one kind per {@code Bulla}: a kind whose purpose was already seen here on a
    * kind that isn't equal to this one is refused. Kinds are meant to be constants, since kinds
    * holding functions are equal only when they hold the very same function objects. A refused
@@ -236,6 +248,9 @@ public final class Bulla {
    * values the opening key's signature policy allows. A listed identity that isn't configured here
    * is logged at creation, at {@code WARNING}; values it signed are refused. The purpose registry
    * and the previous-context warning are as for {@link #sealer(Kind)}.
+   *
+   * <p>A {@link ByteKind} held as a {@code Kind<R, byte[]>} gets a plain {@code Opener}; keep it
+   * typed {@code ByteKind} (or {@code var}) to stream.
    *
    * @param kind the kind
    * @param <R> the reference type

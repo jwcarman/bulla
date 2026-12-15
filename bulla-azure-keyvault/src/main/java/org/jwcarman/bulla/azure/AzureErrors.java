@@ -16,9 +16,9 @@
 package org.jwcarman.bulla.azure;
 
 import com.azure.core.exception.HttpResponseException;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /**
  * Maps Key Vault failures to Bulla's exceptions, by HTTP status. The statuses were observed against

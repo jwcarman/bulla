@@ -19,7 +19,7 @@ import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.KeyManagementServiceSettings;
 import java.io.IOException;
 import java.time.Duration;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
 
 /**
  * One {@link KeyManagementServiceClient}, created on first use and kept, so that discovering the

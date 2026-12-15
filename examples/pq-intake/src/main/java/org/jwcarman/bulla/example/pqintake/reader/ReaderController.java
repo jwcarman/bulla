@@ -21,7 +21,7 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Opener;
 import org.jwcarman.bulla.Provenance;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.example.pqintake.SubmissionStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

@@ -33,9 +33,9 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.jwcarman.bulla.Identity;
-import org.jwcarman.bulla.IdentityKey;
-import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyConfig;
 
 /** The demo's DEV ONLY keys: generated once, read back the same, and never shown. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)

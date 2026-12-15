@@ -18,9 +18,9 @@ package org.jwcarman.bulla.openbao;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.openbao.client.OpenBaoAuthException;
 import org.jwcarman.bulla.openbao.client.OpenBaoException;
 

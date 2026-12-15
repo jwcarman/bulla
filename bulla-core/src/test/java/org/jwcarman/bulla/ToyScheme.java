@@ -19,6 +19,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.spi.SignatureScheme;
 

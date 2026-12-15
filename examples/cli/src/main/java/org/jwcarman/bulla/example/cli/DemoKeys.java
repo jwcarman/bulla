@@ -37,11 +37,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
-import org.jwcarman.bulla.Identity;
-import org.jwcarman.bulla.IdentityKey;
-import org.jwcarman.bulla.KeyAlgs;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignatureSchemes;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignatureSchemes;
 
 /**
  * The demo's keys: a local master key, an ML-KEM-768 and an ML-KEM-1024 key pair, and one ML-DSA

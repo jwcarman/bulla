@@ -15,19 +15,19 @@
  */
 package org.jwcarman.bulla.example.agility;
 
-import static org.jwcarman.bulla.RefreshOption.DROP_FOREIGN_SLOTS;
+import static org.jwcarman.bulla.refresh.RefreshOption.DROP_FOREIGN_SLOTS;
 
 import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.List;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.Refresher;
-import org.jwcarman.bulla.RejectedWriterException;
-import org.jwcarman.bulla.Remaining;
+import org.jwcarman.bulla.error.BullaException;
+import org.jwcarman.bulla.error.RejectedWriterException;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
+import org.jwcarman.bulla.refresh.Remaining;
 import org.springframework.stereotype.Component;
 
 /**

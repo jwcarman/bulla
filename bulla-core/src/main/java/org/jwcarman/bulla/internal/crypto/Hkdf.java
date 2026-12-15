@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.crypto;
 
 import javax.crypto.KDF;
 import javax.crypto.spec.HKDFParameterSpec;
-import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 /**
  * HKDF (RFC 5869) via the JDK, over the {@link JcaHash} every caller passes: the data or slot

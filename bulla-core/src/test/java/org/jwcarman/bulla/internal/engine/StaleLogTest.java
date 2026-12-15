@@ -26,13 +26,13 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Obstacle;
 import org.jwcarman.bulla.Provenance;
-import org.jwcarman.bulla.RefreshLeftover;
-import org.jwcarman.bulla.Remaining;
-import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.RefreshLeftover;
+import org.jwcarman.bulla.refresh.Remaining;
+import org.jwcarman.bulla.refresh.StaleRead;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StaleLogTest {

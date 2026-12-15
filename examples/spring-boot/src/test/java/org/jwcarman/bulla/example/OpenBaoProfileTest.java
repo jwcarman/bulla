@@ -32,7 +32,7 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header.Slot;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;

@@ -16,8 +16,8 @@
 package org.jwcarman.bulla.internal.sig;
 
 import java.util.Arrays;
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.crypto.Hkdf;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.KeyLayerAead;

@@ -35,10 +35,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.Obstacle;
 import org.jwcarman.bulla.Provenance;
-import org.jwcarman.bulla.StaleListener;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.refresh.Obstacle;
+import org.jwcarman.bulla.refresh.StaleListener;
 
 /** Every command, driven a line at a time through the shell the prompt uses. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)

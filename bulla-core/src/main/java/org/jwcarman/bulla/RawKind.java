@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
+import org.jwcarman.bulla.config.WriterRule;
 
 /**
  * A kind for bytes sealed under a context the caller builds: the CLI, data sealed earlier with a

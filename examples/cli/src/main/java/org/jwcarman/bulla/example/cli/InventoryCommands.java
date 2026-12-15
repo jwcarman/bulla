@@ -21,12 +21,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.jwcarman.bulla.Ciphers;
-import org.jwcarman.bulla.ConfigurationSummary;
-import org.jwcarman.bulla.ConfigurationSummary.Header;
-import org.jwcarman.bulla.ConfigurationSummary.Key;
-import org.jwcarman.bulla.ConfigurationSummary.Restrictions;
-import org.jwcarman.bulla.ConfigurationSummary.Signer;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.ConfigurationSummary;
+import org.jwcarman.bulla.config.ConfigurationSummary.Header;
+import org.jwcarman.bulla.config.ConfigurationSummary.Key;
+import org.jwcarman.bulla.config.ConfigurationSummary.Restrictions;
+import org.jwcarman.bulla.config.ConfigurationSummary.Signer;
 
 /**
  * {@code keys} and {@code algorithms}: what the current {@code Bulla} uses, from {@code

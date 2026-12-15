@@ -16,10 +16,10 @@
 package org.jwcarman.bulla.spi;
 
 import java.util.ServiceLoader;
-import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.KeyServiceUnavailableException;
-import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.error.KeyServiceUnavailableException;
+import org.jwcarman.bulla.error.KeyUnusableException;
+import org.jwcarman.bulla.error.RefusedException;
 
 /**
  * A key backend: produces and recovers the 32-byte key-wrapping key (KWK) of one envelope slot.

@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.Objects;
 import java.util.Optional;
-import org.jwcarman.bulla.IdentityKey;
+import org.jwcarman.bulla.config.IdentityKey;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
 /**
