@@ -179,6 +179,12 @@ gets a custom Hibernate type that refuses to bind anything that isn't an envelop
 instead of sending plaintext to the database. Native SQL is outside Hibernate's types and is
 documented, not enforced.
 
+Searching by a sealed value is planned as later work, not version 1: an opt-in blind index per field
+(`@Sealed(value = "customer.ssn", searchable = true)`), meaning a second column holding an HMAC of the
+normalized plaintext under a separate index key, with the purpose and tenant in the HMAC input and the
+row id left out. The custom type would then rewrite an equality parameter into a match on that column.
+Build the custom type so this can be added without changing how existing fields bind.
+
 ### Refused at startup
 
 Each with a message naming the entity and field and what to change:
