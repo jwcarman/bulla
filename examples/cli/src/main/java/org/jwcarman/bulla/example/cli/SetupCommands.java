@@ -109,6 +109,7 @@ final class SetupCommands {
             "  "
                 + DemoKeys.WRITER
                 + " is only verified now: its records still open, but nothing here can sign as it");
+        out.println("  a cipher change cannot re-encrypt them until you sign again");
       }
     } else if (ws.keys().schemes().contains(name)) {
       Setup next = setup.withSignScheme(Optional.of(name));
