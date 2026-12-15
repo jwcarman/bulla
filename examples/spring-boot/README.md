@@ -305,7 +305,8 @@ seals new ones. Like `main`'s, `next`'s master key comes from the environment:
 ```yaml
 bulla:
   seal:
-    keys: [ next ]
+    keys:
+      - next
   keys:
     main:
       state: decrypt-only
@@ -575,8 +576,9 @@ and no ML-KEM private key, so nothing it holds can open a token:
 bulla:
   deployment: example
   seal:
-    keys: [ kem ]
-    signer: app                                 # the default signer: the token kind has no writtenBy
+    keys:
+      - kem
+    signer: app                                 # the default signer, for kinds with no writtenBy
   keys:
     kem:
       alg: ML-KEM-768-SHA256

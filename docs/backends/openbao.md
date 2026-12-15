@@ -133,7 +133,8 @@ need, alongside keys of other kinds. A key names only its Transit key:
 ```yaml
 bulla:
   seal:
-    keys: [ bao-main ]
+    keys:
+      - bao-main
   keys:
     bao-main:
       alg: OPENBAO-AES-256-GCM-SHA256

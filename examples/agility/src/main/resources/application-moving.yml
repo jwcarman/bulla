@@ -21,7 +21,8 @@ bulla:
     address: ${BAO_ADDR:http://127.0.0.1:8200}  # plain http is allowed for loopback only
     token: ${BAO_TOKEN}                         # DEV ONLY: the dev server's root token
   seal:
-    keys: [ hsm ]                               # new records are sealed with the HSM key
+    keys:                                       # new records are sealed with the HSM key
+      - hsm
   keys:
     openbao:
       alg: OPENBAO-AES-256-GCM-SHA256

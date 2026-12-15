@@ -26,7 +26,9 @@ services:
   # of its own so that openbao can be stopped while the app keeps running.
   net:
     image: busybox:stable@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-    command: [ "sleep", "infinity" ]
+    command:
+      - "sleep"
+      - "infinity"
     init: true
     ports:
       - "127.0.0.1:8080:8080"
@@ -39,9 +41,14 @@ services:
     command: server -dev -dev-listen-address=127.0.0.1:8200
     environment:
       BAO_DEV_ROOT_TOKEN_ID: agility-dev-root   # DEV ONLY
-    cap_add: [ IPC_LOCK ]
+    cap_add:
+      - IPC_LOCK
     healthcheck:
-      test: [ "CMD", "bao", "status", "-address=http://127.0.0.1:8200" ]
+      test:
+        - "CMD"
+        - "bao"
+        - "status"
+        - "-address=http://127.0.0.1:8200"
       interval: 2s
       timeout: 2s
       retries: 15
@@ -81,7 +88,11 @@ services:
       - tokens:/var/lib/softhsm/tokens          # the SoftHSM token and its key, kept across restarts
       - records:/app/data                       # the sealed records
     healthcheck:
-      test: [ "CMD", "curl", "-fs", "http://127.0.0.1:8080/actuator/health" ]
+      test:
+        - "CMD"
+        - "curl"
+        - "-fs"
+        - "http://127.0.0.1:8080/actuator/health"
       interval: 2s
       timeout: 2s
       retries: 30

@@ -37,7 +37,9 @@ spring:
 bulla:
   deployment: example
   seal:
-    keys: [ main, kem ]                 # a slot for each: either key opens every envelope
+    keys:                               # a slot for each: either key opens every envelope
+      - main
+      - kem
     signer: app                         # the default signer: the token kind has no writtenBy
   keys:
     main:

@@ -19,7 +19,8 @@ name: OpenSSF Scorecard
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   schedule:
     - cron: '0 11 * * 1'
   workflow_dispatch:

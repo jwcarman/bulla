@@ -27,11 +27,16 @@ services:
     environment:
       BAO_DEV_ROOT_TOKEN_ID: bulla-example-dev-root   # DEV ONLY
       BAO_ADDR: http://127.0.0.1:8200                 # for docker compose exec openbao bao ...
-    cap_add: [ IPC_LOCK ]
+    cap_add:
+      - IPC_LOCK
     ports:
       - "127.0.0.1:8200:8200"
     healthcheck:
-      test: [ "CMD", "bao", "status", "-address=http://127.0.0.1:8200" ]
+      test:
+        - "CMD"
+        - "bao"
+        - "status"
+        - "-address=http://127.0.0.1:8200"
       interval: 2s
       timeout: 2s
       retries: 15
@@ -44,7 +49,10 @@ services:
     volumes:
       - ./GenerateVaultSecrets.java:/GenerateVaultSecrets.java:ro
       - keys:/keys
-    command: [ "java", "/GenerateVaultSecrets.java", "/keys/secrets.json" ]
+    command:
+      - "java"
+      - "/GenerateVaultSecrets.java"
+      - "/keys/secrets.json"
 
   # Enables Transit and creates its key, stores the generated keys in KV, then exits.
   openbao-init:
@@ -60,7 +68,9 @@ services:
     volumes:
       - ./openbao-init.sh:/openbao-init.sh:ro
       - keys:/keys:ro
-    entrypoint: [ "/bin/sh", "/openbao-init.sh" ]
+    entrypoint:
+      - "/bin/sh"
+      - "/openbao-init.sh"
 
 volumes:
   keys:

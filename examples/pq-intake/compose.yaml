@@ -27,11 +27,16 @@ services:
     environment:
       BAO_DEV_ROOT_TOKEN_ID: pq-intake-dev-root       # DEV ONLY
       BAO_ADDR: http://127.0.0.1:8200                 # for docker compose exec openbao bao ...
-    cap_add: [ IPC_LOCK ]
+    cap_add:
+      - IPC_LOCK
     ports:
       - "127.0.0.1:8200:8200"
     healthcheck:
-      test: [ "CMD", "bao", "status", "-address=http://127.0.0.1:8200" ]
+      test:
+        - "CMD"
+        - "bao"
+        - "status"
+        - "-address=http://127.0.0.1:8200"
       interval: 2s
       timeout: 2s
       retries: 15
@@ -45,7 +50,10 @@ services:
     volumes:
       - ./GenerateKeys.java:/GenerateKeys.java:ro
       - keys:/keys
-    command: [ "java", "/GenerateKeys.java", "/keys" ]
+    command:
+      - "java"
+      - "/GenerateKeys.java"
+      - "/keys"
 
   # Stores each application's keys in its own KV secret, and gives each application a policy and
   # a token that can read only its own secret; then exits.
@@ -62,7 +70,9 @@ services:
     volumes:
       - ./openbao-init.sh:/openbao-init.sh:ro
       - keys:/keys:ro
-    entrypoint: [ "/bin/sh", "/openbao-init.sh" ]
+    entrypoint:
+      - "/bin/sh"
+      - "/openbao-init.sh"
 
 volumes:
   keys:

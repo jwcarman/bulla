@@ -1,7 +1,8 @@
 bulla:
   seal:
     cipher: ChaCha20-Poly1305-SHA256    # what new envelopes use
-    keys: [ main ]
+    keys:
+      - main
   keys:
     main:
       alg: LOCAL-HKDF-SHA256
@@ -13,7 +14,11 @@ bulla:
       secret: ${BULLA_LOCAL_KEY_2025}
       state: decrypt-only               # opens last year's data, never seals
   allow:                                # exactly these ciphers seal and open
-    ciphers: [ ChaCha20-Poly1305-SHA256, EXAMPLE-AEAD-SHA256 ]  # the second is an add-on
+    ciphers:                                                    # the second is an add-on
+      - ChaCha20-Poly1305-SHA256
+      - EXAMPLE-AEAD-SHA256
   forbid:
-    keys: [ leaked-2024 ]               # by kid
-    algs: [ ML-KEM-1024-SHA256 ]        # key and signature algorithms share one namespace
+    keys:                               # by kid
+      - leaked-2024
+    algs:                               # key and signature algorithms share one namespace
+      - ML-KEM-1024-SHA256

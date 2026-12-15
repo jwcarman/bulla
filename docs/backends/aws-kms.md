@@ -30,13 +30,16 @@ configured key can open.
 ```yaml
 bulla:
   seal:
-    keys: [ orders-east, dr-kem ]        # one slot per key; the first is the primary
+    keys:                                # one slot per key; the first is the primary
+      - orders-east
+      - dr-kem
   keys:
     # A multi-Region key, called in this service's own Region.
     orders-east:
       alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd
-      equivalents: [ arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd ]
+      equivalents:
+        - arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd
 
     # A second, single-Region key. It opens envelopes written under it,
     # but new envelopes don't get a slot for it.
@@ -61,7 +64,8 @@ bulla:
     orders-west:
       alg: AWS-KMS-AES-256-GCM-SHA256
       kid: arn:aws:kms:us-west-2:111122223333:key/mrk-1234abcd
-      equivalents: [ arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd ]
+      equivalents:
+        - arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd
 ```
 
 There is no Region failover within a single slot: each configured key calls exactly one

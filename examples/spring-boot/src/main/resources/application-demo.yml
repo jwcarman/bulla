@@ -37,7 +37,9 @@ spring:
 bulla:
   deployment: demo                      # bound into every signature
   seal:
-    keys: [ main, kem ]                 # hybrid: a classical and a post-quantum slot; either opens
+    keys:                               # hybrid: a classical and a post-quantum slot; either opens
+      - main
+      - kem
     signer: app                         # the default signer: the token kind has no writtenBy
 
 # DEV ONLY: the read-only bulla actuator endpoint (GET /actuator/bulla) shows what Bulla uses,

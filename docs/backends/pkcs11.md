@@ -67,7 +67,8 @@ key-wrapping key.
 ```yaml
 bulla:
   seal:
-    keys: [ hsm ]
+    keys:
+      - hsm
   keys:
     hsm:
       alg: PKCS11-SP800-108-HMAC-SHA256
