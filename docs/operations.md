@@ -254,6 +254,7 @@ example application's `vault` profile:
 ```
 INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   stale reads: reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener
+  default signer: 'app'
   key 'kem': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid vault-kem-2026, public-key sha256:874b9f26…fe01'
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional, description 'kid vault-main-2026'
   signer 'app': sids 'example-app-2026'; signs with 'example-app-2026'
@@ -266,6 +267,10 @@ INFO org.jwcarman.bulla.config : Bulla configuration: deployment 'example', mode
   `logged` (no listener configured), `reported to <class>` (the listener's class, such as the
   starter's `org.jwcarman.bulla.autoconfigure.MicrometerStaleListener`), `ignored`
   (`StaleListener.ignore()`), or `not measured (open-only)`.
+- `default signer:` (sealing only) names the `seal.signer` identity, which signs for kinds that
+  don't name a writer with `writtenBy`. Without one it says `none` and what that means: such
+  kinds seal unsigned or, when a sealing key requires signatures, can't seal at all, and the
+  line names that key. A sealer for such a kind is refused when it is created.
 - Each key has a line in configuration order. Its role is `seal` (it gets a slot in every new
   envelope), `open`, `decrypt-only` or `forbidden`. The line also gives its alg and the
   signature policy in force, then its `description`, which is what its backend reports:

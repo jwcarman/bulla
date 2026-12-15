@@ -50,6 +50,10 @@ goes.
   `org.jwcarman.bulla.stale` logger, at most one line a minute; `StaleListener.ignore()` turns
   reporting off. The startup summary has a `stale reads:` line (`logged`, `reported to <class>`,
   `ignored` or `not measured (open-only)`), and the actuator endpoint a `staleReads` field.
+- **The startup summary has a `default signer:` line** for a sealing instance. It names the
+  `seal.signer` identity or, without one, says that kinds without `writtenBy` seal unsigned or,
+  when a sealing key requires signatures, can't seal under that key. Refusing such a sealer now
+  says how to fix it: name a writer with `writtenBy(...)` or set `seal.signer`.
 - **The starter counts stale reads in Micrometer**, in the counter `bulla.stale.reads`, tagged
   `purpose` and `reason` (the `Staleness.Reason` name in lower case), when Micrometer and a
   `MeterRegistry` bean are present. An application `StaleListener` bean replaces it; two need one

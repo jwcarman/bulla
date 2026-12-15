@@ -1258,6 +1258,7 @@ class OpenBaoKeyWrapperTest {
                       "Bulla configuration: deployment (none), mode sealing, cipher"
                           + " AES-256-GCM-SHA256, frame-size 65536",
                       "  stale reads: logged",
+                      "  default signer: none (kinds without writtenBy seal unsigned)",
                       "  key '"
                           + NAME
                           + "': role seal, alg OPENBAO-AES-256-GCM-SHA256, signatures optional,"

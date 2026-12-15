@@ -264,7 +264,8 @@ class SealerOpenerTest {
           .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessageContaining("'api-token'")
           .hasMessageContaining("'a'")
-          .hasMessageContaining("requires signatures");
+          .hasMessageContaining("requires signatures")
+          .hasMessageEndingWith("; name its writer with writtenBy(...) instead of unsigned()");
     }
 
     @Test
@@ -277,7 +278,8 @@ class SealerOpenerTest {
           .hasMessageContaining("'api-token'")
           .hasMessageContaining("seal.signer is not set")
           .hasMessageContaining("'a'")
-          .hasMessageContaining("requires signatures");
+          .hasMessageContaining("requires signatures")
+          .hasMessageEndingWith("; name its writer with writtenBy(...) or set seal.signer");
     }
 
     @Test
