@@ -80,9 +80,9 @@ curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example","writer":{"signed":true,"sid":"demo-app","scheme":"ML-DSA-65"}}
 ```
 
-**3. Context binding.** The token was sealed under `Context.of("connection", "1")`. A
-demo-only endpoint opens record 1's envelope as if it belonged to record 2, as a copied
-column would be opened:
+**3. Context binding.** The token was sealed under its kind's context,
+`purpose=connection.access-token` and `connection=1`. A demo-only endpoint opens record 1's
+envelope as if it belonged to record 2, as a copied column would be opened:
 
 ```bash
 curl -s localhost:8080/demo/connections/1/open-as/2
@@ -158,7 +158,8 @@ styles.
 
 A `connection` row has an id, a provider name and an `access_token` column holding the
 sealed token in Bulla's text form (`bulla1.…`). Creating a connection inserts the row first,
-so its id exists, then seals the token under `Context.of("connection", id)` and stores it.
+so its id exists, then seals the token with `sealer.seal(id, token)` (its context is the kind's
+purpose and the connection id) and stores it.
 
 | Endpoint | What it does |
 |---|---|
