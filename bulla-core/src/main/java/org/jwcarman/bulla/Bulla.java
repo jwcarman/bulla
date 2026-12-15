@@ -16,7 +16,9 @@
 package org.jwcarman.bulla;
 
 import java.lang.System.Logger.Level;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +46,7 @@ import org.jwcarman.bulla.internal.engine.StaleLog;
  */
 public final class Bulla {
 
+  private static final int TEST_KEY_BYTES = 32;
   private static final String OPTIONS = "options";
   private static final String KIND_PREFIX = "kind '";
 
@@ -74,6 +77,35 @@ public final class Bulla {
    */
   public static BullaBuilder builder() {
     return new BullaBuilder(System.getLogger(Bulla.class.getName()));
+  }
+
+  /**
+   * Creates an instance for unit tests, with no configuration: one fresh random {@code
+   * LOCAL-HKDF-SHA256} key (32 random bytes from {@link SecureRandom}), deployment {@code test}, no
+   * signer, and stale reads ignored. Each call has a new key, so what an instance seals opens only
+   * in that same instance; nothing sealed here can be opened by, or mistaken for, a production
+   * configuration.
+   *
+   * <pre>{@code
+   * Bulla bulla = Bulla.forTests();
+   * Kind<String, String> kind = Kind.ofString("test.value", String.class).context("id", id -> id);
+   * Envelope envelope = bulla.sealer(kind).seal("1", "v");
+   * String value = bulla.opener(kind).open("1", envelope).value();
+   * }</pre>
+   *
+   * <p>For unit tests only. Production configuration is {@link #builder()} or the Spring Boot
+   * starter.
+   *
+   * @return a sealing instance with its own throwaway key
+   */
+  public static Bulla forTests() {
+    byte[] secret = new byte[TEST_KEY_BYTES];
+    new SecureRandom().nextBytes(secret);
+    return builder()
+        .deployment("test")
+        .key(KeyConfig.local("test", "test-kid", Base64.getEncoder().encodeToString(secret)))
+        .staleListener(StaleListener.ignore())
+        .build();
   }
 
   /**
