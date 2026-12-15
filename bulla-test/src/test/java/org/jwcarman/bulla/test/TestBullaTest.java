@@ -231,4 +231,25 @@ class TestBullaTest {
       assertThatNullPointerException().isThrownBy(() -> TestBulla.signingAs(null));
     }
   }
+
+  @Nested
+  class Signing_key_encoding {
+
+    @Test
+    void takes_the_seed_from_the_jdk_seed_only_encoding() {
+      byte[] pkcs8 = new byte[54];
+      pkcs8[20] = (byte) 0x80;
+      pkcs8[21] = 0x20;
+      pkcs8[53] = 7;
+      assertThat(TestBulla.seedOf(pkcs8)).hasSize(32).endsWith((byte) 7);
+    }
+
+    @Test
+    void refuses_any_other_encoding_naming_the_setting() {
+      byte[] expanded = new byte[4098];
+      assertThatThrownBy(() -> TestBulla.seedOf(expanded))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("jdk.mldsa.pkcs8.encoding");
+    }
+  }
 }

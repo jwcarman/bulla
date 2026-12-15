@@ -15,9 +15,9 @@
  */
 package org.jwcarman.bulla.test;
 
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
@@ -56,10 +56,15 @@ public final class TestBulla {
   private static final String RETIRED = "retired";
   private static final int KEY_BYTES = 32;
   private static final SecureRandom RANDOM = new SecureRandom();
-  // The JDK's X.509 encoding of an ML-DSA public key is a 22-byte prefix and the raw key; its
-  // PKCS#8 encoding of the private key ends with the 32-byte seed Bulla takes.
+  // The JDK's X.509 encoding of an ML-DSA public key is a 22-byte prefix and the raw key. Its
+  // default ("seed") PKCS#8 encoding of the private key is 54 bytes: a 20-byte prefix, then the
+  // tag 0x80 and length 0x20 of the 32-byte seed Bulla takes.
+  private static final String JDK_PROVIDER = "SUN";
   private static final int SPKI_PREFIX = 22;
   private static final int SEED_BYTES = 32;
+  private static final int SEED_ONLY_PKCS8_BYTES = 54;
+  private static final int SEED_TAG_AT = SEED_ONLY_PKCS8_BYTES - SEED_BYTES - 2;
+  private static final byte SEED_TAG = (byte) 0x80;
 
   private final RecordingStaleListener staleListener = new RecordingStaleListener();
   private final Bulla bulla;
@@ -177,13 +182,20 @@ public final class TestBulla {
   private static Identity randomSigner(String identity) {
     KeyPair pair;
     try {
-      pair = KeyPairGenerator.getInstance(SignatureSchemes.ML_DSA_65).generateKeyPair();
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("this JDK has no " + SignatureSchemes.ML_DSA_65, e);
+      pair =
+          KeyPairGenerator.getInstance(SignatureSchemes.ML_DSA_65, JDK_PROVIDER).generateKeyPair();
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException(
+          "this JDK's " + JDK_PROVIDER + " provider has no " + SignatureSchemes.ML_DSA_65, e);
     }
     byte[] spki = pair.getPublic().getEncoded();
     byte[] pkcs8 = pair.getPrivate().getEncoded();
-    byte[] seed = Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_BYTES, pkcs8.length);
+    byte[] seed;
+    try {
+      seed = seedOf(pkcs8);
+    } finally {
+      Arrays.fill(pkcs8, (byte) 0);
+    }
     try {
       return Identity.of(
           identity,
@@ -193,8 +205,27 @@ public final class TestBulla {
               Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length),
               seed));
     } finally {
-      Arrays.fill(pkcs8, (byte) 0);
       Arrays.fill(seed, (byte) 0);
     }
+  }
+
+  /**
+   * The 32-byte seed in the JDK's seed-only PKCS#8 encoding of an ML-DSA private key.
+   *
+   * @throws IllegalStateException if the encoding is another one
+   */
+  static byte[] seedOf(byte[] pkcs8) {
+    if (pkcs8.length != SEED_ONLY_PKCS8_BYTES
+        || pkcs8[SEED_TAG_AT] != SEED_TAG
+        || pkcs8[SEED_TAG_AT + 1] != SEED_BYTES) {
+      throw new IllegalStateException(
+          "the JDK encoded the ML-DSA private key as "
+              + pkcs8.length
+              + " bytes, not the "
+              + SEED_ONLY_PKCS8_BYTES
+              + "-byte seed-only form; TestBulla.signingAs needs the JDK default: remove any"
+              + " jdk.mldsa.pkcs8.encoding setting, or set it to seed");
+    }
+    return Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_BYTES, pkcs8.length);
   }
 }
