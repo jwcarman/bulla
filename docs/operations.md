@@ -7,8 +7,10 @@ does to an envelope, for `endorse`, and for the key-less and configuration views
 the startup summary and the CBOM.
 
 ```java
-Sealer<R, V> sealer    = bulla.sealer(kind);            // seal, sealBody, endorse
-Opener<R, V> opener    = bulla.opener(kind);            // open, openBody
+Sealer<R, V> sealer    = bulla.sealer(kind);            // seal, endorse
+Opener<R, V> opener    = bulla.opener(kind);            // open
+ByteSealer<R> bytes    = bulla.sealer(byteKind);        // also streamed seal and sealBody
+ByteOpener<R> reader   = bulla.opener(byteKind);        // also streamed open and openBody
 Refresher<R> refresher = bulla.refresher(kind);         // refresh, refreshHeader, refreshBody
 Refresher<R> onReader  = bulla.readerRefresher(kind);
 Header h               = envelope.header();             // no keys; a claim until opened
@@ -21,7 +23,9 @@ Envelope                 e      = sealer.endorse(ref, env, reason);
 
 The object you call holds the keys the operation needs: a `Sealer` seals and endorses, an
 `Opener` opens, a `Refresher` refreshes. `Envelope`, `Header` and `Body` need no keys. Each verb
-has a streamed overload that takes streams instead of an `Envelope` and returns a `Header`; see
+has a streamed overload that takes streams instead of an `Envelope` and returns a `Header`:
+`refresh` and `endorse` on every refresher and sealer, `seal` and `open` on the `ByteSealer` and
+`ByteOpener` of a byte kind (`Kind.ofBytes`) or a raw kind; see
 [Bytes and streams](guides/bytes-and-streams.md#streams).
 
 !!! note "Open-only services"

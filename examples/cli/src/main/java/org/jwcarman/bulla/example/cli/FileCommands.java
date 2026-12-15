@@ -26,9 +26,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.ByteOpener;
+import org.jwcarman.bulla.ByteSealer;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.Opener;
-import org.jwcarman.bulla.Sealer;
 
 /**
  * {@code seal-file} and {@code open-file}: files of any size, sealed and opened as streams in
@@ -53,7 +53,7 @@ final class FileCommands {
   void seal(String argument) throws IOException {
     Paths paths = paths(argument, "seal-file <file> <sealed file>");
     Bulla bulla = ws.bulla();
-    Sealer<Context, byte[]> sealer = ws.sealer();
+    ByteSealer<Context> sealer = ws.sealer();
     Context ctx = context(paths.target());
     try (InputStream source = Files.newInputStream(paths.source())) {
       replace(paths.target(), file -> sealer.seal(ctx, file, source::transferTo));
@@ -71,7 +71,7 @@ final class FileCommands {
 
   void open(String argument) throws IOException {
     Paths paths = paths(argument, "open-file <sealed file> <file>");
-    Opener<Context, byte[]> opener = ws.opener();
+    ByteOpener<Context> opener = ws.opener();
     Context ctx = context(paths.source());
     try (InputStream file = Files.newInputStream(paths.source())) {
       replace(paths.target(), target -> opener.open(ctx, file, body -> body.transferTo(target)));

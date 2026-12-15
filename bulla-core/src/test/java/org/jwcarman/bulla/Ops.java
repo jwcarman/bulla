@@ -41,7 +41,7 @@ final class Ops {
     return bulla.opener(Kind.raw()).open(ctx, envelope);
   }
 
-  /** A header and the body stored apart from it, as {@link Sealer#sealBody} gives them. */
+  /** A header and the body stored apart from it, as {@link ByteSealer#sealBody} gives them. */
   record Stored(Header header, byte[] body) {}
 
   /** Seals {@code plaintext} under {@code ctx} into a header and a body stored apart. */

@@ -195,18 +195,39 @@ public final class Bulla {
   }
 
   /**
-   * Creates a sealer for a raw kind, whose reference is the context itself. Raw kinds are not
-   * entered in the purpose registry.
+   * Creates a sealer for a byte kind, which also streams: a {@link ByteSealer}. Otherwise as {@link
+   * #sealer(Kind)}.
+   *
+   * <pre>{@code
+   * ByteSealer<UUID> scans = bulla.sealer(Kind.ofBytes("acme.document-scan", UUID.class));
+   * Header header = scans.seal(id, out, body -> Files.copy(source, body));
+   * }</pre>
+   *
+   * @param kind the byte kind
+   * @param <R> the reference type
+   * @return the sealer
+   * @throws ConfigurationException as for {@link #sealer(Kind)}
+   */
+  public <R> ByteSealer<R> sealer(ByteKind<R> kind) {
+    Objects.requireNonNull(kind, "kind");
+    SignAs signAs = signingAs(kind.purpose(), kind.writerRule());
+    register(kind);
+    return new ByteSealer<>(Binding.of(kind), engine, signAs);
+  }
+
+  /**
+   * Creates a sealer for a raw kind, whose reference is the context itself. It streams, as a {@link
+   * ByteSealer}. Raw kinds are not entered in the purpose registry.
    *
    * @param kind the raw kind
    * @return the sealer
    * @throws ConfigurationException as for {@link #sealer(Kind)}, naming {@code raw}, except for the
    *     purpose registry
    */
-  public Sealer<Context, byte[]> sealer(RawKind kind) {
+  public ByteSealer<Context> sealer(RawKind kind) {
     Objects.requireNonNull(kind, "kind");
     SignAs signAs = signingAs(kind.label(), kind.writerRule());
-    return new Sealer<>(Binding.of(kind), engine, signAs);
+    return new ByteSealer<>(Binding.of(kind), engine, signAs);
   }
 
   /**
@@ -233,20 +254,42 @@ public final class Bulla {
   }
 
   /**
-   * Creates an opener for a raw kind, whose reference is the context itself. Raw kinds are not
-   * entered in the purpose registry, and stale reads of them are reported with the purpose {@code
-   * raw}.
+   * Creates an opener for a byte kind, which also streams: a {@link ByteOpener}. Otherwise as
+   * {@link #opener(Kind)}.
+   *
+   * <pre>{@code
+   * ByteOpener<UUID> scans = bulla.opener(Kind.ofBytes("acme.document-scan", UUID.class));
+   * Opened<Long> opened = scans.open(id, in, body -> body.transferTo(out));
+   * }</pre>
+   *
+   * @param kind the byte kind
+   * @param <R> the reference type
+   * @return the opener
+   * @throws ConfigurationException as for {@link #opener(Kind)}
+   */
+  public <R> ByteOpener<R> opener(ByteKind<R> kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = unconfiguredWriters(kind.purpose(), kind.writerRule());
+    register(kind);
+    warnUnconfigured(kind.purpose(), unconfigured);
+    return new ByteOpener<>(Binding.of(kind), engine, staleReporter);
+  }
+
+  /**
+   * Creates an opener for a raw kind, whose reference is the context itself. It streams, as a
+   * {@link ByteOpener}. Raw kinds are not entered in the purpose registry, and stale reads of them
+   * are reported with the purpose {@code raw}.
    *
    * @param kind the raw kind
    * @return the opener
    * @throws ConfigurationException as for {@link #opener(Kind)}, naming {@code raw}, except for the
    *     purpose registry
    */
-  public Opener<Context, byte[]> opener(RawKind kind) {
+  public ByteOpener<Context> opener(RawKind kind) {
     Objects.requireNonNull(kind, "kind");
     List<String> unconfigured = unconfiguredWriters(kind.label(), kind.writerRule());
     warnUnconfigured(kind.label(), unconfigured);
-    return new Opener<>(Binding.of(kind), engine, staleReporter);
+    return new ByteOpener<>(Binding.of(kind), engine, staleReporter);
   }
 
   /**

@@ -8,6 +8,9 @@ still change. The rules an agent needs:
 
 - Declare each kind of value once as a constant `Kind<R, V>` (purpose, reference type, context,
   writer), then get a `Sealer`, `Opener` and `Refresher` from the `Bulla` instance for it.
+- Large values stream: declare them with `Kind.ofBytes`, which returns a `ByteKind<R>`; its
+  `ByteSealer` and `ByteOpener` add streamed `seal` and `open`. Streaming any other kind doesn't
+  compile.
 - `sealer.seal(ref, value)` returns an `Envelope`; store `envelope.text()` or `envelope.bytes()`.
 - `opener.open(ref, envelope)` returns `Opened<V>`, never `V`: call `.value()`. It also carries
   `provenance()`, `staleness()` and `openedBy()`.
@@ -37,7 +40,7 @@ still change. The rules an agent needs:
 
 ## Streaming
 
-- [Bytes and streams](https://jwcarman.github.io/bulla/guides/bytes-and-streams/index.md): raw kinds, the streamed `seal`, `open`, `refresh` and `endorse` with `BodyWriter` and `BodyReader` lambdas, discarding output after a failure, a header stored apart from its body (`sealBody`, `openBody`, `refreshHeader`, `refreshBody`, `Header.fromStream`), text forms
+- [Bytes and streams](https://jwcarman.github.io/bulla/guides/bytes-and-streams/index.md): raw kinds, `ByteKind`, `ByteSealer` and `ByteOpener`, the streamed `seal`, `open`, `refresh` and `endorse` with `BodyWriter` and `BodyReader` lambdas, discarding output after a failure, a header stored apart from its body (`sealBody`, `openBody`, `refreshHeader`, `refreshBody`, `Header.fromStream`), text forms
 
 ## Sweeps
 
@@ -47,7 +50,7 @@ still change. The rules an agent needs:
 
 ## Errors
 
-- [Your own data: API conventions](https://jwcarman.github.io/bulla/guides/own-data/#api-conventions): the three kinds of "not what you hoped" and every exception, who throws it and what it means
+- [Your own data: API conventions](https://jwcarman.github.io/bulla/guides/own-data/index.md#api-conventions): the three kinds of "not what you hoped" and every exception, who throws it and what it means
 - [Security model](https://jwcarman.github.io/bulla/security/index.md): why authentication failures are one generic `RefusedException`, and the accepted limits
 - [FAQ](https://jwcarman.github.io/bulla/faq/index.md): common questions
 

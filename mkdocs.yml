@@ -108,7 +108,7 @@ plugins:
         Guides:
           - guides/own-data.md: an application's own data, kinds, context entries, writer rules, codecs, large values, the API rules (records, sealed results, exceptions) and errors
           - guides/writer-and-readers.md: one writer and other readers, writtenBy, identities, open-only readers, who refreshes, readerRefresher
-          - guides/bytes-and-streams.md: raw kinds, the streamed seal, open, refresh and endorse with BodyWriter and BodyReader lambdas, discarding output after a failure, a header stored apart from its body (sealBody, openBody, refreshHeader, refreshBody, Header.fromStream), the text form
+          - guides/bytes-and-streams.md: raw kinds, ByteKind, ByteSealer and ByteOpener, the streamed seal, open, refresh and endorse with BodyWriter and BodyReader lambdas, discarding output after a failure, a header stored apart from its body (sealBody, openBody, refreshHeader, refreshBody, Header.fromStream), the text form
           - guides/keeping-values-current.md: staleness, the stale listener, the refresh sweep with compare-and-set, RefreshOutcome (Current, Replaced, Blocked), RejectedWriterException, leftovers reported to the listener, obstacles, ALWAYS_REWRAP and DROP_FOREIGN_SLOTS
           - guides/changing-context.md: previous contexts with .previously, migrating and finishing, moving one value to another reference
         Concepts:

@@ -19,10 +19,10 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 /**
- * Writes a value's plaintext into a streamed seal: the lambda of {@link Sealer#seal(Object,
- * OutputStream, BodyWriter)} and {@link Sealer#sealBody(Object, OutputStream, BodyWriter)}. Bulla
- * seals what it writes frame by frame and finishes the envelope when it returns; if it throws, the
- * envelope is never finished, and what reached the output must be discarded.
+ * Writes a value's plaintext into a streamed seal: the lambda of {@link ByteSealer#seal(Object,
+ * OutputStream, BodyWriter)} and {@link ByteSealer#sealBody(Object, OutputStream, BodyWriter)}.
+ * Bulla seals what it writes frame by frame and finishes the envelope when it returns; if it
+ * throws, the envelope is never finished, and what reached the output must be discarded.
  *
  * <pre>{@code
  * Header header = sealer.seal(ref, out, body -> Files.copy(path, body));

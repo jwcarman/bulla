@@ -2,7 +2,7 @@
 
 Tools and services that seal files, blobs or streams, store a header apart from its body, or
 build their context themselves. Everything here works on bytes: a raw kind, or a byte kind
-(`Kind.ofBytes`, or any `Kind<R, byte[]>` whose codec is `ValueCodec.bytes()`).
+(`ByteKind`, which `Kind.ofBytes` returns).
 
 ## Raw kinds
 
@@ -21,8 +21,9 @@ byte[] opened = bulla.opener(FILES).open(ctx, envelope).value();
 
 - A raw kind has `.writtenBy`, `.unsigned` and `.previously(UnaryOperator<Context>)`, and no
   context methods, so nothing it offers can fail for being unsupported.
-- Its sealer, opener and refresher are `Sealer<Context, byte[]>`, `Opener<Context, byte[]>` and
-  `Refresher<Context>`, with the same rules as any kind's.
+- Its sealer, opener and refresher are `ByteSealer<Context>`, `ByteOpener<Context>` and
+  `Refresher<Context>`, with the same rules as any kind's; the byte sealer and opener also
+  stream.
 - It is labelled `raw` in errors, logs, metrics and the stale listener, and it is not entered in
   the purpose registry: it has no purpose, and its contexts are whatever the caller builds. A
   hand-built context that should not collide with a kind's can carry a `purpose` entry of its
@@ -33,8 +34,7 @@ the context, the one thing that keeps a value bound to its record, to every call
 
 ## Streams
 
-A value too large for memory goes through the same four verbs, on the same sealer, opener and
-refresher. The arguments choose the size: an `Envelope` means in memory, streams mean streamed.
+A value too large for memory goes through the same four verbs. The arguments choose the size: an `Envelope` means in memory, streams mean streamed.
 A streamed method returns the `Header` where the in-memory form returns an `Envelope`, because
 the body is already in your stream.
 
@@ -45,20 +45,24 @@ the body is already in your stream.
 | `RefreshOutcome<Envelope> refresh(ref, envelope, options...)` | `RefreshOutcome<Header> refresh(ref, in, out, options...)` |
 | `Envelope endorse(ref, envelope, reason)` | `Header endorse(ref, in, out, reason)` |
 
-Streamed `seal` and `open` are for byte kinds only: streaming bypasses the codec, so a kind with
-any other codec throws `IllegalStateException` naming `ValueCodec.bytes()` when the streamed
-overload is called, before a byte is read or written. Declare a value too large for memory as a
-byte kind from the start, and do your own encoding around the stream. Streamed `refresh` and
-`endorse` never call the codec, so they work for any kind.
+Streamed `seal` and `open` exist only where the value is raw bytes, because streaming bypasses
+the codec. `Kind.ofBytes` returns a `ByteKind<R>` (a `Kind<R, byte[]>` whose builders all return
+`ByteKind`), and `bulla.sealer` and `bulla.opener` give it a `ByteSealer<R>` and a
+`ByteOpener<R>`: a `Sealer<R, byte[]>` and an `Opener<R, byte[]>` that add streamed `seal`,
+`sealBody`, `open` and `openBody`. A raw kind gets the same pair. Streaming any other kind,
+including `Kind.of(purpose, type, codec)` with a `byte[]` codec of your own, doesn't compile.
+Declare a value too large for memory as a byte kind from the start, and do your own encoding
+around the stream. Streamed `refresh` and `endorse` never call the codec, so they work on every
+refresher and sealer.
 
 ```java
-static final Kind<UUID, byte[]> SCAN =
+static final ByteKind<UUID> SCAN =
     Kind.ofBytes("acme.document-scan", UUID.class)
         .contextUuid("document", Function.identity())
         .writtenBy("acme.intake");
 
-Sealer<UUID, byte[]> sealer = bulla.sealer(SCAN);
-Opener<UUID, byte[]> opener = bulla.opener(SCAN);
+ByteSealer<UUID> sealer = bulla.sealer(SCAN);
+ByteOpener<UUID> opener = bulla.opener(SCAN);
 
 try (OutputStream out = Files.newOutputStream(sealed)) {
   Header header = sealer.seal(documentId, out, body -> Files.copy(scan, body));
