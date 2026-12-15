@@ -76,7 +76,7 @@ class CommandsTest {
       String out = driver.run("use " + KEM_768);
 
       assertThat(out)
-          .contains("refused by Bulla: seal.signer must be set")
+          .contains("refused by Bulla: ", "requires signatures")
           .contains("Try: sign ML-DSA-65");
       assertThat(driver.shell().promptLabel()).isEqualTo(LOCAL);
     }
@@ -135,7 +135,7 @@ class CommandsTest {
     void cannot_stop_while_an_ml_kem_key_seals() {
       String out = driver.run("sign ML-DSA-65", "use " + KEM_768, "sign off");
 
-      assertThat(out).contains("refused by Bulla: seal.signer must be set");
+      assertThat(out).contains("refused by Bulla: ", "requires signatures");
     }
 
     @Test

@@ -38,7 +38,7 @@ bulla:
   deployment: example
   seal:
     keys: [ main, kem ]                 # a slot for each: either key opens every envelope
-    signer: app                         # ML-KEM keys require writer signatures
+    signer: app                         # the default signer: the token kind has no writtenBy
   keys:
     main:
       alg: LOCAL-HKDF-SHA256

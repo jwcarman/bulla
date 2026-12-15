@@ -38,7 +38,7 @@ bulla:
   deployment: demo                      # bound into every signature
   seal:
     keys: [ main, kem ]                 # hybrid: a classical and a post-quantum slot; either opens
-    signer: app                         # every envelope is signed; both keys require it
+    signer: app                         # the default signer: the token kind has no writtenBy
 
 # DEV ONLY: the read-only bulla actuator endpoint (GET /actuator/bulla) shows what Bulla uses,
 # redacted: keys, signers and policy, never a secret. It is off by default and takes both of these

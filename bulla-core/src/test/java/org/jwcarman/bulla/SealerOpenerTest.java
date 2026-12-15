@@ -268,6 +268,31 @@ class SealerOpenerTest {
     }
 
     @Test
+    void is_refused_without_written_by_or_a_default_signer_when_a_key_requires_signatures() {
+      var bulla =
+          builder().key(withSignatures(A, SignaturePolicy.REQUIRED)).signer(writer()).build();
+
+      assertThatThrownBy(() -> bulla.sealer(TOKEN))
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessageContaining("'api-token'")
+          .hasMessageContaining("seal.signer is not set")
+          .hasMessageContaining("'a'")
+          .hasMessageContaining("requires signatures");
+    }
+
+    @Test
+    void a_written_by_kind_seals_on_a_key_requiring_signatures_with_no_default_signer() {
+      var bulla =
+          builder().key(withSignatures(A, SignaturePolicy.REQUIRED)).signer(writer()).build();
+      var kind = TOKEN.writtenBy("writer");
+
+      var envelope = bulla.sealer(kind).seal(ACCOUNT, SECRET);
+
+      assertThat(bulla.opener(kind).openDetailed(ACCOUNT, envelope).writer())
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+    }
+
+    @Test
     void written_by_signs_as_the_one_listed_signer_whatever_the_default() {
       var bulla = builder().key(A).signer(writer()).signer(partner()).sealSigner("partner").build();
       var kind = TOKEN.writtenBy("writer", "billing");

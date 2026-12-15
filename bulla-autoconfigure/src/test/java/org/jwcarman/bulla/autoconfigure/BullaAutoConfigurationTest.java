@@ -364,7 +364,7 @@ class BullaAutoConfigurationTest {
           Arguments.of(localKey("bulla.keys.main.state=decrypt-only"), "ACTIVE key"),
           Arguments.of(
               localKey("bulla.keys.main.signatures=required"),
-              "seal.signer must be set because key 'main' requires signatures"),
+              "key 'main' requires signatures, but no signer identity is configured to sign"),
           Arguments.of(
               localKey("bulla.keys.main.equivalents=other"),
               "equivalents are not allowed for alg LOCAL-HKDF-SHA256"),

@@ -1,7 +1,7 @@
 bulla:
   deployment: prod                      # bound into every signature
   seal:
-    signer: orders-api                  # signs every new envelope
+    signer: orders-api                  # the default signer, for kinds with no writtenBy
   keys:
     intake:
       alg: ML-KEM-768-SHA256                    # requires signatures by default

@@ -1,7 +1,7 @@
 bulla:
   deployment: prod                      # bound into every signature
   seal:
-    signer: app                         # ML-KEM keys require signed envelopes
+    signer: app                         # the default signer, for kinds with no writtenBy
   keys:
     main:
       alg: ML-KEM-768-SHA256

@@ -17,7 +17,7 @@ bulla:
     keys:                                # one slot per key; first is the primary
       - prod-aws
       - dr-kem
-    signer: acme.api-svc                 # the default signer; required if a sealing key requires signatures
+    signer: acme.api-svc                 # the default signer, for kinds with no writtenBy
   keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
       alg: AWS-KMS-AES-256-GCM-SHA256
@@ -105,8 +105,10 @@ What **new** data uses. None of these may be set on an
 `signer`
 :   The **default signer**: the identity (a name under `bulla.signers`) that signs values of
     kinds that name no writer, neither `writtenBy` nor `unsigned`. A kind's `writtenBy` picks its
-    own signer identity instead, and an `unsigned` kind is never signed. Required if any sealing
-    key requires signatures. A verifier can't be the default signer.
+    own signer identity instead, and an `unsigned` kind is never signed. Optional: without it, a
+    kind with no `writtenBy` seals unsigned, and while a sealing key requires signatures its
+    sealer is refused when it is created, naming the purpose. A verifier can't be the default
+    signer.
 
 ## `bulla.keys.<name>`
 
@@ -365,7 +367,8 @@ Bulla validates the whole configuration at startup and fails fast with a
 - AWS aliases are resolved, OpenBao Transit keys are read and their type checked, and
   PKCS#11 keys are logged in to and probed,
 - master keys are exactly 32 bytes,
-- `seal.signer` is set if a sealing key requires signatures (unless open-only),
+- if a sealing key requires signatures, at least one signer identity is configured (unless
+  open-only); `seal.signer`, when set, names a signer identity, not a verifier,
 - `deployment` is set when signers or verifiers are configured,
 - an open-only service has no `signers` and no seal settings,
 - identity names are unique across signers and verifiers, and every `sid` belongs to one

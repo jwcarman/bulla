@@ -69,7 +69,7 @@ class WalkthroughTest {
   void is_refused_ml_kem_until_it_signs_then_moves() {
     assertThat(screen)
         .contains("[LOCAL-HKDF-SHA256] > use ML-KEM-768-SHA256")
-        .contains("refused by Bulla: seal.signer must be set")
+        .contains("refused by Bulla: ", "requires signatures")
         .contains("[LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768-SHA256")
         .contains("new envelopes get a slot for ML-KEM-768-SHA256");
   }

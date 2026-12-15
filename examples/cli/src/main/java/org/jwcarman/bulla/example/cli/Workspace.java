@@ -275,6 +275,8 @@ final class Workspace {
    * {@code sign} has given it a key, is a signer while a scheme is chosen, and the default signer;
    * with signing off it is only a verifier, so its values still open but nothing here can sign as
    * it. Stale reads are not reported: {@code list} shows every record's staleness itself.
+   *
+   * @throws ConfigurationException if the setup is invalid, or can't seal the CLI's records
    */
   Bulla build(Setup next) {
     BullaBuilder builder =
@@ -298,6 +300,10 @@ final class Workspace {
         builder.verifier(writer);
       }
     }
-    return builder.build();
+    Bulla built = builder.build();
+    // Whether the CLI's records can be sealed is decided when a sealer is created: create one now,
+    // so a setup that can't seal (an ML-KEM key with signing off) is refused before it is used.
+    built.sealer(RAW);
+    return built;
   }
 }

@@ -181,7 +181,8 @@ class XWingEnvelopeTest {
 
     assertThatThrownBy(builder::build)
         .isExactlyInstanceOf(ConfigurationException.class)
-        .hasMessageContaining("seal.signer must be set because key 'xwing' requires signatures");
+        .hasMessageContaining(
+            "key 'xwing' requires signatures, but no signer identity is configured to sign");
   }
 
   @Test
