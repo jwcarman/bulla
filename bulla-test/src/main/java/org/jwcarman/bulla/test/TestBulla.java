@@ -15,15 +15,23 @@
  */
 package org.jwcarman.bulla.test;
 
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Objects;
 import java.util.UUID;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
 import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.config.KeyState;
+import org.jwcarman.bulla.config.SignatureSchemes;
 import org.jwcarman.bulla.refresh.StaleListener;
 
 /**
@@ -48,23 +56,27 @@ public final class TestBulla {
   private static final String RETIRED = "retired";
   private static final int KEY_BYTES = 32;
   private static final SecureRandom RANDOM = new SecureRandom();
+  // The JDK's X.509 encoding of an ML-DSA public key is a 22-byte prefix and the raw key; its
+  // PKCS#8 encoding of the private key ends with the 32-byte seed Bulla takes.
+  private static final int SPKI_PREFIX = 22;
+  private static final int SEED_BYTES = 32;
 
   private final RecordingStaleListener staleListener = new RecordingStaleListener();
   private final Bulla bulla;
   private final Bulla retiredBulla;
 
-  private TestBulla() {
+  private TestBulla(Identity signer) {
     KeyConfig current = randomKey(CURRENT);
     KeyConfig retired = randomKey(RETIRED);
     this.bulla =
-        Bulla.builder()
+        withSigner(Bulla.builder(), signer)
             .deployment(DEPLOYMENT)
             .key(current)
             .key(retired.withState(KeyState.DECRYPT_ONLY))
             .staleListener(staleListener)
             .build();
     this.retiredBulla =
-        Bulla.builder()
+        withSigner(Bulla.builder(), signer)
             .deployment(DEPLOYMENT)
             .key(retired)
             .staleListener(StaleListener.ignore())
@@ -74,12 +86,35 @@ public final class TestBulla {
   /**
    * Creates a kit with no signer: one random local key that seals, and stale reads recorded by
    * {@link #staleListener()}. It suits kinds that are {@code unsigned()} or name no writer; for
-   * {@code writtenBy} kinds, use {@code signingAs}.
+   * {@code writtenBy} kinds, use {@link #signingAs(String)}.
    *
    * @return a new kit with its own keys
    */
   public static TestBulla create() {
-    return new TestBulla();
+    return new TestBulla(null);
+  }
+
+  /**
+   * Creates a kit that signs as one identity, with a random in-memory {@code ML-DSA-65} key. The
+   * identity is both a signer and the default signer, so kinds {@code writtenBy} it and kinds that
+   * name no writer are signed, {@code unsigned()} kinds are not, and {@code endorse} works. A kind
+   * written only by other identities is refused when its sealer is created, as in production.
+   *
+   * <pre>{@code
+   * TestBulla test = TestBulla.signingAs("acme.api-svc");
+   * Kind<UUID, String> notes = Kind.ofString("acme.note", UUID.class)
+   *     .context("id", UUID::toString)
+   *     .writtenBy("acme.api-svc");
+   * Envelope envelope = test.bulla().sealer(notes).seal(id, "hello");
+   * }</pre>
+   *
+   * @param identity the identity to sign as, as kinds name it in {@code writtenBy}
+   * @return a new kit with its own keys
+   * @throws NullPointerException if the identity is null
+   */
+  public static TestBulla signingAs(String identity) {
+    Objects.requireNonNull(identity, "identity");
+    return new TestBulla(randomSigner(identity));
   }
 
   /**
@@ -132,6 +167,34 @@ public final class TestBulla {
           name, "test-" + UUID.randomUUID(), Base64.getEncoder().encodeToString(secret));
     } finally {
       Arrays.fill(secret, (byte) 0);
+    }
+  }
+
+  private static BullaBuilder withSigner(BullaBuilder builder, Identity signer) {
+    return signer == null ? builder : builder.signer(signer).sealSigner(signer.name());
+  }
+
+  private static Identity randomSigner(String identity) {
+    KeyPair pair;
+    try {
+      pair = KeyPairGenerator.getInstance(SignatureSchemes.ML_DSA_65).generateKeyPair();
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("this JDK has no " + SignatureSchemes.ML_DSA_65, e);
+    }
+    byte[] spki = pair.getPublic().getEncoded();
+    byte[] pkcs8 = pair.getPrivate().getEncoded();
+    byte[] seed = Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_BYTES, pkcs8.length);
+    try {
+      return Identity.of(
+          identity,
+          IdentityKey.signing(
+              identity + "-test",
+              SignatureSchemes.ML_DSA_65,
+              Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length),
+              seed));
+    } finally {
+      Arrays.fill(pkcs8, (byte) 0);
+      Arrays.fill(seed, (byte) 0);
     }
   }
 }

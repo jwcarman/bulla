@@ -16,6 +16,7 @@
 package org.jwcarman.bulla.test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
@@ -30,8 +31,10 @@ import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Opener;
 import org.jwcarman.bulla.Provenance;
+import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
 import org.jwcarman.bulla.refresh.StaleRead;
@@ -41,6 +44,15 @@ class TestBullaTest {
 
   private static final Kind<String, String> NOTE =
       Kind.ofString("test.note", String.class).context("id", id -> id);
+  private static final String API_SVC = "acme.api-svc";
+  private static final Kind<String, String> SIGNED =
+      Kind.ofString("test.signed", String.class).context("id", id -> id).writtenBy(API_SVC);
+  private static final Kind<String, String> SOMEONE_ELSES =
+      Kind.ofString("test.someone-elses", String.class)
+          .context("id", id -> id)
+          .writtenBy("acme.other-svc");
+  private static final Kind<String, String> UNSIGNED =
+      Kind.ofString("test.unsigned", String.class).context("id", id -> id).unsigned();
   private static final ByteKind<String> SCAN =
       Kind.ofBytes("test.scan", String.class).context("id", id -> id);
 
@@ -143,6 +155,80 @@ class TestBullaTest {
       Envelope old = test.sealStale(NOTE, "1", "v");
       Opener<String, String> other = TestBulla.create().bulla().opener(NOTE);
       assertThatThrownBy(() -> other.open("1", old)).isExactlyInstanceOf(RefusedException.class);
+    }
+  }
+
+  @Nested
+  class Signing_as {
+
+    private final TestBulla test = TestBulla.signingAs(API_SVC);
+
+    @Test
+    void signs_written_by_kinds_as_the_identity() {
+      Bulla bulla = test.bulla();
+      Envelope envelope = bulla.sealer(SIGNED).seal("1", "v");
+      assertThat(bulla.opener(SIGNED).open("1", envelope).provenance())
+          .isInstanceOfSatisfying(
+              Provenance.Signed.class, signed -> assertThat(signed.identity()).isEqualTo(API_SVC));
+    }
+
+    @Test
+    void signs_kinds_naming_no_writer() {
+      Bulla bulla = test.bulla();
+      Envelope envelope = bulla.sealer(NOTE).seal("1", "v");
+      assertThat(bulla.opener(NOTE).open("1", envelope).provenance())
+          .isInstanceOf(Provenance.Signed.class);
+    }
+
+    @Test
+    void leaves_unsigned_kinds_unsigned() {
+      Bulla bulla = test.bulla();
+      Envelope envelope = bulla.sealer(UNSIGNED).seal("1", "v");
+      assertThat(bulla.opener(UNSIGNED).open("1", envelope).provenance())
+          .isInstanceOf(Provenance.Unsigned.class);
+    }
+
+    @Test
+    void refuses_kinds_written_by_someone_else() {
+      Bulla bulla = test.bulla();
+      assertThatThrownBy(() -> bulla.sealer(SOMEONE_ELSES))
+          .isInstanceOf(ConfigurationException.class);
+    }
+
+    @Test
+    void endorses() {
+      Sealer<String, String> sealer = test.bulla().sealer(SIGNED);
+      Envelope envelope = sealer.seal("1", "v");
+      Envelope endorsed = sealer.endorse("1", envelope, "checked by hand");
+      assertThat(test.bulla().opener(SIGNED).open("1", endorsed).provenance())
+          .isInstanceOf(Provenance.Signed.class);
+    }
+
+    @Test
+    void seals_stale_values_signed() {
+      Envelope old = test.sealStale(SIGNED, "1", "v");
+      Opened<String> opened = test.bulla().opener(SIGNED).open("1", old);
+      assertThat(opened.provenance()).isInstanceOf(Provenance.Signed.class);
+      assertThat(opened.staleness()).isInstanceOf(Staleness.Stale.class);
+    }
+
+    @Test
+    void refuses_to_seal_stale_values_of_someone_else() {
+      assertThatThrownBy(() -> test.sealStale(SOMEONE_ELSES, "1", "v"))
+          .isInstanceOf(ConfigurationException.class);
+    }
+
+    @Test
+    void each_kit_has_its_own_signing_key() {
+      Envelope envelope = test.bulla().sealer(SIGNED).seal("1", "v");
+      Opener<String, String> other = TestBulla.signingAs(API_SVC).bulla().opener(SIGNED);
+      assertThatThrownBy(() -> other.open("1", envelope))
+          .isExactlyInstanceOf(RefusedException.class);
+    }
+
+    @Test
+    void refuses_a_null_identity() {
+      assertThatNullPointerException().isThrownBy(() -> TestBulla.signingAs(null));
     }
   }
 }
