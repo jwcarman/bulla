@@ -52,6 +52,10 @@ public sealed interface Obstacle {
   /** A cipher change is needed and slots for keys not configured here are present. */
   record ForeignSlots() implements Obstacle {}
 
-  /** The rewrap would exceed eight slots. */
+  /**
+   * The rewrap would exceed eight slots: the current sealing keys plus the slots kept for keys not
+   * configured here. Configure fewer sealing keys ({@code bulla.seal.keys}), or drop the foreign
+   * slots with {@link RefreshOption#DROP_FOREIGN_SLOTS}.
+   */
   record SlotLimit() implements Obstacle {}
 }

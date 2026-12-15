@@ -1,6 +1,6 @@
 ---
 name: bulla
-description: Use when writing or reviewing Java code that seals, opens, refreshes or endorses values with the Bulla envelope-encryption library (org.jwcarman.bulla), configures it (bulla.* properties, Bulla.builder(), Bulla.forTests()), streams large values through it, or writes a refresh sweep for key rotation.
+description: Use when Java code must encrypt or decrypt fields, database columns, blobs or files with envelope encryption using the Bulla library (org.jwcarman.bulla) - sealing, opening, refreshing or endorsing values, configuring it (bulla.* properties, Bulla.builder(), Bulla.forTests()), streaming large values through it, or writing a refresh sweep for key rotation.
 ---
 
 # Bulla
@@ -36,6 +36,12 @@ Bulla bulla =
 Unit tests: `Bulla.forTests()` needs no configuration. Each call has a fresh random key, so a
 value it seals opens only in that same instance; never use it outside tests (it logs a warning
 on every call). Seal and open with the same instance.
+
+The test kit has no signer, so it can't exercise `endorse` or seal a `.writtenBy(...)` kind:
+Bulla has no signing test kit. For those tests, build an instance with `Bulla.builder()`, a
+`deployment`, a local key and a signer identity (`.signer(Identity.of(name,
+IdentityKey.signing(sid, alg, publicKey, privateKey)))`); the docs page on ML-KEM keys shows how
+to generate ML-DSA key bytes with the JDK.
 
 ```java
 Bulla bulla = Bulla.forTests();
@@ -80,8 +86,33 @@ String value = opener.open(ref, Envelope.fromText(column)).value();   // open re
 Opened<String> opened = opener.open(ref, envelope);                   // also provenance(), staleness(), openedBy()
 
 RefreshOutcome<Envelope> outcome = refresher.refresh(ref, envelope);  // Current, Replaced or Blocked
+```
 
-Envelope endorsed = sealer.endorse(ref, envelope, "checked against the paper chart");  // a person's decision only
+Switch over a `RefreshOutcome` exhaustively, with record patterns and no `default`:
+
+```java
+switch (refresher.refresh(ref, envelope)) {
+  case RefreshOutcome.Current<Envelope>() -> { }
+  case RefreshOutcome.Replaced<Envelope>(Envelope fresh, List<Remaining> left) ->
+      store.replaceIfUnchanged(ref, envelope, fresh);              // compare-and-set
+  case RefreshOutcome.Blocked<Envelope>(List<Remaining> left) -> { } // reported for you
+}
+```
+
+`endorse` signs a value as this service's identity, so it needs a kind that names its writer
+and a sealer with a signing key: an `.unsigned()` kind throws `IllegalStateException`, and
+settings with no signer throw `ConfigurationException`. It also needs the
+`org.jwcarman.bulla.audit` logger at `INFO`. Only a person decides to call it:
+
+```java
+static final Kind<PatientRef, String> REFERRAL =
+    Kind.ofString("acme.referral", PatientRef.class)
+        .contextUuid("patient", PatientRef::patientId)
+        .writtenBy("acme.api-svc");   // a signer identity configured on this service
+
+Sealer<PatientRef, String> referrals = bulla.sealer(REFERRAL);
+Envelope endorsed = referrals.endorse(ref, stored, "checked against the paper chart");
+Header endorsedHeader = referrals.endorse(ref, in, out, "checked against the paper chart");  // streamed
 ```
 
 The arguments choose the size. Streams mean streamed, for values too large for memory; the
@@ -95,7 +126,7 @@ Refresher<UUID> scanRefresher = bulla.refresher(SCAN);
 Header sealedHeader = scans.seal(id, out, body -> Files.copy(source, body));         // BodyWriter
 Opened<Long> copied = scanOpener.open(id, in, body -> body.transferTo(target));      // BodyReader: return what you computed, or the byte count
 RefreshOutcome<Header> streamed = scanRefresher.refresh(id, in, out);
-Header endorsedHeader = scans.endorse(id, in, out, "restored from the audited backup");
+// the streamed endorse(ref, in, out, reason) is shown above, on a writtenBy kind
 ```
 
 A header stored apart from its body (header in a row, body in object storage):
@@ -112,9 +143,18 @@ RefreshOutcome<Header> withBody = scanRefresher.refreshBody(id, header, bodyIn, 
 `Header.fromStream(in)` reads only the header, without keys; everything on a `Header` is an
 unauthenticated claim until opened, never a basis for a security decision.
 
-Streamed methods throw `IOException`, never close your streams, and can fail at the end, after
-output was written (a bad signature, `RejectedWriterException`): write to a temporary place and
-move it into place only when the call returns.
+Streamed methods throw `IOException`, never close your streams, and some can fail at the end,
+after output was written. Write to a temporary place and move it into place only when the call
+returns:
+
+- streamed `open`: a truncated body or bad signature throws `RefusedException` after your
+  `BodyReader` ran; discard what it produced. A writer the kind doesn't accept is known from the
+  header, so the reader is never called and `RejectedWriterException` comes with nothing handed
+  out;
+- streamed `refresh` and `refreshBody`: `RefusedException` or `RejectedWriterException` can come
+  after the new envelope or body was partly written to `out`;
+- streamed `endorse`: `RefusedException` (an existing trusted signature fails) can come after
+  output was written. Endorse never applies the writer rule, so never `RejectedWriterException`.
 
 ## A sweep
 
@@ -143,7 +183,14 @@ the `StaleListener` (`refreshLeftover`): logged on `org.jwcarman.bulla.stale`, o
 names the obstacle, whose name says the fix (`UnsignedValue`: a person must endorse;
 `NeedsBody`: refresh with the body; `NeedsInMemoryRefresh`: refresh the whole envelope in
 memory; `ForeignSlots`: `RefreshOption.DROP_FOREIGN_SLOTS`; `OutsideIdentity`: only the writer
-can fix it; `SlotLimit`: drop slots).
+can fix it; `SlotLimit`: configure fewer `seal.keys`, or drop foreign slots with
+`RefreshOption.DROP_FOREIGN_SLOTS`). `NeedsInMemoryRefresh` is the sanctioned exception to
+mistake 4 below: that one value must be loaded whole (`Envelope.of(header, Body.fromBytes(...))`),
+so it must fit in memory.
+
+The sweep above runs on the writer. A reader that holds the only private key (an ML-KEM reader)
+sweeps with `bulla.readerRefresher(kind)`, whose sealing keys and cipher must be the writer's; see
+https://jwcarman.github.io/bulla/guides/writer-and-readers/ ("Who refreshes").
 
 ## Errors
 
@@ -177,7 +224,8 @@ Every exception message names its fix. Read it and do what it says.
    retry path.
 4. **Buffering large values in memory.** For values of unknown or large size, use the streamed
    overloads; don't `readAllBytes()` a large stream into `Envelope.fromBytes`, and don't wrap a
-   large value in a `byte[]` to call the in-memory `seal`.
+   large value in a `byte[]` to call the in-memory `seal`. (The one exception is an
+   `Obstacle.NeedsInMemoryRefresh`, above.)
 5. **Streaming with a non-byte kind.** Streamed `seal` and `open` need `Kind.ofBytes(...)`,
    `Kind.raw()` or a kind with `ValueCodec.bytes()`; any other kind throws
    `IllegalStateException`. Declare a value that may be large as a byte kind from the start.

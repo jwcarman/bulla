@@ -100,12 +100,22 @@ writer. A stale value is reported to the stale listener only once everything has
 
 ### A failure at the end means discard the output
 
-The signature, which says who wrote a value, can only be checked at the end of the body. So a
-streamed `open`, `refresh` or `endorse` can throw (`RefusedException`, `RejectedWriterException`)
-after output was written: after the lambda wrote part of the plaintext somewhere, or after the
-new envelope was partly written to `out`. **When a streamed method throws, discard what it, or
-your lambda, wrote.** Write to a temporary file or object, and move it into place only when the
-call returns.
+The signature, which says who wrote a value, can only be checked at the end of the body. So some
+streamed calls can throw after output was written:
+
+- **Streamed `open` and `openBody`:** a truncated body or a signature that fails throws
+  `RefusedException` after the lambda ran, so discard what it wrote or computed. A writer the
+  kind doesn't accept is known from the header, so the lambda is never called:
+  `RejectedWriterException` comes with nothing handed out.
+- **Streamed `refresh` and `refreshBody`:** `RefusedException` or `RejectedWriterException` can
+  come after the new envelope or body was partly written to `out` (only when a fix applied;
+  nothing is written for `Current` or `Blocked`).
+- **Streamed `endorse`:** `RefusedException`, when an existing signature from a trusted signer
+  fails, can come after the new envelope was partly written. Endorse never applies the writer
+  rule, so it never throws `RejectedWriterException`.
+
+**When a streamed method throws, discard what it, or your lambda, wrote.** Write to a temporary
+file or object, and move it into place only when the call returns.
 
 ### A small value from a stream
 
