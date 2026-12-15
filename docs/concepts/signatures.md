@@ -64,8 +64,8 @@ does not hold the data key is detected, even under `optional`. Anyone who can op
 envelope holds the data key and can strip the signature and recompute the MAC, so under
 `optional` an application that cares who wrote a value must check `Opened.writer()` itself.
 
-Opening an envelope reports its writer as either signed (with the signer id and algorithm)
-or unsigned.
+Opening an envelope reports its writer as either signed (with the identity, the signer id and
+the algorithm) or unsigned.
 
 ## Signers
 
@@ -74,15 +74,29 @@ bulla:
   deployment: prod
   seal:
     signer: api-svc
-  signers:
+  signers:                                # identities this service signs as
     api-svc:
-      sid: api-svc-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
-      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret; omit on services that only verify
+      keys:
+        - sid: api-svc-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+          private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # secret: this key signs
+  verifiers:                              # identities whose signatures this service accepts
+    pricing-svc:
+      keys:
+        - sid: pricing-svc-2026
+          alg: ML-DSA-65
+          public-key: ${PRICING_SVC_PUBLIC_KEY}     # not secret
 ```
 
-Like a key's `kid`, a signer's `sid` is explicit and permanent; the entry name can change.
+A signer is an **identity**: a name and a list of keys. Exactly one key of a signer has a
+private key and signs; its other keys are earlier keys, public keys only, whose values are
+reported stale and re-signed with the signing key, so a value keeps its writer. A verifier
+is an identity whose values this service only accepts, never re-signs. To rotate a signing
+key, add the new key to the identity (with the private key) and keep the old one, public key
+only: see [the configuration reference](../configuration.md#bullasignersname-and-bullaverifiersname).
+
+Like a key's `kid`, a key's `sid` is explicit and permanent, and belongs to one identity.
 In place of `private-key`, `private-key-ref` names a signing key held outside the process,
 such as an [AWS KMS ML-DSA key](../backends/aws-kms.md#post-quantum-keys-in-kms), an
 [OpenBao Transit one](../backends/openbao.md#held-ml-dsa-signing-keys) or a
@@ -94,18 +108,20 @@ A reader only needs the public key. Keys are base64: for ML-DSA, the raw public 
 scheme.
 
 A reader that never seals runs [open-only](../configuration.md#open-only-services): it
-holds the signer's public key and no `seal.signer`, so it opens only what its trusted
-writers signed, and can't sign anything itself:
+lists its writers under `verifiers`, public keys only, and has no signers and no
+`seal.signer`, so it opens only what its trusted writers signed, and can't sign anything
+itself:
 
 ```yaml
 bulla:
   deployment: prod
-  open-only: true                         # no seal settings, no signing key
-  signers:
+  open-only: true                         # no seal settings, no signers
+  verifiers:
     api-svc:
-      sid: api-svc-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
+      keys:
+        - sid: api-svc-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # not secret
 ```
 
 ## SLH-DSA
@@ -141,13 +157,15 @@ raw encodings: the public key `PK.seed || PK.root` and the private key
   the opening key requires signatures and a sealing key does not. Rewrapping an
   **unsigned** envelope onto a key that requires signatures is refused.
 - A [`recontext`](../operations.md#recontext) re-signs a signed envelope over the new
-  context with the current `seal.signer`, and is refused when there is none. It reads the
-  body and first verifies the existing signature, so a changed body is refused.
-- [`reencrypt`](../operations.md#reencrypt) re-signs with the current signer, but only if
-  the existing signature verified under a trusted signer. A signed envelope is refused when
-  there is no `seal.signer`, and an unsigned one is refused onto a key that requires
-  signatures.
-- [`resign`](../operations.md#resign) is for planned signer or algorithm rotation. It
+  context with the signing key of the identity that wrote it, and is refused when that
+  writer is not one of this service's signer identities. It reads the body and first
+  verifies the existing signature, so a changed body is refused.
+- [`reencrypt`](../operations.md#reencrypt) re-signs with the writer identity's signing
+  key, but only if the existing signature verified under a trusted signer. A signed envelope
+  is refused when its writer is not one of this service's signer identities, and an unsigned
+  one is refused onto a key that requires signatures.
+- [`resign`](../operations.md#resign) is for planned signer or algorithm rotation: it moves a
+  value signed by an earlier key of a signer identity onto that identity's signing key. It
   re-signs only an envelope whose existing signature verifies under a trusted,
   non-forbidden signer, over the body as stored, and refuses an unsigned one.
 - [`attest`](../operations.md#attest) signs unsigned data whose provenance you have

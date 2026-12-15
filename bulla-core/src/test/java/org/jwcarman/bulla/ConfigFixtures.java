@@ -104,11 +104,23 @@ public final class ConfigFixtures {
     return Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length);
   }
 
-  public static SignerConfig signer(String name, String sid, String alg, KeyPair pair) {
-    return new SignerConfig(name, sid, alg, rawPublic(pair), Optional.of(seed(pair)));
+  /** A signer identity with one key, which signs. */
+  public static Identity signer(String name, String sid, String alg, KeyPair pair) {
+    return Identity.of(name, signingKey(sid, alg, pair));
   }
 
-  public static SignerConfig verifyOnly(String name, String sid, String alg, KeyPair pair) {
-    return new SignerConfig(name, sid, alg, rawPublic(pair), Optional.empty());
+  /** An identity with one key and no private material, for {@code verifier(...)}. */
+  public static Identity verifyOnly(String name, String sid, String alg, KeyPair pair) {
+    return Identity.of(name, verifyingKey(sid, alg, pair));
+  }
+
+  /** A key with a local private key. */
+  public static IdentityKey signingKey(String sid, String alg, KeyPair pair) {
+    return IdentityKey.signing(sid, alg, rawPublic(pair), seed(pair));
+  }
+
+  /** A key with no private material. */
+  public static IdentityKey verifyingKey(String sid, String alg, KeyPair pair) {
+    return IdentityKey.verifying(sid, alg, rawPublic(pair));
   }
 }

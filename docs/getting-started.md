@@ -176,12 +176,13 @@ Bulla bulla =
                 System.getenv("BULLA_KEM_PUBLIC_KEY"),
                 System.getenv("BULLA_KEM_PRIVATE_KEY")))
         .signer(
-            new SignerConfig(
+            Identity.of(
                 "app",
-                "app-2026",
-                SignatureSchemes.ML_DSA_65,
-                base64.decode(System.getenv("BULLA_SIGNER_PUBLIC_KEY")),
-                Optional.of(base64.decode(System.getenv("BULLA_SIGNER_PRIVATE_KEY")))))
+                IdentityKey.signing(
+                    "app-2026",
+                    SignatureSchemes.ML_DSA_65,
+                    base64.decode(System.getenv("BULLA_SIGNER_PUBLIC_KEY")),
+                    base64.decode(System.getenv("BULLA_SIGNER_PRIVATE_KEY")))))
         .sealSigner("app")
         .build();
 ```
@@ -199,7 +200,8 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 | Property | Builder |
 |---|---|
 | `bulla.keys.<name>` | `.key(KeyConfig.local(name, kid, secret))`, `.key(KeyConfig.mlKem(name, alg, kid, publicKey, privateKey))`, `.key(KeyConfig.mlKemHeld(name, alg, kid, publicKey, privateKeyRef))`, or for any backend `.key(new KeyConfig(name, alg, kid, state, signatures, equivalents, KeySettings.of(settings)))` |
-| `bulla.signers.<name>` | `.signer(new SignerConfig(name, sid, alg, publicKey, Optional.of(privateKey)))`, or with `private-key-ref` `new SignerConfig(name, sid, alg, publicKey, Optional.empty(), Optional.of(ref))` |
+| `bulla.signers.<name>` | `.signer(Identity.of(name, IdentityKey.signing(sid, alg, publicKey, privateKey)))`, with `IdentityKey.held(sid, alg, publicKey, privateKeyRef)` for `private-key-ref` and one `IdentityKey.verifying(sid, alg, publicKey)` per earlier key |
+| `bulla.verifiers.<name>` | `.verifier(Identity.of(name, IdentityKey.verifying(sid, alg, publicKey)))` |
 | `bulla.deployment` | `.deployment("prod")` |
 | `bulla.seal.keys` | `.sealKeys("main", "dr")` |
 | `bulla.seal.signer` | `.sealSigner("app")` |
@@ -208,7 +210,7 @@ Every `bulla.*` property maps onto one builder method or `KeyConfig` component:
 | `bulla.forbid.keys`, `algs` | `.forbidKid(kid)`, `.forbidAlg(alg)` |
 
 Backend settings (`secret`, `public-key`, `call-as`, `address`, …) go into the key's
-`KeySettings` under the same names as in YAML. Signer keys are raw bytes here, not base64.
+`KeySettings` under the same names as in YAML. Identity keys are raw bytes here, not base64.
 To pass a backend instance you configured yourself (say, an AWS KMS client with your own
 credentials), register it with `.keyWrapper(wrapper)`, and a private key holder with
 `.privateKeyHolder(holder)`; see [AWS KMS](backends/aws-kms.md) and

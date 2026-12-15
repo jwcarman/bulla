@@ -200,7 +200,7 @@ class RewrapTest {
       assertThat(header(local).signature()).isInstanceOf(SignatureSection.Present.class);
       Opened opened = scripted.open(onScripted, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(opened.keyName()).isEqualTo("s");
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
@@ -409,7 +409,7 @@ class RewrapTest {
       assertThat(kids(rewrapped)).containsExactly("b-kid");
       assertDataUntouched(signed, rewrapped);
       assertThat(bulla.open(rewrapped, CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -707,7 +707,7 @@ class RewrapTest {
 
       assertThat(kids(rewrapped)).containsExactly("a-kid");
       assertThat(service.open(rewrapped, CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -734,7 +734,7 @@ class RewrapTest {
       byte[] rewrapped = service.rewrapHeader(genuine.header(), genuineBody, CTX);
 
       assertThat(service.openDetached(rewrapped, genuine.body(), CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertGeneric(() -> service.rewrapHeader(forgedHeader, forgedBody, CTX));
     }
 

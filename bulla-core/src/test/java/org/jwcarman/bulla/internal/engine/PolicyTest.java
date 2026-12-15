@@ -41,10 +41,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.ConfigFixtures;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.StubKeyWrapper;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.TestCiphers;
@@ -68,8 +69,21 @@ class PolicyTest {
         ConfigFixtures::wrapper);
   }
 
-  private static TrustedSigner trusted(SignerConfig config) {
-    return new TrustedSigner(config, 3309, (message, signature) -> false, Optional.empty());
+  /** The one key of a signer identity, as its signing key. */
+  private static TrustedSigner trusted(Identity identity) {
+    return trusted(identity.name(), true, identity.keys().getFirst().sid(), true);
+  }
+
+  private static TrustedSigner trusted(
+      String identity, boolean signerIdentity, String sid, boolean signingKey) {
+    return new TrustedSigner(
+        identity,
+        signerIdentity,
+        signingKey,
+        IdentityKey.verifying(sid, "ML-DSA-65", new byte[] {1}),
+        3309,
+        (message, signature) -> false,
+        Optional.empty());
   }
 
   private static KeyConfig aws(String name, String kid, List<String> equivalents) {
@@ -214,6 +228,50 @@ class PolicyTest {
     @Test
     void an_unknown_sid_is_not_trusted() {
       assertThat(withSigner(NOTHING).trustedSigner("stranger")).isEmpty();
+    }
+
+    @Test
+    void the_signing_key_of_a_signer_identity_is_found_by_its_name() {
+      var current = trusted("vault", true, "vault-2026", true);
+      var earlier = trusted("vault", true, "vault-2025", false);
+      var partner = trusted("pricing", false, "pricing-2026", false);
+      var policy = withKeys(List.of(earlier, current, partner));
+
+      assertThat(policy.signingKeyOf("vault")).containsSame(current);
+    }
+
+    @Test
+    void a_verifier_identity_has_no_signing_key() {
+      var partner = trusted("pricing", false, "pricing-2026", false);
+      var policy = withKeys(List.of(api, partner));
+
+      assertThat(policy.signingKeyOf("pricing")).isEmpty();
+      assertThat(policy.signingKeyOf("stranger")).isEmpty();
+    }
+
+    @Test
+    void every_sid_resolves_to_the_identity_that_owns_it() {
+      var current = trusted("vault", true, "vault-2026", true);
+      var earlier = trusted("vault", true, "vault-2025", false);
+      var partner = trusted("pricing", false, "pricing-2026", false);
+      var policy = withKeys(List.of(current, earlier, partner));
+
+      assertThat(policy.identityOf("vault-2026")).contains("vault");
+      assertThat(policy.identityOf("vault-2025")).contains("vault");
+      assertThat(policy.identityOf("pricing-2026")).contains("pricing");
+      assertThat(policy.identityOf("stranger")).isEmpty();
+    }
+
+    private Policy withKeys(List<TrustedSigner> trusted) {
+      var keys = List.of(local("a"));
+      return new Policy(
+          "prod",
+          SeededEngines.refs(keys),
+          trusted,
+          new Seal(TestCiphers.AES, 65_536, keys, Optional.empty()),
+          NOTHING,
+          BUILT_INS,
+          ConfigFixtures::wrapper);
     }
 
     @Test

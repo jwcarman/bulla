@@ -27,7 +27,6 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
@@ -43,10 +42,11 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SignerView;
 import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
@@ -71,8 +71,8 @@ class VaultProfileTest {
   private static final String MAIN_SECRET = "bulla.keys.main.secret";
   private static final String KEM_PUBLIC = "bulla.keys.kem.public-key";
   private static final String KEM_PRIVATE = "bulla.keys.kem.private-key";
-  private static final String SIGNER_PUBLIC = "bulla.signers.app.public-key";
-  private static final String SIGNER_PRIVATE = "bulla.signers.app.private-key";
+  private static final String SIGNER_PUBLIC = "app-signer.public-key";
+  private static final String SIGNER_PRIVATE = "app-signer.private-key";
   private static final String SID = "example-app-2026";
   private static final String TOKEN = "gho_example-token";
   private static final String KV_IMPORT = "import: \"vault://secret/${spring.application.name}\"";
@@ -153,12 +153,13 @@ class VaultProfileTest {
         .deployment("example")
         .key(key)
         .signer(
-            new SignerConfig(
+            Identity.of(
                 "app",
-                SID,
-                SignatureSchemes.ML_DSA_65,
-                base64.decode(secrets.get(SIGNER_PUBLIC)),
-                Optional.of(base64.decode(secrets.get(SIGNER_PRIVATE)))))
+                IdentityKey.signing(
+                    SID,
+                    SignatureSchemes.ML_DSA_65,
+                    base64.decode(secrets.get(SIGNER_PUBLIC)),
+                    base64.decode(secrets.get(SIGNER_PRIVATE)))))
         .sealSigner("app")
         .build();
   }
@@ -170,7 +171,9 @@ class VaultProfileTest {
     void holds_no_key_material() throws IOException {
       var yaml = new ClassPathResource("application-vault.yml").getContentAsString(UTF_8);
 
-      assertThat(yaml).doesNotContain("secret:", "private-key:", "public-key:");
+      assertThat(yaml).doesNotContain("secret:");
+      assertThat(yaml.lines().filter(line -> line.contains("-key:")))
+          .allSatisfy(line -> assertThat(line).contains("${app-signer."));
       assertThat(secrets.values()).allSatisfy(value -> assertThat(yaml).doesNotContain(value));
     }
 
@@ -214,7 +217,9 @@ class VaultProfileTest {
       assertThat(failure)
           .rootCause()
           .isInstanceOf(ConfigurationException.class)
-          .hasMessage("signer 'app': public-key is required");
+          .hasMessage(
+              "signer 'app': keys[0].public-key still contains an unresolved ${...} placeholder:"
+                  + " check that the environment variable or property it names is set");
     }
 
     @Test
@@ -291,7 +296,7 @@ class VaultProfileTest {
             .extracting(SlotView::kid)
             .containsExactly("vault-kem-2026");
         assertThat(new String(opened.bytes(), UTF_8)).isEqualTo(TOKEN);
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed(SID, "ML-DSA-65"));
+        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
       }
     }
   }
@@ -330,7 +335,7 @@ class VaultProfileTest {
       for (Bulla bulla : List.of(local, kem)) {
         var opened = bulla.open(envelope, ctx);
         assertThat(new String(opened.bytes(), UTF_8)).isEqualTo(TOKEN);
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed(SID, "ML-DSA-65"));
+        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
       }
     }
   }

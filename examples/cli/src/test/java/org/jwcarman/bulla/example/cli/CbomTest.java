@@ -61,6 +61,12 @@ class CbomTest {
     return Files.readString(dir.resolve(CbomCommand.FILE), UTF_8);
   }
 
+  /** The bom-ref of the ML-DSA-65 demo signer's key: signers are listed by sid. */
+  private String dsa65() {
+    return "signer:"
+        + DemoKeys.signingKey(driver.workspace().keys().signerFor("ML-DSA-65").orElseThrow()).sid();
+  }
+
   private static List<ParseException> schemaErrors(String json) throws IOException {
     return new JsonParser().validate(json, Version.VERSION_16);
   }
@@ -190,12 +196,12 @@ class CbomTest {
 
       assertThat(dependency(bom, "key:kem768").get("dependsOn").get(0).asString())
           .isEqualTo("algorithm:" + KEM_768);
-      assertThat(dependency(bom, "signer:dsa65").get("dependsOn").get(0).asString())
+      assertThat(dependency(bom, dsa65()).get("dependsOn").get(0).asString())
           .isEqualTo("algorithm:ML-DSA-65");
       assertThat(dependency(bom, "algorithm:" + KEM_768).has("dependsOn")).isFalse();
       List<String> stored = new ArrayList<>();
       dependency(bom, Cbom.ENVELOPES).get("dependsOn").forEach(ref -> stored.add(ref.asString()));
-      assertThat(stored).contains("key:kem768", "signer:dsa65", "algorithm:" + KEM_768);
+      assertThat(stored).contains("key:kem768", dsa65(), "algorithm:" + KEM_768);
     }
 
     @Test
@@ -226,7 +232,7 @@ class CbomTest {
       assertThat(state(bom, "key:local")).isEqualTo("deactivated");
       assertThat(hasComponent(bom, "key:kem1024")).isFalse();
       assertThat(state(bom, "key:kem768")).isEqualTo("active");
-      assertThat(state(bom, "signer:dsa65")).isEqualTo("active");
+      assertThat(state(bom, dsa65())).isEqualTo("active");
       assertThat(
               component(bom, "key:local")
                   .at("/cryptoProperties/relatedCryptoMaterialProperties/type")
@@ -241,7 +247,7 @@ class CbomTest {
 
       assertThat(records(component(bom, "algorithm:" + KEM_768))).isEqualTo("2");
       assertThat(records(component(bom, "key:kem768"))).isEqualTo("2");
-      assertThat(records(component(bom, "signer:dsa65"))).isEqualTo("2");
+      assertThat(records(component(bom, dsa65()))).isEqualTo("2");
       assertThat(records(component(bom, Cbom.ENVELOPES))).isEqualTo("2");
       assertThat(records(component(bom, "algorithm:LOCAL-HKDF-SHA256"))).isEqualTo("0");
     }
@@ -308,7 +314,7 @@ class CbomTest {
       }
 
       assertThat(refs).containsAll(named);
-      assertThat(named).contains("key:local", "key:kem768", "signer:dsa65");
+      assertThat(named).contains("key:local", "key:kem768", dsa65());
     }
 
     @Test

@@ -45,8 +45,13 @@ final class EngineFixtures {
   private EngineFixtures() {}
 
   /** The signer {@code writer} with sid {@code writer-sid}, ML-DSA-65. */
-  static SignerConfig writer() {
+  static Identity writer() {
     return ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65);
+  }
+
+  /** The identity {@code writer} as a reader trusts it: the same key, public only. */
+  static Identity writerVerifier() {
+    return ConfigFixtures.verifyOnly("writer", "writer-sid", "ML-DSA-65", DSA_65);
   }
 
   /** A full (sealing and opening) ML-KEM key. */

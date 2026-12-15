@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.DSA_65;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65_OTHER;
 import static org.jwcarman.bulla.EngineFixtures.OPEN_FAILURE;
 import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
@@ -25,6 +26,7 @@ import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
+import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -40,7 +42,7 @@ class RecontextTest {
   private static final byte[] PLAINTEXT = plaintext(5_000);
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig X = ConfigFixtures.local("x");
-  private static final SignerConfig OTHER =
+  private static final Identity OTHER =
       ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
 
   private static void assertGeneric(ThrowingCallable call) {
@@ -97,16 +99,21 @@ class RecontextTest {
         builder().key(A).signer(writer()).sealSigner("writer").build().seal(PLAINTEXT, CTX);
 
     @Test
-    void recontext_resigns_signed_envelope() {
-      var bulla = builder().key(A).signer(writer()).signer(OTHER).sealSigner("other").build();
+    void recontext_resigns_signed_envelope_with_the_identitys_signing_key() {
+      var rotated =
+          Identity.of(
+              "writer",
+              ConfigFixtures.signingKey("other-sid", "ML-DSA-65", DSA_65_OTHER),
+              ConfigFixtures.verifyingKey("writer-sid", "ML-DSA-65", DSA_65));
+      var bulla = builder().key(A).signer(rotated).build();
 
       byte[] moved = bulla.recontext(envelope, CTX, OTHER_CTX);
 
       assertThat(signature(moved).sid()).isEqualTo("other-sid");
       Opened opened = bulla.open(moved, OTHER_CTX);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertOpenFails(builder().key(A).signer(writer()).build(), moved, OTHER_CTX);
+      assertOpenFails(builder().key(A).verifier(writerVerifier()).build(), moved, OTHER_CTX);
     }
 
     @Test
@@ -119,16 +126,19 @@ class RecontextTest {
       assertThat(signature(moved).sigSalt()).isNotEqualTo(signature(envelope).sigSalt());
       assertThat(header(moved).slots()).isEqualTo(header(envelope).slots());
       assertThat(bulla.open(moved, OTHER_CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
-    void a_signed_envelope_needs_a_seal_signer() {
-      var bulla = builder().key(A).signer(writer()).build();
+    void a_signed_envelope_is_never_re_signed_by_another_identity() {
+      var bulla =
+          builder().key(A).verifier(writerVerifier()).signer(OTHER).sealSigner("other").build();
 
       assertThatThrownBy(() -> bulla.recontext(envelope, CTX, OTHER_CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("a signed envelope cannot be re-contexted without a seal signer")
+          .hasMessage(
+              "a signed envelope cannot be re-contexted here: its writer is not a signer identity"
+                  + " of this service")
           .hasNoCause();
     }
 
@@ -140,8 +150,8 @@ class RecontextTest {
     }
 
     @Test
-    void a_missing_seal_signer_is_only_reported_after_the_header_authenticates() {
-      var bulla = builder().key(A).signer(writer()).build();
+    void a_writer_outside_this_services_signers_is_only_reported_after_the_header_authenticates() {
+      var bulla = builder().key(A).verifier(writerVerifier()).build();
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
       assertGeneric(() -> bulla.recontext(envelope, OTHER_CTX, CTX));

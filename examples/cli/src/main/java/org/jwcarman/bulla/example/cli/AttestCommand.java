@@ -104,7 +104,7 @@ final class AttestCommand {
     out.println(
         paint.green("  " + stored.id() + " is signed by " + writer.sid())
             + " ("
-            + writer.sigAlg()
+            + writer.alg()
             + "), on your word. Bulla's audit log:");
     collector.lines.forEach(line -> out.println(paint.faint("  " + Text.safe(line))));
   }

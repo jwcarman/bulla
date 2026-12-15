@@ -97,7 +97,11 @@ class VectorTest {
                   Vectors.signers(vector).stream()
                       .filter(signer -> signer.name().equals(name))
                       .findFirst())
-              .<Writer>map(signer -> new Writer.Signed(signer.sid(), signer.alg()))
+              .<Writer>map(signer ->
+                  new Writer.Signed(
+                      signer.name(),
+                      signer.keys().getFirst().sid(),
+                      signer.keys().getFirst().alg()))
               .orElseGet(Writer.Unsigned::new);
 
       Opened opened = Vectors.open(vector);

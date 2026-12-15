@@ -37,9 +37,9 @@ import org.jwcarman.bulla.internal.header.Slot;
  *   <li>{@code SLOT_SET}: the set of configured keys that have a slot is not the set of sealing
  *       keys. Slots for keys not configured here are ignored.
  *   <li>{@code DECRYPT_ONLY_KEY}: a slot is for a decrypt-only or forbidden key.
- *   <li>{@code SIGNER}: the envelope is signed and a current signer exists whose {@code sid} or
- *       {@code sigAlg} differs. An unsigned envelope (which opened, so its key allows that) is
- *       never stale for its signer, and nor is a signed one where nothing signs new data.
+ *   <li>{@code SIGNER}: the writer's {@code sid} is a non-signing key of a signer identity
+ *       configured here, so the value is re-signed with that identity's signing key. Values signed
+ *       by verifier identities, and unsigned values, are never signer-stale.
  * </ul>
  *
  * <p>Key versions never count. The fix is {@code REENCRYPT} for a cipher change (it also rebuilds
@@ -68,17 +68,16 @@ final class StaleCheck {
     if (!slotted.equals(sealing)) {
       reasons.add(Reason.SLOT_SET);
     }
-    if (writer instanceof Writer.Signed signed && signedByOther(policy, signed)) {
+    if (writer instanceof Writer.Signed signed && signedByEarlierKey(policy, signed)) {
       reasons.add(Reason.SIGNER);
     }
     return new Staleness(!reasons.isEmpty(), fix(reasons), reasons);
   }
 
-  private static boolean signedByOther(Policy policy, Writer.Signed signed) {
+  private static boolean signedByEarlierKey(Policy policy, Writer.Signed signed) {
     return policy
-        .sealSigner()
-        .map(signer -> new Writer.Signed(signer.sid(), signer.alg()))
-        .filter(current -> !current.equals(signed))
+        .trustedSigner(signed.sid())
+        .filter(key -> key.signerIdentity() && !key.signingKey())
         .isPresent();
   }
 

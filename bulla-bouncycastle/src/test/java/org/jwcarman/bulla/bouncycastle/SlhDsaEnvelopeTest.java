@@ -30,10 +30,11 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
@@ -57,12 +58,14 @@ class SlhDsaEnvelopeTest {
           .deployment("test")
           .key(KeyConfig.local("local", "local-kid", secret()))
           .signer(
-              new SignerConfig(
+              Identity.of(
                   "writer",
-                  "writer-sid",
-                  ALG,
-                  Schemes.publicKey(ALG),
-                  Optional.of(Schemes.privateKey(ALG))))
+                  new IdentityKey(
+                      "writer-sid",
+                      ALG,
+                      Schemes.publicKey(ALG),
+                      Optional.of(Schemes.privateKey(ALG)),
+                      Optional.empty())))
           .sealSigner("writer")
           .build();
 
@@ -80,7 +83,7 @@ class SlhDsaEnvelopeTest {
     return Base64.getEncoder().encodeToString(bytes);
   }
 
-  private static final Writer SIGNED = new Writer.Signed("writer-sid", ALG);
+  private static final Writer SIGNED = new Writer.Signed("writer", "writer-sid", ALG);
 
   @Test
   void an_attached_envelope_opens_and_names_its_signer() {
@@ -125,13 +128,14 @@ class SlhDsaEnvelopeTest {
             .key(key)
             .privateKeyHolder(holder)
             .signer(
-                new SignerConfig(
+                Identity.of(
                     "writer",
-                    "writer-sid",
-                    alg,
-                    Schemes.publicKey(alg),
-                    Optional.empty(),
-                    Optional.of("slh:writer")))
+                    new IdentityKey(
+                        "writer-sid",
+                        alg,
+                        Schemes.publicKey(alg),
+                        Optional.empty(),
+                        Optional.of("slh:writer"))))
             .sealSigner("writer")
             .build();
     var reader =
@@ -139,15 +143,21 @@ class SlhDsaEnvelopeTest {
             .deployment("test")
             .openOnly()
             .key(key.withSignatures(SignaturePolicy.REQUIRED))
-            .signer(
-                new SignerConfig(
-                    "writer", "writer-sid", alg, Schemes.publicKey(alg), Optional.empty()))
+            .verifier(
+                Identity.of(
+                    "writer",
+                    new IdentityKey(
+                        "writer-sid",
+                        alg,
+                        Schemes.publicKey(alg),
+                        Optional.empty(),
+                        Optional.empty())))
             .build();
 
     var opened = reader.open(writer.seal(PLAINTEXT, CTX), CTX);
 
     assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", alg));
+    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", alg));
   }
 
   @Test

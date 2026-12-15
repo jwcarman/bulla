@@ -275,10 +275,11 @@ bulla:
       public-key: ${BULLA_KEM_PUBLIC_KEY}     # raw FIPS 203 key, base64; not secret
   signers:
     orders-api:
-      sid: orders-api-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}  # raw FIPS 204 key, base64; not secret
-      private-key-ref: arn:aws:kms:us-east-2:111122223333:key/2222bbbb-12ab-34cd-56ef-1234567890ab
+      keys:
+        - sid: orders-api-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}  # raw FIPS 204 key, base64; not secret
+          private-key-ref: arn:aws:kms:us-east-2:111122223333:key/2222bbbb-12ab-34cd-56ef-1234567890ab
 ```
 
 The reader, which opens through KMS and verifies locally:
@@ -293,15 +294,16 @@ bulla:
       kid: intake-kem-2026
       public-key: ${BULLA_KEM_PUBLIC_KEY}
       private-key-ref: arn:aws:kms:us-east-2:111122223333:key/1111aaaa-12ab-34cd-56ef-1234567890ab
-  signers:
+  verifiers:
     orders-api:
-      sid: orders-api-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}
+      keys:
+        - sid: orders-api-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}
 ```
 
 Without Spring, use `KeyConfig.mlKemHeld(name, alg, kid, publicKey, arn)` and
-`new SignerConfig(name, sid, alg, publicKey, Optional.empty(), Optional.of(arn))`. The
+`Identity.of(name, IdentityKey.held(sid, alg, publicKey, arn))`. The
 holder, `AwsKmsKeyHolder`, is found through `ServiceLoader` when a configured
 `private-key-ref` is a KMS key ARN; to supply your own clients, register
 `new AwsKmsKeyHolder(region -> client)` with the builder's `privateKeyHolder(...)` (or define

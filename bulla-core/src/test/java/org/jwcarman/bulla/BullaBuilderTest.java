@@ -25,7 +25,9 @@ import static org.jwcarman.bulla.ConfigFixtures.pair;
 import static org.jwcarman.bulla.ConfigFixtures.rawPublic;
 import static org.jwcarman.bulla.ConfigFixtures.seed;
 import static org.jwcarman.bulla.ConfigFixtures.signer;
+import static org.jwcarman.bulla.ConfigFixtures.signingKey;
 import static org.jwcarman.bulla.ConfigFixtures.verifyOnly;
+import static org.jwcarman.bulla.ConfigFixtures.verifyingKey;
 
 import java.security.KeyPair;
 import java.util.ArrayList;
@@ -69,7 +71,7 @@ class BullaBuilderTest {
     dsa87 = pair("ML-DSA-87");
   }
 
-  private static SignerConfig api() {
+  private static Identity api() {
     return signer("api", "api-sid", "ML-DSA-65", dsa65);
   }
 
@@ -143,11 +145,14 @@ class BullaBuilderTest {
       assertThat(policy.deployment()).isEqualTo("prod");
       assertThat(policy.sealCipher().id()).isEqualTo(Ciphers.CHACHA20_POLY1305);
       assertThat(policy.frameSize()).isEqualTo(65_536);
-      assertThat(policy.sealSigner()).get().extracting(TrustedSigner::config).isEqualTo(signer);
+      assertThat(policy.sealSigner())
+          .get()
+          .extracting(TrustedSigner::key)
+          .isEqualTo(signer.keys().getFirst());
       assertThat(policy.trustedSigner("api-sid"))
           .get()
-          .extracting(TrustedSigner::config)
-          .isEqualTo(signer);
+          .extracting(TrustedSigner::identity)
+          .isEqualTo("api");
     }
 
     @Test
@@ -207,7 +212,16 @@ class BullaBuilderTest {
 
       assertThatThrownBy(() -> builder.signer(null))
           .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("signer");
+          .hasMessage("identity");
+    }
+
+    @Test
+    void a_null_verifier_is_refused() {
+      var builder = Bulla.builder();
+
+      assertThatThrownBy(() -> builder.verifier(null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("identity");
     }
 
     @Test
@@ -216,7 +230,7 @@ class BullaBuilderTest {
 
       assertThatThrownBy(() -> builder.sealSigner(null))
           .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("name");
+          .hasMessage("identityName");
     }
 
     @Test
@@ -849,31 +863,6 @@ class BullaBuilderTest {
     }
 
     @Test
-    void a_seal_signer_without_a_private_key_is_refused() {
-      var builder =
-          Bulla.builder()
-              .deployment("prod")
-              .key(local("a"))
-              .signer(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65))
-              .sealSigner("reader");
-
-      assertRefused(builder, "seal.signer", "'reader'", "no private-key");
-    }
-
-    @Test
-    void a_seal_signer_with_a_forbidden_alg_is_refused() {
-      var builder =
-          Bulla.builder()
-              .deployment("prod")
-              .key(local("a"))
-              .signer(api())
-              .sealSigner("api")
-              .forbidAlg("ML-DSA-65");
-
-      assertRefused(builder, "seal.signer", "'api'", "forbidden");
-    }
-
-    @Test
     void a_signed_deployment_builds_with_a_required_key() {
       var builder =
           Bulla.builder().deployment("prod").key(required("a")).signer(api()).sealSigner("api");
@@ -883,21 +872,245 @@ class BullaBuilderTest {
   }
 
   @Nested
-  class Signers {
+  class Identities {
 
     @Test
     void deployment_required_when_signers_present() {
       var builder = Bulla.builder().key(local("a")).signer(api());
 
-      assertRefused(builder, "deployment", "signers");
+      assertRefused(builder, "deployment must be set when signers or verifiers are configured");
+    }
+
+    @Test
+    void deployment_required_when_only_verifiers_are_present() {
+      var builder =
+          Bulla.builder()
+              .key(local("a"))
+              .verifier(verifyOnly("partner", "partner-sid", "ML-DSA-65", dsa65));
+
+      assertRefused(builder, "deployment must be set when signers or verifiers are configured");
     }
 
     @Test
     void a_blank_deployment_counts_as_missing() {
       var builder = Bulla.builder().key(local("a")).signer(api()).deployment("  ");
 
-      assertRefused(builder, "deployment", "signers");
+      assertRefused(builder, "deployment", "signers or verifiers");
     }
+
+    @Test
+    void a_signer_with_earlier_keys_signs_with_its_one_private_key_and_trusts_them_all() {
+      var vault =
+          Identity.of(
+              "vault",
+              verifyingKey("vault-2025", "ML-DSA-44", dsa44),
+              signingKey("vault-2026", "ML-DSA-65", dsa65));
+      var policy =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(vault)
+              .sealSigner("vault")
+              .build()
+              .policy();
+
+      assertThat(policy.sealSigner()).get().extracting(TrustedSigner::sid).isEqualTo("vault-2026");
+      assertThat(policy.signingKeyOf("vault"))
+          .get()
+          .extracting(TrustedSigner::sid)
+          .isEqualTo("vault-2026");
+      var earlier = policy.trustedSigner("vault-2025").orElseThrow();
+      assertThat(earlier.identity()).isEqualTo("vault");
+      assertThat(earlier.signerIdentity()).isTrue();
+      assertThat(earlier.signingKey()).isFalse();
+      assertThat(policy.identityOf("vault-2025")).contains("vault");
+    }
+
+    @Test
+    void a_signer_with_no_signing_key_is_refused_naming_its_sids() {
+      var vault =
+          Identity.of(
+              "vault",
+              verifyingKey("vault-2025", "ML-DSA-44", dsa44),
+              verifyingKey("vault-2026", "ML-DSA-65", dsa65));
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(vault);
+
+      assertRefused(
+          builder,
+          "signer 'vault': exactly one key must have private-key or private-key-ref, but none of"
+              + " sids 'vault-2025', 'vault-2026' has");
+    }
+
+    @Test
+    void a_signer_with_two_signing_keys_is_refused_naming_them() {
+      var vault =
+          Identity.of(
+              "vault",
+              signingKey("vault-2025", "ML-DSA-65", dsa65Other),
+              verifyingKey("vault-2024", "ML-DSA-44", dsa44),
+              IdentityKey.held("vault-2026", "ML-DSA-65", rawPublic(dsa65), "local:vault"));
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(vault);
+
+      assertRefused(
+          builder,
+          "signer 'vault': exactly one key must have private-key or private-key-ref; sids"
+              + " 'vault-2025', 'vault-2026' all have");
+    }
+
+    @Test
+    void a_verifier_key_with_a_private_key_is_refused() {
+      var partner = signer("partner", "partner-sid", "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).verifier(partner);
+
+      assertRefused(
+          builder,
+          "verifier 'partner': key 'partner-sid' has private-key or private-key-ref; verifiers"
+              + " take public keys only");
+    }
+
+    @Test
+    void a_verifier_key_with_a_private_key_ref_is_refused() {
+      var partner =
+          Identity.of(
+              "partner",
+              IdentityKey.held("partner-sid", "ML-DSA-65", rawPublic(dsa65), "local:partner"));
+      var builder = Bulla.builder().deployment("prod").key(local("a")).verifier(partner);
+
+      assertRefused(builder, "verifier 'partner': key 'partner-sid' has private-key");
+    }
+
+    @Test
+    void a_name_used_by_a_signer_and_a_verifier_is_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .verifier(verifyOnly("api", "other-sid", "ML-DSA-44", dsa44));
+
+      assertRefused(
+          builder,
+          "verifier 'api': the name is used twice; an identity name appears once across signers"
+              + " and verifiers");
+    }
+
+    @Test
+    void two_verifiers_with_one_name_are_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .verifier(verifyOnly("partner", "p1", "ML-DSA-44", dsa44))
+              .verifier(verifyOnly("partner", "p2", "ML-DSA-65", dsa65));
+
+      assertRefused(builder, "verifier 'partner': the name is used twice");
+    }
+
+    @Test
+    void a_sid_shared_by_two_identities_is_refused_naming_both() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .verifier(verifyOnly("partner", "api-sid", "ML-DSA-65", dsa65Other));
+
+      assertRefused(
+          builder,
+          "verifier 'partner': sid 'api-sid' is used twice, also by identity 'api'; a sid belongs"
+              + " to one identity");
+    }
+
+    @Test
+    void a_sid_repeated_within_one_identity_is_refused() {
+      var vault =
+          Identity.of(
+              "vault",
+              signingKey("vault-sid", "ML-DSA-65", dsa65),
+              verifyingKey("vault-sid", "ML-DSA-44", dsa44));
+      var builder = Bulla.builder().deployment("prod").key(local("a")).signer(vault);
+
+      assertRefused(
+          builder, "signer 'vault': sid 'vault-sid' is used twice; a sid belongs to one identity");
+    }
+
+    @Test
+    void a_signer_whose_signing_key_alg_is_forbidden_is_refused() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(api())
+              .sealSigner("api")
+              .forbidAlg("ML-DSA-65");
+
+      assertRefused(
+          builder, "signer 'api': signing key 'api-sid' uses alg ML-DSA-65, which is forbidden");
+    }
+
+    @Test
+    void a_signer_that_does_not_seal_is_refused_too_when_its_signing_alg_is_forbidden() {
+      var builder =
+          Bulla.builder().deployment("prod").key(local("a")).signer(api()).forbidAlg("ML-DSA-65");
+
+      assertRefused(builder, "signer 'api': signing key 'api-sid'", "forbidden");
+    }
+
+    @Test
+    void an_earlier_key_under_a_forbidden_alg_is_allowed_and_not_trusted() {
+      var vault =
+          Identity.of(
+              "vault",
+              signingKey("vault-2026", "ML-DSA-65", dsa65),
+              verifyingKey("vault-2025", "ML-DSA-44", dsa44));
+      var policy =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .signer(vault)
+              .sealSigner("vault")
+              .forbidAlg("ML-DSA-44")
+              .build()
+              .policy();
+
+      assertThat(policy.trustedSigner("vault-2025")).isEmpty();
+      assertThat(policy.sealSigner()).get().extracting(TrustedSigner::sid).isEqualTo("vault-2026");
+    }
+
+    @Test
+    void the_seal_signer_names_a_signer_identity() {
+      var builder =
+          Bulla.builder()
+              .deployment("prod")
+              .key(local("a"))
+              .verifier(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65))
+              .sealSigner("reader");
+
+      assertRefused(
+          builder, "seal.signer: 'reader' is a verifier; only an identity under signers signs");
+    }
+
+    @Test
+    void a_verifier_trusts_every_key_and_signs_nothing() {
+      var partner =
+          Identity.of(
+              "partner",
+              verifyingKey("partner-2026", "ML-DSA-65", dsa65),
+              verifyingKey("partner-2025", "ML-DSA-44", dsa44));
+      var policy =
+          Bulla.builder().deployment("prod").key(local("a")).verifier(partner).build().policy();
+
+      assertThat(policy.trustedSigner("partner-2025"))
+          .get()
+          .extracting(TrustedSigner::signerIdentity)
+          .isEqualTo(false);
+      assertThat(policy.identityOf("partner-2026")).contains("partner");
+      assertThat(policy.signingKeyOf("partner")).isEmpty();
+    }
+  }
+
+  @Nested
+  class Signers {
 
     @Test
     void a_deployment_of_255_bytes_is_accepted() {
@@ -954,6 +1167,14 @@ class BullaBuilderTest {
     }
 
     @Test
+    void a_verifier_name_of_256_bytes_is_refused() {
+      var verifier = verifyOnly("n".repeat(256), "api-sid", "ML-DSA-65", dsa65);
+      var builder = Bulla.builder().deployment("prod").key(local("a")).verifier(verifier);
+
+      assertRefused(builder, "verifier name is longer than 255 bytes");
+    }
+
+    @Test
     void duplicate_signer_names_refused() {
       var builder =
           Bulla.builder()
@@ -963,18 +1184,6 @@ class BullaBuilderTest {
               .signer(signer("api", "other-sid", "ML-DSA-65", dsa65));
 
       assertRefused(builder, "signer 'api'", "name is used twice");
-    }
-
-    @Test
-    void duplicate_sid_refused() {
-      var builder =
-          Bulla.builder()
-              .deployment("prod")
-              .key(local("a"))
-              .signer(api())
-              .signer(signer("other", "api-sid", "ML-DSA-65", dsa65));
-
-      assertRefused(builder, "signer 'other'", "sid is used twice");
     }
 
     @ParameterizedTest
@@ -991,12 +1200,12 @@ class BullaBuilderTest {
     }
 
     @Test
-    void a_verify_only_signer_is_accepted() {
+    void a_verifier_is_accepted() {
       var builder =
           Bulla.builder()
               .deployment("prod")
               .key(local("a"))
-              .signer(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65));
+              .verifier(verifyOnly("reader", "reader-sid", "ML-DSA-65", dsa65));
 
       assertThatCode(builder::build).doesNotThrowAnyException();
     }
@@ -1007,16 +1216,22 @@ class BullaBuilderTest {
           Bulla.builder()
               .deployment("prod")
               .key(local("a"))
-              .signer(verifyOnly("reader", "reader-sid", "ML-DSA-87", dsa44));
+              .verifier(verifyOnly("reader", "reader-sid", "ML-DSA-87", dsa44));
 
-      assertRefused(builder, "signer 'reader'", "public-key", "ML-DSA-87");
+      assertRefused(builder, "verifier 'reader': key 'reader-sid':", "public-key", "ML-DSA-87");
     }
 
     @Test
     void a_seed_from_another_parameter_set_does_not_match() {
       var mixed =
-          new SignerConfig(
-              "api", "api-sid", "ML-DSA-65", rawPublic(dsa65), Optional.of(seed(dsa87)));
+          Identity.of(
+              "api",
+              new IdentityKey(
+                  "api-sid",
+                  "ML-DSA-65",
+                  rawPublic(dsa65),
+                  Optional.of(seed(dsa87)),
+                  Optional.empty()));
       var builder = Bulla.builder().deployment("prod").key(local("a")).signer(mixed);
 
       assertRefused(builder, "signer 'api'", "private-key does not match public-key");
@@ -1025,8 +1240,14 @@ class BullaBuilderTest {
     @Test
     void a_private_key_from_another_pair_is_refused() {
       var mismatched =
-          new SignerConfig(
-              "api", "api-sid", "ML-DSA-65", rawPublic(dsa65), Optional.of(seed(dsa65Other)));
+          Identity.of(
+              "api",
+              new IdentityKey(
+                  "api-sid",
+                  "ML-DSA-65",
+                  rawPublic(dsa65),
+                  Optional.of(seed(dsa65Other)),
+                  Optional.empty()));
       var builder = Bulla.builder().deployment("prod").key(local("a")).signer(mismatched);
 
       assertRefused(builder, "signer 'api'", "private-key does not match public-key");
@@ -1381,7 +1602,7 @@ class BullaBuilderTest {
           KeySettings.of(Map.of()));
     }
 
-    private static SignerConfig signerWithSid(String sid) {
+    private static Identity signerWithSid(String sid) {
       return signer("api", sid, "ML-DSA-65", dsa65);
     }
 

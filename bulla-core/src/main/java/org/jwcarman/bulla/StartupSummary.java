@@ -16,11 +16,15 @@
 package org.jwcarman.bulla;
 
 import java.lang.System.Logger.Level;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.jwcarman.bulla.ConfigurationSummary.Header;
 import org.jwcarman.bulla.ConfigurationSummary.Key;
 import org.jwcarman.bulla.ConfigurationSummary.Restrictions;
@@ -53,6 +57,8 @@ final class StartupSummary {
   private static final System.Logger SUMMARY = System.getLogger(LOGGER);
   private static final String LINE = "\n  ";
   private static final String ROLE = ": role ";
+  private static final String EARLIER = "earlier";
+  private static final Set<String> SIGNING_ROLES = Set.of("seal", "sign");
 
   private StartupSummary() {}
 
@@ -122,9 +128,11 @@ final class StartupSummary {
     for (Key key : summary.keys()) {
       out.append(LINE).append(line(key));
     }
+    var identities = new LinkedHashMap<String, List<Signer>>();
     for (Signer signer : summary.signers()) {
-      out.append(LINE).append(line(signer));
+      identities.computeIfAbsent(signer.identity(), _ -> new ArrayList<>()).add(signer);
     }
+    identities.values().forEach(keys -> identity(out, keys));
     var restrictions = summary.restrictions();
     list(out, "allow.ciphers", restrictions.allowCiphers());
     if (restrictions.forbiddenKeys() > 0) {
@@ -207,20 +215,51 @@ final class StartupSummary {
 
   private static Signer signer(Policy policy, TrustedSigner signer) {
     return new Signer(
-        signer.config().name(),
+        signer.identity(),
+        signer.signerIdentity() ? "signers" : "verifiers",
         role(policy, signer),
         signer.sid(),
         signer.alg(),
-        Fingerprint.of(signer.config().publicKey()));
+        Fingerprint.of(signer.key().publicKey()));
+  }
+
+  /**
+   * One line for an identity, naming its sids and, for a signer identity, the key it signs with and
+   * the keys whose values it re-signs; then one line per key.
+   */
+  private static void identity(StringBuilder out, List<Signer> keys) {
+    var first = keys.getFirst();
+    var signer = first.section().equals("signers");
+    out.append(LINE)
+        .append(signer ? "signer " : "verifier ")
+        .append(quote(first.identity()))
+        .append(": sids ")
+        .append(sids(keys, _ -> true));
+    if (signer) {
+      out.append("; signs with ").append(sids(keys, key -> SIGNING_ROLES.contains(key.role())));
+      if (keys.stream().anyMatch(key -> key.role().equals(EARLIER))) {
+        out.append("; re-signs values from ").append(sids(keys, key -> key.role().equals(EARLIER)));
+      }
+    }
+    for (Signer key : keys) {
+      out.append(LINE).append(line(key));
+    }
+  }
+
+  private static String sids(List<Signer> keys, Predicate<Signer> which) {
+    return keys.stream()
+        .filter(which)
+        .map(key -> quote(key.sid()))
+        .collect(Collectors.joining(", "));
   }
 
   private static String line(Signer signer) {
-    return "signer "
-        + quote(signer.name())
+    return "sid "
+        + quote(signer.sid())
+        + " of "
+        + quote(signer.identity())
         + ROLE
         + signer.role()
-        + ", sid "
-        + quote(signer.sid())
         + ", alg "
         + signer.alg()
         + ", public-key "
@@ -228,12 +267,19 @@ final class StartupSummary {
   }
 
   private static String role(Policy policy, TrustedSigner signer) {
-    var name = signer.config().name();
-    if (!policy.openOnly()
-        && policy.sealSigner().filter(seal -> seal.config().name().equals(name)).isPresent()) {
-      return "seal";
+    if (signer.signingKey()) {
+      var seal =
+          !policy.openOnly()
+              && policy
+                  .sealSigner()
+                  .filter(key -> key.identity().equals(signer.identity()))
+                  .isPresent();
+      return seal ? "seal" : "sign";
     }
-    return policy.trustedSigner(signer.sid()).isEmpty() ? "forbidden" : "verify";
+    if (policy.trustedSigner(signer.sid()).isEmpty()) {
+      return "forbidden";
+    }
+    return signer.signerIdentity() ? EARLIER : "verify";
   }
 
   private static List<String> sorted(Collection<String> ids) {

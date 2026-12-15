@@ -43,13 +43,14 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.kms.KmsClient;
@@ -112,13 +113,17 @@ class AwsKmsKeyHolderTest {
     return KeyConfig.mlKem("kem", KeyAlgs.ML_KEM_768, "kem-1", kemPublic(), privateKey);
   }
 
-  private static SignerConfig heldSigner() {
-    return new SignerConfig(
-        "writer", "writer-sid", "ML-DSA-65", DSA_PUBLIC, Optional.empty(), Optional.of(DSA_ARN));
+  private static Identity heldSigner() {
+    return Identity.of(
+        "writer",
+        new IdentityKey(
+            "writer-sid", "ML-DSA-65", DSA_PUBLIC, Optional.empty(), Optional.of(DSA_ARN)));
   }
 
-  private static SignerConfig verifyOnly() {
-    return new SignerConfig("writer", "writer-sid", "ML-DSA-65", DSA_PUBLIC, Optional.empty());
+  private static Identity verifyOnly() {
+    return Identity.of(
+        "writer",
+        new IdentityKey("writer-sid", "ML-DSA-65", DSA_PUBLIC, Optional.empty(), Optional.empty()));
   }
 
   private BullaBuilder sealer() {
@@ -135,7 +140,7 @@ class AwsKmsKeyHolderTest {
         .deployment("prod")
         .openOnly()
         .key(key)
-        .signer(verifyOnly())
+        .verifier(verifyOnly())
         .privateKeyHolder(holder);
   }
 
@@ -164,7 +169,7 @@ class AwsKmsKeyHolderTest {
   }
 
   @Nested
-  class Identity {
+  class Holder_identity {
 
     @Test
     void discovered_through_service_loader() {
@@ -393,7 +398,7 @@ class AwsKmsKeyHolderTest {
               .deployment("live")
               .openOnly()
               .key(key.withSignatures(SignaturePolicy.REQUIRED))
-              .signer(verifyOnly())
+              .verifier(verifyOnly())
               .build();
 
       assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
@@ -454,7 +459,7 @@ class AwsKmsKeyHolderTest {
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(ConfigurationException.class)
           .hasMessage(
-              "signer 'writer': private-key-ref could not be checked: the key service was"
+              "signer 'writer': key 'writer-sid': private-key-ref could not be checked: the key service was"
                   + " unreachable at startup")
           .hasCauseInstanceOf(KeyServiceUnavailableException.class);
     }
@@ -466,7 +471,8 @@ class AwsKmsKeyHolderTest {
 
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(ConfigurationException.class)
-          .hasMessage("signer 'writer': private-key-ref could not be checked: KeyUnusableException")
+          .hasMessage(
+              "signer 'writer': key 'writer-sid': private-key-ref could not be checked: KeyUnusableException")
           .hasCauseInstanceOf(KeyUnusableException.class);
     }
 
@@ -477,7 +483,8 @@ class AwsKmsKeyHolderTest {
 
       assertThatThrownBy(builder::build)
           .isExactlyInstanceOf(ConfigurationException.class)
-          .hasMessage("signer 'writer': private-key-ref does not match public-key");
+          .hasMessage(
+              "signer 'writer': key 'writer-sid': private-key-ref does not match public-key");
     }
 
     @Test

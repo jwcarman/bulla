@@ -309,10 +309,11 @@ bulla:
       role: orders-service
   signers:
     orders-api:
-      sid: orders-api-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}  # raw FIPS 204 key, base64; not secret
-      private-key-ref: openbao:transit/keys/orders-signing/versions/1
+      keys:
+        - sid: orders-api-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}  # raw FIPS 204 key, base64; not secret
+          private-key-ref: openbao:transit/keys/orders-signing/versions/1
 ```
 
 At startup the holder reads the Transit key and refuses one whose type isn't the alg's

@@ -24,6 +24,7 @@ import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.writer;
+import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -99,7 +100,7 @@ class SignaturePolicyTest {
 
       Opened opened = requiredOpener().open(envelope, CTX);
 
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -133,13 +134,13 @@ class SignaturePolicyTest {
                       .build()),
           named(
               "the signature alg is forbidden",
-              () -> builder().key(A).signer(writer()).forbidAlg("ML-DSA-65").build()),
+              () -> builder().key(A).verifier(writerVerifier()).forbidAlg("ML-DSA-65").build()),
           named(
               "the sid belongs to another key pair",
               () ->
                   builder()
                       .key(A)
-                      .signer(
+                      .verifier(
                           ConfigFixtures.verifyOnly("w", "writer-sid", "ML-DSA-65", DSA_65_OTHER))
                       .build()),
           named(
@@ -147,7 +148,7 @@ class SignaturePolicyTest {
               () ->
                   builder()
                       .key(A)
-                      .signer(ConfigFixtures.verifyOnly("w", "writer-sid", "ML-DSA-44", DSA_44))
+                      .verifier(ConfigFixtures.verifyOnly("w", "writer-sid", "ML-DSA-44", DSA_44))
                       .build()));
     }
 

@@ -39,8 +39,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.ConfigFixtures;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.Entropy;
@@ -72,7 +73,8 @@ class ByteIdentityTest {
   private static final List<CheckedCipher> BOTH = List.of(TestCiphers.AES, TestCiphers.CHACHA);
 
   private static Map<String, String> fixture;
-  private static SignerConfig signerConfig;
+  private static Identity identity;
+  private static IdentityKey signerConfig;
 
   @BeforeAll
   static void load() throws Exception {
@@ -89,7 +91,8 @@ class ByteIdentityTest {
     var generator = KeyPairGenerator.getInstance("ML-DSA-65");
     generator.initialize(new NamedParameterSpec("ML-DSA-65"), fixed((byte) 5));
     KeyPair pair = generator.generateKeyPair();
-    signerConfig = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", pair);
+    identity = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", pair);
+    signerConfig = identity.keys().getFirst();
   }
 
   private static SecureRandom fixed(byte value) {
@@ -110,6 +113,9 @@ class ByteIdentityTest {
     var scheme = MlDsaScheme.mlDsa65(ZEROS);
     var trusted =
         new TrustedSigner(
+            identity.name(),
+            true,
+            true,
             signerConfig,
             scheme.maxSignatureLength(),
             scheme.verifier(signerConfig.publicKey()),
@@ -169,7 +175,7 @@ class ByteIdentityTest {
     "ChaCha20-Poly1305-SHA256, signed"
   })
   void envelopes_sealed_before_the_change_still_open(String cipher, String signing) {
-    var bulla = Bulla.builder().deployment("test").key(KEY).signer(signerConfig).build();
+    var bulla = Bulla.builder().deployment("test").key(KEY).signer(identity).build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get(cipher + " " + signing));
 
     var opened = bulla.open(envelope, CTX);
@@ -178,7 +184,7 @@ class ByteIdentityTest {
     assertThat(opened.writer())
         .isEqualTo(
             signing.equals("signed")
-                ? new Writer.Signed("writer-sid", "ML-DSA-65")
+                ? new Writer.Signed("writer", "writer-sid", "ML-DSA-65")
                 : new Writer.Unsigned());
   }
 
@@ -198,13 +204,13 @@ class ByteIdentityTest {
         Bulla.builder()
             .deployment("test")
             .key(KEY)
-            .signer(signerConfig)
+            .signer(identity)
             .allowCipher("ChaCha20-Poly1305-SHA256")
             .sealCipher("ChaCha20-Poly1305-SHA256")
             .build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
 
     assertThat(bulla.open(envelope, CTX).writer())
-        .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+        .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
   }
 }

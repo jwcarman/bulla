@@ -32,6 +32,7 @@ import static org.jwcarman.bulla.EngineFixtures.kem;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.writer;
+import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
@@ -77,7 +78,7 @@ class ResignAttestTest {
   private static final KeyConfig X = ConfigFixtures.local("x");
   private static final KeyConfig KEM = kem("k", "ML-KEM-768-SHA256", KEM_768);
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
-  private static final SignerConfig OTHER =
+  private static final Identity OTHER =
       ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
   private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
 
@@ -198,7 +199,7 @@ class ResignAttestTest {
     assertThat(header(after).hdrMac()).isNotEqualTo(header(before).hdrMac());
   }
 
-  private static Bulla signedBy(SignerConfig signer, String sealSigner) {
+  private static Bulla signedBy(Identity signer, String sealSigner) {
     return builder().key(A).key(B).sealKeys("a", "b").signer(signer).sealSigner(sealSigner).build();
   }
 
@@ -219,16 +220,22 @@ class ResignAttestTest {
 
     private final byte[] envelope = signedBy(writer(), "writer").seal(PLAINTEXT, CTX);
 
+    /** The identity {@code writer} after rotating onto a new key; its old key is earlier. */
+    private static Identity rotatedWriter(IdentityKey signingKey) {
+      return Identity.of(
+          "writer", signingKey, ConfigFixtures.verifyingKey("writer-sid", "ML-DSA-65", DSA_65));
+    }
+
     @Test
-    void resign_rotates_signer_and_keeps_slots() throws GeneralSecurityException {
+    void resign_rotates_the_identitys_key_and_keeps_slots() throws GeneralSecurityException {
       var rotated =
           builder()
               .key(A)
               .key(B)
               .sealKeys("a", "b")
-              .signer(writer())
-              .signer(OTHER)
-              .sealSigner("other")
+              .signer(
+                  rotatedWriter(ConfigFixtures.signingKey("other-sid", "ML-DSA-65", DSA_65_OTHER)))
+              .sealSigner("writer")
               .build();
       Staleness before = rotated.open(envelope, CTX).staleness();
 
@@ -241,7 +248,7 @@ class ResignAttestTest {
       assertThat(signatureVerifies(resigned, A, CTX, DSA_65_OTHER.getPublic())).isTrue();
       Opened opened = rotated.open(resigned, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(CURRENT);
       assertThat(audit.records).isEmpty();
     }
@@ -324,13 +331,33 @@ class ResignAttestTest {
     }
 
     @Test
-    void resign_without_a_seal_signer_is_refused_after_the_header_authenticates() {
+    void resign_needs_no_seal_signer_when_the_writer_is_a_signer_identity_here() {
       var bulla = builder().key(A).key(B).sealKeys("a", "b").signer(writer()).build();
+
+      byte[] resigned = bulla.resign(envelope, CTX);
+
+      assertThat(signature(resigned).sid()).isEqualTo("writer-sid");
+      assertThat(bulla.open(resigned, CTX).bytes()).isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void resign_never_moves_a_value_to_another_identity() {
+      var bulla =
+          builder()
+              .key(A)
+              .key(B)
+              .sealKeys("a", "b")
+              .verifier(writerVerifier())
+              .signer(OTHER)
+              .sealSigner("other")
+              .build();
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
       assertThatThrownBy(() -> bulla.resign(envelope, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("a signed envelope cannot be re-signed without a seal signer")
+          .hasMessage(
+              "a signed envelope cannot be re-signed here: its writer is not a signer identity of"
+                  + " this service")
           .hasNoCause();
       assertGeneric(() -> bulla.resign(envelope, OTHER_CTX));
       assertGeneric(() -> bulla.resign(tampered, CTX));
@@ -347,14 +374,14 @@ class ResignAttestTest {
 
     @Test
     void resign_rotates_the_signature_algorithm() {
-      var dsa44 = ConfigFixtures.signer("small", "small-sid", "ML-DSA-44", DSA_44);
-      var bulla = builder().key(A).key(B).sealKeys("a", "b").signer(writer()).signer(dsa44);
+      var identity = rotatedWriter(ConfigFixtures.signingKey("small-sid", "ML-DSA-44", DSA_44));
+      var bulla = builder().key(A).key(B).sealKeys("a", "b").signer(identity);
 
-      var rotated = bulla.sealSigner("small").build();
+      var rotated = bulla.sealSigner("writer").build();
       byte[] resigned = rotated.resign(envelope, CTX);
 
       assertThat(rotated.open(resigned, CTX).writer())
-          .isEqualTo(new Writer.Signed("small-sid", "ML-DSA-44"));
+          .isEqualTo(new Writer.Signed("writer", "small-sid", "ML-DSA-44"));
       assertThat(signature(resigned).sigAlg()).isEqualTo("ML-DSA-44");
     }
   }
@@ -373,7 +400,7 @@ class ResignAttestTest {
       assertThat(signatureVerifies(attested, A, CTX, DSA_65.getPublic())).isTrue();
       Opened opened = attester.open(attested, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry -> {
@@ -406,7 +433,7 @@ class ResignAttestTest {
       byte[] attested = strict.attest(kemUnsigned, CTX, REASON);
 
       assertThat(strict.open(attested, CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(kids(attested)).containsExactly("k-kid");
     }
 
@@ -421,7 +448,7 @@ class ResignAttestTest {
 
       assertOnlySignatureChanged(signed, attested);
       assertThat(bulla.open(attested, CTX).writer())
-          .isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
       assertThat(audit.records)
           .singleElement()
           .extracting(LogRecord::getMessage)
@@ -602,7 +629,7 @@ class ResignAttestTest {
       assertThat(Envelopes.frames(moved)).isEqualTo(Envelopes.body(unsigned));
       Opened opened = kemReader.open(moved, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(audit.records).hasSize(1);
     }
   }
@@ -663,7 +690,7 @@ class ResignAttestTest {
       assertOnlySignatureChanged(envelope, attested);
       Opened opened = trusting.open(attested, CTX);
       assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
       assertThat(audit.records).hasSize(1);
     }
 
@@ -673,7 +700,7 @@ class ResignAttestTest {
 
       Opened opened = forgetting.open(attested, CTX);
       assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -686,7 +713,7 @@ class ResignAttestTest {
               .key(A)
               .key(B)
               .sealKeys("a", "b")
-              .signer(small)
+              .verifier(ConfigFixtures.verifyOnly("small", "small-sid", "ML-DSA-44", DSA_44))
               .signer(writer())
               .sealSigner("writer")
               .forbidAlg("ML-DSA-44")
@@ -732,7 +759,10 @@ class ResignAttestTest {
           .key(KEM)
           .sealKeys("a")
           .signatureScheme(new ToyScheme("TOY", length))
-          .signer(new SignerConfig("toy", "toy-sid", "TOY", key, Optional.of(key)))
+          .signer(
+              Identity.of(
+                  "toy",
+                  new IdentityKey("toy-sid", "TOY", key, Optional.of(key), Optional.empty())))
           .sealSigner("toy")
           .build();
     }
@@ -744,7 +774,7 @@ class ResignAttestTest {
       byte[] attested = trusting.attest(unsigned, CTX, REASON);
 
       assertThat(trusting.open(attested, CTX).writer())
-          .isEqualTo(new Writer.Signed("other-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
     }
   }
 

@@ -85,7 +85,7 @@ class CbomTest {
           "kid-held",
           Base64.getEncoder().encodeToString(ConfigFixtures.rawPublic(HELD_PAIR)),
           HELD_REF);
-  private static final SignerConfig WRITER =
+  private static final Identity WRITER =
       ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65);
 
   private static String secret(int fill) {
@@ -210,7 +210,7 @@ class CbomTest {
           .contains("algorithm:" + KeyAlgs.LOCAL_HKDF_SHA256, "algorithm:AES-256-GCM");
       assertThat(dependsOn(bom, "key:current"))
           .containsExactly("algorithm:" + KeyAlgs.LOCAL_HKDF_SHA256);
-      assertThat(dependsOn(bom, "signer:writer")).containsExactly("algorithm:ML-DSA-65");
+      assertThat(dependsOn(bom, "signer:writer-sid")).containsExactly("algorithm:ML-DSA-65");
     }
 
     @Test
@@ -342,7 +342,7 @@ class CbomTest {
       assertThat(property(component(bom, "key:held"), "bulla:custody")).containsExactly("aws-kms");
       assertThat(material(component(bom, "key:kem")).getType())
           .isEqualTo(RelatedCryptoMaterialType.PRIVATE_KEY);
-      var writer = component(bom, "signer:writer");
+      var writer = component(bom, "signer:writer-sid");
       assertThat(property(writer, "bulla:public-key"))
           .containsExactly(bulla.configurationSummary().signers().getFirst().publicKey());
       assertThat(property(writer, "bulla:custody")).containsExactly("local");
@@ -356,16 +356,17 @@ class CbomTest {
           builder()
               .key(EngineFixtures.kemWriterOnly("intake", KeyAlgs.ML_KEM_768, KEM_768))
               .signer(
-                  new SignerConfig(
+                  Identity.of(
                       "writer",
-                      "writer-sid",
-                      "ML-DSA-44",
-                      ConfigFixtures.rawPublic(DSA_44),
-                      Optional.empty(),
-                      Optional.of("local:dsa")))
+                      new IdentityKey(
+                          "writer-sid",
+                          "ML-DSA-44",
+                          ConfigFixtures.rawPublic(DSA_44),
+                          Optional.empty(),
+                          Optional.of("local:dsa"))))
               .sealSigner("writer")
-              .signer(ConfigFixtures.verifyOnly("partner", "partner-sid", "ML-DSA-65", DSA_65))
-              .signer(ConfigFixtures.verifyOnly("revoked", "revoked-sid", "ML-DSA-87", DSA_87))
+              .verifier(ConfigFixtures.verifyOnly("partner", "partner-sid", "ML-DSA-65", DSA_65))
+              .verifier(ConfigFixtures.verifyOnly("revoked", "revoked-sid", "ML-DSA-87", DSA_87))
               .forbidAlg("ML-DSA-87")
               .privateKeyHolder(held)
               .build();
@@ -375,13 +376,14 @@ class CbomTest {
 
       assertThat(material(component(bom, "key:intake")).getType())
           .isEqualTo(RelatedCryptoMaterialType.PUBLIC_KEY);
-      var writer = component(bom, "signer:writer");
+      var writer = component(bom, "signer:writer-sid");
       assertThat(material(writer).getType()).isEqualTo(RelatedCryptoMaterialType.PRIVATE_KEY);
       assertThat(property(writer, "bulla:custody")).containsExactly("unknown");
+      assertThat(property(writer, "bulla:identity")).containsExactly("writer");
       assertThat(property(writer, "bulla:private-key-ref")).containsExactly("local:dsa");
-      assertThat(material(component(bom, "signer:partner")).getType())
+      assertThat(material(component(bom, "signer:partner-sid")).getType())
           .isEqualTo(RelatedCryptoMaterialType.PUBLIC_KEY);
-      assertThat(refs(bom)).doesNotContain("signer:revoked", "algorithm:ML-DSA-87");
+      assertThat(refs(bom)).doesNotContain("signer:revoked-sid", "algorithm:ML-DSA-87");
       assertThat(bulla.cbom()).doesNotContain("local:dsa");
     }
 

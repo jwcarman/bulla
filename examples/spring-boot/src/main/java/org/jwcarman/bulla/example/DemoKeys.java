@@ -21,13 +21,13 @@ import java.security.KeyPairGenerator;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Optional;
 import org.jwcarman.bulla.BullaBuilder;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.autoconfigure.BullaBuilderCustomizer;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -57,7 +57,7 @@ class DemoKeys implements BullaBuilderCustomizer {
 
   private final KeyConfig main;
   private final KeyConfig kem;
-  private final SignerConfig signer;
+  private final Identity signer;
 
   DemoKeys() throws GeneralSecurityException {
     var base64 = Base64.getEncoder();
@@ -79,12 +79,13 @@ class DemoKeys implements BullaBuilderCustomizer {
     KeyPair dsaPair = KeyPairGenerator.getInstance(SignatureSchemes.ML_DSA_65).generateKeyPair();
     byte[] pkcs8 = dsaPair.getPrivate().getEncoded();
     signer =
-        new SignerConfig(
+        Identity.of(
             "app",
-            SID,
-            SignatureSchemes.ML_DSA_65,
-            raw(dsaPair),
-            Optional.of(Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length)));
+            IdentityKey.signing(
+                SID,
+                SignatureSchemes.ML_DSA_65,
+                raw(dsaPair),
+                Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length)));
   }
 
   /** The raw FIPS 203 / FIPS 204 public key. */
@@ -106,7 +107,7 @@ class DemoKeys implements BullaBuilderCustomizer {
     return kem;
   }
 
-  SignerConfig signer() {
+  Identity signer() {
     return signer;
   }
 }

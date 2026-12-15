@@ -38,10 +38,11 @@ bulla:
       signatures: required
   signers:
     api-svc:
-      sid: api-svc-2026
-      alg: ML-DSA-87
-      public-key: ${API_SVC_PUBLIC_KEY}
-      private-key: ${API_SVC_PRIVATE_KEY}
+      keys:
+        - sid: api-svc-2026
+          alg: ML-DSA-87
+          public-key: ${API_SVC_PUBLIC_KEY}
+          private-key: ${API_SVC_PRIVATE_KEY}
   allow:
     ciphers: [ AES-256-GCM-SHA384 ]     # exactly this cipher; nothing else opens or seals
 ```
@@ -67,12 +68,13 @@ Bulla bulla =
                 System.getenv("BULLA_KEM_PUBLIC_KEY"),
                 System.getenv("BULLA_KEM_PRIVATE_KEY")))
         .signer(
-            new SignerConfig(
+            Identity.of(
                 "api-svc",
-                "api-svc-2026",
-                SignatureSchemes.ML_DSA_87,
-                base64.decode(System.getenv("API_SVC_PUBLIC_KEY")),
-                Optional.of(base64.decode(System.getenv("API_SVC_PRIVATE_KEY")))))
+                IdentityKey.signing(
+                    "api-svc-2026",
+                    SignatureSchemes.ML_DSA_87,
+                    base64.decode(System.getenv("API_SVC_PUBLIC_KEY")),
+                    base64.decode(System.getenv("API_SVC_PRIVATE_KEY")))))
         .sealKeys("main")
         .sealSigner("api-svc")
         .build();
@@ -140,10 +142,11 @@ bulla:
       kid: arn:aws:kms:us-east-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
   signers:
     api-svc:
-      sid: api-svc-2026
-      alg: ML-DSA-87
-      public-key: ${API_SVC_PUBLIC_KEY}
-      private-key: ${API_SVC_PRIVATE_KEY}
+      keys:
+        - sid: api-svc-2026
+          alg: ML-DSA-87
+          public-key: ${API_SVC_PUBLIC_KEY}
+          private-key: ${API_SVC_PRIVATE_KEY}
   allow:
     ciphers: [ AES-256-GCM-SHA384 ]
 ```

@@ -15,7 +15,7 @@ bulla:
   seal:
     cipher: AES-256-GCM-SHA256
     keys: [ prod-aws, dr-kem ]           # one slot per key; first is the primary
-    signer: api-svc                      # required if any sealing key requires signatures
+    signer: api-svc                      # a signer identity; required if a sealing key requires signatures
   keys:                                  # complete allowlist; nothing else is ever used
     prod-aws:
       alg: AWS-KMS-AES-256-GCM-SHA256
@@ -39,12 +39,22 @@ bulla:
       kid: local-2025
       secret: ${BULLA_LOCAL_2025}
       state: decrypt-only                # opens, never seals; urgent-stale
-  signers:
+  signers:                               # identities this service signs as
     api-svc:
-      sid: api-svc-2026
-      alg: ML-DSA-65
-      public-key: ${API_SVC_PUBLIC_KEY}     # not secret
-      private-key: ${API_SVC_PRIVATE_KEY}   # secret
+      keys:
+        - sid: api-svc-2026              # the signing key
+          alg: ML-DSA-65
+          public-key: ${API_SVC_PUBLIC_KEY}     # not secret
+          private-key: ${API_SVC_PRIVATE_KEY}   # secret
+        - sid: api-svc-2025              # an earlier key: its values are re-signed
+          alg: ML-DSA-65
+          public-key: ${API_SVC_2025_PUBLIC_KEY}
+  verifiers:                             # identities whose signatures this service accepts
+    pricing-svc:
+      keys:
+        - sid: pricing-svc-2026
+          alg: ML-DSA-65
+          public-key: ${PRICING_SVC_PUBLIC_KEY}
   allow:
     ciphers: [ ]                         # exactly these data ciphers; unset = every built-in
   forbid:
@@ -144,7 +154,48 @@ Backend settings
     written. Use the bracket form for a name with a dot or a capital letter
     (`"[endpoint.url]": …`). See [Property names](spring-boot.md#property-names).
 
-## `bulla.signers.<name>`
+## `bulla.signers.<name>` and `bulla.verifiers.<name>`
+
+A signer or verifier is an **identity**: a name and a list of keys. `bulla.signers` lists the
+identities this service signs as; `bulla.verifiers` lists the identities whose signatures it
+accepts, such as another service that writes values this one opens. An identity name appears
+once across both sections, and a `sid` belongs to one identity. When a signed value is opened,
+`Writer.Signed` names the identity, the `sid` and the scheme that signed it.
+
+`keys`
+:   The identity's keys, at least one. A signer's list has exactly one key with
+    `private-key` or `private-key-ref`: its **signing key**, which signs new values. Its
+    other keys are earlier keys, public keys only: values they signed still open, are
+    reported signer-stale, and are re-signed with the signing key by
+    [resign](operations.md#resign) and its kin. A verifier's keys are public keys only; its
+    values are never signer-stale.
+
+`source`
+:   Reserved for loading an identity's keys from elsewhere. Setting it fails startup: key
+    sources are not supported yet.
+
+Rotating a signing key means adding a key to the identity: make the new key the one with
+the private key and keep the old key, public key only, in the list. Pointing `seal.signer`
+at a new signer entry instead creates a new identity, and the old identity's values are
+never re-signed.
+
+```yaml
+bulla:
+  seal:
+    signer: api-svc
+  signers:
+    api-svc:
+      keys:
+        - sid: api-svc-2027              # new: signs from now on
+          alg: ML-DSA-65
+          public-key: ${API_SVC_2027_PUBLIC_KEY}
+          private-key: ${API_SVC_2027_PRIVATE_KEY}
+        - sid: api-svc-2026              # earlier: its values are re-signed with api-svc-2027
+          alg: ML-DSA-65
+          public-key: ${API_SVC_2026_PUBLIC_KEY}
+```
+
+Each key has these settings:
 
 `sid`
 :   The signer id stored in signed envelopes. Explicit and permanent, like `kid`. At most
@@ -155,14 +206,16 @@ Backend settings
     scheme's id, such as the [SLH-DSA](concepts/signatures.md#slh-dsa) ids of
     `bulla-bouncycastle`. When opening, the scheme comes from this setting, never from the envelope:
     an envelope whose header names a different algorithm for this `sid` doesn't open.
+    A signer whose signing key's `alg` is in `forbid.algs` fails startup; an earlier key
+    or a verifier key under a forbidden `alg` is allowed, and its values no longer open.
 
 `public-key`, `private-key`
-:   The signer's key pair, base64, in the scheme's own encoding. For ML-DSA: the raw FIPS 204
+:   The key pair, base64, in the scheme's own encoding. For ML-DSA: the raw FIPS 204
     public key and the 32-byte private seed, not the X.509 and PKCS#8 forms the JDK's
     `getEncoded()` returns. For [SLH-DSA](concepts/signatures.md#slh-dsa): the raw FIPS 205
-    keys. Readers need only the public key; the private key is needed
-    only on a service that signs, and must match the public key. A reader that never seals
-    is an [open-only service](#open-only-services).
+    keys. `private-key` goes only on a signer's signing key, and must match the public
+    key; a verifier key with one fails startup. A reader that never seals is an
+    [open-only service](#open-only-services).
 
 `private-key-ref`
 :   In place of `private-key`: a signing key held outside the process, such as the ARN of an
@@ -171,6 +224,11 @@ Backend settings
     `SLH-DSA-SHA2-128s`), or an
     [OpenBao Transit key](backends/openbao.md#held-ml-dsa-signing-keys). The signatures are
     the same, so verifiers configure only the public key.
+
+The 0.2 form, with `sid`, `alg`, `public-key`, `private-key` or `private-key-ref` directly
+under `bulla.signers.<name>`, fails startup and says where each entry moves: under
+`bulla.verifiers.<name>.keys` if it is another service whose values this service accepts,
+or into the `keys` of one of this service's signers if it is an earlier key of that signer.
 
 ## Open-only services
 
@@ -188,12 +246,13 @@ On an open-only service:
 - none of `seal.keys`, `seal.signer` or `seal.cipher` may be set; each
   one set fails startup, naming it,
 - no key needs to be `active`: every key may be `decrypt-only`,
-- signers need only their public keys,
+- `signers` must not be set: the identities whose signatures it accepts go under
+  `verifiers`, public keys only,
 - every key must be able to open: a writer-only ML-KEM key (public key only) is refused,
   naming the key, because it could neither seal nor open there,
 - at least one key must not be forbidden,
 - if every key that isn't forbidden requires signatures (ML-KEM keys do by default), at
-  least one signer that isn't forbidden must be configured, or nothing could ever open;
+  least one verifier key that isn't forbidden must be configured, or nothing could ever open;
   the refusal names those keys,
 - every other check is unchanged.
 
@@ -284,8 +343,13 @@ Bulla validates the whole configuration at startup and fails fast with a
   PKCS#11 keys are logged in to and probed,
 - master keys are exactly 32 bytes,
 - `seal.signer` is set if a sealing key requires signatures (unless open-only),
-- `deployment` is set when signers are configured,
-- every signer's `alg` is known, its keys decode, and a private key matches its public key,
+- `deployment` is set when signers or verifiers are configured,
+- identity names are unique across signers and verifiers, and every `sid` belongs to one
+  identity,
+- every signer has exactly one key with a private key, and its `alg` is not forbidden;
+  no verifier key has one,
+- every identity key's `alg` is known, its keys decode, and a private key matches its
+  public key,
 - `seal.cipher` is an allowed cipher (unless open-only),
 - every `allow.ciphers` entry is a known cipher id,
 - every allowed add-on cipher passes a self-test,

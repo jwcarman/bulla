@@ -67,7 +67,7 @@ class OpenedTest {
       var opened =
           new Opened(
               "secret".getBytes(UTF_8),
-              new Writer.Signed("sid", "ML-DSA-65"),
+              new Writer.Signed("id", "sid", "ML-DSA-65"),
               "key",
               Optional.of("v1"),
               CURRENT);
@@ -93,7 +93,7 @@ class OpenedTest {
               "other writer",
               new Opened(
                   new byte[] {1, 2, 3},
-                  new Writer.Signed("s", "ML-DSA-65"),
+                  new Writer.Signed("id", "s", "ML-DSA-65"),
                   "key",
                   Optional.of("v1"),
                   CURRENT)),
@@ -250,8 +250,15 @@ class OpenedTest {
 
     @Test
     void a_signed_writer_needs_both_ids() {
-      assertThatThrownBy(() -> new Writer.Signed(null, "ML-DSA-65"))
+      assertThatThrownBy(() -> new Writer.Signed("id", null, "ML-DSA-65"))
           .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void a_signed_writer_needs_its_identity() {
+      assertThatThrownBy(() -> new Writer.Signed(null, "sid", "ML-DSA-65"))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("identity");
     }
   }
 }

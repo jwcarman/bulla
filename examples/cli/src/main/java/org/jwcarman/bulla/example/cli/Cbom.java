@@ -78,7 +78,7 @@ final class Cbom {
     summary
         .signers()
         .forEach(
-            signer -> recordsByRef.put(SIGNER + signer.name(), inventory.signedBy(signer.sid())));
+            signer -> recordsByRef.put(SIGNER + signer.sid(), inventory.signedBy(signer.sid())));
 
     var stored = JSON.createArrayNode();
     var components = (ArrayNode) bom.get("components");

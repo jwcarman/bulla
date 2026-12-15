@@ -47,8 +47,8 @@ class ReaderController {
   }
 
   /**
-   * {@code {"id": 1, "text": "...", "writer": {"sid": ..., "sigAlg": ...}}}; 404 if there is no
-   * such submission, 422 if it doesn't open.
+   * {@code {"id": 1, "text": "...", "writer": {"identity": ..., "sid": ..., "alg": ...}}}; 404 if
+   * there is no such submission, 422 if it doesn't open.
    */
   @GetMapping("/submissions/{id}")
   ResponseEntity<Read> read(@PathVariable long id) throws IOException {

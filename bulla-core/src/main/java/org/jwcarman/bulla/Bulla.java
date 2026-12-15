@@ -432,8 +432,8 @@ public final class Bulla {
    * open (including signature policy). Every slot, the data key, the data section and the frames
    * are kept byte for byte; the header MAC is recomputed under {@code newCtx}. The context is
    * signed, so a signed envelope's body is read and its existing signature verified over it, then
-   * it is re-signed over {@code newCtx} and the same frames by the current seal signer, with a
-   * fresh signature salt; the new signature names this service's signer. An unsigned envelope stays
+   * it is re-signed over {@code newCtx} and the same frames by the signing key of the signer
+   * identity that owns its writer's sid, with a fresh signature salt. An unsigned envelope stays
    * unsigned, and its body is not read.
    *
    * @param envelope the envelope
@@ -444,8 +444,8 @@ public final class Bulla {
    *     oldCtx}; it carries no detail
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
-   * @throws IllegalStateException if this instance is open-only; if the envelope is signed and no
-   *     seal signer is configured
+   * @throws IllegalStateException if this instance is open-only; if the envelope is signed by a key
+   *     of no signer identity configured here
    */
   public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -458,9 +458,8 @@ public final class Bulla {
    * Re-encrypts an envelope under the current policy, for a stale data cipher: the envelope is
    * fully opened and verified first (every frame), then sealed again with a new data key, a new
    * nonce prefix, the current cipher and frame size, and a fresh slot for every sealing key. A
-   * signed envelope, whose signature verified under a trusted signer, is re-signed by the current
-   * seal signer; the new signature names this service's signer, not the original writer. An
-   * unsigned envelope stays unsigned.
+   * signed envelope, whose signature verified under a trusted key, is re-signed by the signing key
+   * of the signer identity that owns its writer's sid. An unsigned envelope stays unsigned.
    *
    * <p>A new data key invalidates every old slot, including slots for keys not configured here,
    * which this service cannot recreate; so an envelope with such slots is refused unless {@link
@@ -477,7 +476,8 @@ public final class Bulla {
    * @throws KeyUnusableException if a key cannot be used
    * @throws IllegalStateException if this instance is open-only; if the envelope has foreign slots
    *     and {@link RewrapOption#DROP_FOREIGN} is not given, if it is unsigned and a sealing key
-   *     requires signatures (attest it first), or if it is signed and no seal signer is configured
+   *     requires signatures (attest it first), or if it is signed by a key of no signer identity
+   *     configured here
    */
   public byte[] reencrypt(byte[] envelope, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(envelope, ENVELOPE);
@@ -487,12 +487,12 @@ public final class Bulla {
   }
 
   /**
-   * Re-signs an envelope with the current seal signer, for a <strong>planned</strong> rotation of
-   * the signer or the signature algorithm. The header is authenticated first exactly as on open, so
-   * the signer must be trusted and not forbidden; then the body is read and the existing signature
-   * must verify over it. Every slot, the data section and the frames are kept byte for byte and no
-   * key service is called: only the signature (with a fresh salt, over the same frames) and the
-   * header MAC change.
+   * Re-signs an envelope with the signing key of the signer identity that owns its writer's sid,
+   * for a <strong>planned</strong> rotation of that identity's key or signature algorithm. The
+   * header is authenticated first exactly as on open, so the signer must be trusted and not
+   * forbidden; then the body is read and the existing signature must verify over it. Every slot,
+   * the data section and the frames are kept byte for byte and no key service is called: only the
+   * signature (with a fresh salt, over the same frames) and the header MAC change.
    *
    * <p>This cannot recover from a compromised signer, whose forgeries it would re-sign too: forbid
    * that signer and {@link #attest} what you can vouch for instead.
@@ -506,7 +506,7 @@ public final class Bulla {
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned (use
-   *     attest), or no seal signer is configured
+   *     attest), or it is signed by a key of no signer identity configured here
    */
   public byte[] resign(byte[] envelope, Context ctx) {
     Objects.requireNonNull(envelope, ENVELOPE);

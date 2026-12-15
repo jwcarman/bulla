@@ -157,46 +157,53 @@ class KeyRotationTest {
       return Base64.getEncoder().encodeToString(bytes);
     }
 
-    /** One signer's settings: the raw FIPS 204 public key and the 32-byte seed. */
-    private static List<String> signer(String name, KeyPair pair) {
+    /**
+     * One key of the app identity: the raw FIPS 204 public key and, on the signing key, the 32-byte
+     * seed.
+     */
+    private static List<String> key(int index, String name, KeyPair pair, boolean signing) {
       byte[] spki = pair.getPublic().getEncoded();
       byte[] pkcs8 = pair.getPrivate().getEncoded();
-      String prefix = "--bulla.signers." + name + ".";
-      return List.of(
-          prefix + "sid=signer-" + name,
-          prefix + "alg=ML-DSA-65",
-          prefix + "public-key=" + encode(Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length)),
-          prefix
-              + "private-key="
-              + encode(Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length)));
+      String prefix = "--bulla.signers.app.keys[" + index + "].";
+      List<String> settings = new ArrayList<>();
+      settings.add(prefix + "sid=signer-" + name);
+      settings.add(prefix + "alg=ML-DSA-65");
+      settings.add(
+          prefix + "public-key=" + encode(Arrays.copyOfRange(spki, SPKI_PREFIX, spki.length)));
+      if (signing) {
+        settings.add(
+            prefix
+                + "private-key="
+                + encode(Arrays.copyOfRange(pkcs8, pkcs8.length - SEED_LENGTH, pkcs8.length)));
+      }
+      return settings;
     }
 
     /**
      * Signing settings. Tests pass them as arguments; an application keeps them in application.yml,
      * where Bulla checks every property name.
      */
-    private static String[] signing(
-        List<String> base, String sealSigner, List<List<String>> signers) {
+    private static String[] signing(List<String> base, List<List<String>> keys) {
       List<String> args = new ArrayList<>(base);
       args.add("--bulla.deployment=demo");
-      args.add("--bulla.seal.signer=" + sealSigner);
-      signers.forEach(args::addAll);
+      args.add("--bulla.seal.signer=app");
+      keys.forEach(args::addAll);
       return args.toArray(String[]::new);
     }
 
     @Test
     void takes_a_rewrap_then_a_resign() {
-      var signerA = signer("a", SIGNER_A);
-      var signerB = signer("b", SIGNER_B);
       try (var before =
-          Apps.start("signer", signing(List.of(ENV, MAIN_SECRET), "a", List.of(signerA)))) {
+          Apps.start(
+              "signer", signing(List.of(ENV, MAIN_SECRET), List.of(key(0, "a", SIGNER_A, true))))) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
 
         try (var after =
             Apps.start(
                 "signer",
                 signing(
-                    List.of(ROTATED, MAIN_SECRET, NEXT_SECRET), "b", List.of(signerA, signerB)))) {
+                    List.of(ROTATED, MAIN_SECRET, NEXT_SECRET),
+                    List.of(key(0, "b", SIGNER_B, true), key(1, "a", SIGNER_A, false))))) {
           var rotated = connections(after);
 
           assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 1, 0, 0, 1));

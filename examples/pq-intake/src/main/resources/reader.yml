@@ -49,10 +49,12 @@ bulla:
       signatures: required              # the default for ML-KEM, written out: anyone can seal
                                         # with the public key, so only a signature tells the
                                         # intake's envelopes from a forger's
-  signers:
+  verifiers:
     intake:                             # the only writer the reader trusts; public key only
-      sid: intake-2026
-      alg: ML-DSA-65
+      keys:
+        - sid: intake-2026
+          alg: ML-DSA-65
+          public-key: ${intake-signer.public-key}   # from KV, as in intake.yml
 
 # DEV ONLY, as in intake.yml.
 management:

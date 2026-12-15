@@ -26,11 +26,12 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.KeySettings;
 
 /** This module's open vectors, in the format of docs/format/vectors.md. */
@@ -156,13 +157,16 @@ final class Vectors {
             List.of(),
             KeySettings.of(settings));
     var signer =
-        new SignerConfig(
+        Identity.of(
             fields.get("signer.1.name"),
-            fields.get("signer.1.sid"),
-            fields.get("signer.1.alg"),
-            HEX.parseHex(fields.get("signer.1.public-key")),
-            privateKey);
-    return Bulla.builder().deployment(fields.get("deployment")).key(key).signer(signer);
+            new IdentityKey(
+                fields.get("signer.1.sid"),
+                fields.get("signer.1.alg"),
+                HEX.parseHex(fields.get("signer.1.public-key")),
+                privateKey,
+                Optional.empty()));
+    var builder = Bulla.builder().deployment(fields.get("deployment")).key(key);
+    return privateKey.isPresent() ? builder.signer(signer) : builder.verifier(signer);
   }
 
   private static byte[] secret() {

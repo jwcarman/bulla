@@ -100,7 +100,10 @@ class BodySignatureTest {
     return builder()
         .key(KEY)
         .signatureScheme(new PaddedToy())
-        .signer(new SignerConfig("toy", "toy-sid", TOY, TOY_KEY, Optional.of(TOY_KEY)))
+        .signer(
+            Identity.of(
+                "toy",
+                new IdentityKey("toy-sid", TOY, TOY_KEY, Optional.of(TOY_KEY), Optional.empty())))
         .sealSigner("toy")
         .build();
   }
@@ -240,7 +243,7 @@ class BodySignatureTest {
     @Test
     void the_untouched_envelope_opens_as_signed() {
       assertThat(bulla.open(envelope, CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(trailer).hasSize(2 + 3309 + 16);
     }
 
@@ -338,7 +341,7 @@ class BodySignatureTest {
       byte[] plain = Envelopes.sigPlain(envelope, KEY);
 
       assertThat(bulla.open(Envelopes.withSealedTrailer(envelope, KEY, plain), CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
   }
 
@@ -355,7 +358,8 @@ class BodySignatureTest {
       assertThat(plain).hasSize(2 + 100);
       assertThat(Arrays.copyOf(plain, 2)).containsExactly(0, 64);
       assertThat(Arrays.copyOfRange(plain, 66, 102)).containsOnly(0);
-      assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("toy-sid", TOY));
+      assertThat(bulla.open(envelope, CTX).writer())
+          .isEqualTo(new Writer.Signed("toy", "toy-sid", TOY));
     }
 
     @ParameterizedTest
@@ -391,7 +395,7 @@ class BodySignatureTest {
       Opened opened = otherReader.open(forwarder.rewrap(envelope, CTX), CTX);
 
       assertThat(opened.bytes()).isEqualTo(plaintext(ONE_FRAME));
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -436,7 +440,7 @@ class BodySignatureTest {
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
       assertThat(otherReader.open(rewrapped, CTX).writer())
-          .isEqualTo(new Writer.Signed("writer-sid", "ML-DSA-65"));
+          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -647,7 +651,11 @@ class BodySignatureTest {
           builder()
               .key(KEY)
               .signatureScheme(new Flaky(new ToyScheme("FLAKY", 64), fail))
-              .signer(new SignerConfig("toy", "toy-sid", "FLAKY", TOY_KEY, Optional.of(TOY_KEY)))
+              .signer(
+                  Identity.of(
+                      "toy",
+                      new IdentityKey(
+                          "toy-sid", "FLAKY", TOY_KEY, Optional.of(TOY_KEY), Optional.empty())))
               .sealSigner("toy")
               .build();
       var out = new ByteArrayOutputStream();
@@ -678,7 +686,11 @@ class BodySignatureTest {
           builder()
               .key(KEY)
               .signatureScheme(new Flaky(new ToyScheme("FLAKY", 64), fail))
-              .signer(new SignerConfig("toy", "toy-sid", "FLAKY", TOY_KEY, Optional.of(TOY_KEY)))
+              .signer(
+                  Identity.of(
+                      "toy",
+                      new IdentityKey(
+                          "toy-sid", "FLAKY", TOY_KEY, Optional.of(TOY_KEY), Optional.empty())))
               .sealSigner("toy")
               .build();
       var out = new ByteArrayOutputStream();

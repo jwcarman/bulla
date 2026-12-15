@@ -51,11 +51,12 @@ import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.ConfigurationSummary;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.jwcarman.bulla.spi.DataCipher;
@@ -140,12 +141,13 @@ class DocsExamplesTest {
                     kemPublicKey, // not secret: configuration is fine
                     secrets.fetch("bulla/kem-private-key")))
             .signer(
-                new SignerConfig(
+                Identity.of(
                     "app",
-                    "app-2026",
-                    SignatureSchemes.ML_DSA_65,
-                    base64.decode(signerPublicKey), // not secret
-                    Optional.of(base64.decode(secrets.fetch("bulla/app-seed")))))
+                    IdentityKey.signing(
+                        "app-2026",
+                        SignatureSchemes.ML_DSA_65,
+                        base64.decode(signerPublicKey), // not secret
+                        base64.decode(secrets.fetch("bulla/app-seed")))))
             .sealKeys("main", "kem")
             .sealSigner("app")
             .build();
@@ -300,7 +302,8 @@ class DocsExamplesTest {
         var bulla = context.getBean(Bulla.class);
         var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
         assertThat(opened.bytes()).isEqualTo(RECORD);
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed("orders-api-2026", "ML-DSA-65"));
+        assertThat(opened.writer())
+            .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
       }
     }
 
@@ -317,12 +320,13 @@ class DocsExamplesTest {
                       "intake-2026",
                       TestKeys.rawPublic(TestKeys.ML_KEM_768)))
               .signer(
-                  new SignerConfig(
+                  Identity.of(
                       "orders-api",
-                      "orders-api-2026",
-                      SignatureSchemes.ML_DSA_65,
-                      base64.decode(TestKeys.rawPublic(TestKeys.ML_DSA_65)),
-                      Optional.of(base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
+                      IdentityKey.signing(
+                          "orders-api-2026",
+                          SignatureSchemes.ML_DSA_65,
+                          base64.decode(TestKeys.rawPublic(TestKeys.ML_DSA_65)),
+                          base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
               .sealSigner("orders-api")
               .build();
       byte[] env = writer.seal(RECORD, CTX);
@@ -336,7 +340,8 @@ class DocsExamplesTest {
         var opened = bulla.open(env, CTX);
         var refusal = catchThrowable(() -> bulla.seal(RECORD, CTX));
         assertThat(opened.bytes()).isEqualTo(RECORD);
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed("orders-api-2026", "ML-DSA-65"));
+        assertThat(opened.writer())
+            .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
         assertThat(refusal)
             .isExactlyInstanceOf(IllegalStateException.class)
             .hasMessage("this Bulla instance is open-only");
@@ -365,7 +370,7 @@ class DocsExamplesTest {
         var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
         assertThat(opened.bytes()).isEqualTo(RECORD);
         assertThat(opened.keyName()).isEqualTo("main");
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app-2026", "ML-DSA-65"));
+        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
       }
     }
 
@@ -489,7 +494,7 @@ class DocsExamplesTest {
 
       assertThat(Envelope.header(envelope).slots()).hasSize(2);
       assertThat(opened.bytes()).isEqualTo(RECORD);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("app-2026", "ML-DSA-65"));
+      assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
     }
 
     @Test

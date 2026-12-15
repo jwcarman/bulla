@@ -15,21 +15,25 @@
  */
 package org.jwcarman.bulla.autoconfigure;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.spi.KeySettings;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -45,15 +49,20 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * for secrets. {@code toString} never shows a key, secret or token.
  *
  * @param deployment The deployment name (such as prod) bound into every writer signature, so a
- *     signed envelope cannot move between deployments. Required when signers are configured.
+ *     signed envelope cannot move between deployments. Required when any signer or verifier is
+ *     configured.
  * @param openOnly Whether this service only opens envelopes and never seals one, such as a reader
- *     holding an ML-KEM private key and only its writers' public keys. No seal setting may then be
- *     set, no key needs to be active, signers need only public keys and every key must be able to
- *     open. Defaults to false.
+ *     holding an ML-KEM private key and only its writers' public keys. No seal setting and no
+ *     signer may then be set (its writers go under verifiers), no key needs to be active and every
+ *     key must be able to open. Defaults to false.
  * @param seal What new envelopes use: the data cipher, the sealing keys and the signer.
  * @param keys The complete allowlist of keys, by entry name. A slot naming any other key is never
  *     used. Entry names can be renamed freely; kid values never change.
- * @param signers Trusted writers, by entry name.
+ * @param signers The identities this service signs as, by name: each a list of keys, exactly one of
+ *     which has private-key or private-key-ref and signs; the others are earlier keys whose values
+ *     are re-signed with it. Their keys are trusted without repeating them under verifiers.
+ * @param verifiers The identities whose signatures this service accepts, by name: each a list of
+ *     public keys. An identity name appears once across signers and verifiers.
  * @param allow Add-on algorithms to enable.
  * @param forbid Ids that are refused whatever else is configured. Forbidding strands data.
  * @param openbao The OpenBao server, with bulla-openbao.
@@ -66,6 +75,7 @@ public record BullaProperties(
     @DefaultValue Seal seal,
     @DefaultValue Map<String, Key> keys,
     @DefaultValue Map<String, Signer> signers,
+    @DefaultValue Map<String, Verifier> verifiers,
     @DefaultValue Allow allow,
     @DefaultValue Forbid forbid,
     @DefaultValue OpenBao openbao,
@@ -75,10 +85,11 @@ public record BullaProperties(
   private static final String PRIVATE_KEY = "private-key";
   private static final String PRIVATE_KEY_REF = "private-key-ref";
 
-  /** Keeps the configured order of keys and signers, read-only. */
+  /** Keeps the configured order of keys, signers and verifiers, read-only. */
   public BullaProperties {
     keys = Collections.unmodifiableMap(new LinkedHashMap<>(keys));
     signers = Collections.unmodifiableMap(new LinkedHashMap<>(signers));
+    verifiers = Collections.unmodifiableMap(new LinkedHashMap<>(verifiers));
   }
 
   /**
@@ -94,7 +105,8 @@ public record BullaProperties(
     }
     seal.applyTo(builder);
     keys.forEach((name, key) -> builder.key(key.toConfig(name)));
-    signers.forEach((name, signer) -> builder.signer(signer.toConfig(name)));
+    signers.forEach((name, signer) -> builder.signer(signer.toIdentity(name)));
+    verifiers.forEach((name, verifier) -> builder.verifier(verifier.toIdentity(name)));
     allow.ciphers().forEach(builder::allowCipher);
     forbid.applyTo(builder);
   }
@@ -138,8 +150,8 @@ public record BullaProperties(
    *     active; the first is the primary. Defaults to the only active key when there is exactly
    *     one. An empty list is the same as leaving it unset; use open-only for a service that never
    *     seals.
-   * @param signer The entry name of the signer that signs new envelopes. Required when a sealing
-   *     key requires signatures.
+   * @param signer The name of the signer identity whose signing key signs new envelopes. Required
+   *     when a sealing key requires signatures.
    */
   public record Seal(String cipher, @DefaultValue List<String> keys, String signer) {
 
@@ -346,44 +358,149 @@ public record BullaProperties(
   }
 
   /**
-   * A trusted writer. Both keys are base64 in the scheme's own encoding: for ML-DSA, the raw FIPS
-   * 204 public key and the 32-byte private seed.
+   * An identity this service signs as.
    *
-   * @param sid The signer id stored in signed envelopes. Explicit and permanent, like kid.
+   * @param keys The identity's keys: exactly one has private-key or private-key-ref and signs new
+   *     values; the others are earlier keys, whose values are reported stale and re-signed with it.
+   * @param source Reserved for verification-key sources; setting it fails startup.
+   * @param sid Removed in 0.3: list the key under keys. Setting it fails startup.
+   * @param alg Removed in 0.3: list the key under keys. Setting it fails startup.
+   * @param publicKey Removed in 0.3: list the key under keys. Setting it fails startup.
+   * @param privateKey Removed in 0.3: list the key under keys. Setting it fails startup.
+   * @param privateKeyRef Removed in 0.3: list the key under keys. Setting it fails startup.
+   */
+  public record Signer(
+      @DefaultValue List<IdentityKeyEntry> keys,
+      Map<String, Object> source,
+      String sid,
+      String alg,
+      String publicKey,
+      String privateKey,
+      String privateKeyRef) {
+
+    /** Copies the keys. */
+    public Signer {
+      keys = List.copyOf(keys);
+    }
+
+    /**
+     * The identity as the builder takes it.
+     *
+     * @param name the identity's name
+     * @return the identity
+     * @throws ConfigurationException if a 0.2 setting or source is set, no key is listed, a setting
+     *     is missing or a key is not valid base64
+     */
+    public Identity toIdentity(String name) {
+      var label = "signer '" + name + "': ";
+      if (Stream.of(sid, alg, publicKey, privateKey, privateKeyRef).anyMatch(Objects::nonNull)) {
+        throw new ConfigurationException(
+            label
+                + "bulla.signers."
+                + name
+                + ".sid, alg, public-key, private-key and private-key-ref were replaced in 0.3 by a"
+                + " list of keys under bulla.signers."
+                + name
+                + ".keys: if `"
+                + name
+                + "` is another service whose values this service accepts, move it to"
+                + " `bulla.verifiers."
+                + name
+                + ".keys`; if it is an earlier key of one of this service's signers, add it to that"
+                + " signer's `keys`.");
+      }
+      return identity(label, name, source, keys);
+    }
+
+    /** Never shows a key. */
+    @Override
+    public String toString() {
+      return "Signer[keys=" + keys + "]";
+    }
+  }
+
+  /**
+   * An identity whose signatures this service accepts.
+   *
+   * @param keys The identity's public keys; private-key and private-key-ref are refused.
+   * @param source Reserved for verification-key sources; setting it fails startup.
+   */
+  public record Verifier(@DefaultValue List<IdentityKeyEntry> keys, Map<String, Object> source) {
+
+    /** Copies the keys. */
+    public Verifier {
+      keys = List.copyOf(keys);
+    }
+
+    /**
+     * The identity as the builder takes it.
+     *
+     * @param name the identity's name
+     * @return the identity
+     * @throws ConfigurationException if a source is set, no key is listed, a setting is missing or
+     *     a key is not valid base64
+     */
+    public Identity toIdentity(String name) {
+      return identity("verifier '" + name + "': ", name, source, keys);
+    }
+
+    /** Never shows a key. */
+    @Override
+    public String toString() {
+      return "Verifier[keys=" + keys + "]";
+    }
+  }
+
+  private static Identity identity(
+      String label, String name, Map<String, Object> source, List<IdentityKeyEntry> keys) {
+    if (source != null) {
+      throw new ConfigurationException(
+          label + "source: key sources are not supported yet; list the keys under keys");
+    }
+    if (keys.isEmpty()) {
+      throw new ConfigurationException(label + "keys must list at least one key");
+    }
+    var converted = new ArrayList<IdentityKey>();
+    for (int i = 0; i < keys.size(); i++) {
+      converted.add(keys.get(i).toKey(label + "keys[" + i + "]."));
+    }
+    return new Identity(name, converted);
+  }
+
+  /**
+   * One key of an identity. Both keys are base64 in the scheme's own encoding: for ML-DSA, the raw
+   * FIPS 204 public key and the 32-byte private seed.
+   *
+   * @param sid The signer id stored in signed envelopes. Explicit and permanent, like kid: never
+   *     point an existing sid at a different public key.
    * @param alg The signature scheme: ML-DSA-44, ML-DSA-65 (the usual choice), ML-DSA-87 or an
    *     add-on scheme's id.
    * @param publicKey The verification key, base64.
-   * @param privateKey The signing key, base64; only on a service that signs. Held as a String,
-   *     which cannot be wiped from memory.
+   * @param privateKey The signing key, base64; only on the one key of a signer that signs. Held as
+   *     a String, which cannot be wiped from memory.
    * @param privateKeyRef A signing key held outside the process, in place of private-key, such as
    *     the key ARN of an AWS KMS ML-DSA key (with bulla-aws-kms) or the key version name of a
    *     Cloud KMS external-mu ML-DSA key (with bulla-gcp-kms). Signatures are unchanged, so
    *     verifiers need only the public key.
    */
-  public record Signer(
+  public record IdentityKeyEntry(
       String sid, String alg, String publicKey, String privateKey, String privateKeyRef) {
 
     /**
-     * The signer as the builder takes it. The decoded private key is wiped once copied.
+     * The key as the builder takes it. The decoded private key is wiped once copied.
      *
-     * @param name the entry name
-     * @return the signer
+     * @param label the identity and the key's index, for messages
+     * @return the key
      * @throws ConfigurationException if a setting is missing or a key is not valid base64
      */
-    public SignerConfig toConfig(String name) {
-      var label = "signer '" + name + "': ";
+    IdentityKey toKey(String label) {
       var verification = decode(label, PUBLIC_KEY, required(label, PUBLIC_KEY, publicKey));
       var signing = Optional.ofNullable(privateKey).map(value -> decode(label, PRIVATE_KEY, value));
       var ref =
           Optional.ofNullable(privateKeyRef).map(value -> resolved(label, PRIVATE_KEY_REF, value));
       try {
-        return new SignerConfig(
-            name,
-            required(label, "sid", sid),
-            required(label, "alg", alg),
-            verification,
-            signing,
-            ref);
+        return new IdentityKey(
+            required(label, "sid", sid), required(label, "alg", alg), verification, signing, ref);
       } finally {
         signing.ifPresent(bytes -> Arrays.fill(bytes, (byte) 0));
       }
@@ -400,7 +517,7 @@ public record BullaProperties(
     /** Never shows either key. */
     @Override
     public String toString() {
-      return "Signer[sid=" + sid + ", alg=" + alg + "]";
+      return "IdentityKeyEntry[sid=" + sid + ", alg=" + alg + "]";
     }
   }
 

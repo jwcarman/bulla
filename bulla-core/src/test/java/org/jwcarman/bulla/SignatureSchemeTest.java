@@ -39,8 +39,9 @@ class SignatureSchemeTest {
   private static final KeyConfig LOCAL = ConfigFixtures.local("a");
   private static final byte[] TOY_KEY = new byte[32];
 
-  private static SignerConfig toySigner(String alg) {
-    return new SignerConfig("w", "w-sid", alg, TOY_KEY, Optional.of(TOY_KEY));
+  private static Identity toySigner(String alg) {
+    return Identity.of(
+        "w", new IdentityKey("w-sid", alg, TOY_KEY, Optional.of(TOY_KEY), Optional.empty()));
   }
 
   private static Bulla toyBulla(int signatureLength) {
@@ -68,7 +69,8 @@ class SignatureSchemeTest {
 
       byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
 
-      assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+      assertThat(bulla.open(envelope, CTX).writer())
+          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
     }
 
     @Test
@@ -82,7 +84,8 @@ class SignatureSchemeTest {
               SignatureSection.Present.class,
               box -> assertThat(box.encSigLength()).isEqualTo(65535));
       assertThat(Envelopes.body(envelope)).hasSize(1 + 16 + 65535);
-      assertThat(bulla.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+      assertThat(bulla.open(envelope, CTX).writer())
+          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
     }
 
     @Test
@@ -99,7 +102,7 @@ class SignatureSchemeTest {
     void an_unknown_signer_alg_is_refused() {
       var builder = builder().key(LOCAL).signer(toySigner("NOPE"));
 
-      assertRefused(builder, "signer 'w': alg NOPE is unknown");
+      assertRefused(builder, "signer 'w': key 'w-sid': alg NOPE is unknown");
     }
 
     @ParameterizedTest
@@ -121,7 +124,8 @@ class SignatureSchemeTest {
     void an_slh_dsa_signer_without_its_module_names_the_module(String alg) {
       var builder = builder().key(LOCAL).signer(toySigner(alg));
 
-      assertRefused(builder, "signer 'w': alg " + alg + " needs the module bulla-bouncycastle");
+      assertRefused(
+          builder, "signer 'w': key 'w-sid': alg " + alg + " needs the module bulla-bouncycastle");
     }
 
     @Test
@@ -131,7 +135,7 @@ class SignatureSchemeTest {
           builder()
               .key(LOCAL)
               .signatureScheme(new ToyScheme(TOY, 100))
-              .signer(toySigner(TOY))
+              .verifier(Identity.of("w", IdentityKey.verifying("w-sid", TOY, TOY_KEY)))
               .forbidAlg(TOY)
               .build();
 
@@ -161,7 +165,7 @@ class SignatureSchemeTest {
       var reader =
           builder()
               .key(LOCAL)
-              .signer(ConfigFixtures.verifyOnly("w", "w-sid", "ML-DSA-65", EngineFixtures.DSA_65))
+              .verifier(ConfigFixtures.verifyOnly("w", "w-sid", "ML-DSA-65", EngineFixtures.DSA_65))
               .build();
 
       assertOpenFails(reader, envelope, CTX);
@@ -171,7 +175,7 @@ class SignatureSchemeTest {
       return builder()
           .key(LOCAL)
           .signatureScheme(lenient)
-          .signer(new SignerConfig("r", "w-sid", TOY, TOY_KEY, Optional.empty()))
+          .verifier(Identity.of("w", IdentityKey.verifying("w-sid", TOY, TOY_KEY)))
           .build();
     }
 
@@ -191,7 +195,8 @@ class SignatureSchemeTest {
       var lenient = new Lenient(100);
       var reader = lenientReader(lenient);
 
-      assertThat(reader.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+      assertThat(reader.open(envelope, CTX).writer())
+          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
       assertThat(lenient.verifies).hasValue(1);
     }
 
@@ -202,10 +207,11 @@ class SignatureSchemeTest {
           builder()
               .key(LOCAL)
               .signatureScheme(new ToyScheme(TOY, 100))
-              .signer(new SignerConfig("r", "w-sid", TOY, TOY_KEY, Optional.empty()))
+              .verifier(Identity.of("w", IdentityKey.verifying("w-sid", TOY, TOY_KEY)))
               .build();
 
-      assertThat(reader.open(envelope, CTX).writer()).isEqualTo(new Writer.Signed("w-sid", TOY));
+      assertThat(reader.open(envelope, CTX).writer())
+          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
     }
   }
 
@@ -213,26 +219,28 @@ class SignatureSchemeTest {
   class Startup_key_checks {
 
     @Test
-    void a_verify_only_signer_has_its_key_decoded_at_startup() {
-      var reader = new SignerConfig("r", "r-sid", "ML-DSA-65", new byte[10], Optional.empty());
-      var builder = builder().key(LOCAL).signer(reader);
+    void a_verifier_has_its_key_decoded_at_startup() {
+      var reader = Identity.of("r", IdentityKey.verifying("r-sid", "ML-DSA-65", new byte[10]));
+      var builder = builder().key(LOCAL).verifier(reader);
 
-      assertRefused(builder, "signer 'r': public-key is not a valid ML-DSA-65 key");
+      assertRefused(builder, "verifier 'r': key 'r-sid': public-key is not a valid ML-DSA-65 key");
     }
 
     @ParameterizedTest
     @ValueSource(ints = {0, 31, 33})
     void a_private_key_the_scheme_refuses_is_refused(int length) {
       var signer =
-          new SignerConfig(
+          Identity.of(
               "w",
-              "w-sid",
-              "ML-DSA-65",
-              ConfigFixtures.rawPublic(EngineFixtures.DSA_65),
-              Optional.of(new byte[length]));
+              new IdentityKey(
+                  "w-sid",
+                  "ML-DSA-65",
+                  ConfigFixtures.rawPublic(EngineFixtures.DSA_65),
+                  Optional.of(new byte[length]),
+                  Optional.empty()));
       var builder = builder().key(LOCAL).signer(signer);
 
-      assertRefused(builder, "signer 'w': private-key is not a valid ML-DSA-65 key");
+      assertRefused(builder, "signer 'w': key 'w-sid': private-key is not a valid ML-DSA-65 key");
     }
   }
 

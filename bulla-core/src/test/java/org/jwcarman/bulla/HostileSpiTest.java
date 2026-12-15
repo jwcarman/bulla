@@ -173,8 +173,9 @@ class HostileSpiTest {
         : null;
   }
 
-  private static SignerConfig signer() {
-    return new SignerConfig("w", "w-sid", SCHEME, KEY, Optional.of(KEY));
+  private static Identity signer() {
+    return Identity.of(
+        "w", new IdentityKey("w-sid", SCHEME, KEY, Optional.of(KEY), Optional.empty()));
   }
 
   /** A LOCAL wrapper under an add-on id, correct until told to misbehave. */
@@ -419,7 +420,7 @@ class HostileSpiTest {
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
-          "signer 'w': private-key does not match public-key");
+          "signer 'w': key 'w-sid': private-key does not match public-key");
     }
 
     @Test
@@ -456,7 +457,7 @@ class HostileSpiTest {
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
-          "signer 'w': private-key does not match public-key");
+          "signer 'w': key 'w-sid': private-key does not match public-key");
     }
 
     @Test
@@ -466,7 +467,7 @@ class HostileSpiTest {
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
-          "signer 'w': private-key does not match public-key");
+          "signer 'w': key 'w-sid': private-key does not match public-key");
     }
 
     @ParameterizedTest
@@ -479,7 +480,7 @@ class HostileSpiTest {
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
-          "signer 'w': private-key is not a valid HOSTILE-SIG key");
+          "signer 'w': key 'w-sid': private-key is not a valid HOSTILE-SIG key");
     }
 
     @ParameterizedTest
@@ -492,7 +493,7 @@ class HostileSpiTest {
 
       assertRefused(
           hostile(new HostileCipher(), scheme),
-          "signer 'w': public-key is not a valid HOSTILE-SIG key");
+          "signer 'w': key 'w-sid': public-key is not a valid HOSTILE-SIG key");
     }
   }
 

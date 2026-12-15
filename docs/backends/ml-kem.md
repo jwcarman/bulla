@@ -103,10 +103,11 @@ bulla:
     signer: api-svc
   signers:
     api-svc:
-      sid: api-svc-2026
-      alg: ML-DSA-65
-      public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # raw FIPS 204 key, base64; not secret
-      private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # the 32-byte seed, base64; secret
+      keys:
+        - sid: api-svc-2026
+          alg: ML-DSA-65
+          public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # raw FIPS 204 key, base64; not secret
+          private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # the 32-byte seed, base64; secret
 ```
 
 ## Reading without sealing

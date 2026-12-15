@@ -36,12 +36,13 @@ import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.SignerConfig;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -53,13 +54,15 @@ class XWingEnvelopeTest {
   private static final String SIG_ALG = SlhDsaScheme.Sha2Fast128.ALG_ID;
   private static final byte[] PLAINTEXT = new byte[10_000];
   private static final Context CTX = Context.of("table", "patients", "id", "42");
-  private static final SignerConfig SIGNER =
-      new SignerConfig(
+  private static final Identity SIGNER =
+      Identity.of(
           "writer",
-          "writer-sid",
-          SIG_ALG,
-          Schemes.publicKey(SIG_ALG),
-          Optional.of(Schemes.privateKey(SIG_ALG)));
+          new IdentityKey(
+              "writer-sid",
+              SIG_ALG,
+              Schemes.publicKey(SIG_ALG),
+              Optional.of(Schemes.privateKey(SIG_ALG)),
+              Optional.empty()));
   private static final KeyConfig FULL = xwing(true);
 
   /** The encrypted signature: a 2-byte length, the 17,088-byte signature and a 16-byte tag. */
@@ -109,7 +112,7 @@ class XWingEnvelopeTest {
     var opened = bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
 
     assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer-sid", SIG_ALG));
+    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", SIG_ALG));
   }
 
   @Test
@@ -160,7 +163,7 @@ class XWingEnvelopeTest {
 
   @Test
   void a_writer_only_key_is_refused_in_an_open_only_configuration() {
-    var builder = builder(WRITER_ONLY).openOnly();
+    var builder = Bulla.builder().openOnly().key(WRITER_ONLY);
 
     assertThatThrownBy(builder::build)
         .isExactlyInstanceOf(ConfigurationException.class)

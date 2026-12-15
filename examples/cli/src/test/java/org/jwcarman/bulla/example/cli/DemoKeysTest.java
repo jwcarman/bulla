@@ -32,7 +32,6 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.SignerConfig;
 
 /** The demo's DEV ONLY keys: generated once, read back the same, and never shown. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -131,7 +130,7 @@ class DemoKeysTest {
     assertThat(keys.keyFor("ML-KEM-1024-SHA256")).map(KeyConfig::name).hasValue("kem1024");
     assertThat(keys.keyFor("RSA")).isEmpty();
     assertThat(keys.signerFor("ML-DSA-65"))
-        .map(SignerConfig::sid)
+        .map(signer -> DemoKeys.signingKey(signer).sid())
         .get()
         .asString()
         .startsWith("writer-65-");

@@ -37,10 +37,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.SignerConfig;
 
 /**
  * The demo's keys: a local master key, an ML-KEM-768 and an ML-KEM-1024 key pair, and one ML-DSA
@@ -119,9 +120,9 @@ final class DemoKeys {
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private final List<KeyConfig> keys;
-  private final List<SignerConfig> signers;
+  private final List<Identity> signers;
 
-  private DemoKeys(List<KeyConfig> keys, List<SignerConfig> signers) {
+  private DemoKeys(List<KeyConfig> keys, List<Identity> signers) {
     this.keys = List.copyOf(keys);
     this.signers = List.copyOf(signers);
   }
@@ -150,8 +151,8 @@ final class DemoKeys {
     return keys;
   }
 
-  /** Every signer, in configuration order. */
-  List<SignerConfig> signers() {
+  /** Every signer identity, in configuration order: each has one key, its signing key. */
+  List<Identity> signers() {
     return signers;
   }
 
@@ -162,7 +163,7 @@ final class DemoKeys {
 
   /** The signature schemes there are signers for. */
   List<String> schemes() {
-    return signers.stream().map(SignerConfig::alg).toList();
+    return signers.stream().map(signer -> signingKey(signer).alg()).toList();
   }
 
   /** The key for an algorithm. */
@@ -170,9 +171,14 @@ final class DemoKeys {
     return keys.stream().filter(key -> key.alg().equals(alg)).findFirst();
   }
 
-  /** The signer for a scheme. */
-  Optional<SignerConfig> signerFor(String scheme) {
-    return signers.stream().filter(signer -> signer.alg().equals(scheme)).findFirst();
+  /** The signer identity for a scheme. */
+  Optional<Identity> signerFor(String scheme) {
+    return signers.stream().filter(signer -> signingKey(signer).alg().equals(scheme)).findFirst();
+  }
+
+  /** A demo identity's one key, which signs. */
+  static IdentityKey signingKey(Identity signer) {
+    return signer.keys().getFirst();
   }
 
   private static Map<String, String> generate() throws GeneralSecurityException {
@@ -216,12 +222,13 @@ final class DemoKeys {
         SIGNERS.entrySet().stream()
             .map(signer -> {
               String name = signer.getKey();
-              return new SignerConfig(
+              return Identity.of(
                   name,
-                  required(properties, name + SID),
-                  signer.getValue(),
-                  decoder.decode(required(properties, name + PUBLIC_KEY)),
-                  Optional.of(decoder.decode(required(properties, name + PRIVATE_KEY))));
+                  IdentityKey.signing(
+                      required(properties, name + SID),
+                      signer.getValue(),
+                      decoder.decode(required(properties, name + PUBLIC_KEY)),
+                      decoder.decode(required(properties, name + PRIVATE_KEY))));
             })
             .toList();
     return new DemoKeys(keys, signers);

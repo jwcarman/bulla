@@ -66,8 +66,14 @@ final class Vectors {
     // A vector's forbidden signer (forbid.sids) is one this reader does not configure.
     var forbiddenSids = v.list("forbid.sids");
     signers(v).stream()
-        .filter(signer -> !forbiddenSids.contains(signer.sid()))
-        .forEach(builder::signer);
+        .filter(signer -> !forbiddenSids.contains(signer.keys().getFirst().sid()))
+        .forEach(signer -> {
+          if (signer.keys().getFirst().hasPrivateMaterial()) {
+            builder.signer(signer);
+          } else {
+            builder.verifier(signer);
+          }
+        });
     builder.sealKeys(v.list("seal.keys").toArray(String[]::new));
     v.optional("seal.signer").ifPresent(builder::sealSigner);
     v.list("forbid.kids").forEach(builder::forbidKid);
@@ -180,17 +186,20 @@ final class Vectors {
         KeySettings.of(settings));
   }
 
-  static List<SignerConfig> signers(VectorFile v) {
-    var signers = new ArrayList<SignerConfig>();
+  /** Each vector signer, as an identity with that one key. */
+  static List<Identity> signers(VectorFile v) {
+    var signers = new ArrayList<Identity>();
     for (int n = 1; n <= v.count("signer"); n++) {
       String prefix = "signer." + n + ".";
       signers.add(
-          new SignerConfig(
+          Identity.of(
               v.get(prefix + "name"),
-              v.get(prefix + "sid"),
-              v.get(prefix + "alg"),
-              v.hex(prefix + "public-key"),
-              v.optional(prefix + "private-key").map(HEX::parseHex)));
+              new IdentityKey(
+                  v.get(prefix + "sid"),
+                  v.get(prefix + "alg"),
+                  v.hex(prefix + "public-key"),
+                  v.optional(prefix + "private-key").map(HEX::parseHex),
+                  Optional.empty())));
     }
     return signers;
   }
@@ -233,7 +242,7 @@ final class Vectors {
               .map(
                   name -> all.stream().filter(k -> k.name().equals(name)).findFirst().orElseThrow())
               .toList();
-      Optional<SignerConfig> signer =
+      Optional<Identity> signer =
           v.optional("seal.signer")
               .map(name ->
                   signers(v).stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow());
