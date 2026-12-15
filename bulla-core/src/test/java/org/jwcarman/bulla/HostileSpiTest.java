@@ -279,7 +279,7 @@ class HostileSpiTest {
       cipher.onSeal = misbehaviour;
       byte[] plaintext = {1, 2, 3};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("data cipher HOSTILE returned the wrong length")
           .hasNoCause();
@@ -296,7 +296,7 @@ class HostileSpiTest {
       cipher.onSeal = Misbehaviour.SNEAKY;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("data cipher HOSTILE failed to seal")
           .hasNoCause();
@@ -309,7 +309,7 @@ class HostileSpiTest {
       cipher.onSeal = Misbehaviour.THROWS;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("hostile secret");
     }
@@ -321,7 +321,7 @@ class HostileSpiTest {
       scheme.onSign = Misbehaviour.SNEAKY;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("signature scheme HOSTILE-SIG failed to sign")
           .hasNoCause();
@@ -337,7 +337,7 @@ class HostileSpiTest {
       wrapper.onValidateFields = misbehaviour;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("key wrapper HOSTILE-KW returned fields it does not accept")
           .hasNoCause();
@@ -350,7 +350,7 @@ class HostileSpiTest {
       wrapper.onNew = Misbehaviour.SNEAKY;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("key wrapper HOSTILE-KW failed to wrap")
           .hasNoCause();
@@ -446,7 +446,7 @@ class HostileSpiTest {
       scheme.onSign = misbehaviour;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX).bytes())
+      assertThatThrownBy(() -> Ops.seal(bulla, plaintext, CTX))
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("signature scheme HOSTILE-SIG returned a signature of the wrong length")
           .hasNoCause();

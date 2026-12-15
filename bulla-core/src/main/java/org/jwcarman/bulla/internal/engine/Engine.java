@@ -189,13 +189,13 @@ public final class Engine {
   private Signing signing(SignAs signAs) {
     return switch (signAs) {
       case SignAs.None _ -> (_, _, _, _) -> Footer.unsigned();
-      case SignAs.Identity identity -> {
+      case SignAs.Identity(var name) -> {
         TrustedSigner signer =
             policy
-                .signingKeyOf(identity.name())
+                .signingKeyOf(name)
                 .orElseThrow(() ->
                     new IllegalStateException(
-                        "'" + identity.name() + "' is not a signer identity of this service"));
+                        "'" + name + "' is not a signer identity of this service"));
         yield (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
       }
     };
@@ -767,9 +767,9 @@ public final class Engine {
       /** Compares both arrays by content. */
       @Override
       public boolean equals(Object other) {
-        return other instanceof Attached that
-            && Arrays.equals(bytes, that.bytes)
-            && Arrays.equals(plaintext, that.plaintext);
+        return other instanceof Attached(var thatBytes, var thatPlaintext)
+            && Arrays.equals(bytes, thatBytes)
+            && Arrays.equals(plaintext, thatPlaintext);
       }
 
       @Override
@@ -844,8 +844,8 @@ public final class Engine {
 
   private static Set<Reason> reasons(Staleness staleness) {
     Set<Reason> reasons = EnumSet.noneOf(Reason.class);
-    if (staleness instanceof Staleness.Stale stale) {
-      reasons.addAll(stale.reasons());
+    if (staleness instanceof Staleness.Stale(var stale)) {
+      reasons.addAll(stale);
     }
     return reasons;
   }
@@ -1137,8 +1137,7 @@ public final class Engine {
   }
 
   private static boolean writes(WriterRule rule, String identity) {
-    return !(rule instanceof WriterRule.WrittenBy writtenBy)
-        || writtenBy.identities().contains(identity);
+    return !(rule instanceof WriterRule.WrittenBy(var identities)) || identities.contains(identity);
   }
 
   /**
@@ -1311,8 +1310,8 @@ public final class Engine {
       return measured;
     }
     Set<Reason> reasons = EnumSet.of(Reason.CONTEXT);
-    if (measured instanceof Staleness.Stale stale) {
-      reasons.addAll(stale.reasons());
+    if (measured instanceof Staleness.Stale(var stale)) {
+      reasons.addAll(stale);
     }
     return new Staleness.Stale(reasons);
   }

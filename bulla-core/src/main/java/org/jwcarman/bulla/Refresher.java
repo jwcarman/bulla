@@ -159,12 +159,11 @@ public final class Refresher<R> {
   private static <E> Refreshed<E> as(Refreshed<byte[]> refreshed, Function<byte[], E> stored) {
     return switch (refreshed) {
       case Refreshed.Unchanged<byte[]> _ -> new Refreshed.Unchanged<>();
-      case Refreshed.Updated<byte[]> updated ->
-          new Refreshed.Updated<>(stored.apply(updated.value()));
-      case Refreshed.Partial<byte[]> partial ->
-          new Refreshed.Partial<>(stored.apply(partial.value()), partial.remaining());
-      case Refreshed.Blocked<byte[]> blocked -> new Refreshed.Blocked<>(blocked.remaining());
-      case Refreshed.Rejected<byte[]> rejected -> new Refreshed.Rejected<>(rejected.writer());
+      case Refreshed.Updated<byte[]>(var value) -> new Refreshed.Updated<>(stored.apply(value));
+      case Refreshed.Partial<byte[]>(var value, var remaining) ->
+          new Refreshed.Partial<>(stored.apply(value), remaining);
+      case Refreshed.Blocked<byte[]>(var remaining) -> new Refreshed.Blocked<>(remaining);
+      case Refreshed.Rejected<byte[]>(var writer) -> new Refreshed.Rejected<>(writer);
     };
   }
 

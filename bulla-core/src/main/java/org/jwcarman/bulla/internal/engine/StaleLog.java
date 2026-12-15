@@ -40,7 +40,7 @@ public final class StaleLog implements StaleListener {
 
   private static final long INTERVAL = TimeUnit.MINUTES.toNanos(1);
 
-  private final System.Logger logger;
+  private final System.Logger sink;
   private final LongSupplier nanos;
   private final Map<String, Map<Reason, Long>> counts = new LinkedHashMap<>();
   private boolean written;
@@ -48,7 +48,7 @@ public final class StaleLog implements StaleListener {
 
   /** Test seam only: a controllable clock must never reach production. */
   StaleLog(System.Logger logger, LongSupplier nanos) {
-    this.logger = logger;
+    this.sink = logger;
     this.nanos = nanos;
   }
 
@@ -77,8 +77,8 @@ public final class StaleLog implements StaleListener {
       line = line();
       counts.clear();
     }
-    if (logger.isLoggable(Level.WARNING)) {
-      logger.log(Level.WARNING, line);
+    if (sink.isLoggable(Level.WARNING)) {
+      sink.log(Level.WARNING, line);
     }
   }
 

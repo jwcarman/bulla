@@ -46,9 +46,9 @@ public record DetachedEnvelope(DetachedHeader header, byte[] body) {
 
   @Override
   public boolean equals(Object other) {
-    return other instanceof DetachedEnvelope that
-        && header.equals(that.header)
-        && Arrays.equals(body, that.body);
+    return other instanceof DetachedEnvelope(var thatHeader, var thatBody)
+        && header.equals(thatHeader)
+        && Arrays.equals(body, thatBody);
   }
 
   @Override
