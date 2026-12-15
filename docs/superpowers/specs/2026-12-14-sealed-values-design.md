@@ -1,6 +1,7 @@
 # Bulla's public API: kinds, sealers, openers and refreshers
 
-Status: draft, revision 7 (after the review of revision 6), for approval. Revisions 1 to 4 designed a layer over the 0.2 API; revisions 5 and 6 design Bulla's
+Status: approved, revision 7 (after the review of revision 6), with the reviewer's builder notes
+folded in. Revisions 1 to 4 designed a layer over the 0.2 API; revisions 5 and 6 design Bulla's
 whole public API from first principles instead, keeping every mechanic underneath (the byte
 format, slots, key backends, signatures, staleness, rotation). The revision history is at the
 end.
@@ -380,8 +381,11 @@ looks wrong, but the writer and other readers could no longer open them. So:
 - `bulla.refresher(kind)` is refused on an open-only `Bulla`, and refused for a `writtenBy` kind
   when none of the kind's identities is under this service's `signers`. The message names
   `readerRefresher` and its precondition. It is allowed for kinds with no `writtenBy`, for
-  `.unsigned()` kinds and for raw kinds, where the service is assumed to be the writer.
-- `bulla.readerRefresher(kind)` is the explicit opt-in for a reader that is meant to refresh,
+  `.unsigned()` kinds and for raw kinds, where the service is assumed to be the writer; the
+  docs say in one line that a reader with seal settings of its own can still cut a writer off
+  for those kinds, and each refresher logs, once at creation at `INFO`, the sealing keys and
+  cipher it will move values onto.
+- `bulla.readerRefresher(kind)`, also refused on an open-only `Bulla`, is the explicit opt-in for a reader that is meant to refresh,
   such as an ML-KEM reader holding the private key. Its precondition, stated in the docs and
   logged once at creation at `WARN` with this service's sealing keys and cipher: this service's
   sealing keys and cipher must be the writer's, or refreshing will cut the writer off. Fixes
@@ -567,9 +571,12 @@ taking the same `RefreshOption`s as `refresh`.
   value's context (which changes only the header MAC). A rewrap that must verify the body first
   (a signed value whose opening key requires signatures while a sealing key doesn't, which
   `Engine.mustVerifyBody` decides today) reports `BodyRequired()`. Without the body the writer
-  can't be verified, so the kind's writer rule isn't checked and `Rejected` is never reported:
-  a rewrap carries the existing signature over unchanged, unverified, exactly as 0.2's
-  `rewrapHeader` does, so every reader still checks it on open, and nothing is re-signed.
+  can't be verified, so the kind's writer rule isn't checked and `Rejected` is never reported,
+  not even for an unsigned value on a `writtenBy` kind (openers still refuse it): a rewrap
+  carries the existing signature over unchanged, unverified, exactly as 0.2's `rewrapHeader`
+  does, so every reader still checks it on open, and nothing is re-signed.
+- A signed value read under a previous context is rewrapped with its header MAC under the
+  context it authenticated with, and reports `Remaining(CONTEXT, NeedsReseal())`.
 - With the body, the body and signature are verified first, so every rewrap applies and
   `Rejected` is reported as for attached values.
 - Fixes that change the body (a re-encrypt, a re-sign, whose signature trailer lives after the
@@ -797,10 +804,12 @@ static final Kind<TokenRef, String> TOKEN =
 - **While a previous context is declared, its weaker binding still opens values.** If the new
   context adds, say, a tenant or a version for rollback protection, old-context values keep
   opening without it until the declaration is removed. So each sealer, opener and refresher
-  created for a kind with previous contexts logs once, at `WARN`, naming the purpose and saying
-  the previous context should be removed when the sweep finishes.
+  created for a kind with previous contexts logs once per purpose and `Bulla`, at `WARN`, naming
+  the purpose and saying the previous context should be removed when the sweep finishes. Raw kinds
+  don't log it: their previous contexts are built per call (see Moving one value).
 - **Finishing:** when the sweep reports nothing stale with `CONTEXT`, delete the `.previously`
   line from the kind, on writer and readers alike.
+
 ### Moving one value to another reference
 
 Moving a single value to a different reference (another id or tenant) without decrypting it, as
