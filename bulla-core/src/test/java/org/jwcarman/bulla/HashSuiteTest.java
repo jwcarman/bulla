@@ -26,7 +26,6 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.Signature;
@@ -150,7 +149,7 @@ class HashSuiteTest {
     }
 
     @Test
-    void streaming() throws IOException {
+    void streaming() {
       var bulla = sealer();
       byte[] envelope = Ops.sealStreamed(bulla, PLAINTEXT, CTX);
 

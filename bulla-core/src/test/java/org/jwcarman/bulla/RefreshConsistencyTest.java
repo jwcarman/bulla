@@ -62,7 +62,7 @@ class RefreshConsistencyTest {
     static Answer of(RefreshOutcome<?> outcome) {
       return switch (outcome) {
         case RefreshOutcome.Current<?> _ -> new Answer("Current", List.of(), null);
-        case RefreshOutcome.Replaced<?>(var _, var remaining) ->
+        case RefreshOutcome.Replaced<?>(_, var remaining) ->
             new Answer("Replaced", remaining, null);
         case RefreshOutcome.Blocked<?>(var remaining) -> new Answer("Blocked", remaining, null);
       };

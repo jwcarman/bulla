@@ -29,7 +29,6 @@ import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.withState;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -426,7 +425,7 @@ class OpenOnlyTest {
     }
 
     @Test
-    void opens_streams() throws IOException {
+    void opens_streams() {
       byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
 
       assertThat(Ops.openStreamed(reader(), new ByteArrayInputStream(envelope), CTX).value())

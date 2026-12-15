@@ -182,7 +182,7 @@ public class ConnectionService {
       return new Swept.Refused();
     }
     boolean written =
-        !(outcome instanceof RefreshOutcome.Replaced<Envelope>(var fresh, var _))
+        !(outcome instanceof RefreshOutcome.Replaced<Envelope>(var fresh, _))
             || replace(row, fresh);
     return written ? new Swept.Done(outcome) : new Swept.ChangedMeanwhile();
   }
