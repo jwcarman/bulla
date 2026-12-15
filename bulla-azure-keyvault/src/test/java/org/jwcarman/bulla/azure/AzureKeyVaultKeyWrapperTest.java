@@ -691,6 +691,7 @@ class AzureKeyVaultKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("prod-azure");
     }
 
     @Test
@@ -726,6 +727,7 @@ class AzureKeyVaultKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("west");
     }
   }
 }

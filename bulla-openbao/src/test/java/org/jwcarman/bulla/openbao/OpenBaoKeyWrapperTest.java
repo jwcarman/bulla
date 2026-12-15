@@ -1105,6 +1105,8 @@ class OpenBaoKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo(NAME);
+      assertThat(opened.openedBy().keyVersion()).contains("1");
     }
 
     @Test
@@ -1115,6 +1117,7 @@ class OpenBaoKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("local");
     }
 
     @Test

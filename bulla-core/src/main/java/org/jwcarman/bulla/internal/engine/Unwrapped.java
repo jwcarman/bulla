@@ -60,6 +60,11 @@ record Unwrapped(
     return selection.key();
   }
 
+  /** The key version the backend reported on recovery. */
+  Optional<String> keyVersion() {
+    return selection.keyVersion();
+  }
+
   @Override
   public void close() {
     selection.close();

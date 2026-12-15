@@ -104,8 +104,9 @@ Every configuration mistake fails when one is created, not on first use.
   context from the reference and seals under the seal policy. It returns an
   [`Envelope`](bytes-and-streams.md#text-form): `text()` for text columns, JSON and caches,
   `bytes()` for binary columns, files and queues.
-- `open(ref, envelope)` returns `Opened<V>(value, provenance, staleness)`: the value, who wrote it
-  (`Provenance.Signed` or `Provenance.Unsigned`) and whether it is stale. A value that
+- `open(ref, envelope)` returns `Opened<V>(value, provenance, staleness, openedBy)`: the value, who wrote
+  it (`Provenance.Signed` or `Provenance.Unsigned`), whether it is stale and which key (and key
+  version) opened it. A value that
   authenticates but was written by someone the kind does not accept throws
   `RejectedWriterException`, which names that writer.
 - Both authenticate fully, compute staleness, report a stale value to the

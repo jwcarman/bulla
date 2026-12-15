@@ -100,8 +100,8 @@ Rulings for this task:
 
 **Files:**
 - Create: `Provenance.java`, `RejectedWriterException.java`
-- Modify: `Opened.java` (`record Opened<V>(V value, Provenance provenance, Staleness staleness)`), `Opener.java` (`open` returns `Opened<V>`; delete `openDetailed`), `BullaException.java` (permits), `StaleRead.java` (`writer` → `provenance`), `StreamOpener.java`, `StreamResult.java`, `Refreshed.java` (`Rejected(Provenance)` until Task 3), engine types that produce `Writer`, every caller
-- Delete: `Writer.java`, `OpenedBy.java` (and the engine plumbing that only fed `openedBy`, if nothing else uses it)
+- Modify: `Opened.java` (`record Opened<V>(V value, Provenance provenance, Staleness staleness, OpenedBy openedBy)`), `Opener.java` (`open` returns `Opened<V>`; delete `openDetailed`), `BullaException.java` (permits), `StaleRead.java` (`writer` → `provenance`), `StreamOpener.java`, `StreamResult.java`, `Refreshed.java` (`Rejected(Provenance)` until Task 3), engine types that produce `Writer`, every caller
+- Delete: `Writer.java` (`OpenedBy` stays: the user restored it during review)
 - Test: `OpenedTest.java`, `SealerOpenerTest.java`, `ExceptionsTest.java`
 
 **Interfaces:**

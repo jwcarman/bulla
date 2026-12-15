@@ -370,6 +370,7 @@ class OpenOnlyTest {
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.provenance())
           .isEqualTo(new Provenance.Signed("writer", WRITER_SID, DSA_ALG));
+      assertThat(opened.openedBy().keyName()).isEqualTo("intake");
     }
 
     @Test

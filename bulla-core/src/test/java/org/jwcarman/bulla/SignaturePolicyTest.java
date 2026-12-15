@@ -203,6 +203,7 @@ class SignaturePolicyTest {
 
       assertOpenFails(opener, requiredFirst, CTX);
       Opened<byte[]> opened = Ops.open(opener, Envelope.fromBytes(optionalFirst), CTX);
+      assertThat(opened.openedBy().keyName()).isEqualTo("b");
       assertThat(opened.provenance()).isEqualTo(new Provenance.Unsigned());
     }
   }

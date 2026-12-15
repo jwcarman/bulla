@@ -844,6 +844,8 @@ class AwsKmsKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("prod-aws");
+      assertThat(opened.openedBy().keyVersion()).contains(FakeKmsClient.keyMaterialId(EAST));
     }
 
     @Test
@@ -855,6 +857,7 @@ class AwsKmsKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("single");
     }
 
     @Test

@@ -99,6 +99,8 @@ class Pkcs11SoftHsmTest {
               .open(CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("hsm");
+      assertThat(opened.openedBy().keyVersion()).isEmpty();
     }
 
     @Test

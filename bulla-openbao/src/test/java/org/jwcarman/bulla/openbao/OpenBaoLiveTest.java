@@ -253,6 +253,8 @@ class OpenBaoLiveTest {
     var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
+    assertThat(opened.openedBy().keyVersion())
+        .hasValueSatisfying(v -> assertThat(v).matches("[1-9][0-9]*"));
   }
 
   @Test
@@ -334,8 +336,13 @@ class OpenBaoLiveTest {
     var bulla = builder(rootClient()).key(config("live", tokenSettings("rotated"))).build();
     var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
-        .isEqualTo(PLAINTEXT);
+    assertThat(
+            bulla
+                .opener(Kind.raw())
+                .open(CTX, Envelope.fromBytes(envelope))
+                .openedBy()
+                .keyVersion())
+        .contains("6");
   }
 
   private static OpenBaoKeyHolder signingHolder() {

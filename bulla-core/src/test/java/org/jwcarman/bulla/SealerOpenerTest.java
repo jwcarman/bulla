@@ -164,6 +164,7 @@ class SealerOpenerTest {
       assertThat(opened.provenance())
           .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(new Staleness.Current());
+      assertThat(opened.openedBy().keyName()).isEqualTo("a");
     }
 
     @Test
@@ -577,6 +578,63 @@ class SealerOpenerTest {
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
       assertThat(strangers.recoveries()).isEmpty();
+    }
+
+    @Test
+    void an_unsigned_value_under_a_signature_required_key_is_refused_not_rejected() {
+      var envelope = Envelope.fromBytes(plain().sealer(TOKEN).seal(ACCOUNT, SECRET).bytes());
+      var opener =
+          builder()
+              .key(withSignatures(A, SignaturePolicy.REQUIRED))
+              .verifier(writerVerifier())
+              .openOnly()
+              .build()
+              .opener(TOKEN.writtenBy("writer"));
+
+      assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessage(OPEN_FAILURE);
+    }
+
+    @Test
+    void a_stale_value_from_an_unaccepted_writer_is_neither_reported_nor_decoded() {
+      var decoded = new ArrayList<String>();
+      var reported = new ArrayList<StaleRead>();
+      var codec =
+          ValueCodec.<String>of(
+              value -> value.getBytes(UTF_8),
+              bytes -> {
+                decoded.add("decode");
+                return new String(bytes, UTF_8);
+              });
+      var kind =
+          Kind.of("api-token", Account.class, codec)
+              .contextUuid("id", Account::id)
+              .context("tenant", Account::tenant);
+      var envelope =
+          builder()
+              .key(A)
+              .signer(writer())
+              .sealSigner("writer")
+              .build()
+              .sealer(TOKEN)
+              .seal(ACCOUNT, SECRET);
+      var other = ConfigFixtures.local("b");
+      var opener =
+          builder()
+              .key(A)
+              .key(other)
+              .sealKeys("b")
+              .verifier(writerVerifier())
+              .verifier(partnerVerifier())
+              .staleListener(reported::add)
+              .build()
+              .opener(kind.writtenBy("partner"));
+
+      assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
+          .isExactlyInstanceOf(RejectedWriterException.class);
+      assertThat(reported).isEmpty();
+      assertThat(decoded).isEmpty();
     }
 
     @Test

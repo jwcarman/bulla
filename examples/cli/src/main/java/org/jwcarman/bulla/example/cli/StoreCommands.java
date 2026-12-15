@@ -29,6 +29,7 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Header.Signer;
 import org.jwcarman.bulla.Header.Slot;
+import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Staleness;
@@ -70,7 +71,7 @@ final class StoreCommands {
             + Text.count(envelope.bytes().length, "byte"));
   }
 
-  /** Opens every record under its own context, and says who wrote it. */
+  /** Opens every record under its own context, and says which key opened it and who wrote it. */
   void read() throws IOException {
     List<Stored> all = ws.records().all();
     if (all.isEmpty()) {
@@ -85,7 +86,7 @@ final class StoreCommands {
             "  "
                 + paint.cyan(stored.id())
                 + "  "
-                + writer(opened)
+                + opener(opened)
                 + paint.faint("  -> ")
                 + Text.safe(new String(opened.value(), UTF_8)));
       } catch (BullaException e) {
@@ -217,10 +218,19 @@ final class StoreCommands {
     return header.signer().map(Signer::sigAlg).map(Text::safe).orElse(UNSIGNED);
   }
 
-  private static String writer(Opened<byte[]> opened) {
-    return switch (opened.provenance()) {
-      case Provenance.Signed(_, var sid, var sigAlg) -> "signed by " + sid + " (" + sigAlg + ")";
-      case Provenance.Unsigned() -> UNSIGNED;
-    };
+  private String opener(Opened<byte[]> opened) {
+    String key =
+        ws.keys().keys().stream()
+            .filter(config -> config.name().equals(opened.openedBy().keyName()))
+            .map(KeyConfig::alg)
+            .findFirst()
+            .orElse(opened.openedBy().keyName());
+    String writer =
+        switch (opened.provenance()) {
+          case Provenance.Signed(_, var sid, var sigAlg) ->
+              "signed by " + sid + " (" + sigAlg + ")";
+          case Provenance.Unsigned() -> UNSIGNED;
+        };
+    return "opened with " + key + ", " + writer;
   }
 }
