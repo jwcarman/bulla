@@ -70,7 +70,8 @@ class RefreshTest {
   private static final KeyConfig Y = ConfigFixtures.local("y");
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
   private static final Staleness CURRENT = new Staleness.Current();
-  private static final Writer WRITER = new Writer.Signed("writer", "writer-sid", "ML-DSA-65");
+  private static final Provenance WRITER =
+      new Provenance.Signed("writer", "writer-sid", "ML-DSA-65");
   private static final Obstacle OUTSIDE = new Obstacle.OutsideIdentity();
   private static final Obstacle UNSIGNED = new Obstacle.UnsignedValue();
   private static final Obstacle FOREIGN = new Obstacle.ForeignSlots();
@@ -297,7 +298,7 @@ class RefreshTest {
 
       Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(WRITER);
+      assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -419,7 +420,8 @@ class RefreshTest {
 
       assertThat(refreshed)
           .isEqualTo(
-              new Refreshed.Rejected<>(new Writer.Signed("partner", "partner-sid", "ML-DSA-65")));
+              new Refreshed.Rejected<>(
+                  new Provenance.Signed("partner", "partner-sid", "ML-DSA-65")));
       assertThat(backend.newKwkCalls()).isZero();
     }
 
@@ -428,7 +430,7 @@ class RefreshTest {
       var envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
 
       assertThat(bulla.refresher(Kind.raw().writtenBy("writer")).refresh(CTX, envelope))
-          .isEqualTo(new Refreshed.Rejected<>(new Writer.Unsigned()));
+          .isEqualTo(new Refreshed.Rejected<>(new Provenance.Unsigned()));
     }
 
     @Test
@@ -489,7 +491,7 @@ class RefreshTest {
 
       assertThat(kids(refreshed)).containsExactly("b-kid");
       assertDataUntouched(envelope, refreshed);
-      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).provenance()).isEqualTo(WRITER);
     }
 
     @Test
@@ -646,7 +648,8 @@ class RefreshTest {
       byte[] refreshed = updated(raw(bulla).refresh(CTX, unsigned));
 
       assertThat(header(refreshed).signature()).isEqualTo(new SignatureSection.Absent());
-      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(Ops.open(bulla, env(refreshed), CTX).provenance())
+          .isEqualTo(new Provenance.Unsigned());
     }
 
     @Test
@@ -708,7 +711,7 @@ class RefreshTest {
       byte[] refreshed = updated(raw(service).refresh(CTX, genuine));
 
       assertThat(kids(refreshed)).containsExactly("a-kid");
-      assertThat(Ops.open(service, env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(service, env(refreshed), CTX).provenance()).isEqualTo(WRITER);
     }
   }
 
@@ -741,7 +744,7 @@ class RefreshTest {
       assertThat(Envelopes.body(refreshed)).isNotEqualTo(Envelopes.body(chacha));
       Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(WRITER);
+      assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -769,7 +772,7 @@ class RefreshTest {
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(chacha)));
 
       assertThat(sid(refreshed)).isEqualTo("writer-sid");
-      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).provenance()).isEqualTo(WRITER);
     }
 
     @Test
@@ -924,7 +927,8 @@ class RefreshTest {
       assertThat(Envelopes.signatureVerifies(refreshed, A, CTX, DSA_65_OTHER.getPublic())).isTrue();
       Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-new", "ML-DSA-65"));
+      assertThat(opened.provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-new", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -934,8 +938,8 @@ class RefreshTest {
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
 
-      assertThat(Ops.open(bulla, env(refreshed), CTX).writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-44", "ML-DSA-44"));
+      assertThat(Ops.open(bulla, env(refreshed), CTX).provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-44", "ML-DSA-44"));
     }
 
     @Test
@@ -1062,7 +1066,8 @@ class RefreshTest {
 
       byte[] refreshed = updated(movingFromOther(bulla).refresh(CTX, env(envelope)));
 
-      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(Ops.open(bulla, env(refreshed), CTX).provenance())
+          .isEqualTo(new Provenance.Unsigned());
     }
 
     @Test
@@ -1076,7 +1081,7 @@ class RefreshTest {
       assertOnlySignatureChanged(envelope, refreshed);
       assertThat(sid(refreshed)).isEqualTo("writer-sid");
       Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
-      assertThat(opened.writer()).isEqualTo(WRITER);
+      assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -1191,7 +1196,7 @@ class RefreshTest {
       byte[] refreshed = updated(raw(reader).refresh(CTX, env(envelope)));
 
       assertDataUntouched(envelope, refreshed);
-      assertThat(Ops.open(reader, env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(reader, env(refreshed), CTX).provenance()).isEqualTo(WRITER);
     }
 
     @Test
@@ -1207,7 +1212,7 @@ class RefreshTest {
       assertDataUntouched(envelope, bytes);
       assertThat(kids(bytes)).containsExactly("b-kid");
       Opened<byte[]> opened = Ops.open(reader, env(bytes), OTHER_CTX);
-      assertThat(opened.writer()).isEqualTo(WRITER);
+      assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
     }
 
@@ -1393,7 +1398,7 @@ class RefreshTest {
       assertThat(kids(refreshed)).containsExactly("intake-new-kid");
       assertDataUntouched(envelope, refreshed);
       Opened<byte[]> opened = Ops.open(reader, env(refreshed), CTX);
-      assertThat(opened.writer()).isEqualTo(WRITER);
+      assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 

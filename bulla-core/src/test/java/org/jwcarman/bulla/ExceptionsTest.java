@@ -83,18 +83,54 @@ class ExceptionsTest {
           .isAssignableFrom(KeyServiceUnavailableException.class)
           .isAssignableFrom(KeyUnusableException.class)
           .isAssignableFrom(ConfigurationException.class)
-          .isAssignableFrom(CodecException.class);
+          .isAssignableFrom(CodecException.class)
+          .isAssignableFrom(RejectedWriterException.class);
     }
 
     @Test
-    void bulla_exception_is_sealed_over_exactly_the_five_subtypes() {
+    void bulla_exception_is_sealed_over_exactly_the_six_subtypes() {
       assertThat(BullaException.class.getPermittedSubclasses())
           .containsExactlyInAnyOrder(
               RefusedException.class,
               KeyServiceUnavailableException.class,
               KeyUnusableException.class,
               ConfigurationException.class,
-              CodecException.class);
+              CodecException.class,
+              RejectedWriterException.class);
+    }
+  }
+
+  @Nested
+  class Rejected_writer {
+
+    @Test
+    void names_the_kind_and_a_signed_writer_and_how_to_fix_it() {
+      var provenance = new Provenance.Signed("partner", "partner-sid", "ML-DSA-65");
+
+      var exception = new RejectedWriterException("api-token", provenance);
+
+      assertThat(exception)
+          .hasMessage(
+              "kind 'api-token': written by partner, which the kind does not accept; a person can"
+                  + " endorse it with Sealer.endorse(...) or delete it")
+          .hasNoCause();
+      assertThat(exception.provenance()).isSameAs(provenance);
+    }
+
+    @Test
+    void names_an_unsigned_writer() {
+      var exception = new RejectedWriterException("api-token", new Provenance.Unsigned());
+
+      assertThat(exception)
+          .hasMessage(
+              "kind 'api-token': written by an unsigned writer, which the kind does not accept; a"
+                  + " person can endorse it with Sealer.endorse(...) or delete it");
+    }
+
+    @Test
+    void refuses_a_null_provenance() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> new RejectedWriterException("api-token", null));
     }
   }
 

@@ -246,8 +246,8 @@ class BodySignatureTest {
 
     @Test
     void the_untouched_envelope_opens_as_signed() {
-      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(trailer).hasSize(2 + 3309 + 16);
     }
 
@@ -355,8 +355,8 @@ class BodySignatureTest {
                       bulla,
                       Envelope.fromBytes(Envelopes.withSealedTrailer(envelope, KEY, plain)),
                       CTX)
-                  .writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+                  .provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
   }
 
@@ -373,8 +373,8 @@ class BodySignatureTest {
       assertThat(plain).hasSize(2 + 100);
       assertThat(Arrays.copyOf(plain, 2)).containsExactly(0, 64);
       assertThat(Arrays.copyOfRange(plain, 66, 102)).containsOnly(0);
-      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).writer())
-          .isEqualTo(new Writer.Signed("toy", "toy-sid", TOY));
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).provenance())
+          .isEqualTo(new Provenance.Signed("toy", "toy-sid", TOY));
     }
 
     @ParameterizedTest
@@ -413,7 +413,8 @@ class BodySignatureTest {
       Opened<byte[]> opened = Ops.open(otherReader, forwarded, CTX);
 
       assertThat(opened.value()).isEqualTo(plaintext(ONE_FRAME));
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(opened.provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -464,8 +465,8 @@ class BodySignatureTest {
               .bytes();
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
-      assertThat(Ops.open(otherReader, Envelope.fromBytes(rewrapped), CTX).writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(Ops.open(otherReader, Envelope.fromBytes(rewrapped), CTX).provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test

@@ -201,7 +201,7 @@ class AzureKeyVaultKeyWrapperTest {
               .build();
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+      assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(Header.Slot::alg)
@@ -688,10 +688,9 @@ class AzureKeyVaultKeyWrapperTest {
     void seal_open_round_trip() {
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID)).build();
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
-      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
+      var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.openedBy().keyName()).isEqualTo("prod-azure");
     }
 
     @Test
@@ -724,10 +723,9 @@ class AzureKeyVaultKeyWrapperTest {
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       vault.fail("kwk", 503, error("ServiceUnavailable", "fake"));
 
-      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
+      var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.openedBy().keyName()).isEqualTo("west");
     }
   }
 }

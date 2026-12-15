@@ -62,7 +62,7 @@ signatures, an unsigned envelope is refused, whatever other slots say. Because t
 MAC covers the signature section, stripping, adding or swapping a signature by anyone who
 does not hold the data key is detected, even under `optional`. Anyone who can open the
 envelope holds the data key and can strip the signature and recompute the MAC, so under
-`optional` an application that cares who wrote a value must check `Opened.writer()` itself.
+`optional` an application that cares who wrote a value must check `Opened.provenance()` itself.
 
 Opening an envelope reports its writer as either signed (with the identity, the signer id and
 the algorithm) or unsigned.

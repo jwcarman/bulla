@@ -79,8 +79,8 @@ The `ciphertext` is stored in the slot as its only field, `ciphertext` (1 to 614
 version Cloud KMS reports must be a version of `kid`, or the seal fails with
 `KeyUnusableException`; its number is the key version Bulla reports on seal. Opening calls
 `Decrypt(name = kid, ciphertext, additional_authenticated_data = <binding hash>)`; the plaintext
-must be exactly 32 bytes. `Decrypt` doesn't say which version it used, so `Opened.openedBy().keyVersion()`
-is empty for these slots.
+must be exactly 32 bytes. `Decrypt` doesn't say which version it used, so the slot's key version
+(`Slot.keyVersion()` on `Envelope.header()`) is empty for these slots.
 
 The associated data is the per-envelope [binding hash](index.md#the-binding-hash), so Cloud KMS
 refuses a slot moved to another envelope, and nothing about your own context reaches Cloud KMS

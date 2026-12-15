@@ -29,7 +29,7 @@ goes.
   `CodecException`, which carries the purpose and the cause's class name only.
 - **`Bulla.sealer`, `opener`, `refresher`, `readerRefresher`, `streamSealer` and
   `streamOpener`**, each for a `Kind` or a `RawKind`. `Sealer` has `seal` and `vouch`; `Opener`
-  has `open` (the value) and `openDetailed` (`Opened<V>`); `Refresher` has `refresh` and
+  has `open` (`Opened<V>`: the value, its `Provenance` and its staleness); `Refresher` has `refresh` and
   `refreshHeader`; `StreamSealer` has `sealing`, `sealDetached` and `sealingDetached`;
   `StreamOpener` has `opening`, `openingDetached`, `openDetached` and `openVerified`. Each is
   immutable and thread-safe, and each configuration mistake fails when it is created, with a
@@ -61,9 +61,12 @@ goes.
 - **Previous contexts.** A value that authenticates only under one of its kind's previous
   contexts opens, is stale with `Reason.CONTEXT`, and is moved by `refresh`. A kind with previous
   contexts logs a reminder, once per purpose, to remove them when the sweep is done.
-- **Writer rules.** An opener for a `writtenBy` kind accepts only those identities, refusing any
-  other writer, and unsigned values, before any key service is called. `refresh` reports a value
-  from a writer the kind doesn't accept as `Rejected(writer)`, after verifying it.
+- **Writer rules.** An opener for a `writtenBy` kind accepts only those identities and refuses
+  any other writer, and unsigned values. A value that authenticates in full but was written by
+  someone the kind doesn't accept throws `RejectedWriterException`, which names the verified
+  writer (`provenance()`); everything else that doesn't authenticate is the generic
+  `RefusedException`. `refresh` reports such a value as `Rejected(provenance)`, after verifying
+  it.
 - Documentation: guides for [your own data](docs/guides/own-data.md),
   [one writer and other readers](docs/guides/writer-and-readers.md),
   [bytes and streams](docs/guides/bytes-and-streams.md),
@@ -107,7 +110,8 @@ goes.
   signatures this service accepts, public keys only. An open-only service lists its writers there
   and refuses `bulla.signers`. Identity names are unique across both sections, and a `sid` belongs
   to one identity. `source` is reserved on both and refused for now.
-- `Writer.Signed` gains the writer's identity: `Writer.Signed(identity, sid, alg)`.
+- `Writer.Signed` gains the writer's identity and the type is renamed `Provenance`:
+  `Provenance.Signed(identity, sid, alg)` and `Provenance.Unsigned()`.
 - A value is signer-stale (`Reason.SIGNER`) exactly when an earlier key of one of this service's
   signer identities signed it, and `refresh` re-signs it with that identity's signing key, never
   another identity's. Values a verifier identity signed are never signer-stale; a fix that must
@@ -121,9 +125,9 @@ goes.
   and `Unmeasured()`, which an open-only service reports in place of the old throwing accessor.
   `Staleness.Fix` and `stale()` are gone: `Staleness` says what is wrong, and `refresh` decides
   what to do. `Reason` gains `CONTEXT`.
-- `Opened` is generic, `Opened<V>(value, writer, staleness, openedBy)`, with the key that opened
-  the envelope in a new `OpenedBy(keyName, keyVersion)`; `bytes()`, `keyName()` and `keyVersion()`
-  are gone. An `Opened<byte[]>`'s array is handed over fresh and is not copied, so two of them are
+- `Opened` is generic, `Opened<V>(value, provenance, staleness)`; `bytes()`, `keyName()` and
+  `keyVersion()` are gone (a slot's key version is `Slot.keyVersion()` on `Envelope.header()`).
+  An `Opened<byte[]>`'s array is handed over fresh and is not copied, so two of them are
   equal only if they share the array.
 - `Envelope` is a value: an immutable wrapper over attached-envelope bytes with `text()`, `bytes()`
   and `header()`, rebuilt by `Envelope.fromText` / `Envelope.fromBytes`, which parse eagerly and
@@ -134,7 +138,7 @@ goes.
   replaces `Detached`, and `DetachedSealing` carries a `DetachedHeader`. A detached body is plain
   bytes and has no text form.
 - An opening stream is an `OpeningStream`, whose `result()` is `StreamResult.Unfinished()` until
-  it has been read to its end and `StreamResult.Finished(writer, staleness, openedBy)` after.
+  it has been read to its end and `StreamResult.Finished(provenance, staleness)` after.
 - On an open-only service, creating a sealer, stream sealer or refresher fails with a
   `ConfigurationException`, where 0.2's operations threw `IllegalStateException` on use.
 - `attest` is now `Sealer.vouch(ref, envelope, reason)`: it signs as the sealer's identity, and its

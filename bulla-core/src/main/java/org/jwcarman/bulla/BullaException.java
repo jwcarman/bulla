@@ -18,10 +18,11 @@ package org.jwcarman.bulla;
 /**
  * Root of the exceptions Bulla throws about keys, configuration and envelopes.
  *
- * <p>Only five kinds of {@code BullaException} are distinguishable to callers, so a failure never
+ * <p>Only six kinds of {@code BullaException} are distinguishable to callers, so a failure never
  * reveals more than the caller is entitled to know: {@link RefusedException}, {@link
- * KeyServiceUnavailableException}, {@link KeyUnusableException}, {@link ConfigurationException} and
- * {@link CodecException}.
+ * RejectedWriterException} (the one failure that names something: the verified writer of an
+ * envelope that authenticated in full), {@link KeyServiceUnavailableException}, {@link
+ * KeyUnusableException}, {@link ConfigurationException} and {@link CodecException}.
  *
  * <p>Bulla also throws standard exceptions that are about the caller's own request, never about
  * what an envelope contains: {@link IllegalStateException} for an operation this instance refuses
@@ -36,7 +37,8 @@ public abstract sealed class BullaException extends RuntimeException
         KeyServiceUnavailableException,
         KeyUnusableException,
         ConfigurationException,
-        CodecException {
+        CodecException,
+        RejectedWriterException {
 
   private static final long serialVersionUID = 1L;
 

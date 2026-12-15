@@ -37,7 +37,6 @@ import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -75,8 +74,8 @@ class StreamTest {
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
   private static final Context RAW_CTX = Context.of("table", "accounts", "id", "42");
   private static final Staleness.Stale SLOT_SET = new Staleness.Stale(Set.of(Reason.SLOT_SET));
-  private static final Writer.Signed SIGNED_BY_WRITER =
-      new Writer.Signed("writer", "writer-sid", "ML-DSA-65");
+  private static final Provenance.Signed SIGNED_BY_WRITER =
+      new Provenance.Signed("writer", "writer-sid", "ML-DSA-65");
 
   private static final Kind<Account, byte[]> BLOB =
       Kind.ofBytes("blob", Account.class).contextUuid("id", Account::id);
@@ -279,14 +278,15 @@ class StreamTest {
       Envelope sealed = bulla.sealer(BLOB).seal(ACCOUNT, value);
 
       assertThat(streamed).hasSameSizeAs(sealed.bytes());
-      assertThat(bulla.opener(BLOB).open(ACCOUNT, Envelope.fromBytes(streamed))).isEqualTo(value);
+      assertThat(bulla.opener(BLOB).open(ACCOUNT, Envelope.fromBytes(streamed)).value())
+          .isEqualTo(value);
     }
 
     @Test
     void a_raw_kind_seals_under_the_context_given() throws IOException {
       byte[] streamed = streamed(bulla.streamSealer(Kind.raw()), RAW_CTX, plaintext(10), 3);
 
-      assertThat(bulla.opener(Kind.raw()).open(RAW_CTX, Envelope.fromBytes(streamed)))
+      assertThat(bulla.opener(Kind.raw()).open(RAW_CTX, Envelope.fromBytes(streamed)).value())
           .isEqualTo(plaintext(10));
     }
 
@@ -298,7 +298,7 @@ class StreamTest {
 
       byte[] streamed = streamed(signers.streamSealer(kind), ACCOUNT, plaintext(10), 10);
 
-      assertThat(signers.opener(kind).openDetailed(ACCOUNT, Envelope.fromBytes(streamed)).writer())
+      assertThat(signers.opener(kind).open(ACCOUNT, Envelope.fromBytes(streamed)).provenance())
           .isEqualTo(SIGNED_BY_WRITER);
     }
 
@@ -309,8 +309,8 @@ class StreamTest {
 
       byte[] streamed = streamed(signer.streamSealer(kind), ACCOUNT, plaintext(10), 10);
 
-      assertThat(signer.opener(kind).openDetailed(ACCOUNT, Envelope.fromBytes(streamed)).writer())
-          .isEqualTo(new Writer.Unsigned());
+      assertThat(signer.opener(kind).open(ACCOUNT, Envelope.fromBytes(streamed)).provenance())
+          .isEqualTo(new Provenance.Unsigned());
     }
 
     @Test
@@ -332,7 +332,7 @@ class StreamTest {
       bulla.streamSealer(BLOB).sealing(ACCOUNT, target).finish();
 
       assertThat(target.closed()).isTrue();
-      assertThat(bulla.opener(BLOB).open(ACCOUNT, Envelope.fromBytes(target.toByteArray())))
+      assertThat(bulla.opener(BLOB).open(ACCOUNT, Envelope.fromBytes(target.toByteArray())).value())
           .isEmpty();
     }
 
@@ -346,7 +346,7 @@ class StreamTest {
 
       assertThatCode(out::close).doesNotThrowAnyException();
       assertThat(sink.toByteArray()).isEqualTo(finished);
-      assertThat(bulla.opener(BLOB).open(ACCOUNT, Envelope.fromBytes(finished)))
+      assertThat(bulla.opener(BLOB).open(ACCOUNT, Envelope.fromBytes(finished)).value())
           .isEqualTo(plaintext(10));
     }
 
@@ -472,10 +472,7 @@ class StreamTest {
 
         assertThat(in.result())
             .isEqualTo(
-                new StreamResult.Finished(
-                    new Writer.Unsigned(),
-                    new Staleness.Current(),
-                    new OpenedBy("a", Optional.empty())));
+                new StreamResult.Finished(new Provenance.Unsigned(), new Staleness.Current()));
       }
     }
 
@@ -491,7 +488,7 @@ class StreamTest {
         assertThat(in.result())
             .isInstanceOfSatisfying(
                 StreamResult.Finished.class,
-                finished -> assertThat(finished.writer()).isEqualTo(SIGNED_BY_WRITER));
+                finished -> assertThat(finished.provenance()).isEqualTo(SIGNED_BY_WRITER));
       }
     }
 
@@ -508,7 +505,8 @@ class StreamTest {
         assertThat(in.read()).isEqualTo(-1);
         assertThat(in.read()).isEqualTo(-1);
 
-        assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Writer.Unsigned()));
+        assertThat(reads)
+            .containsExactly(new StaleRead("blob", SLOT_SET, new Provenance.Unsigned()));
         assertThat(in.result())
             .isInstanceOfSatisfying(
                 StreamResult.Finished.class,
@@ -545,7 +543,7 @@ class StreamTest {
 
       readAll(rotated().streamOpener(Kind.raw()), RAW_CTX, envelope);
 
-      assertThat(reads).containsExactly(new StaleRead("raw", SLOT_SET, new Writer.Unsigned()));
+      assertThat(reads).containsExactly(new StaleRead("raw", SLOT_SET, new Provenance.Unsigned()));
     }
 
     @Test
@@ -665,7 +663,7 @@ class StreamTest {
         assertThat(in.result())
             .isInstanceOfSatisfying(
                 StreamResult.Finished.class,
-                finished -> assertThat(finished.writer()).isEqualTo(SIGNED_BY_WRITER));
+                finished -> assertThat(finished.provenance()).isEqualTo(SIGNED_BY_WRITER));
       }
     }
 
@@ -691,25 +689,37 @@ class StreamTest {
     }
 
     @Test
-    void written_by_refuses_a_detached_value_from_another_writer_before_any_slot() {
+    void written_by_refuses_a_detached_stream_from_another_writer_before_any_slot() {
       DetachedEnvelope detached = signedBy.streamSealer(BLOB).sealDetached(ACCOUNT, plaintext(10));
       var opener = reader().streamOpener(BLOB.writtenBy("partner"));
       DetachedHeader header = detached.header();
       var body = new ByteArrayInputStream(detached.body());
 
       assertRefused(() -> opener.openingDetached(ACCOUNT, header, body));
-      assertRefused(() -> opener.openDetached(ACCOUNT, detached));
       assertThat(backend.recoveries()).isEmpty();
     }
 
     @Test
-    void written_by_refuses_another_writer_on_open_verified_before_any_slot() {
+    void written_by_rejects_a_detached_value_from_another_writer_once_it_authenticates() {
+      DetachedEnvelope detached = signedBy.streamSealer(BLOB).sealDetached(ACCOUNT, plaintext(10));
+      var opener = reader().streamOpener(BLOB.writtenBy("partner"));
+
+      assertThatThrownBy(() -> opener.openDetached(ACCOUNT, detached))
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class,
+              e ->
+                  assertThat(e.provenance())
+                      .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65")));
+    }
+
+    @Test
+    void written_by_rejects_another_writer_on_open_verified_once_it_authenticates() {
       byte[] envelope = signedBy.sealer(BLOB).seal(ACCOUNT, plaintext(10)).bytes();
       var opener = reader().streamOpener(BLOB.writtenBy("partner"));
       var source = new ByteArrayInputStream(envelope);
 
-      assertRefused(() -> opener.openVerified(ACCOUNT, source, 100));
-      assertThat(backend.recoveries()).isEmpty();
+      assertThatThrownBy(() -> opener.openVerified(ACCOUNT, source, 100))
+          .isInstanceOf(RejectedWriterException.class);
     }
   }
 
@@ -823,7 +833,7 @@ class StreamTest {
 
       assertThat(opened.value()).isEqualTo(plaintext(10));
       assertThat(opened.staleness()).isEqualTo(SLOT_SET);
-      assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Writer.Unsigned()));
+      assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Provenance.Unsigned()));
     }
 
     @Test
@@ -855,7 +865,6 @@ class StreamTest {
       Opened<byte[]> opened = bulla.streamOpener(BLOB).openDetached(ACCOUNT, detached);
 
       assertThat(opened.value()).isEqualTo(plaintext(size));
-      assertThat(opened.openedBy().keyName()).isEqualTo("a");
     }
 
     @Test
@@ -864,7 +873,7 @@ class StreamTest {
 
       assertThat(rotated().streamOpener(BLOB).openDetached(ACCOUNT, detached).staleness())
           .isEqualTo(SLOT_SET);
-      assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Writer.Unsigned()));
+      assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Provenance.Unsigned()));
     }
 
     @Test
@@ -982,7 +991,7 @@ class StreamTest {
         in.readAllBytes();
       }
 
-      assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Writer.Unsigned()));
+      assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Provenance.Unsigned()));
     }
   }
 
@@ -1365,15 +1374,12 @@ class StreamTest {
 
     @Test
     void a_finished_result_refuses_nulls() {
-      var writer = new Writer.Unsigned();
+      var writer = new Provenance.Unsigned();
       var current = new Staleness.Current();
-      var openedBy = new OpenedBy("a", Optional.empty());
 
-      assertThatThrownBy(() -> new StreamResult.Finished(null, current, openedBy))
+      assertThatThrownBy(() -> new StreamResult.Finished(null, current))
           .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new StreamResult.Finished(writer, null, openedBy))
-          .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new StreamResult.Finished(writer, current, null))
+      assertThatThrownBy(() -> new StreamResult.Finished(writer, null))
           .isExactlyInstanceOf(NullPointerException.class);
     }
   }

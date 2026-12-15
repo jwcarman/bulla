@@ -23,10 +23,10 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
-import org.jwcarman.bulla.Writer;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class MicrometerStaleListenerTest {
@@ -36,7 +36,7 @@ class MicrometerStaleListenerTest {
 
   private static StaleRead read(String purpose, Reason first, Reason... rest) {
     return new StaleRead(
-        purpose, new Staleness.Stale(EnumSet.of(first, rest)), new Writer.Unsigned());
+        purpose, new Staleness.Stale(EnumSet.of(first, rest)), new Provenance.Unsigned());
   }
 
   private double count(String purpose, String reason) {

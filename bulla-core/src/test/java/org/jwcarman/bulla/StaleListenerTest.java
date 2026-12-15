@@ -83,12 +83,12 @@ class StaleListenerTest {
       var bulla = rotated().staleListener(StaleListenerTest.this::recordRead).build();
       var opener = bulla.opener(token);
 
-      assertThat(opener.open(ACCOUNT, stale())).isEqualTo(SECRET);
-      assertThat(opener.open(ACCOUNT, stale())).isEqualTo(SECRET);
+      assertThat(opener.open(ACCOUNT, stale()).value()).isEqualTo(SECRET);
+      assertThat(opener.open(ACCOUNT, stale()).value()).isEqualTo(SECRET);
 
       assertThat(events).containsExactly("stale", "decode", "stale", "decode");
       assertThat(reads)
-          .containsOnly(new StaleRead("api-token", SLOT_SET, new Writer.Unsigned()))
+          .containsOnly(new StaleRead("api-token", SLOT_SET, new Provenance.Unsigned()))
           .hasSize(2);
     }
 
@@ -97,7 +97,7 @@ class StaleListenerTest {
       var bulla = rotated().staleListener(reads::add).build();
       var envelope = bulla.sealer(token).seal(ACCOUNT, SECRET);
 
-      bulla.opener(token).open(ACCOUNT, envelope);
+      bulla.opener(token).open(ACCOUNT, envelope).value();
 
       assertThat(reads).isEmpty();
     }
@@ -107,9 +107,9 @@ class StaleListenerTest {
       var bulla = rotated().staleListener(reads::add).build();
       var envelope = sealing.sealer(Kind.raw()).seal(RAW_CTX, new byte[] {1});
 
-      bulla.opener(Kind.raw()).open(RAW_CTX, envelope);
+      bulla.opener(Kind.raw()).open(RAW_CTX, envelope).value();
 
-      assertThat(reads).containsExactly(new StaleRead("raw", SLOT_SET, new Writer.Unsigned()));
+      assertThat(reads).containsExactly(new StaleRead("raw", SLOT_SET, new Provenance.Unsigned()));
     }
 
     @Test
@@ -122,7 +122,7 @@ class StaleListenerTest {
               .build();
 
       try (var log = LogCapture.of(STALE_LOGGER)) {
-        assertThat(bulla.opener(token).open(ACCOUNT, stale())).isEqualTo(SECRET);
+        assertThat(bulla.opener(token).open(ACCOUNT, stale()).value()).isEqualTo(SECRET);
 
         assertThat(log.records())
             .singleElement()
@@ -138,7 +138,7 @@ class StaleListenerTest {
     void is_never_called_on_an_open_only_bulla() {
       var bulla = builder().key(A).openOnly().staleListener(reads::add).build();
 
-      Opened<String> opened = bulla.opener(token).openDetailed(ACCOUNT, stale());
+      Opened<String> opened = bulla.opener(token).open(ACCOUNT, stale());
 
       assertThat(opened.staleness()).isEqualTo(new Staleness.Unmeasured());
       assertThat(reads).isEmpty();
@@ -153,7 +153,7 @@ class StaleListenerTest {
       var bulla = rotated().build();
 
       try (var log = LogCapture.of(STALE_LOGGER)) {
-        bulla.opener(token).open(ACCOUNT, stale());
+        bulla.opener(token).open(ACCOUNT, stale()).value();
 
         assertThat(log.messages(Level.WARNING))
             .singleElement()
@@ -184,7 +184,7 @@ class StaleListenerTest {
       var bulla = rotated().staleListener(StaleListener.ignore()).build();
 
       try (var log = LogCapture.of(STALE_LOGGER)) {
-        assertThat(bulla.opener(token).open(ACCOUNT, stale())).isEqualTo(SECRET);
+        assertThat(bulla.opener(token).open(ACCOUNT, stale()).value()).isEqualTo(SECRET);
 
         assertThat(log.records()).isEmpty();
       }
@@ -241,7 +241,7 @@ class StaleListenerTest {
 
     @Test
     void refuses_nulls() {
-      var writer = new Writer.Unsigned();
+      var writer = new Provenance.Unsigned();
 
       assertThatNullPointerException().isThrownBy(() -> new StaleRead(null, SLOT_SET, writer));
     }

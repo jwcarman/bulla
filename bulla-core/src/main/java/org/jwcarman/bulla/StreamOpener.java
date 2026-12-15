@@ -100,9 +100,10 @@ public final class StreamOpener<R> {
    *
    * @param ref what the value belongs to
    * @param detached the header and body
-   * @return the value, a fresh array the caller owns, with its writer, staleness and the key that
-   *     opened it
+   * @return the value, a fresh array the caller owns, with its provenance and staleness
    * @throws RefusedException as for {@link #openingDetached}
+   * @throws RejectedWriterException if the envelope authenticated in full but its writer is one the
+   *     kind does not accept
    * @throws IllegalArgumentException as for {@link #opening}
    * @throws KeyServiceUnavailableException as for {@link #opening}
    * @throws KeyUnusableException as for {@link #opening}
@@ -111,8 +112,12 @@ public final class StreamOpener<R> {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(detached, "detached");
     return opened(
-        engine.openDetached(
-            detached.header().bytes(), detached.body(), binding.candidates(ref), binding.rule()));
+        binding.opening(() ->
+            engine.openDetached(
+                detached.header().bytes(),
+                detached.body(),
+                binding.candidates(ref),
+                binding.rule())));
   }
 
   /**
@@ -124,10 +129,11 @@ public final class StreamOpener<R> {
    * @param ref what the value belongs to
    * @param source the envelope
    * @param maxBytes the largest value to accept; values beyond the largest array are capped there
-   * @return the value, a fresh array the caller owns, with its writer, staleness and the key that
-   *     opened it
+   * @return the value, a fresh array the caller owns, with its provenance and staleness
    * @throws RefusedException as for {@link #opening}, and for any bad frame, truncation, trailing
    *     bytes or bad signature
+   * @throws RejectedWriterException if the envelope authenticated in full but its writer is one the
+   *     kind does not accept
    * @throws IllegalStateException if the value is larger than {@code maxBytes}
    * @throws IllegalArgumentException if {@code maxBytes} is negative, or as for {@link #opening}
    * @throws KeyServiceUnavailableException as for {@link #opening}
@@ -140,7 +146,9 @@ public final class StreamOpener<R> {
     if (maxBytes < 0) {
       throw new IllegalArgumentException("maxBytes must not be negative");
     }
-    return opened(engine.openVerified(source, binding.candidates(ref), binding.rule(), maxBytes));
+    return opened(
+        binding.opening(
+            () -> engine.openVerified(source, binding.candidates(ref), binding.rule(), maxBytes)));
   }
 
   /** Names the kind; never anything else. */
@@ -150,21 +158,20 @@ public final class StreamOpener<R> {
   }
 
   private OpeningStream stream(StreamOpening opening) {
-    var finished =
-        new StreamResult.Finished(opening.writer(), opening.staleness(), opening.openedBy());
+    var finished = new StreamResult.Finished(opening.provenance(), opening.staleness());
     return new OpeningStream(
-        opening.plaintext(), finished, () -> report(finished.staleness(), finished.writer()));
+        opening.plaintext(), finished, () -> report(finished.staleness(), finished.provenance()));
   }
 
   /** Reports a stale value, then hands its plaintext over to the caller. */
   private Opened<byte[]> opened(OpenResult result) {
-    report(result.staleness(), result.writer());
-    return new Opened<>(result.plaintext(), result.writer(), result.staleness(), result.openedBy());
+    report(result.staleness(), result.provenance());
+    return new Opened<>(result.plaintext(), result.provenance(), result.staleness());
   }
 
-  private void report(Staleness staleness, Writer writer) {
+  private void report(Staleness staleness, Provenance provenance) {
     if (staleness instanceof Staleness.Stale stale) {
-      reporter.report(new StaleRead(binding.label(), stale, writer));
+      reporter.report(new StaleRead(binding.label(), stale, provenance));
     }
   }
 }

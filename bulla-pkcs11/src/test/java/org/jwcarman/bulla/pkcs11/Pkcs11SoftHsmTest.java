@@ -96,12 +96,9 @@ class Pkcs11SoftHsmTest {
       var opened =
           bulla
               .opener(Kind.raw())
-              .openDetailed(
-                  CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
+              .open(CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.openedBy().keyName()).isEqualTo("hsm");
-      assertThat(opened.openedBy().keyVersion()).isEmpty();
     }
 
     @Test
@@ -120,7 +117,7 @@ class Pkcs11SoftHsmTest {
 
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+      assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots().getFirst().alg())
           .isEqualTo(SoftHsm.ALG_384);
@@ -192,7 +189,7 @@ class Pkcs11SoftHsmTest {
       assertThat(
               bulla(hsm.config("hsm"))
                   .opener(Kind.raw())
-                  .openDetailed(CTX, Envelope.fromBytes(after))
+                  .open(CTX, Envelope.fromBytes(after))
                   .value())
           .isEqualTo(plaintext);
     }
@@ -221,7 +218,7 @@ class Pkcs11SoftHsmTest {
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
       var rawOpener = bulla.opener(Kind.raw());
-      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+      assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
           .isExactlyInstanceOf(RefusedException.class);
     }
 
@@ -231,7 +228,7 @@ class Pkcs11SoftHsmTest {
       var other = bulla(hsm.config("hsm", SoftHsm.OTHER_KEY, SoftHsm.PIN));
 
       var rawOpener = other.opener(Kind.raw());
-      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelope))
+      assertThatThrownBy(() -> rawOpener.open(CTX, envelope))
           .isExactlyInstanceOf(RefusedException.class);
     }
 
@@ -245,8 +242,8 @@ class Pkcs11SoftHsmTest {
       List<Callable<byte[]>> opens = new ArrayList<>();
       var rawOpener = bulla.opener(Kind.raw());
       for (int round = 0; round < 4; round++) {
-        envelopes.forEach(envelope ->
-            opens.add(() -> rawOpener.openDetailed(CTX, Envelope.fromBytes(envelope)).value()));
+        envelopes.forEach(
+            envelope -> opens.add(() -> rawOpener.open(CTX, Envelope.fromBytes(envelope)).value()));
       }
 
       List<Future<byte[]>> results;
@@ -270,8 +267,7 @@ class Pkcs11SoftHsmTest {
       var bulla = bulla(hsm.config("isolated"));
       bulla
           .opener(Kind.raw())
-          .openDetailed(
-              CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
+          .open(CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
 
       assertThat(List.of(Security.getProviders())).isEqualTo(before);
       assertThat(Security.getProvider("SunPKCS11-Bulla")).isNull();

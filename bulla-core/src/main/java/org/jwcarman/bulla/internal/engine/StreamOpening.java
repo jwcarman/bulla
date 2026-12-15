@@ -17,28 +17,24 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.io.InputStream;
 import java.util.Objects;
-import org.jwcarman.bulla.OpenedBy;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Staleness;
-import org.jwcarman.bulla.Writer;
 
 /**
  * A streamed open whose header has authenticated: the plaintext stream, and what a finished read
- * reports. The writer is the one the header names; the stream verifies its signature over the
- * frames before it reports the end, so nothing may report the writer before then.
+ * reports. The provenance is the one the header names; the stream verifies its signature over the
+ * frames before it reports the end, so nothing may report it before then.
  *
  * @param plaintext the plaintext, released frame by frame; it owns the frame keys and the source
- * @param writer the writer, verified once the stream has reached its end
+ * @param provenance the writer, verified once the stream has reached its end
  * @param staleness how the value differs from current policy, {@code CONTEXT} included
- * @param openedBy the key, and key version, that opened it
  */
-public record StreamOpening(
-    InputStream plaintext, Writer writer, Staleness staleness, OpenedBy openedBy) {
+public record StreamOpening(InputStream plaintext, Provenance provenance, Staleness staleness) {
 
   /** Rejects nulls. */
   public StreamOpening {
     Objects.requireNonNull(plaintext, "plaintext");
-    Objects.requireNonNull(writer, "writer");
+    Objects.requireNonNull(provenance, "provenance");
     Objects.requireNonNull(staleness, "staleness");
-    Objects.requireNonNull(openedBy, "openedBy");
   }
 }

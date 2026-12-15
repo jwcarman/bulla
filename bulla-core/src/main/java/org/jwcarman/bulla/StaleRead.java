@@ -22,14 +22,14 @@ import java.util.Objects;
  *
  * @param purpose the kind's purpose, or {@code raw} for a {@link RawKind}
  * @param stale why the value is stale
- * @param writer who wrote it
+ * @param provenance who wrote it
  */
-public record StaleRead(String purpose, Staleness.Stale stale, Writer writer) {
+public record StaleRead(String purpose, Staleness.Stale stale, Provenance provenance) {
 
   /** Rejects nulls. */
   public StaleRead {
     Objects.requireNonNull(purpose, "purpose");
     Objects.requireNonNull(stale, "stale");
-    Objects.requireNonNull(writer, "writer");
+    Objects.requireNonNull(provenance, "provenance");
   }
 }

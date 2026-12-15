@@ -15,14 +15,14 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 | 0.2 | 0.3 |
 |---|---|
 | `bulla.seal(bytes, ctx)` | `bulla.sealer(Kind.raw()).seal(ctx, bytes)` |
-| `bulla.open(bytes, ctx)` | `bulla.opener(Kind.raw()).openDetailed(ctx, env)` |
+| `bulla.open(bytes, ctx)` | `bulla.opener(Kind.raw()).open(ctx, env)` |
 | `sealDetached`, `Detached` | `streamSealer(kind).sealDetached(ref, bytes)`, `DetachedEnvelope` |
 | `sealing`, `SealingStream`, `finish()` | `streamSealer(kind).sealing(ref, out)`, `SealingStream`, `finish()`, unchanged |
 | `sealingDetached`, `DetachedSealing` | `streamSealer(kind).sealingDetached(ref, out)`, `DetachedSealing` with a `DetachedHeader` and a `SealingStream` |
 | `opening`, `openingDetached` | `streamOpener(kind).opening(...)`, `openingDetached(...)`, returning `OpeningStream` with `result()` |
 | `openDetached(header, body, ctx)`, `openVerified` | `streamOpener(kind).openDetached(ref, detached)`, `openVerified(ref, in, max)` |
 | `Envelope` utility class (`toText`, `fromText`, `header`) | `Envelope` and `DetachedHeader` value types; detached bodies have no text form |
-| `Opened(bytes, writer, keyName, keyVersion, staleness)` | `Opened<V>(value, writer, staleness, openedBy)`; `bytes()` is `value()`; key name and version are `openedBy()` |
+| `Opened(bytes, writer, keyName, keyVersion, staleness)` | `Opened<V>(value, provenance, staleness)`; `bytes()` is `value()`; `writer()` is `provenance()`; the key version of a slot is `Slot.keyVersion()` on `Envelope.header()` |
 | `Staleness(stale, fix, reasons)`, `stale()`, `Fix` | `Current()` / `Stale(reasons)` / `Unmeasured()`; no `Fix` |
 | `Opened.staleness()` throwing on open-only | `Unmeasured()` |
 | `rewrap`, `reencrypt`, `resign` | `bulla.refresher(kind).refresh(ref, env)` (`readerRefresher` on a reader) |
@@ -35,7 +35,7 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 | `attest` | `Sealer.vouch` |
 | `RewrapOption.VERIFY_BODY`, `DROP_FOREIGN` | `RefreshOption`: always verifies attached bodies; `DROP_FOREIGN_SLOTS`, `ALWAYS_REWRAP` |
 | `IllegalStateException` from fix operations that can't proceed | `Obstacle`s in `Refreshed` |
-| `Writer.Signed(sid, sigAlg)` | `Writer.Signed(identity, sid, alg)` |
+| `Writer.Signed(sid, sigAlg)` | `Provenance.Signed(identity, sid, alg)` |
 | `configurationSummary()`, `ConfigurationSummary` | `summary()`, with identities, lineages and stale reporting |
 | `BullaConfigurationException`, `EnvelopeOpenException` | `ConfigurationException`, `RefusedException` |
 | (none) | `CodecException` |
@@ -70,7 +70,7 @@ switch (refresher.refresh(ctx, envelope)) {
     report(left);
   }
   case Refreshed.Blocked<Envelope>(List<Remaining> left) -> report(left);
-  case Refreshed.Rejected<Envelope>(Writer writer) -> suspicious(writer);
+  case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious(provenance);
 }
 ```
 

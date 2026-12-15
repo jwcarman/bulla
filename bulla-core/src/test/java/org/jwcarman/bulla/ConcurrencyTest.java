@@ -73,8 +73,7 @@ class ConcurrencyTest {
           if (Arrays.equals(own.value(), plaintext)
               && Arrays.equals(common.value(), sharedPlaintext)
               && own.staleness() instanceof Staleness.Current
-              && own.openedBy().keyName().equals("kem")
-              && own.writer() instanceof Writer.Signed) {
+              && own.provenance() instanceof Provenance.Signed) {
             successes++;
           }
         }

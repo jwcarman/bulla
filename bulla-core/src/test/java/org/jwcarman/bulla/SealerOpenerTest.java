@@ -106,7 +106,7 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(POINT).seal(ACCOUNT, new Point(3, -4));
 
-      assertThat(bulla.opener(POINT).open(ACCOUNT, envelope)).isEqualTo(new Point(3, -4));
+      assertThat(bulla.opener(POINT).open(ACCOUNT, envelope).value()).isEqualTo(new Point(3, -4));
     }
 
     @Test
@@ -115,7 +115,7 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(TOKEN).open(ACCOUNT, envelope)).isEqualTo(SECRET);
+      assertThat(bulla.opener(TOKEN).open(ACCOUNT, envelope).value()).isEqualTo(SECRET);
     }
 
     @Test
@@ -126,11 +126,11 @@ class SealerOpenerTest {
       value[0] = 9;
       var opener = bulla.opener(BLOB);
 
-      byte[] first = opener.open(ACCOUNT, envelope);
+      byte[] first = opener.open(ACCOUNT, envelope).value();
       first[1] = 9;
 
       assertThat(first).containsExactly(1, 9, 3);
-      assertThat(opener.open(ACCOUNT, envelope)).containsExactly(1, 2, 3);
+      assertThat(opener.open(ACCOUNT, envelope).value()).containsExactly(1, 2, 3);
     }
 
     @Test
@@ -140,7 +140,7 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(Kind.raw()).seal(RAW_CTX, value);
 
-      assertThat(bulla.opener(Kind.raw()).open(RAW_CTX, envelope)).containsExactly(7, 8);
+      assertThat(bulla.opener(Kind.raw()).open(RAW_CTX, envelope).value()).containsExactly(7, 8);
       assertThat(Ops.open(bulla, envelope, RAW_CTX).value()).containsExactly(7, 8);
     }
 
@@ -154,16 +154,16 @@ class SealerOpenerTest {
     }
 
     @Test
-    void open_detailed_reports_writer_staleness_and_key() {
+    void open_returns_the_value_its_provenance_and_staleness() {
       var bulla = signing();
       var envelope = bulla.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      Opened<String> opened = bulla.opener(TOKEN).openDetailed(ACCOUNT, envelope);
+      Opened<String> opened = bulla.opener(TOKEN).open(ACCOUNT, envelope);
 
       assertThat(opened.value()).isEqualTo(SECRET);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(opened.provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(new Staleness.Current());
-      assertThat(opened.openedBy().keyName()).isEqualTo("a");
     }
 
     @Test
@@ -290,8 +290,8 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(kind).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(kind).openDetailed(ACCOUNT, envelope).writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(bulla.opener(kind).open(ACCOUNT, envelope).provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -301,8 +301,8 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(kind).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(kind).openDetailed(ACCOUNT, envelope).writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(bulla.opener(kind).open(ACCOUNT, envelope).provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -311,8 +311,8 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(TOKEN).openDetailed(ACCOUNT, envelope).writer())
-          .isEqualTo(new Writer.Signed("partner", "partner-sid", "ML-DSA-65"));
+      assertThat(bulla.opener(TOKEN).open(ACCOUNT, envelope).provenance())
+          .isEqualTo(new Provenance.Signed("partner", "partner-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -321,8 +321,8 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(TOKEN).openDetailed(ACCOUNT, envelope).writer())
-          .isEqualTo(new Writer.Unsigned());
+      assertThat(bulla.opener(TOKEN).open(ACCOUNT, envelope).provenance())
+          .isEqualTo(new Provenance.Unsigned());
     }
 
     @Test
@@ -332,8 +332,8 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(kind).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(kind).openDetailed(ACCOUNT, envelope).writer())
-          .isEqualTo(new Writer.Unsigned());
+      assertThat(bulla.opener(kind).open(ACCOUNT, envelope).provenance())
+          .isEqualTo(new Provenance.Unsigned());
     }
   }
 
@@ -384,7 +384,7 @@ class SealerOpenerTest {
       var envelope = writerBulla.sealer(TOKEN).seal(ACCOUNT, SECRET);
       var reader = builder().key(A).openOnly().build();
 
-      Opened<String> opened = reader.opener(TOKEN).openDetailed(ACCOUNT, envelope);
+      Opened<String> opened = reader.opener(TOKEN).open(ACCOUNT, envelope);
 
       assertThat(opened.value()).isEqualTo(SECRET);
       assertThat(opened.staleness()).isEqualTo(new Staleness.Unmeasured());
@@ -500,36 +500,67 @@ class SealerOpenerTest {
     void written_by_accepts_a_listed_writer() {
       var envelope = signedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(reader().opener(TOKEN.writtenBy("partner", "writer")).open(ACCOUNT, envelope))
+      assertThat(
+              reader().opener(TOKEN.writtenBy("partner", "writer")).open(ACCOUNT, envelope).value())
           .isEqualTo(SECRET);
     }
 
     @Test
-    void written_by_refuses_another_trusted_writer_before_any_slot() {
+    void written_by_rejects_another_trusted_writer_naming_it() {
       var envelope = signedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
       var opener = reader().opener(TOKEN.writtenBy("partner"));
 
       assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
-          .isExactlyInstanceOf(RefusedException.class)
-          .hasMessage(OPEN_FAILURE)
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class,
+              e ->
+                  assertThat(e.provenance())
+                      .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65")))
+          .hasMessage(
+              "kind 'api-token': written by writer, which the kind does not accept; a person can"
+                  + " endorse it with Sealer.endorse(...) or delete it")
           .hasNoCause();
-      assertThat(backend.recoveries()).isEmpty();
     }
 
     @Test
-    void written_by_refuses_an_unsigned_value_before_any_slot() {
+    void written_by_rejects_an_unsigned_value_with_unsigned_provenance() {
       var envelope = unsignedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
       var opener = reader().opener(TOKEN.writtenBy("writer"));
 
       assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
-          .isExactlyInstanceOf(RefusedException.class)
-          .hasMessage(OPEN_FAILURE)
-          .hasNoCause();
-      assertThat(backend.recoveries()).isEmpty();
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class,
+              e -> assertThat(e.provenance()).isEqualTo(new Provenance.Unsigned()))
+          .hasMessage(
+              "kind 'api-token': written by an unsigned writer, which the kind does not accept; a"
+                  + " person can endorse it with Sealer.endorse(...) or delete it");
     }
 
     @Test
-    void a_written_by_refusal_is_the_refusal_of_an_unknown_signer() {
+    void the_writer_rule_is_applied_only_after_the_envelope_authenticates() {
+      var envelope = signedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
+      var opener = reader().opener(TOKEN.writtenBy("partner"));
+
+      assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
+          .isExactlyInstanceOf(RejectedWriterException.class);
+      assertThat(backend.recoveries()).hasSize(1);
+    }
+
+    @Test
+    void a_tampered_value_from_an_unaccepted_writer_is_refused_not_rejected() {
+      byte[] bytes = signedBy.sealer(TOKEN).seal(ACCOUNT, SECRET).bytes();
+      bytes[bytes.length - 1] ^= 1;
+      var tampered = Envelope.fromBytes(bytes);
+      var opener = reader().opener(TOKEN.writtenBy("partner"));
+
+      assertThatThrownBy(() -> opener.open(ACCOUNT, tampered))
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
+    }
+
+    @Test
+    void a_signer_nobody_here_trusts_is_refused_not_rejected() {
       var envelope = signedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
       var strangers = new ScriptedKeyWrapper();
       var unknown =
@@ -540,21 +571,19 @@ class SealerOpenerTest {
               .openOnly()
               .build()
               .opener(TOKEN);
-      var outside = reader().opener(TOKEN.writtenBy("partner"));
 
-      var byUnknown = catchRefusal(() -> unknown.open(ACCOUNT, envelope));
-      var byRule = catchRefusal(() -> outside.open(ACCOUNT, envelope));
-
-      assertThat(byRule).hasSameClassAs(byUnknown).hasMessage(byUnknown.getMessage());
+      assertThatThrownBy(() -> unknown.open(ACCOUNT, envelope))
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
       assertThat(strangers.recoveries()).isEmpty();
-      assertThat(backend.recoveries()).isEmpty();
     }
 
     @Test
     void any_trusted_accepts_unsigned_values_under_an_optional_key() {
       var envelope = unsignedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(reader().opener(TOKEN).open(ACCOUNT, envelope)).isEqualTo(SECRET);
+      assertThat(reader().opener(TOKEN).open(ACCOUNT, envelope).value()).isEqualTo(SECRET);
     }
 
     @Test
@@ -562,8 +591,8 @@ class SealerOpenerTest {
       var kind = TOKEN.unsigned();
       var envelope = signedBy.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(reader().opener(kind).openDetailed(ACCOUNT, envelope).writer())
-          .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(reader().opener(kind).open(ACCOUNT, envelope).provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -581,15 +610,6 @@ class SealerOpenerTest {
       assertThatThrownBy(() -> opener.open(RAW_CTX, envelope))
           .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE);
-    }
-
-    private static RefusedException catchRefusal(Runnable open) {
-      try {
-        open.run();
-      } catch (RefusedException e) {
-        return e;
-      }
-      throw new AssertionError("expected a refusal");
     }
   }
 
@@ -619,7 +639,7 @@ class SealerOpenerTest {
     void a_value_under_the_current_context_is_current() {
       var envelope = bulla.sealer(MIGRATED).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(MIGRATED).openDetailed(ACCOUNT, envelope).staleness())
+      assertThat(bulla.opener(MIGRATED).open(ACCOUNT, envelope).staleness())
           .isEqualTo(new Staleness.Current());
     }
 
@@ -627,7 +647,7 @@ class SealerOpenerTest {
     void a_value_under_a_previous_context_opens_stale_with_context() {
       var envelope = sealedUnder(LEDGER.apply(ACCOUNT));
 
-      Opened<String> opened = bulla.opener(MIGRATED).openDetailed(ACCOUNT, envelope);
+      Opened<String> opened = bulla.opener(MIGRATED).open(ACCOUNT, envelope);
 
       assertThat(opened.value()).isEqualTo(SECRET);
       assertThat(opened.staleness()).isEqualTo(new Staleness.Stale(Set.of(Reason.CONTEXT)));
@@ -637,7 +657,7 @@ class SealerOpenerTest {
     void every_previous_context_is_tried_with_one_key_service_call() {
       var envelope = sealedUnder(LEDGER.apply(ACCOUNT));
 
-      bulla.opener(MIGRATED).open(ACCOUNT, envelope);
+      bulla.opener(MIGRATED).open(ACCOUNT, envelope).value();
 
       assertThat(backend.recoveries()).containsExactly("s");
     }
@@ -646,7 +666,7 @@ class SealerOpenerTest {
     void the_earlier_declaration_is_tried_first() {
       var envelope = sealedUnder(NO_TENANT.apply(ACCOUNT));
 
-      assertThat(bulla.opener(MIGRATED).openDetailed(ACCOUNT, envelope).staleness())
+      assertThat(bulla.opener(MIGRATED).open(ACCOUNT, envelope).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.CONTEXT)));
     }
 
@@ -679,11 +699,11 @@ class SealerOpenerTest {
       var raw = Kind.raw().previously(ctx -> ctx.equals(version2) ? version1 : ctx);
       var opener = bulla.opener(raw);
 
-      assertThat(opener.openDetailed(version1, sealedUnder(version1)).staleness())
+      assertThat(opener.open(version1, sealedUnder(version1)).staleness())
           .isEqualTo(new Staleness.Current());
-      assertThat(opener.openDetailed(version2, sealedUnder(version2)).staleness())
+      assertThat(opener.open(version2, sealedUnder(version2)).staleness())
           .isEqualTo(new Staleness.Current());
-      assertThat(opener.openDetailed(version2, sealedUnder(version1)).staleness())
+      assertThat(opener.open(version2, sealedUnder(version1)).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.CONTEXT)));
     }
 
@@ -793,7 +813,7 @@ class SealerOpenerTest {
       var coded = kind(codec);
       var envelope = bulla.sealer(coded).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.opener(coded).open(ACCOUNT, envelope)).isEqualTo(SECRET);
+      assertThat(bulla.opener(coded).open(ACCOUNT, envelope).value()).isEqualTo(SECRET);
       assertThat(codec.decoded).singleElement().satisfies(SealerOpenerTest::assertZeroed);
     }
 

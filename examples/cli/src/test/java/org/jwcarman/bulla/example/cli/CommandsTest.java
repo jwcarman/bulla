@@ -37,8 +37,8 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.StaleListener;
-import org.jwcarman.bulla.Writer;
 
 /** Every command, driven a line at a time through the shell the prompt uses. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -198,8 +198,8 @@ class CommandsTest {
               "write first", "sign ML-DSA-65", "use " + KEM_768, "write \"second\" \\ !", "read");
 
       assertThat(out)
-          .contains("record-0001  opened with " + LOCAL + ", unsigned  -> first")
-          .contains("record-0002  opened with " + KEM_768 + ", signed by writer-65-")
+          .contains("record-0001  unsigned  -> first")
+          .contains("record-0002  signed by writer-65-")
           .contains("-> \"second\" \\\\ !")
           .contains("2 records opened");
     }
@@ -213,7 +213,7 @@ class CommandsTest {
       String out = driver.run("read");
 
       assertThat(out)
-          .contains("record-0001  opened")
+          .contains("record-0001  unsigned")
           .contains("record-0002  does not open: envelope could not be opened")
           .contains("1 record opened, 1 did not");
     }
@@ -424,7 +424,7 @@ class CommandsTest {
               "refresh");
 
       assertThat(out).contains("record-0001  rewrapped (slot set)");
-      assertThat(driver.run("read")).contains("opened with " + LOCAL + ", signed by writer-65-");
+      assertThat(driver.run("read")).contains("signed by writer-65-");
     }
 
     @Test
@@ -489,10 +489,11 @@ class CommandsTest {
     @Test
     void says_who_wrote_a_record_the_kind_rejects_in_safe_words() {
       // The CLI's records name no writer, so nothing is rejected here.
-      assertThat(RefreshCommand.rejected(new Writer.Signed("other\u001b", "sid-1", "ML-DSA-65")))
+      assertThat(
+              RefreshCommand.rejected(new Provenance.Signed("other\u001b", "sid-1", "ML-DSA-65")))
           .isEqualTo(
               "written by other\\u001B (sid-1), which this kind does not accept; left as it is");
-      assertThat(RefreshCommand.rejected(new Writer.Unsigned())).contains("nobody (unsigned)");
+      assertThat(RefreshCommand.rejected(new Provenance.Unsigned())).contains("nobody (unsigned)");
     }
 
     @Test

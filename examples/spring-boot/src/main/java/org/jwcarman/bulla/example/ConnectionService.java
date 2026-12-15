@@ -80,7 +80,7 @@ public class ConnectionService {
 
   /** Opens a connection's token; empty if there is no such connection. */
   public Optional<String> accessToken(long id) {
-    return envelope(id).map(envelope -> opener.open(id, envelope));
+    return envelope(id).map(envelope -> opener.open(id, envelope).value());
   }
 
   /**
@@ -88,7 +88,7 @@ public class ConnectionService {
    * another record" passes two different ids, to show that it fails.
    */
   Optional<Opened<String>> open(long id, long otherId) {
-    return envelope(id).map(envelope -> opener.openDetailed(otherId, envelope));
+    return envelope(id).map(envelope -> opener.open(otherId, envelope));
   }
 
   /**
@@ -141,7 +141,7 @@ public class ConnectionService {
 
   private String status(Stored row) {
     try {
-      var opened = opener.openDetailed(row.id(), Envelope.fromText(row.accessToken()));
+      var opened = opener.open(row.id(), Envelope.fromText(row.accessToken()));
       return opened.staleness() instanceof Staleness.Stale ? "stale" : "current";
     } catch (RefusedException _) {
       return "unreadable";

@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import org.jwcarman.bulla.internal.engine.WriterNotAccepted;
 
 /**
  * What a sealer or opener needs from a kind or a raw kind: its label (the purpose, or {@code raw}),
@@ -65,6 +67,21 @@ record Binding<R, V>(
     candidates.add(current);
     candidates.addAll(earlier);
     return List.copyOf(candidates);
+  }
+
+  /**
+   * Runs an open that applies the writer rule only after everything authenticated, naming the kind
+   * in the exception a writer it does not accept becomes.
+   *
+   * @throws RejectedWriterException if the open authenticated in full but the writer is not
+   *     accepted
+   */
+  <T> T opening(Supplier<T> open) {
+    try {
+      return open.get();
+    } catch (WriterNotAccepted e) {
+      throw new RejectedWriterException(label, e.provenance());
+    }
   }
 
   /**

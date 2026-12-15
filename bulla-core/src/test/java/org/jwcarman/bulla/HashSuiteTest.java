@@ -41,7 +41,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Writer.Signed;
+import org.jwcarman.bulla.Provenance.Signed;
 import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.format.Labels;
 import org.jwcarman.bulla.internal.header.Containers;
@@ -184,7 +184,7 @@ class HashSuiteTest {
       Opened<byte[]> opened = Ops.open(signing, Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(opened.provenance()).isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -231,7 +231,7 @@ class HashSuiteTest {
       byte[] vouched = Ops.vouched(signing, unsigned, CTX, "migration");
 
       assertThat(Envelopes.header(vouched).data().enc()).isEqualTo(SHA_384);
-      assertThat(Ops.open(signing, Envelope.fromBytes(vouched), CTX).writer())
+      assertThat(Ops.open(signing, Envelope.fromBytes(vouched), CTX).provenance())
           .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
   }

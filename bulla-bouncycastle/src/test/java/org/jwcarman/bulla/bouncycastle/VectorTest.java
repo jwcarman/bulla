@@ -27,7 +27,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Kind;
-import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.Provenance;
 
 /** The committed SLH-DSA vector opens, and so does a freshly generated one. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -59,12 +59,12 @@ class VectorTest {
     var opened =
         Vectors.opener(fields)
             .opener(Kind.raw())
-            .openDetailed(ctx, Envelope.fromBytes(HEX.parseHex(fields.get("envelope"))));
+            .open(ctx, Envelope.fromBytes(HEX.parseHex(fields.get("envelope"))));
 
     assertThat(opened.value()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
-    assertThat(opened.writer())
+    assertThat(opened.provenance())
         .isEqualTo(
-            new Writer.Signed(
+            new Provenance.Signed(
                 fields.get("signer.1.name"),
                 fields.get("signer.1.sid"),
                 fields.get("signer.1.alg")));

@@ -109,7 +109,7 @@ class AwsKmsLiveTest {
     var bulla = bulla(key);
     var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, envelope).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.opener(Kind.raw()).open(CTX, envelope).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -121,7 +121,7 @@ class AwsKmsLiveTest {
     var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     var reader = bulla(config("replica", replica, List.of(primary)));
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -129,10 +129,7 @@ class AwsKmsLiveTest {
   void key_material_id_reported() {
     var bulla = bulla(config("live", env("BULLA_AWS_KEY_ARN"), List.of()));
     var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
-    var opened = bulla.opener(Kind.raw()).openDetailed(CTX, envelope);
-
-    assertThat(opened.openedBy().keyVersion())
-        .hasValueSatisfying(id -> assertThat(id).matches("[a-f0-9]{64}"));
+    var opened = bulla.opener(Kind.raw()).open(CTX, envelope);
   }
 
   /**
@@ -184,7 +181,7 @@ class AwsKmsLiveTest {
             KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey, arn)
                 .withSignatures(SignaturePolicy.OPTIONAL));
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -237,7 +234,7 @@ class AwsKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(big, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 }

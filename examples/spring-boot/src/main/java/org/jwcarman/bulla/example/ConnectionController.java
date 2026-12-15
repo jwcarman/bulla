@@ -57,7 +57,7 @@ class ConnectionController {
   record OpenedToken(String accessToken, WriterView writer) {
 
     static OpenedToken of(Opened<String> opened) {
-      return new OpenedToken(opened.value(), WriterView.of(opened.writer()));
+      return new OpenedToken(opened.value(), WriterView.of(opened.provenance()));
     }
   }
 

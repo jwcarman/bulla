@@ -172,7 +172,7 @@ accepts, such as another service that writes values this one opens. The trust li
 of every identity in both sections: a service trusts its own signers' keys without repeating
 them under `verifiers`. An identity name appears once across both sections, and a `sid` belongs
 to one identity, so no key belongs to two identities. When a signed value is opened,
-`Writer.Signed` names the identity, the `sid` and the scheme that signed it.
+`Provenance.Signed` names the identity, the `sid` and the scheme that signed it.
 
 Identity names are what a kind's [`writtenBy`](guides/writer-and-readers.md) refers to, so
 across services they are a shared contract: the writer's `signers.acme.pricing-svc` and its

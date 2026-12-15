@@ -168,7 +168,7 @@ class GcpKmsLiveTest {
     var bulla = Bulla.builder().key(key).build();
     var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+    assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -228,7 +228,7 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -255,7 +255,7 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -319,7 +319,7 @@ class GcpKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(big, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -371,7 +371,7 @@ class GcpKmsLiveTest {
                     new IdentityKey("kms-sid", SLH_DSA, raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+    assertThat(reader.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
         .isEqualTo(PLAINTEXT);
   }
 }

@@ -45,8 +45,8 @@ import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.Writer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -292,15 +292,13 @@ class VaultProfileTest {
         Envelope envelope = sealer.seal(7L, TOKEN);
 
         var opened =
-            app.getBean(Bulla.class)
-                .opener(ConnectionService.ACCESS_TOKEN)
-                .openDetailed(7L, envelope);
+            app.getBean(Bulla.class).opener(ConnectionService.ACCESS_TOKEN).open(7L, envelope);
 
         assertThat(envelope.header().slots())
             .extracting(Slot::kid)
             .containsExactly("vault-kem-2026");
         assertThat(opened.value()).isEqualTo(TOKEN);
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
+        assertThat(opened.provenance()).isEqualTo(new Provenance.Signed("app", SID, "ML-DSA-65"));
       }
     }
   }
@@ -336,9 +334,9 @@ class VaultProfileTest {
                   secrets.get(KEM_PRIVATE)));
 
       for (Bulla bulla : List.of(local, kem)) {
-        var opened = bulla.opener(ConnectionService.ACCESS_TOKEN).openDetailed(id, envelope);
+        var opened = bulla.opener(ConnectionService.ACCESS_TOKEN).open(id, envelope);
         assertThat(opened.value()).isEqualTo(TOKEN);
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
+        assertThat(opened.provenance()).isEqualTo(new Provenance.Signed("app", SID, "ML-DSA-65"));
       }
     }
   }

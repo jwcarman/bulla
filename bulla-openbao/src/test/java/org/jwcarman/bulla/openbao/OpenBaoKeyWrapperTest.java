@@ -442,7 +442,7 @@ class OpenBaoKeyWrapperTest {
               .build();
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+      assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
       // A 48-byte SHA-384 bind hash is 64 base64 characters.
       assertThat(bao.requests().get(1).body())
@@ -1102,11 +1102,9 @@ class OpenBaoKeyWrapperTest {
     void seal_open_round_trip_with_fake_transit() {
       var bulla = bulla(config(NAME, tokenSettings("bulla")));
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
-      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
+      var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.openedBy().keyName()).isEqualTo(NAME);
-      assertThat(opened.openedBy().keyVersion()).contains("1");
     }
 
     @Test
@@ -1114,10 +1112,9 @@ class OpenBaoKeyWrapperTest {
       var bulla = bulla(config(NAME, tokenSettings("bulla")), local());
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       bao.seal();
-      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
+      var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.openedBy().keyName()).isEqualTo("local");
     }
 
     @Test
@@ -1129,7 +1126,7 @@ class OpenBaoKeyWrapperTest {
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
       var rawOpener = bulla.opener(Kind.raw());
-      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+      assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
           .isInstanceOf(KeyServiceUnavailableException.class);
     }
 

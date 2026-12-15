@@ -21,9 +21,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Slot;
 
@@ -47,7 +47,7 @@ final class StaleCheck {
 
   private StaleCheck() {}
 
-  static Staleness check(Policy policy, Header header, Writer writer) {
+  static Staleness check(Policy policy, Header header, Provenance writer) {
     Set<Reason> reasons = EnumSet.noneOf(Reason.class);
     if (!header.data().enc().equals(policy.sealCipher().id())) {
       reasons.add(Reason.CIPHER);
@@ -66,13 +66,13 @@ final class StaleCheck {
     if (!slotted.equals(sealing)) {
       reasons.add(Reason.SLOT_SET);
     }
-    if (writer instanceof Writer.Signed signed && signedByEarlierKey(policy, signed)) {
+    if (writer instanceof Provenance.Signed signed && signedByEarlierKey(policy, signed)) {
       reasons.add(Reason.SIGNER);
     }
     return reasons.isEmpty() ? new Staleness.Current() : new Staleness.Stale(reasons);
   }
 
-  private static boolean signedByEarlierKey(Policy policy, Writer.Signed signed) {
+  private static boolean signedByEarlierKey(Policy policy, Provenance.Signed signed) {
     return policy
         .trustedSigner(signed.sid())
         .filter(key -> key.signerIdentity() && !key.signingKey())

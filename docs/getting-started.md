@@ -124,7 +124,7 @@ class DiagnosisStore {
   }
 
   String read(PatientRef ref, String stored) {
-    return opener.open(ref, Envelope.fromText(stored));
+    return opener.open(ref, Envelope.fromText(stored)).value();
   }
 }
 ```
@@ -149,7 +149,7 @@ switch (refresher.refresh(ref, envelope)) {
     residue.add(ref, left);
   }
   case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.add(ref, left);
-  case Refreshed.Rejected<Envelope>(Writer writer) -> suspicious.add(ref, writer);
+  case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious.add(ref, provenance);
 }
 ```
 
@@ -219,7 +219,7 @@ Sealer<PatientRef, String> sealer = bulla.sealer(DIAGNOSIS);
 Opener<PatientRef, String> opener = bulla.opener(DIAGNOSIS);
 
 Envelope envelope = sealer.seal(ref, diagnosis);
-String opened = opener.open(ref, envelope);
+String opened = opener.open(ref, envelope).value();
 ```
 
 `"main"` is the entry name, yours to rename; `"main-2026"` is the `kid`, stored in every

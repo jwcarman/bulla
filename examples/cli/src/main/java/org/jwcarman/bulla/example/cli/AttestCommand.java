@@ -26,7 +26,7 @@ import java.util.logging.SimpleFormatter;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Header;
-import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
@@ -105,10 +105,11 @@ final class AttestCommand {
     }
     ws.records().put(stored.id(), attested);
     String vouchedBy =
-        switch (ws.opener().openDetailed(ctx, attested).writer()) {
-          case Writer.Signed(String identity, String sid, String alg) ->
+        switch (ws.opener().open(ctx, attested).provenance()) {
+          case Provenance.Signed(String identity, String sid, String alg) ->
               sid + " (" + identity + ", " + alg + ")";
-          case Writer.Unsigned() -> throw new IllegalStateException("a vouched record is signed");
+          case Provenance.Unsigned() ->
+              throw new IllegalStateException("a vouched record is signed");
         };
     out.println(
         paint.green("  " + stored.id() + " is signed by " + vouchedBy)

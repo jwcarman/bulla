@@ -24,10 +24,17 @@ import org.jwcarman.bulla.internal.engine.OpenResult;
  * Opens values of one kind. Create one with {@link Bulla#opener(Kind)} or {@link
  * Bulla#opener(RawKind)}. It is immutable and thread-safe.
  *
- * <p>An open builds the context from the reference, authenticates under the kind's writer rule,
- * computes staleness, reports a stale value to the {@link StaleListener}, and only then decodes. A
- * value that authenticates only under one of the kind's previous contexts opens too, stale with
- * {@code CONTEXT}. A refused value is never decoded or reported.
+ * <p>An open builds the context from the reference, authenticates the header, every frame and any
+ * signature, applies the kind's writer rule, computes staleness, reports a stale value to the
+ * {@link StaleListener}, and only then decodes. A value that authenticates only under one of the
+ * kind's previous contexts opens too, stale with {@code CONTEXT}. A refused value is never decoded
+ * or reported.
+ *
+ * <pre>{@code
+ * Opener<UserId, String> opener = bulla.opener(TOKEN);
+ * Opened<String> opened = opener.open(userId, envelope);
+ * String token = opened.value();
+ * }</pre>
  *
  * @param <R> the reference type
  * @param <V> the value type
@@ -49,42 +56,30 @@ public final class Opener<R, V> {
    *
    * @param ref what the value belongs to
    * @param envelope the envelope
-   * @return the value
-   * @throws RefusedException for any malformed, unauthentic or refused envelope, a wrong reference
-   *     or a writer the kind does not accept; it carries no detail
+   * @return the value, who wrote it and whether it is stale; for a byte kind, the value is a fresh
+   *     array the caller owns
+   * @throws RefusedException for any malformed, unauthentic or refused envelope or a wrong
+   *     reference; it carries no detail
+   * @throws RejectedWriterException if the envelope authenticated in full but its writer is one the
+   *     kind does not accept; it names that writer
    * @throws CodecException if the codec fails or returns {@code null}
    * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public V open(R ref, Envelope envelope) {
-    return openDetailed(ref, envelope).value();
-  }
-
-  /**
-   * Opens and fully verifies a value, reporting who wrote it, which key opened it and whether it is
-   * stale. For a byte kind, the value is a fresh array the caller owns.
-   *
-   * @param ref what the value belongs to
-   * @param envelope the envelope
-   * @return the value with its writer, staleness and the key that opened it
-   * @throws RefusedException as for {@link #open}
-   * @throws CodecException as for {@link #open}
-   * @throws IllegalArgumentException as for {@link #open}
-   * @throws KeyServiceUnavailableException as for {@link #open}
-   * @throws KeyUnusableException as for {@link #open}
-   */
-  public Opened<V> openDetailed(R ref, Envelope envelope) {
+  public Opened<V> open(R ref, Envelope envelope) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(envelope, "envelope");
-    OpenResult result = engine.open(envelope.bytes(), binding.candidates(ref), binding.rule());
+    OpenResult result =
+        binding.opening(
+            () -> engine.open(envelope.bytes(), binding.candidates(ref), binding.rule()));
     byte[] plaintext = result.plaintext();
     try {
       if (result.staleness() instanceof Staleness.Stale stale) {
-        reporter.report(new StaleRead(binding.label(), stale, result.writer()));
+        reporter.report(new StaleRead(binding.label(), stale, result.provenance()));
       }
       V value = binding.decode(plaintext);
-      return new Opened<>(value, result.writer(), result.staleness(), result.openedBy());
+      return new Opened<>(value, result.provenance(), result.staleness());
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }

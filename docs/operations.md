@@ -7,7 +7,7 @@ key-less and configuration views: the header view, the startup summary and the C
 
 ```java
 Sealer<R, V> sealer       = bulla.sealer(kind);         // seal, vouch
-Opener<R, V> opener       = bulla.opener(kind);         // open, openDetailed
+Opener<R, V> opener       = bulla.opener(kind);         // open
 Refresher<R> refresher    = bulla.refresher(kind);      // refresh, refreshHeader
 Refresher<R> onReader     = bulla.readerRefresher(kind);
 StreamSealer<R> streams   = bulla.streamSealer(byteKind); // sealing, sealDetached, sealingDetached

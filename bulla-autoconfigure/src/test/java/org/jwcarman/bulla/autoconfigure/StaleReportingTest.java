@@ -85,7 +85,7 @@ class StaleReportingTest {
   }
 
   private static Staleness openOld(AssertableApplicationContext context) {
-    var opened = context.getBean(Bulla.class).opener(Kind.raw()).openDetailed(CTX, sealedWithOld());
+    var opened = context.getBean(Bulla.class).opener(Kind.raw()).open(CTX, sealedWithOld());
     assertThat(opened.value()).isEqualTo(RECORD);
     return opened.staleness();
   }

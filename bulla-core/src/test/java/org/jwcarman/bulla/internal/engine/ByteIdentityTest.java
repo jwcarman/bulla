@@ -44,7 +44,7 @@ import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Kind;
-import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.Entropy;
 import org.jwcarman.bulla.internal.crypto.EntropyRandom;
@@ -181,14 +181,14 @@ class ByteIdentityTest {
     var bulla = Bulla.builder().deployment("test").key(KEY).signer(identity).build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get(cipher + " " + signing));
 
-    var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
+    var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
     assertThat(opened.value()).isEqualTo(plaintext());
-    assertThat(opened.writer())
+    assertThat(opened.provenance())
         .isEqualTo(
             signing.equals("signed")
-                ? new Writer.Signed("writer", "writer-sid", "ML-DSA-65")
-                : new Writer.Unsigned());
+                ? new Provenance.Signed("writer", "writer-sid", "ML-DSA-65")
+                : new Provenance.Unsigned());
   }
 
   @Test
@@ -213,7 +213,7 @@ class ByteIdentityTest {
             .build();
     byte[] envelope = HexFormat.of().parseHex(fixture.get("ChaCha20-Poly1305-SHA256 signed"));
 
-    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).writer())
-        .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+    assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).provenance())
+        .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
   }
 }

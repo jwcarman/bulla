@@ -23,7 +23,6 @@ import static org.jwcarman.bulla.EngineFixtures.builder;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -35,7 +34,6 @@ import org.jwcarman.bulla.Staleness.Reason;
 class OpenedTest {
 
   private static final Staleness CURRENT = new Staleness.Current();
-  private static final OpenedBy OPENED_BY = new OpenedBy("key", Optional.of("v1"));
 
   @Nested
   class Opened_values {
@@ -45,22 +43,16 @@ class OpenedTest {
       var opened =
           new Opened<>(
               "secret",
-              new Writer.Signed("id", "sid", "ML-DSA-65"),
-              new Staleness.Stale(Set.of(Reason.CIPHER)),
-              OPENED_BY);
+              new Provenance.Signed("id", "sid", "ML-DSA-65"),
+              new Staleness.Stale(Set.of(Reason.CIPHER)));
 
-      assertThat(opened.toString())
-          .doesNotContain("secret")
-          .contains("sid")
-          .contains("CIPHER")
-          .contains("key")
-          .contains("v1");
+      assertThat(opened.toString()).doesNotContain("secret").contains("sid").contains("CIPHER");
     }
 
     @Test
     void equal_components_are_equal() {
-      var one = new Opened<>("v", new Writer.Unsigned(), CURRENT, OPENED_BY);
-      var two = new Opened<>("v", new Writer.Unsigned(), CURRENT, OPENED_BY);
+      var one = new Opened<>("v", new Provenance.Unsigned(), CURRENT);
+      var two = new Opened<>("v", new Provenance.Unsigned(), CURRENT);
 
       assertThat(one).isEqualTo(two).hasSameHashCodeAs(two);
     }
@@ -68,55 +60,23 @@ class OpenedTest {
     @Test
     void a_byte_array_value_is_compared_by_reference() {
       byte[] array = {1, 2, 3};
-      var same = new Opened<>(array, new Writer.Unsigned(), CURRENT, OPENED_BY);
-      var sameArray = new Opened<>(array, new Writer.Unsigned(), CURRENT, OPENED_BY);
-      var copy = new Opened<>(array.clone(), new Writer.Unsigned(), CURRENT, OPENED_BY);
+      var same = new Opened<>(array, new Provenance.Unsigned(), CURRENT);
+      var sameArray = new Opened<>(array, new Provenance.Unsigned(), CURRENT);
+      var copy = new Opened<>(array.clone(), new Provenance.Unsigned(), CURRENT);
 
       assertThat(same).isEqualTo(sameArray).isNotEqualTo(copy);
     }
 
     @Test
     void nulls_are_refused() {
-      var writer = new Writer.Unsigned();
+      var writer = new Provenance.Unsigned();
 
-      assertThatThrownBy(() -> new Opened<>(null, writer, CURRENT, OPENED_BY))
+      assertThatThrownBy(() -> new Opened<>(null, writer, CURRENT))
           .isInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new Opened<>("v", writer, null, OPENED_BY))
+      assertThatThrownBy(() -> new Opened<>("v", writer, null))
           .isInstanceOf(NullPointerException.class);
-    }
-  }
-
-  @Nested
-  class Opened_by_values {
-
-    @Test
-    void they_carry_the_key_name_and_version() {
-      var bulla = builder().key(ConfigFixtures.local("a")).build();
-
-      var opened =
-          Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, new byte[] {1}, CTX).bytes()), CTX);
-
-      assertThat(opened.openedBy().keyName()).isEqualTo("a");
-      assertThat(opened.openedBy().keyVersion()).isEmpty();
-    }
-
-    @Test
-    void a_version_the_backend_reports_is_carried() {
-      var key = ScriptedKeyWrapper.key("s");
-      var bulla =
-          builder().key(key).keyWrapper(new ScriptedKeyWrapper().versions("1", "7")).build();
-
-      var opened =
-          Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, new byte[] {1}, CTX).bytes()), CTX);
-
-      assertThat(opened.openedBy()).isEqualTo(new OpenedBy("s", Optional.of("7")));
-    }
-
-    @Test
-    void nulls_are_refused() {
-      assertThatThrownBy(() -> new OpenedBy(null, Optional.empty()))
+      assertThatThrownBy(() -> new Opened<>("v", null, CURRENT))
           .isInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new OpenedBy("key", null)).isInstanceOf(NullPointerException.class);
     }
   }
 
@@ -207,13 +167,13 @@ class OpenedTest {
 
     @Test
     void a_signed_writer_needs_both_ids() {
-      assertThatThrownBy(() -> new Writer.Signed("id", null, "ML-DSA-65"))
+      assertThatThrownBy(() -> new Provenance.Signed("id", null, "ML-DSA-65"))
           .isInstanceOf(NullPointerException.class);
     }
 
     @Test
     void a_signed_writer_needs_its_identity() {
-      assertThatThrownBy(() -> new Writer.Signed(null, "sid", "ML-DSA-65"))
+      assertThatThrownBy(() -> new Provenance.Signed(null, "sid", "ML-DSA-65"))
           .isInstanceOf(NullPointerException.class)
           .hasMessage("identity");
     }

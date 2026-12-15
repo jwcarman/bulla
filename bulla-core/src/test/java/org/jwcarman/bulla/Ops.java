@@ -35,7 +35,7 @@ final class Ops {
 
   /** Opens and fully verifies {@code envelope} under {@code ctx}. */
   static Opened<byte[]> open(Bulla bulla, Envelope envelope, Context ctx) {
-    return bulla.opener(Kind.raw()).openDetailed(ctx, envelope);
+    return bulla.opener(Kind.raw()).open(ctx, envelope);
   }
 
   /** Seals {@code plaintext} under {@code ctx} into a detached header and body. */

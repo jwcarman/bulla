@@ -39,13 +39,13 @@ algorithms, ciphers, schemes and record ids they take; the up arrow recalls earl
 
 [LOCAL-HKDF-SHA256] > sign ML-DSA-65
   new envelopes are signed with ML-DSA-65 by writer-65-c15188 (bulla-cli.writer, deployment bulla-cli-demo)
-  a reader now learns who wrote each record, not only which key opens it
+  a reader now learns who wrote each record
 
 [LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768-SHA256
   new envelopes get a slot for ML-KEM-768-SHA256 (kid kem768-ee9e1a); old ones keep opening, and refresh moves them
 
 [ML-KEM-768-SHA256 + ML-DSA-65] > read
-  record-0001  opened with LOCAL-HKDF-SHA256, unsigned  -> Patient MRN-4471, dob 1984-02-11
+  record-0001  unsigned  -> Patient MRN-4471, dob 1984-02-11
   1 record opened
 ```
 

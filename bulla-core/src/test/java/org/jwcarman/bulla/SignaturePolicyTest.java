@@ -77,7 +77,7 @@ class SignaturePolicyTest {
 
       Opened<byte[]> opened = Ops.open(opener, Envelope.fromBytes(envelope), CTX);
 
-      assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(opened.provenance()).isEqualTo(new Provenance.Unsigned());
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
 
@@ -101,7 +101,8 @@ class SignaturePolicyTest {
 
       Opened<byte[]> opened = Ops.open(requiredOpener(), Envelope.fromBytes(envelope), CTX);
 
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
+      assertThat(opened.provenance())
+          .isEqualTo(new Provenance.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
@@ -202,8 +203,7 @@ class SignaturePolicyTest {
 
       assertOpenFails(opener, requiredFirst, CTX);
       Opened<byte[]> opened = Ops.open(opener, Envelope.fromBytes(optionalFirst), CTX);
-      assertThat(opened.openedBy().keyName()).isEqualTo("b");
-      assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(opened.provenance()).isEqualTo(new Provenance.Unsigned());
     }
   }
 

@@ -28,13 +28,13 @@ import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOption;
 import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.Refresher;
 import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
@@ -148,7 +148,7 @@ final class RefreshCommand {
     Context ctx = Workspace.context(stored.id());
     Envelope envelope = stored.envelope();
     Set<Reason> stale =
-        switch (ws.opener().openDetailed(ctx, envelope).staleness()) {
+        switch (ws.opener().open(ctx, envelope).staleness()) {
           case Staleness.Stale(var reasons) -> reasons;
           case Staleness.Current _, Staleness.Unmeasured _ -> Set.of();
         };
@@ -263,12 +263,12 @@ final class RefreshCommand {
   }
 
   /** A record from a writer the kind does not accept: authenticated, and left as it is. */
-  static String rejected(Writer writer) {
+  static String rejected(Provenance writer) {
     String who =
         switch (writer) {
-          case Writer.Signed(String identity, String sid, String _) ->
+          case Provenance.Signed(String identity, String sid, String _) ->
               Text.safe(identity) + " (" + Text.safe(sid) + ")";
-          case Writer.Unsigned() -> "nobody (unsigned)";
+          case Provenance.Unsigned() -> "nobody (unsigned)";
         };
     return "written by " + who + ", which this kind does not accept; left as it is";
   }

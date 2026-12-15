@@ -93,7 +93,7 @@ Opener<TokenRef, String> opener = bulla.opener(ACCESS_TOKEN);
 Refresher<TokenRef> refresher = bulla.refresher(ACCESS_TOKEN);
 
 Envelope envelope = sealer.seal(ref, token);                  // store envelope.text() or .bytes()
-String token = opener.open(ref, Envelope.fromText(stored));
+String token = opener.open(ref, Envelope.fromText(stored)).value();
 ```
 
 They have no configuration methods: everything they need is on the kind and in the service's
@@ -104,9 +104,10 @@ Every configuration mistake fails when one is created, not on first use.
   context from the reference and seals under the seal policy. It returns an
   [`Envelope`](bytes-and-streams.md#text-form): `text()` for text columns, JSON and caches,
   `bytes()` for binary columns, files and queues.
-- `open(ref, envelope)` returns the value. `openDetailed(ref, envelope)` returns
-  `Opened<V>(value, writer, staleness, openedBy)`, for a reader that needs to know who wrote the
-  value, which key (and key version) opened it, or its staleness.
+- `open(ref, envelope)` returns `Opened<V>(value, provenance, staleness)`: the value, who wrote it
+  (`Provenance.Signed` or `Provenance.Unsigned`) and whether it is stale. A value that
+  authenticates but was written by someone the kind does not accept throws
+  `RejectedWriterException`, which names that writer.
 - Both authenticate fully, compute staleness, report a stale value to the
   [stale listener](keeping-values-current.md#the-stale-listener), and only then decode. A refused
   value is never decoded or reported. Opening never writes anything back.
@@ -159,11 +160,11 @@ value that may be too large to hold in memory is therefore declared as a byte ki
 Every outcome in Bulla's API follows one rule, so the compiler checks that you handled them all:
 
 - **A closed set of alternatives where any one carries data** is a sealed interface with one
-  nested record per case: `Staleness` (`Current`, `Stale`, `Unmeasured`), `Writer` (`Signed`,
+  nested record per case: `Staleness` (`Current`, `Stale`, `Unmeasured`), `Provenance` (`Signed`,
   `Unsigned`), `Refreshed`, `Obstacle`, `StreamResult`. Switch over them exhaustively with no
   `default`, so a new case is a compile error rather than a silent fall-through.
 - **A closed set of plain labels** is an enum: `Staleness.Reason`, `RefreshOption`.
-- **A single shape** is a record: `Opened`, `OpenedBy`, `Remaining`, `StaleRead`. Records that
+- **A single shape** is a record: `Opened`, `Remaining`, `StaleRead`. Records that
   hold arrays copy them in and out. The one exception is `Opened<byte[]>`, whose array is handed
   over once, fresh, and compared by reference.
 - A collection inside a case is never empty: `Stale` has at least one reason, and `Partial` and
@@ -177,6 +178,7 @@ happened:
 |---|---|
 | `ConfigurationException` | startup, or creating a sealer, opener or refresher, with a message naming what to change |
 | `RefusedException` | an envelope or header can't be opened or parsed; one message whatever the cause |
+| `RejectedWriterException` | an envelope authenticated in full but its writer is one the kind doesn't accept; names that writer |
 | `KeyServiceUnavailableException` | a key service can't be reached; retryable |
 | `KeyUnusableException` | a key service refuses a key (disabled, destroyed, no permission) |
 | `CodecException` | the codec failed; the purpose and the cause's class only |
