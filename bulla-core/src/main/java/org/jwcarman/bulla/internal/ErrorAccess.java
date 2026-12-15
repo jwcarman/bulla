@@ -15,6 +15,8 @@
  */
 package org.jwcarman.bulla.internal;
 
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.jwcarman.bulla.Provenance;
@@ -24,45 +26,59 @@ import org.jwcarman.bulla.error.RejectedWriterException;
 
 /**
  * Builds the exceptions whose constructors are not public, for the API types in other packages.
- * Each exception installs its factory here in its static initializer; this class makes sure that
- * initializer has run before using the factory. Not part of the public API.
+ * Each exception installs its factory here, once, in its static initializer; this class makes sure
+ * that initializer has run before using the factory. A second install is refused, so code that
+ * installs a factory first makes the exception class fail to initialize rather than silently
+ * replacing it. Not part of the public API.
  */
 public final class ErrorAccess {
 
-  private static volatile Function<String, RefusedException> refused;
+  private static final AtomicReference<Function<String, RefusedException>> REFUSED =
+      new AtomicReference<>();
 
-  private static volatile BiFunction<String, Provenance, RejectedWriterException> rejectedWriter;
+  private static final AtomicReference<BiFunction<String, Provenance, RejectedWriterException>>
+      REJECTED_WRITER = new AtomicReference<>();
 
-  private static volatile Function<String, CodecException> codecReturnedNull;
+  private static final AtomicReference<Function<String, CodecException>> CODEC_RETURNED_NULL =
+      new AtomicReference<>();
 
   private ErrorAccess() {}
 
   /**
    * Installs the factory {@link RefusedException} uses for a message that names a misplaced part.
+   * Only {@code RefusedException} calls this, once.
    *
    * @param factory builds the exception from its message
+   * @throws NullPointerException if {@code factory} is {@code null}
+   * @throws IllegalStateException if a factory is already installed
    */
   public static void installRefused(Function<String, RefusedException> factory) {
-    refused = factory;
+    install(REFUSED, factory, RefusedException.class);
   }
 
   /**
-   * Installs the factory for {@link RejectedWriterException}.
+   * Installs the factory for {@link RejectedWriterException}. Only {@code RejectedWriterException}
+   * calls this, once.
    *
    * @param factory builds the exception from the kind's purpose and the writer's provenance
+   * @throws NullPointerException if {@code factory} is {@code null}
+   * @throws IllegalStateException if a factory is already installed
    */
   public static void installRejectedWriter(
       BiFunction<String, Provenance, RejectedWriterException> factory) {
-    rejectedWriter = factory;
+    install(REJECTED_WRITER, factory, RejectedWriterException.class);
   }
 
   /**
-   * Installs the factory for a {@link CodecException} whose codec returned {@code null}.
+   * Installs the factory for a {@link CodecException} whose codec returned {@code null}. Only
+   * {@code CodecException} calls this, once.
    *
    * @param factory builds the exception from the kind's purpose
+   * @throws NullPointerException if {@code factory} is {@code null}
+   * @throws IllegalStateException if a factory is already installed
    */
   public static void installCodecReturnedNull(Function<String, CodecException> factory) {
-    codecReturnedNull = factory;
+    install(CODEC_RETURNED_NULL, factory, CodecException.class);
   }
 
   /**
@@ -73,7 +89,7 @@ public final class ErrorAccess {
    */
   public static RefusedException refused(String message) {
     initialize(RefusedException.class);
-    return refused.apply(message);
+    return REFUSED.get().apply(message);
   }
 
   /**
@@ -85,7 +101,7 @@ public final class ErrorAccess {
    */
   public static RejectedWriterException rejectedWriter(String purpose, Provenance provenance) {
     initialize(RejectedWriterException.class);
-    return rejectedWriter.apply(purpose, provenance);
+    return REJECTED_WRITER.get().apply(purpose, provenance);
   }
 
   /**
@@ -96,7 +112,19 @@ public final class ErrorAccess {
    */
   public static CodecException codecReturnedNull(String purpose) {
     initialize(CodecException.class);
-    return codecReturnedNull.apply(purpose);
+    return CODEC_RETURNED_NULL.get().apply(purpose);
+  }
+
+  private static <T> void install(AtomicReference<T> slot, T factory, Class<?> type) {
+    Objects.requireNonNull(factory, "factory");
+    if (!slot.compareAndSet(null, factory)) {
+      throw new IllegalStateException(
+          "the "
+              + type.getSimpleName()
+              + " factory is already installed; only "
+              + type.getSimpleName()
+              + " installs it, once, and nothing else may call ErrorAccess.install*");
+    }
   }
 
   private static void initialize(Class<?> type) {

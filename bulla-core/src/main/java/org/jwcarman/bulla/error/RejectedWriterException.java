@@ -44,6 +44,7 @@ public final class RejectedWriterException extends BullaException {
 
   private final transient Provenance provenance;
 
+  // Not caught: if anything installed a factory first, this class fails to initialize, loudly.
   static {
     ErrorAccess.installRejectedWriter(RejectedWriterException::new);
   }
