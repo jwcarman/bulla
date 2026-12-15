@@ -141,7 +141,7 @@ ML-KEM-768 slot adds about 1.2 KB to the header.
 Moving signed data onto an ML-KEM key is an ordinary refresh, which [rewraps](../operations.md#rewrap) it.
 A refresh never moves **unsigned** legacy data onto a key that requires signatures, because
 it would be unopenable there: it reports `UnsignedValue`.
-[Vouch for it, then refresh it](../operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures),
+[Endorse it, then refresh it](../operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures),
 an operator-run step that asserts the data's provenance.
 
 ## Hybrid X-Wing

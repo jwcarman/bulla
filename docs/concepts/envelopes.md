@@ -32,24 +32,42 @@ and a last-frame flag are part of each nonce, so reordering, dropping, duplicati
 truncating frames is detected. A *key commitment* binds the body to exactly one data key,
 which defeats "invisible salamander" attacks on non-committing AEADs.
 
-A signed envelope ends with its [writer signature](signatures.md), encrypted, right after the
-final frame. It covers every frame, so the writer signs while it streams and a reader checks
-it after the last frame.
+A signed envelope's [writer signature](signatures.md) is sealed at the end of the body, right
+after the final frame, encrypted under the data key. It covers every frame, so the writer signs
+while it streams and a reader checks it after the last frame. It is not a third part: without
+the data key it is opaque bytes, and it always travels with the body it signs.
 
-## Forms
+## Header and body
 
-| Form | Use |
-|---|---|
-| Attached | Header and body in one blob. The common case. |
-| Detached | Header and body stored separately: a small header in a database row, a large body in an object store. Changing keys rewrites only the header. |
-| Text | `bulla1.` followed by unpadded base64url of either of the above, for text-only channels. |
+An envelope has two parts:
 
-[Bytes and Streams](../guides/bytes-and-streams.md#detached-envelopes) shows the detached and text-form calls. A
-detached body must belong to its header: a body from another envelope, or with another
-`dataVersion`, is refused.
+- the **header**: the key slots, the data section (cipher, frame size, key commitment, the
+  signature's algorithm, signer id and length) and the header MAC;
+- the **body**: the encrypted frames, followed by the sealed signature when the envelope is
+  signed.
 
-Every binary form starts with the magic bytes `89 42 55 4C` (`0x89 'B' 'U' 'L'`). The
-non-ASCII first byte, as in PNG, keeps an envelope from being mistaken for text and detects
+Most values are stored whole, as one `Envelope`. A large value can be stored in two places
+instead: the small header in a database row, the body in an object store. Then changing keys
+rewrites only the header, and a multi-gigabyte body is never read to do it.
+
+| Type | What it is | Get one from |
+|---|---|---|
+| `Envelope` | header and body together; the common case | `seal`, `Envelope.fromBytes`, `Envelope.fromText`, `Envelope.of(header, body)` |
+| `Header` | the header alone; readable without keys, but a claim until opened | `envelope.header()`, `Header.fromBytes`, `Header.fromText`, `Header.fromStream`, the streamed `seal`, `sealBody` |
+| `Body` | the body alone; stored bytes, with no accessors | `envelope.body()`, `Body.fromBytes`, `Body.fromText` |
+
+Each of the three has the same four methods: `bytes()`, `text()`, `fromBytes` and `fromText`.
+The text form is `bulla1.` followed by unpadded base64url, for text columns, JSON and other
+text-only channels. A stored header and a stored body each say which part they are, so
+`Header.fromBytes` given a body (or `Body.fromBytes` given a header) refuses it with a message
+saying so. A body must belong to its header: a body from another envelope, or with another
+`dataVersion`, is refused when it is opened.
+
+[Bytes and Streams](../guides/bytes-and-streams.md) shows the calls, including the streamed
+forms that read and write a header and body that are stored apart.
+
+Every binary form (an envelope, a header or a body) starts with the magic bytes `89 42 55 4C`
+(`0x89 'B' 'U' 'L'`). The non-ASCII first byte, as in PNG, keeps an envelope from being mistaken for text and detects
 channels that strip the eighth bit.
 
 ## Size

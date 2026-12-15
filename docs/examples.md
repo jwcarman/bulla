@@ -19,8 +19,8 @@ It shows:
   exists, then the token is sealed and stored in [text form](guides/bytes-and-streams.md#text-form).
   A token copied onto another row doesn't open.
 - **Rotation with a refresher.** A maintenance endpoint calls `refresh` on each token, switches
-  over the outcome, and writes `Updated` and `Partial` results back only if the row hasn't
-  changed meanwhile (compare-and-set). The README walks through adding a key, making the old
+  over the outcome, and writes each `Replaced` result back only if the row hasn't changed
+  meanwhile (compare-and-set). The README walks through adding a key, making the old
   one `decrypt-only`, changing the cipher, and retiring the old key once nothing is stale.
 - **A real key service.** The `openbao` profile seals with a key in
   [OpenBao Transit](backends/openbao.md), using a dev server from `compose.yaml`; only the
@@ -112,11 +112,11 @@ refresher for it are all it needs. Tab completes commands and their arguments. T
   staleness (see [Keeping values current](guides/keeping-values-current.md)).
 - **`refresh [--drop-foreign]`** refreshes each record with a `Refresher`, which chooses and
   applies every fix this setup can (rewrap, re-encrypt, re-sign) in one pass, and reports
-  `Updated`, `Partial` or `Blocked` with each reason left and its obstacle. Refresh never
-  vouches for who wrote a record, so an unsigned record that must move onto a key that
-  requires signatures stays (`UnsignedValue`) until **`attest <record> <reason>`** signs it
-  on your word through [`Sealer.vouch`](operations.md#vouch), with a reason that goes to the
-  audit log, shown on screen.
+  `Current`, `Replaced` or `Blocked` with each reason left and its obstacle. Refresh never
+  endorses a record, so an unsigned record that must move onto a key that requires signatures
+  stays (`UnsignedValue`) until **`endorse <record> <reason>`** signs it on your word through
+  [`Sealer.endorse`](operations.md#endorse), with a reason that goes to the audit log, shown on
+  screen.
 - **`retire <alg>`** opens every record under the configuration that forbids the algorithm
   before forbidding it, and makes it `decrypt-only` instead while records still need it,
   naming them; `--force` forbids it anyway. `enable` brings it back.

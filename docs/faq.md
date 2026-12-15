@@ -47,7 +47,7 @@ SLH-DSA (FIPS 205), the hash-based post-quantum signature, comes in the
 [`bulla-bouncycastle`](concepts/signatures.md#slh-dsa) module, and other schemes can be added
 as `SignatureScheme` modules.
 Moving existing data onto ML-KEM is a rewrap, done by a refresh (unsigned data is
-[vouched for first](operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures)). The data layer uses 256-bit symmetric ciphers.
+[endorsed first](operations.md#moving-unsigned-data-onto-a-key-that-requires-signatures)). The data layer uses 256-bit symmetric ciphers.
 
 ## Why do ML-KEM keys require signatures?
 

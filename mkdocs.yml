@@ -101,19 +101,19 @@ plugins:
       sections:
         Start here:
           - index.md: what Bulla is and where the name comes from
-          - getting-started.md: installation, a first key, a first kind with its sealer, opener and refresher, and the plain-Java builder
+          - getting-started.md: installation, a first key, a first kind with its sealer, opener and refresher, Bulla.forTests() for unit tests, and the plain-Java builder
           - migrating-from-0.2.md: every 0.2 call and setting and where it goes in 0.3, and the behaviour changes
-          - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), kinds as beans, the bulla.stale.reads Micrometer counter, beans, audit logging, the read-only bulla actuator endpoint
+          - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), kinds as beans, the bulla.stale.reads and bulla.refresh.leftovers Micrometer counters, beans, audit logging, the read-only bulla actuator endpoint
           - examples.md: a runnable Spring Boot application with a sealed column, key rotation, OpenBao Transit and OpenBao KV via Spring Cloud Vault; a post-quantum write-only intake (ML-KEM-768, ML-DSA-65) with an open-only reader that opens only what the intake signed; an interactive crypto-agility CLI with a scripted walkthrough and a CycloneDX CBOM; a Docker-only move of a service's keys from OpenBao Transit to an HSM by configuration
         Guides:
-          - guides/own-data.md: an application's own data, kinds, context entries, writer rules, codecs, large values, API conventions and errors
+          - guides/own-data.md: an application's own data, kinds, context entries, writer rules, codecs, large values, the API rules (records, sealed results, exceptions) and errors
           - guides/writer-and-readers.md: one writer and other readers, writtenBy, identities, open-only readers, who refreshes, readerRefresher
-          - guides/bytes-and-streams.md: raw kinds, stream sealers and openers, finish(), result(), detached envelopes and headers, the text form
-          - guides/keeping-values-current.md: staleness, the stale listener, the refresh sweep with compare-and-set, outcomes and obstacles, ALWAYS_REWRAP and DROP_FOREIGN_SLOTS
+          - guides/bytes-and-streams.md: raw kinds, the streamed seal, open, refresh and endorse with BodyWriter and BodyReader lambdas, discarding output after a failure, a header stored apart from its body (sealBody, openBody, refreshHeader, refreshBody, Header.fromStream), the text form
+          - guides/keeping-values-current.md: staleness, the stale listener, the refresh sweep with compare-and-set, RefreshOutcome (Current, Replaced, Blocked), RejectedWriterException, leftovers reported to the listener, obstacles, ALWAYS_REWRAP and DROP_FOREIGN_SLOTS
           - guides/changing-context.md: previous contexts with .previously, migrating and finishing, moving one value to another reference
         Concepts:
           - concepts/index.md: crypto-agility and the two-layer envelope
-          - concepts/envelopes.md: what an envelope holds and why it describes itself
+          - concepts/envelopes.md: what an envelope holds, its header and body, and why it describes itself
           - concepts/slots.md: slots, multiple keys, disaster recovery
           - concepts/context.md: binding a value to the record it belongs to
           - concepts/key-rotation.md: rewraps, policy, stale data, rotating a signing key, after a compromise
@@ -129,7 +129,7 @@ plugins:
           - backends/openbao.md: OpenBao Transit keys, token, AppRole and Kubernetes auth, ML-DSA keys held in Transit, policy and errors
           - backends/pkcs11.md: HSM keys through PKCS#11 (SunPKCS11), the SP 800-108 HMAC-SHA256 and HMAC-SHA384 derivations, settings, creating the key, errors
           - bouncycastle.md: the bulla-bouncycastle module, SLH-DSA, X-Wing and HQC, when to choose each, the provisional policy, no JCE provider
-          - operations.md: what refresh does (rewrap, context move, re-encrypt, re-sign), vouch, the header view, the startup summary, the CBOM
+          - operations.md: the four verbs, what refresh does (rewrap, context move, re-encrypt, re-sign), endorse and its audit record, reading a header without keys, the startup summary, the CBOM
           - security.md: the security model, guarantees and accepted limits
           - format/spec.md: the design and byte-format specification
           - format/vectors.md: the published test vectors and their file format

@@ -51,8 +51,9 @@ configuration change:
 - **Policy, not code.** Configuration says what new data uses, what old data may still use
   (and is reported stale), and what is refused.
 - **One way in.** A kind declares a value's purpose, context, encoding and writer once, shared
-  by writer and readers; sealers, openers and refreshers do the rest. Staleness is reported by
-  default, and keeping values current is one call.
+  by writer and readers; sealers, openers and refreshers do the rest, with four verbs (`seal`,
+  `open`, `refresh`, `endorse`) that are the same in memory and streamed. Staleness is reported
+  by default, and keeping values current is one call.
 - **Safe by default.** A fresh data key per value, key commitment, framed streaming with
   truncation detection, context binding, optional writer signatures for post-quantum KEMs,
   and one generic error for every failed check.
@@ -176,6 +177,14 @@ Opening reports stale values (sealed under a key or cipher you are moving away f
 being asked, and `bulla.refresher(DIAGNOSIS).refresh(patientId, env)` brings one up to date in
 one call. See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for the
 whole flow, and [Migrating from 0.2](docs/migrating-from-0.2.md) if you are upgrading.
+
+In a unit test, `Bulla.forTests()` gives an instance with no configuration and a throwaway
+random key; it logs a warning on every call, because nothing it seals opens anywhere else.
+
+**Coding agents:** [`llms.txt`](llms.txt) indexes the docs, and the Claude Code skill in
+[`skills/bulla/SKILL.md`](skills/bulla/SKILL.md) gives an agent the setup, the four operations,
+a sweep, the error rules and the mistakes to avoid. Copy the `skills/bulla` directory into your
+project's `.claude/skills/`.
 
 See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.
 For a runnable application to copy from, with a sealed database column, key rotation and

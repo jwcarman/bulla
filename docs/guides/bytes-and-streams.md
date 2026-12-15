@@ -1,7 +1,7 @@
 # Bytes and Streams
 
-Tools and services that seal files, blobs or streams, attached or detached, sometimes under a
-context they build themselves. Everything here works on bytes: a raw kind, or a byte kind
+Tools and services that seal files, blobs or streams, store a header apart from its body, or
+build their context themselves. Everything here works on bytes: a raw kind, or a byte kind
 (`Kind.ofBytes`, or any `Kind<R, byte[]>` whose codec is `ValueCodec.bytes()`).
 
 ## Raw kinds
@@ -33,141 +33,175 @@ the context, the one thing that keeps a value bound to its record, to every call
 
 ## Streams
 
-`bulla.streamSealer(kind)` and `bulla.streamOpener(kind)` offer the forms that don't fit a single
-value in memory, for byte kinds and raw kinds only: streaming bypasses the codec, so any other
-codec is refused at creation with a `ConfigurationException`. They follow the same writer rules
-and refusals as a sealer and an opener. A value too large to hold in memory is therefore
-declared as a byte kind from the start, with the application doing its own encoding around the
-stream.
+A value too large for memory goes through the same four verbs, on the same sealer, opener and
+refresher. The arguments choose the size: an `Envelope` means in memory, streams mean streamed.
+A streamed method returns the `Header` where the in-memory form returns an `Envelope`, because
+the body is already in your stream.
+
+| In memory | Streamed |
+|---|---|
+| `Envelope seal(ref, value)` | `Header seal(ref, out, body -> ...)` |
+| `Opened<V> open(ref, envelope)` | `Opened<T> open(ref, in, body -> ...)` |
+| `RefreshOutcome<Envelope> refresh(ref, envelope, options...)` | `RefreshOutcome<Header> refresh(ref, in, out, options...)` |
+| `Envelope endorse(ref, envelope, reason)` | `Header endorse(ref, in, out, reason)` |
+
+Streamed `seal` and `open` are for byte kinds only: streaming bypasses the codec, so a kind with
+any other codec throws `IllegalStateException` naming `ValueCodec.bytes()` when the streamed
+overload is called, before a byte is read or written. Declare a value too large for memory as a
+byte kind from the start, and do your own encoding around the stream. Streamed `refresh` and
+`endorse` never call the codec, so they work for any kind.
 
 ```java
-static final Kind<UUID, byte[]> SCAN = Kind.ofBytes("acme.document-scan", UUID.class)
-    .contextUuid("document", Function.identity())
-    .writtenBy("acme.intake");
+static final Kind<UUID, byte[]> SCAN =
+    Kind.ofBytes("acme.document-scan", UUID.class)
+        .contextUuid("document", Function.identity())
+        .writtenBy("acme.intake");
 
-StreamSealer<UUID> scans = bulla.streamSealer(SCAN);
-try (SealingStream out = scans.sealing(documentId, Files.newOutputStream(path))) {
-  source.transferTo(out);
-  out.finish();                                                 // only on success
+Sealer<UUID, byte[]> sealer = bulla.sealer(SCAN);
+Opener<UUID, byte[]> opener = bulla.opener(SCAN);
+
+try (OutputStream out = Files.newOutputStream(sealed)) {
+  Header header = sealer.seal(documentId, out, body -> Files.copy(scan, body));
 }
 
-StreamOpener<UUID> reader = bulla.streamOpener(SCAN);
-try (OpeningStream in = reader.opening(documentId, Files.newInputStream(path))) {
-  in.transferTo(sink);                                          // see the caveat below
-  if (in.result() instanceof StreamResult.Finished(Provenance provenance, Staleness staleness, OpenedBy by)) {
-    audit(provenance, by);
-  }
+try (InputStream in = Files.newInputStream(sealed);
+    OutputStream out = Files.newOutputStream(restored)) {
+  Opened<Long> opened = opener.open(documentId, in, body -> body.transferTo(out));
 }
 ```
 
-### `finish()` completes a sealing stream
+Every streamed method declares `IOException` and passes plain I/O failures through untouched;
+Bulla's own failures are the same `BullaException`s as in memory. No streamed method closes a
+stream you pass it.
 
-`sealing(ref, target)` returns a `SealingStream`, and **only its `finish()` completes the
-envelope**: it writes the final frame and any writer signature, then closes the stream. Call it
-once the whole value is written. Closing without `finish()` abandons the envelope: no final frame
-and no signature are written, so if the value's source fails part-way (a dropped upload, a read
-error), the exception leaves the try block before `finish()`, and what reached the target never
-opens. It is never a valid envelope of the part that was read. A failed write, flush or
-`finish()` abandons it the same way. Don't hand the stream to code that closes it when done, as
-some serializers do: that abandons the envelope too. With a wrapper such as a `java.io.Writer`,
-flush the wrapper, then call `finish()`.
+### Sealing
 
-`sealing` makes every key service call before it returns, and writes nothing to the target until
-the first frame is sealed. Its envelope is the same as `seal` would produce for the same bytes,
-apart from the random values.
+The lambda (a `BodyWriter`) writes the plaintext to `body`. Every key service call happens
+before it runs, nothing reaches `out` until the first frame is sealed, and the envelope is
+finished (its final frame, then the signature) only once the lambda returns. If the lambda
+throws, its exception propagates and the envelope is never finished: what reached `out` never
+opens, and is never a valid envelope of the part that was written. Closing `body` is allowed
+and does nothing; `out` is flushed, never closed.
 
-### Read to the end before `result()`
+### Opening
 
-`opening(ref, source)` returns an `OpeningStream`, an `InputStream` of the plaintext. It
-authenticates the header (context, key commitment, the kind's writer rule and the signature
-policy) before it returns, so no byte is released from an envelope whose header is unauthentic;
-after that, each frame is released once it authenticates. The final frame, and the end of the
-stream, are released only after the writer signature over the whole body verifies.
+The lambda (a `BodyReader<T>`) reads the plaintext from `body`, and what it returns becomes
+`Opened.value()`. Return what you computed, or the byte count: `body -> body.transferTo(out)`
+gives an `Opened<Long>`. It must not return `null`.
 
-`result()` is `StreamResult.Unfinished()` until a read has returned `-1` (reading exactly the
-expected length is not enough) and `StreamResult.Finished(provenance, staleness, openedBy)` after. A
-stale value is reported to the stale listener at that moment, on the reading thread.
+**Open checks everything before it returns.** The header is authenticated (context, key
+commitment, signature policy) before the lambda is called, and each frame before the lambda sees
+it. If the lambda returns without reading to the end, Bulla reads and discards the rest, then
+checks the end of the body and the signature. So if `open` returns, the whole envelope checked
+out, whatever the lambda read. A truncated body, bytes after the end and a signature that fails
+are all `RefusedException`. A writer the kind doesn't accept is known from the header, so the
+lambda never runs: the body is verified to its end, then `RejectedWriterException` names the
+writer. A stale value is reported to the stale listener only once everything has verified.
 
-!!! warning "Streaming caveat"
-    An opening stream releases plaintext frame by frame, and truncation, trailing bytes and the
-    writer signature are only checked at the end of the stream: they fail with
-    `RefusedException` on the read that reaches the end. Don't act on partial output.
-    `openVerified(ref, source, maxBytes)` reads everything, verifies it and then returns an
-    `Opened<byte[]>`: it is the default for anything that fits in memory. It throws
-    `IllegalStateException` as soon as the value is certainly larger than `maxBytes`, and never
-    closes the source.
+### A failure at the end means discard the output
 
-Both streams hold the frame key and **must be closed**, also when you stop early: closing wipes
-the key and closes the underlying stream. The streaming methods take over the stream you give
-them: it is closed when the returned stream is closed, or at once if the call itself throws (a
-refused header, an unavailable key service), so try-with-resources never leaks a file handle.
+The signature, which says who wrote a value, can only be checked at the end of the body. So a
+streamed `open`, `refresh` or `endorse` can throw (`RefusedException`, `RejectedWriterException`)
+after output was written: after the lambda wrote part of the plaintext somewhere, or after the
+new envelope was partly written to `out`. **When a streamed method throws, discard what it, or
+your lambda, wrote.** Write to a temporary file or object, and move it into place only when the
+call returns.
 
-## Detached envelopes
+### A small value from a stream
 
-The [detached form](../concepts/envelopes.md#forms) keeps a small header (for a database row)
-apart from the body (for an object store). Each part must belong to the other: a body from
-another envelope fails the key commitment.
+Nothing in Bulla takes a stream and then loads it all into memory. A small value that arrives as
+a stream is `Envelope.fromBytes(in.readAllBytes())`, opened in memory; anything large, or of
+unknown size, goes through the streamed forms.
+
+## A header stored apart from its body
+
+The large-object case: the small header in a database row, the body in object storage. Changing
+keys then rewrites only the header, and the body is never read to do it.
 
 ```java
-DetachedEnvelope detached = scans.sealDetached(documentId, bytes);
-rows.saveHeader(documentId, detached.header().text());
-objects.put(documentId, detached.body());
+Header header = sealer.sealBody(documentId, objects.create(documentId), body -> Files.copy(scan, body));
+rows.saveHeader(documentId, header.text());
 
-Opened<byte[]> opened = reader.openDetached(documentId, detached);
-
-try (DetachedSealing sealing = scans.sealingDetached(documentId, objectStoreOut)) {
-  rows.saveHeader(documentId, sealing.header().text());         // the header is ready at once
-  source.transferTo(sealing.body());
-  sealing.body().finish();                                      // only on success
-}
-
-try (OpeningStream in = reader.openingDetached(documentId, header, objectStoreIn)) {
-  in.transferTo(sink);                                          // same caveat as opening()
+Header stored = Header.fromText(rows.header(documentId));
+try (InputStream bodyIn = objects.read(documentId)) {
+  Opened<Long> opened = opener.openBody(documentId, stored, bodyIn, body -> body.transferTo(sink));
 }
 ```
 
-A detached body is plain bytes and has no text form.
+| Method | Does |
+|---|---|
+| `sealer.sealBody(ref, bodyOut, body -> ...)` | writes only the body to `bodyOut` and returns the header to store |
+| `opener.openBody(ref, header, bodyIn, body -> ...)` | opens a stored header with its body |
+| `refresher.refreshHeader(ref, header, options...)` | refreshes the header without reading the body |
+| `refresher.refreshBody(ref, header, bodyIn, bodyOut, options...)` | refreshes both, writing a new body to `bodyOut` |
 
-### Refreshing a detached header
+The body written is what `Body.bytes()` gives, so `Envelope.of(header, Body.fromBytes(bytes))`
+is the same envelope a whole-envelope `seal` would have written, and opens in memory too.
+`envelope.header()` and `envelope.body()` split one the other way. A body must belong to its
+header: a body from another envelope fails the key commitment and is refused.
 
-`refresher.refreshHeader(ref, header, options...)` and
-`refreshHeader(ref, header, body, options...)` return `Refreshed<DetachedHeader>`, with the same
-outcomes and [options](keeping-values-current.md#options) as `refresh`.
+### Looking at the header first
 
-- **Without the body,** only fixes confined to the header apply: rewraps, and moving an unsigned
-  value off a previous context. A multi-gigabyte body is never read to change keys. A rewrap
-  that must verify the signature first (a signed value whose opening key requires signatures,
-  moving onto a sealing key that doesn't) is left with `BodyRequired()`: pass the body. Without
-  the body the writer can't be verified, so the kind's writer rule isn't checked and the result
-  is never `Rejected`: the rewrap carries the existing signature over unchanged and unverified,
-  and every reader still checks it on open.
-- **With the body,** the body and signature are verified first (the body is read to its end but
-  never closed), so every rewrap applies and `Rejected` is reported as for attached values.
-- **Fixes that change the body** (a cipher change, a re-sign, a context move of a signed value)
-  need a new body, which a header refresh never writes, so they are left with `NeedsReseal()`. A
-  signed value read under a previous context is rewrapped under the context it authenticated
-  with, and reports `Remaining(CONTEXT, NeedsReseal())`. Fix these by opening and sealing the
-  value again:
+A proxy or gateway can read the header off a whole-envelope stream without any key, decide
+whether to go on, then open the rest of the same stream:
 
 ```java
-Opened<byte[]> opened = reader.openDetached(documentId, new DetachedEnvelope(header, body));
-DetachedEnvelope fresh = scans.sealDetached(documentId, opened.value());
+Header header = Header.fromStream(in);   // a claim: decide whether to continue
+Opened<Long> opened = opener.openBody(ref, header, in, body -> body.transferTo(out));
+```
+
+`Header.fromStream` reads only the header (at most 512 KiB, the largest the format allows) and
+leaves a whole-envelope stream positioned at its body; it also reads a stream that holds only a
+stored header. Everything the header says is a claim until the envelope is opened: see
+[Reading a header without keys](../operations.md#reading-a-header-without-keys).
+
+### Refreshing a header stored apart
+
+`refreshHeader` and `refreshBody` return `RefreshOutcome<Header>`, with the same
+[outcomes](keeping-values-current.md#the-outcome) and [options](keeping-values-current.md#options)
+as `refresh`. A `Replaced` holds the new header.
+
+- **`refreshHeader`, without the body,** applies only the fixes confined to the header: a rewrap
+  onto the current sealing keys, and moving an unsigned value off a previous context. A
+  multi-gigabyte body is never read to change keys. Without the body the writer can't be
+  verified, so the kind's writer rule isn't checked and it never throws
+  `RejectedWriterException`; the rewrap carries the existing signature over unchanged and
+  unverified, and every reader still checks it on open. A fix that changes the body (a cipher
+  change, a re-sign, moving a signed value to the kind's context) is left with `NeedsBody()`.
+- **`refreshBody`, with the body,** applies every fix the streamed `refresh` applies and writes
+  the new body to `bodyOut`, only for `Replaced`; store the new header with the new body. Nothing
+  is written for `Current` or `Blocked`.
+- **The one move neither makes:** a signed value whose opening key requires signatures, moving
+  onto a sealing key that accepts unsigned values. Its signature must be proven before the slots
+  move, or a forger could strip it, and a streamed refresh writes the header before it reaches
+  the signature. Both report it as `NeedsInMemoryRefresh()`; only the in-memory
+  `refresh(ref, Envelope.of(header, body))` makes it. The streamed whole-envelope `refresh`
+  reports it the same way.
+
+```java
+Header header = Header.fromText(row.header());
+if (refresher.refreshHeader(ref, header)
+    instanceof RefreshOutcome.Replaced<Header>(var fresh, var left)) {
+  rows.replaceHeaderIfUnchanged(id, row.header(), fresh.text());
+}
 ```
 
 ## Text form
 
-`Envelope` and `DetachedHeader` are immutable values you store. `text()` gives `bulla1.` followed
-by unpadded base64url, for text columns, JSON and caches; `bytes()` gives the raw bytes, for
-binary columns, files and queues. `Envelope.fromText` and `Envelope.fromBytes` (and the same on
-`DetachedHeader`) rebuild them, parsing the header eagerly. Decoding is strict: padding,
-whitespace, the standard base64 alphabet, non-zero trailing bits, a header of the other form and
-anything malformed are refused with the generic `RefusedException`; `null` is a
-`NullPointerException`. Equality is by content, and `toString` never prints the envelope.
+`Envelope`, `Header` and `Body` are immutable values you store, and each has the same four
+methods. `text()` gives `bulla1.` followed by unpadded base64url, for text columns, JSON and
+caches; `bytes()` gives the raw bytes, for binary columns, files and queues. `fromText` and
+`fromBytes` rebuild them, parsing eagerly. Decoding is strict: padding, whitespace, the standard
+base64 alphabet, non-zero trailing bits and anything malformed are refused with
+`RefusedException`, and so is the wrong part (a body given to `Header.fromText`, say), with a
+message naming the part it got; `null` is a `NullPointerException`. Equality is by content, and
+`toString` never prints the bytes.
 
 ```java
 String text       = envelope.text();
 Envelope envelope = Envelope.fromText(text);        // or Envelope.fromBytes(bytes)
-String headerText = detached.header().text();       // a DetachedHeader, the same shape
+String headerText = envelope.header().text();       // a Header, the same four methods
+Body body         = Body.fromText(bodyText);
 ```
 
-`header()` on either gives the key-less [`Header`](../operations.md#reading-a-header-without-keys).
+`envelope.header()` gives the key-less [`Header`](../operations.md#reading-a-header-without-keys).

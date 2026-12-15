@@ -335,8 +335,16 @@ Every open of a stale value is reported to the `Bulla`'s
 
   The counter carries no value, reference or context. Purposes are your own constants, so its
   cardinality is at most the number of kinds times five.
-- **Without Micrometer,** stale reads are logged: a count per purpose and reason, at `WARN` on
-  the `org.jwcarman.bulla.stale` logger, at most one line a minute.
+
+  The same listener counts what refreshes leave unfixed (every `Replaced` with reasons
+  remaining, and every `Blocked`) in the counter **`bulla.refresh.leftovers`**, once per
+  remaining reason, tagged `purpose`, `reason` and `obstacle` (the `Obstacle` in snake case:
+  `outside_identity`, `unsigned_value`, `needs_body`, `needs_in_memory_refresh`,
+  `foreign_slots` or `slot_limit`). A sweep needs no table of what it couldn't fix: watch this
+  counter instead.
+- **Without Micrometer,** stale reads and refresh leftovers are logged: a count per purpose and
+  reason (and obstacle, for leftovers), at `WARN` on the `org.jwcarman.bulla.stale` logger, at
+  most one line a minute each.
 
 An open-only service measures nothing, so the listener, whichever it is, is accepted and never
 called. The startup summary's `stale reads:` line, and the actuator endpoint's `staleReads`,
@@ -358,8 +366,8 @@ rotation's sweep is done.
 
 ## The audit logger
 
-`Sealer.vouch` refuses to run unless the `org.jwcarman.bulla.audit` logger records
-`INFO` (see [Vouch](operations.md#vouch)). Bulla logs through `System.Logger`, which
+`Sealer.endorse` refuses to run, with a `ConfigurationException`, unless the
+`org.jwcarman.bulla.audit` logger records `INFO` (see [Endorse](operations.md#endorse)). Bulla logs through `System.Logger`, which
 Spring Boot's default Logback setup receives through its `java.util.logging` bridge, and
 Spring Boot passes the level you set on to that bridge. Bulla's tests check that, with
 this configuration, an audit record reaches a Logback appender while the rest of the log

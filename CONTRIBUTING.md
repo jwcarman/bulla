@@ -223,7 +223,7 @@ Follow conventional commit format:
 - `feat: add GCP KMS key wrapper`
 - `fix: refuse trailing bytes after the final frame`
 - `docs: explain rewrap versus re-encrypt`
-- `test: add tamper vectors for detached headers`
+- `test: add tamper vectors for stored headers`
 - `refactor: extract the header parser`
 
 ## Community Standards

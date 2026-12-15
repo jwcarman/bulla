@@ -47,13 +47,15 @@ automation use what was authenticated on open, never header values.
 **Truncation and reordering are detected.** Frames carry their number and a last-frame flag
 in the nonce; every plaintext has exactly one valid encoding.
 
-**One generic error.** Every authentication or parse failure on open (tampering, wrong
-context, wrong key, commitment, an unknown or forbidden key or signer, a cipher that is not allowed, a bad or
-missing required signature, malformed input) is the same `RefusedException` with the
-same message. Only a retryable `KeyServiceUnavailableException`, a `KeyUnusableException`
-and a `ConfigurationException` are distinguishable, and, from `openVerified`, an
-`IllegalStateException` when the envelope exceeds the caller's `maxBytes` (thrown after the
-header authenticates and before any frame does). An algorithm the security
+**One generic error.** Every authentication failure on open (tampering, wrong context, wrong
+key, commitment, an unknown or forbidden key or signer, a cipher that is not allowed, a bad or
+missing required signature, truncation) is the same `RefusedException` with the same message.
+Parsing, which needs no keys, says what was wrong (malformed input, or a body where a header was
+expected), since that reveals nothing secret. Only a retryable
+`KeyServiceUnavailableException`, a `KeyUnusableException`, a `ConfigurationException` and
+`RejectedWriterException` are distinguishable. The last is thrown only after the value
+authenticated in full, header, every frame and the signature, and names its verified writer,
+which the caller is entitled to know. An algorithm the security
 providers lack is a `ConfigurationException` naming it, at startup or, if it disappears
 later, on open, and never reads as tampering. An add-on's report of one reaches you only
 when its argument-free availability check confirms it, so an add-on that keeps its SPI's
@@ -84,24 +86,25 @@ What format v1 does fix ([spec §6.7](format/spec.md#67-fixed-in-format-v1)):
 - AES-256-GCM for the slot wrap and for the signature box;
 - the format limits.
 
-**No automation launders data.** The library never signs or vouches for data it has not
+**No automation launders data.** The library never signs or endorses data it has not
 authenticated, header and body, and never re-signs a value as anyone but its writer. A refresh
-of an attached value verifies the whole body and its signature before it changes anything, and
-re-signs only with the identity that owns the writer's key; a rewrap carries an existing
-signature over unchanged and never creates one. A detached header refreshed without its body
-carries the signature over unverified, except when the key that opened it requires signatures
-and a sealing key does not: then the refresh reports `BodyRequired` until the body is passed,
-because otherwise anyone who can make a slot for the first key (any holder of an ML-KEM public
+verifies the whole body and its signature before it answers, and re-signs only with the identity
+that owns the writer's key; a rewrap carries an existing signature over unchanged and never
+creates one. A header refreshed without its body carries the signature over unverified, except
+when the key that opened it requires signatures and a sealing key does not: then every refresh
+but the in-memory one (`refreshHeader`, `refreshBody` and the streamed `refresh`, which write the
+new header before they reach the signature) reports `NeedsInMemoryRefresh`, because otherwise
+anyone who can make a slot for the first key (any holder of an ML-KEM public
 key) could fake a signature, have it moved onto the second key, strip it, and open the result
 as unsigned. A forged body that is carried over in any other case still fails under a key that
 requires signatures. It would open as unsigned wherever the same key is configured as optional,
-so keep a key's signature policy the same in every service that uses it, and refresh detached
-values with their bodies before relaxing a key from required to optional. `vouch`, which is
-operator-run, verifies an existing signature over the body before it replaces it when its
+so keep a key's signature policy the same in every service that uses it, and refresh headers
+stored apart with their bodies before relaxing a key from required to optional. `endorse`, which
+is operator-run, verifies an existing signature over the body before it replaces it when its
 signer is configured and its algorithm not forbidden, so a reader's re-bodied forgery under a
 trusted writer is refused, not re-signed. The one gap is by design: a value signed by a retired
 signing key (unknown here, or of a forbidden algorithm) has its signature dropped unread, so the
-operator who vouches for it does so unchecked.
+operator who endorses it does so unchecked.
 
 ## Accepted limits
 
@@ -135,18 +138,20 @@ unconfigured key.
 **Timing.** Failures before and after a KMS round trip can be told apart by timing, even
 though the error is the same.
 
-**Streaming.** `opening()` releases plaintext frame by frame. Truncation, and the writer
-signature, are checked only at the end: every frame but the last can be released before
-then, even under `signatures: required` to someone who holds only the public key. The final
-frame and the end of the stream come only after both checks pass. Don't act on partial
-output; use `openVerified` for anything that fits in memory.
+**Streaming.** A streamed `open` hands plaintext to your lambda frame by frame, each frame
+authenticated first. Truncation, and the writer signature, are checked only at the end: every
+frame can reach the lambda before then, even under `signatures: required` from someone who holds
+only the public key. `open` returns only after both checks pass; if it throws, discard what the
+lambda produced. The same holds for what a streamed `refresh` or `endorse` wrote to its output.
+Open anything that fits in memory with the in-memory `open`, which verifies everything before it
+decodes.
 
 **Empty context.** `Context.none()` makes envelopes interchangeable between records.
 
 ## How it is verified
 
 - **Test vectors**: fixed inputs to exact bytes for every cipher, key scheme, signed and
-  unsigned, attached and detached, checked in and run in CI, published as the format
+  unsigned, whole envelopes and headers and bodies stored apart, checked in and run in CI, published as the format
   contract.
 - **Tamper tests**: every header byte and every frame manipulation expects the identical
   generic exception.
