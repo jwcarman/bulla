@@ -438,8 +438,12 @@ bulla:
   verifiers:                         # identities whose signatures this service accepts
     pricing-svc:
       keys:
-        - { sid: pricing-2026, alg: ML-DSA-65, public-key: ${…} }
-        - { sid: pricing-2025, alg: ML-DSA-65, public-key: ${…} }
+        - sid: pricing-2026
+          alg: ML-DSA-65
+          public-key: ${…}
+        - sid: pricing-2025
+          alg: ML-DSA-65
+          public-key: ${…}
 ```
 
 - **An identity** is a name and a non-empty `keys` list; each key has `sid`, `alg` and
