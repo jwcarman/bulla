@@ -341,7 +341,7 @@ class BodySignatureTest {
     @Test
     void a_sig_length_beyond_the_maximum_is_refused() {
       byte[] plain = Envelopes.sigPlain(envelope, KEY);
-      plain[1] += 1;
+      plain[1] = (byte) (plain[1] + 1);
 
       assertRefused(Envelopes.withSealedTrailer(envelope, KEY, plain));
     }
