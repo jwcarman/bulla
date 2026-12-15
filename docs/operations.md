@@ -143,6 +143,11 @@ reason.
 Envelope endorsed = sealer.endorse(ref, envelope, "restored from the 2026-11 audited backup");
 ```
 
+The sealer must be able to sign: its kind names its writer with `writtenBy(...)` (or names none
+and the settings have a `bulla.seal.signer`), and this service holds that identity's signing key.
+An `.unsigned()` kind has no identity to endorse as, and `Bulla.forTests()` has no signer, so
+neither can endorse.
+
 It returns a plain `Envelope`: you already know who wrote the value before (that is why you are
 endorsing it), and the audit record keeps the before and after. The streamed
 `sealer.endorse(ref, in, out, reason)` does the same for a value of any size and returns the new

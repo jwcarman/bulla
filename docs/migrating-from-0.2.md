@@ -171,6 +171,7 @@ changed before 0.3:
 | `bulla.streamOpener(kind)`, `StreamOpener`, `OpeningStream`, `StreamResult` | `opener.open(ref, in, body -> ...)`, `opener.openBody(ref, header, bodyIn, body -> ...)` |
 | `DetachedHeader`, `DetachedEnvelope`, `DetachedSealing` | `Header`, `Body`, `Envelope.of(header, body)` |
 | `Envelope.header()` returning `HeaderView` | `Envelope.header()` returning `Header` |
+| `refreshHeader(ref, header, options)` returning `Refreshed<DetachedHeader>` | `refreshHeader(ref, header, options)` returning `RefreshOutcome<Header>`, still without reading the body |
 | `refreshHeader(ref, header, body, options)` returning `Refreshed<DetachedHeader>` | `refreshBody(ref, header, bodyIn, bodyOut, options)` returning `RefreshOutcome<Header>` |
 | `openVerified(ref, in, maxBytes)` | `opener.open(ref, Envelope.fromBytes(in.readAllBytes()))`, or the streamed `open` |
 | `StaleRead(purpose, stale, writer)` | `StaleRead(purpose, stale, provenance)`; leftovers go to `StaleListener.refreshLeftover` |

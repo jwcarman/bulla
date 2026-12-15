@@ -47,7 +47,7 @@ still change. The rules an agent needs:
 
 ## Errors
 
-- [Your own data: API conventions](https://jwcarman.github.io/bulla/guides/own-data/index.md): the three kinds of "not what you hoped" and every exception, who throws it and what it means
+- [Your own data: API conventions](https://jwcarman.github.io/bulla/guides/own-data/#api-conventions): the three kinds of "not what you hoped" and every exception, who throws it and what it means
 - [Security model](https://jwcarman.github.io/bulla/security/index.md): why authentication failures are one generic `RefusedException`, and the accepted limits
 - [FAQ](https://jwcarman.github.io/bulla/faq/index.md): common questions
 

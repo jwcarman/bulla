@@ -87,9 +87,11 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
   and `refresher.refreshBody(ref, header, bodyIn, bodyOut, options...)`. The lambdas are
   `BodyWriter` and `BodyReader<T>`, which may throw `IOException`; what a `BodyReader` returns
   becomes `Opened.value()` (`body -> body.transferTo(out)` gives `Opened<Long>`). A streamed open
-  checks the whole envelope, signature included, before it returns, whatever the lambda read; a
-  streamed refresh checks the whole envelope before it answers `Current` or `Blocked`, and writes
-  only for `Replaced`. Streamed `seal` and `open` need a byte kind (`RawKind`, or a kind whose
+  checks the whole envelope, signature included, before it returns, whatever the lambda read, and
+  a writer the kind doesn't accept is known from the header, so the reader is never called and
+  nothing is handed out before `RejectedWriterException`; a streamed refresh checks the whole
+  envelope before it answers `Current` or `Blocked`, and writes only for `Replaced`;
+  `refreshBody` and `sealBody` always write the body in its stored form (`Body.bytes()`). Streamed `seal` and `open` need a byte kind (`RawKind`, or a kind whose
   codec is `ValueCodec.bytes()`) and throw `IllegalStateException` naming `ValueCodec.bytes()`
   otherwise, before a byte moves. Streamed methods declare plain `IOException` and pass I/O
   failures through untouched. A failure at the end (a bad signature, `RejectedWriterException`)
