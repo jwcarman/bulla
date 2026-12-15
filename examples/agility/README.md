@@ -8,7 +8,9 @@ You need only Docker.
 The application is small: `POST /records` seals a line of text and stores it, `GET /records/{id}`
 opens one, `GET /records` lists every record with the keys its slots are for and whether Bulla
 reports it stale, and `POST /migrate` rewraps every stale record onto the current keys. The code is
-in `src/main/java`: `RecordController`, `Migration` and `RecordStore`.
+in `src/main/java`: `RecordStore` declares what a record is, once, as a kind (text, bound to its
+id); `RecordController` seals and opens through a sealer and an opener for it, and `Migration`
+sweeps with a refresher, switching over each refresh's outcome.
 
 Each stage is a Spring profile, in `src/main/resources`, so each step of the move is a file you
 can diff:

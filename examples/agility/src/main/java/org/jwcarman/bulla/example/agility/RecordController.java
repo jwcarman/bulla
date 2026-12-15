@@ -15,8 +15,6 @@
  */
 package org.jwcarman.bulla.example.agility;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
@@ -27,6 +25,8 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.autoconfigure.BullaProperties;
 import org.springframework.http.HttpStatus;
@@ -43,7 +43,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 class RecordController {
 
-  private final Bulla bulla;
+  private final Sealer<String, String> sealer;
+  private final Opener<String, String> opener;
   private final RecordStore store;
   private final Migration migration;
 
@@ -52,7 +53,8 @@ class RecordController {
 
   RecordController(
       Bulla bulla, RecordStore store, Migration migration, BullaProperties properties) {
-    this.bulla = bulla;
+    this.sealer = bulla.sealer(RecordStore.RECORD);
+    this.opener = bulla.opener(RecordStore.RECORD);
     this.store = store;
     this.migration = migration;
     properties.keys().forEach((name, key) -> entryNames.put(key.kid(), name));
@@ -83,8 +85,7 @@ class RecordController {
 
   @PostMapping(path = "/records", consumes = MediaType.TEXT_PLAIN_VALUE)
   ResponseEntity<Created> create(@RequestBody String text) throws IOException {
-    var id =
-        store.add(newId -> bulla.seal(text.getBytes(UTF_8), RecordStore.context(newId)).text());
+    var id = store.add(newId -> sealer.seal(newId, text).text());
     return ResponseEntity.created(URI.create("/records/" + id)).body(new Created(id));
   }
 
@@ -93,12 +94,9 @@ class RecordController {
     var envelope =
         Envelope.fromText(
             store.read(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
-    var opened = bulla.open(envelope, RecordStore.context(id));
+    var opened = opener.openDetailed(id, envelope);
     return new RecordView(
-        id,
-        new String(opened.value(), UTF_8),
-        keys(envelope),
-        opened.staleness() instanceof Staleness.Stale);
+        id, opened.value(), keys(envelope), opened.staleness() instanceof Staleness.Stale);
   }
 
   @GetMapping("/records")
@@ -114,8 +112,7 @@ class RecordController {
   private RecordSummary summary(String id, String text) {
     try {
       var envelope = Envelope.fromText(text);
-      var stale =
-          bulla.open(envelope, RecordStore.context(id)).staleness() instanceof Staleness.Stale;
+      var stale = opener.openDetailed(id, envelope).staleness() instanceof Staleness.Stale;
       return new RecordSummary(id, keys(envelope), stale, null);
     } catch (BullaException e) {
       return RecordSummary.unopenable(id, e.getMessage());

@@ -29,7 +29,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Kind;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -50,12 +50,12 @@ class RecordStore {
   }
 
   /**
-   * The context every record is sealed and opened under: its own id. An envelope moved to another
-   * id doesn't open there.
+   * What a record is: text, referred to by its id, and sealed under a context naming that id, so an
+   * envelope moved to another id doesn't open there. Declared once, as a constant, and used by
+   * every sealer, opener and refresher.
    */
-  static Context context(String id) {
-    return Context.of("record", id);
-  }
+  static final Kind<String, String> RECORD =
+      Kind.ofString("agility.record", String.class).context("record", id -> id);
 
   /**
    * Stores a new record: picks its id, asks {@code seal} for the envelope (in text form) bound to

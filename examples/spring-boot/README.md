@@ -7,8 +7,8 @@ each envelope. It also shows:
 
 - a sealed column bound to its row with a [context](../../docs/concepts/context.md), so a
   token copied onto another row doesn't open;
-- key, cipher and signer rotation driven by Bulla's staleness report: a key change is a
-  rewrap that never re-encrypts the token;
+- key, cipher and signer rotation swept by a `Refresher`, which applies every fix a token
+  needs in one write: a key change is a rewrap that never re-encrypts the token;
 - the same application against a real key service, OpenBao Transit, by changing
   configuration only;
 - keys kept out of configuration: generated, from the environment, or from OpenBao KV
@@ -36,7 +36,7 @@ and the demo adds a line with where to start:
 
 ```
 Bulla configuration: deployment 'demo', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
-  stale reads: logged
+  stale reads: reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures required, description 'kid demo-main'
   key 'kem': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid demo-kem, public-key sha256:…'
   signer 'app': sids 'demo-app'; signs with 'demo-app'
@@ -86,7 +86,7 @@ column would be opened:
 
 ```bash
 curl -s localhost:8080/demo/connections/1/open-as/2
-# {"error":"envelope could not be opened","why":"each envelope is sealed under its own record's context, connection=<id>; under any other context it fails to authenticate, so it never opens as another record"}
+# {"error":"envelope could not be opened","why":"each envelope is sealed under its own record's context, purpose=connection.access-token and connection=<id>; under any other context it fails to authenticate, so it never opens as another record"}
 ```
 
 **4. Tamper.** A demo-only endpoint flips one bit of the stored envelope (its last byte,
@@ -167,7 +167,7 @@ so its id exists, then seals the token under `Context.of("connection", id)` and 
 | `GET /connections/{id}/token` | Opens the token: `{"accessToken": "gho_…", "writer": {...}}`; 404 if there is no such connection, 422 if it doesn't open |
 | `GET /connections/{id}/envelope` | The envelope's header, read without a key (see step 1 above); 404, or 422 if the header can't be read |
 | `GET /connections/{id}/envelope/hex` | The envelope's bytes in hex: `{"id": 1, "size": 4808, "hex": "8942554c…"}` |
-| `POST /maintenance/refresh` | Needs the header `X-Bulla-Example: 1`. Brings every stale token up to date: `{"checked": 1, "rewrapped": 1, "reencrypted": 0, "resigned": 0, "stillStale": 0}` |
+| `POST /maintenance/refresh` | Needs the header `X-Bulla-Example: 1`. Brings every stale token up to date, and counts what each refresh came to: `{"checked":1,"unchanged":0,"updated":1,"partial":0,"blocked":0,"rejected":0,"refused":0,"changedMeanwhile":0,"remaining":[]}` |
 | `GET /explorer/features` | Tells the explorer page whether the demo-only endpoints exist: `{"demo": true}` |
 | `GET /demo/connections/{id}/open-as/{otherId}` | **`demo` profile only.** Opens one record's envelope under another record's context: 422 with the refusal |
 | `POST /demo/connections/{id}/tamper[?offset=n]` | **`demo` profile only.** Needs the header `X-Bulla-Example: 1`. Flips the lowest bit of one stored byte, the last one by default |
@@ -189,16 +189,28 @@ because it serves plaintext tokens, tampering and the actuator endpoint without 
 authentication. To reach it from another machine anyway, override that deliberately:
 `./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.arguments=--server.address=0.0.0.0`.
 
-`POST /maintenance/refresh` opens each token and applies the fix its
-`Staleness` reasons call for: `bulla.reencrypt` for `CIPHER`, `bulla.rewrap` for `SLOT_SET` or
-`DECRYPT_ONLY_KEY`, and `bulla.resign` for `SIGNER`. It then opens the result again, because one fix can leave another to do (a
-rewrap keeps the old signature, for example); such rows are counted in `stillStale`, and the
-next refresh takes them further. It stores a result only if the row still holds the token it
+The token is one kind of value, declared once in `ConnectionService`:
+
+```java
+static final Kind<Long, String> ACCESS_TOKEN =
+    Kind.ofString("connection.access-token", Long.class)
+        .contextLong("connection", Long::longValue);
+```
+
+The service builds a `Sealer`, an `Opener` and a `Refresher` for it from the `Bulla` bean, and
+seals with `sealer.seal(id, token)` and opens with `opener.open(id, envelope)`.
+
+`POST /maintenance/refresh` calls `refresher.refresh(id, envelope)` on each token. One refresh
+applies every fix this service can, in one write: a rewrap onto the current sealing keys, a
+re-encrypt under the current cipher, a re-sign with the signer's current key. It switches over the
+outcome: `Unchanged` and `Updated` are counted; `Partial` is written back and, with `Blocked`, lists
+each reason left and what stood in the way under `remaining` (`OutsideIdentity`, say, which only
+the value's writer can fix); `Rejected`, a value from a writer the kind doesn't accept, is only
+counted, for a person to look at. It stores a result only if the row still holds the token it
 read, so a token that was replaced meanwhile is not overwritten; it counts that row in
-`stillStale` for the next pass to look at. A token that can't be opened, or whose fix Bulla
-refuses, fails the whole refresh so the demo fails loudly; a real job would log and skip
-that row, count it as still stale, and keep going. It loads every row at once, which suits
-a demo; a real job pages through the table and runs where your batch work runs.
+`changedMeanwhile` for the next pass to look at. A token that doesn't open is counted in
+`refused` and the pass goes on. It loads every row at once, which suits a demo; a real job pages
+through the table and runs where your batch work runs.
 
 ## Profiles
 
@@ -237,7 +249,7 @@ panel reads it:
 
 ```bash
 curl -s localhost:8080/actuator/bulla
-# {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536,"staleReads":"logged"},
+# {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536,"staleReads":"reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener"},
 #  "keys":[{"name":"main","role":"seal","alg":"LOCAL-HKDF-SHA256","signatures":"required",
 #  "description":"kid demo-main"},{"name":"kem",...}],"signers":[{"identity":"app",...}],
 #  "restrictions":{...}}
@@ -278,7 +290,7 @@ curl -s -X POST localhost:8080/connections \
 # {"id":1}
 
 curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
-# {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
+# {"checked":1,"unchanged":1,"updated":0,"partial":0,"blocked":0,"rejected":0,"refused":0,"changedMeanwhile":0,"remaining":[]}
 ```
 
 The token is sealed with `main`, the only key, so nothing is stale.
@@ -317,14 +329,14 @@ curl -s localhost:8080/connections/1/token
 ```
 
 **3. Refresh.** The token is now stale (its only slot is for a decrypt-only key), and the
-staleness report asks for a rewrap, which moves it onto `next`:
+refresh rewraps it, which moves it onto `next`:
 
 ```bash
 curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
-# {"checked":1,"rewrapped":1,"reencrypted":0,"resigned":0,"stillStale":0}
+# {"checked":1,"unchanged":0,"updated":1,"partial":0,"blocked":0,"rejected":0,"refused":0,"changedMeanwhile":0,"remaining":[]}
 
 curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
-# {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
+# {"checked":1,"unchanged":1,"updated":0,"partial":0,"blocked":0,"rejected":0,"refused":0,"changedMeanwhile":0,"remaining":[]}
 
 curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example","writer":{"signed":false}}
@@ -332,8 +344,8 @@ curl -s localhost:8080/connections/1/token
 
 Only the key layer changed: the token was not re-encrypted.
 
-**4. Change the cipher.** A new data cipher is a change a rewrap can't make: the staleness
-report asks for a re-encrypt instead. The `cipher` profile sets
+**4. Change the cipher.** A new data cipher is a change a rewrap can't make: the refresh
+re-encrypts the token instead. The `cipher` profile sets
 `bulla.seal.cipher: ChaCha20-Poly1305-SHA256`. Stop the application (Ctrl-C) and start it with all
 three profiles:
 
@@ -343,17 +355,17 @@ three profiles:
 
 ```bash
 curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
-# {"checked":1,"rewrapped":0,"reencrypted":1,"resigned":0,"stillStale":0}
+# {"checked":1,"unchanged":0,"updated":1,"partial":0,"blocked":0,"rejected":0,"refused":0,"changedMeanwhile":0,"remaining":[]}
 
 curl -s -X POST -H 'X-Bulla-Example: 1' localhost:8080/maintenance/refresh
-# {"checked":1,"rewrapped":0,"reencrypted":0,"resigned":0,"stillStale":0}
+# {"checked":1,"unchanged":1,"updated":0,"partial":0,"blocked":0,"rejected":0,"refused":0,"changedMeanwhile":0,"remaining":[]}
 
 curl -s localhost:8080/connections/1/token
 # {"accessToken":"gho_example","writer":{"signed":false}}
 ```
 
-**5. Retire the old key.** Retire `main` only once nothing is stale: a refresh that changes
-nothing and reports `"stillStale":0`, as the last one above. Then nothing needs `main`, and
+**5. Retire the old key.** Retire `main` only once nothing is stale: a refresh that reports
+every token `unchanged`, with nothing `remaining`, as the last one above. Then nothing needs `main`, and
 you can remove it or add its `kid` to `bulla.forbid.keys`. Retiring it any earlier strands
 the tokens still sealed with it: they no longer open.
 
@@ -363,8 +375,8 @@ When you are done, stop the application and clear the walkthrough's environment:
 unset BULLA_MAIN_SECRET BULLA_NEXT_SECRET SPRING_DATASOURCE_URL SPRING_SQL_INIT_MODE
 ```
 
-`KeyRotationTest` runs these steps, and also a signer change, where a refresh rewraps first
-and resigns on the next pass.
+`KeyRotationTest` runs these steps, and also a key and signer change together, which one
+refresh rewraps and re-signs in a single pass.
 
 ## OpenBao: a key service, or a secrets manager
 

@@ -18,6 +18,7 @@ package org.jwcarman.bulla.example;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -161,7 +162,7 @@ class ConnectionsTest {
               .returnResult(RefreshReport.class)
               .getResponseBody();
 
-      assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+      assertThat(report).isEqualTo(new RefreshReport(1, 1, 0, 0, 0, 0, 0, 0, List.of()));
       assertThat(storedToken(id)).isEqualTo(before);
     }
   }

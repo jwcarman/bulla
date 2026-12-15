@@ -37,7 +37,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.ConfigurationException;
-import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SignerView;
@@ -289,16 +288,18 @@ class VaultProfileTest {
               "--BULLA_KEM_PUBLIC_KEY=" + secrets.get(KEM_PUBLIC),
               "--BULLA_SIGNER_PUBLIC_KEY=" + secrets.get(SIGNER_PUBLIC),
               "--BULLA_SIGNER_PRIVATE_KEY=" + secrets.get(SIGNER_PRIVATE))) {
-        var bulla = writer.getBean(Bulla.class);
-        Context ctx = Context.of("connection", "7");
-        Envelope envelope = bulla.seal(TOKEN.getBytes(UTF_8), ctx);
+        var sealer = writer.getBean(Bulla.class).sealer(ConnectionService.ACCESS_TOKEN);
+        Envelope envelope = sealer.seal(7L, TOKEN);
 
-        var opened = app.getBean(Bulla.class).open(envelope, ctx);
+        var opened =
+            app.getBean(Bulla.class)
+                .opener(ConnectionService.ACCESS_TOKEN)
+                .openDetailed(7L, envelope);
 
         assertThat(envelope.header().slots())
             .extracting(SlotView::kid)
             .containsExactly("vault-kem-2026");
-        assertThat(new String(opened.value(), UTF_8)).isEqualTo(TOKEN);
+        assertThat(opened.value()).isEqualTo(TOKEN);
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
       }
     }
@@ -324,7 +325,6 @@ class VaultProfileTest {
     void either_key_alone_opens_it() {
       long id = connections().create("slack", TOKEN);
       Envelope envelope = Envelope.fromText(stored(id));
-      Context ctx = Context.of("connection", String.valueOf(id));
       var local = holding(KeyConfig.local("main", "vault-main-2026", secrets.get(MAIN_SECRET)));
       var kem =
           holding(
@@ -336,8 +336,8 @@ class VaultProfileTest {
                   secrets.get(KEM_PRIVATE)));
 
       for (Bulla bulla : List.of(local, kem)) {
-        var opened = bulla.open(envelope, ctx);
-        assertThat(new String(opened.value(), UTF_8)).isEqualTo(TOKEN);
+        var opened = bulla.opener(ConnectionService.ACCESS_TOKEN).openDetailed(id, envelope);
+        assertThat(opened.value()).isEqualTo(TOKEN);
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
       }
     }

@@ -33,8 +33,8 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
-import org.jwcarman.bulla.example.ConnectionService.Refreshed;
 import org.jwcarman.bulla.example.ConnectionService.Row;
+import org.jwcarman.bulla.example.ConnectionService.Swept;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -80,6 +80,16 @@ class KeyRotationTest {
     return app.getBean(ConnectionService.class);
   }
 
+  /** A pass that found every one of {@code checked} rows current. */
+  private static RefreshReport unchanged(int checked) {
+    return new RefreshReport(checked, checked, 0, 0, 0, 0, 0, 0, List.of());
+  }
+
+  /** A pass that brought every one of {@code checked} stale rows fully up to date. */
+  private static RefreshReport updated(int checked) {
+    return new RefreshReport(checked, 0, checked, 0, 0, 0, 0, 0, List.of());
+  }
+
   @Nested
   class A_new_key {
 
@@ -94,12 +104,12 @@ class KeyRotationTest {
           assertThat(kids(after)).containsExactly(MAIN, MAIN);
           assertThat(rotated.list()).extracting(Listed::status).containsExactly(STALE, STALE);
 
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(2, 2, 0, 0, 0));
+          assertThat(rotated.refreshStale()).isEqualTo(updated(2));
 
           assertThat(kids(after)).containsExactly(NEXT, NEXT);
           assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
           assertThat(rotated.accessToken(slack)).contains(SLACK_TOKEN);
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(2, 0, 0, 0, 0));
+          assertThat(rotated.refreshStale()).isEqualTo(unchanged(2));
           assertThat(rotated.list()).extracting(Listed::status).containsExactly(CURRENT, CURRENT);
         }
       }
@@ -117,14 +127,14 @@ class KeyRotationTest {
         try (var after = Apps.start("new-cipher", ROTATED_AND_CIPHER, MAIN_SECRET, NEXT_SECRET)) {
           var rotated = connections(after);
 
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 1, 0, 0));
+          assertThat(rotated.refreshStale()).isEqualTo(updated(1));
 
           assertThat(headers(after))
               .singleElement()
               .returns("ChaCha20-Poly1305-SHA256", HeaderView::cipher);
           assertThat(kids(after)).containsExactly(NEXT);
           assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+          assertThat(rotated.refreshStale()).isEqualTo(unchanged(1));
         }
       }
     }
@@ -189,7 +199,7 @@ class KeyRotationTest {
     }
 
     @Test
-    void takes_a_rewrap_then_a_resign() {
+    void takes_one_refresh_that_rewraps_and_resigns() {
       try (var before =
           Apps.start(
               "signer", signing(List.of(ENV, MAIN_SECRET), List.of(key(0, "a", SIGNER_A, true))))) {
@@ -203,10 +213,11 @@ class KeyRotationTest {
                     List.of(key(0, "b", SIGNER_B, true), key(1, "a", SIGNER_A, false))))) {
           var rotated = connections(after);
 
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 1, 0, 0, 1));
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 1, 0));
-          assertThat(rotated.refreshStale()).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+          assertThat(rotated.list()).extracting(Listed::status).containsExactly(STALE);
+          assertThat(rotated.refreshStale()).isEqualTo(updated(1));
+          assertThat(rotated.refreshStale()).isEqualTo(unchanged(1));
 
+          assertThat(kids(after)).containsExactly(NEXT);
           assertThat(headers(after).getFirst().signer())
               .hasValueSatisfying(view -> assertThat(view.sid()).isEqualTo("signer-b"));
           assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
@@ -219,7 +230,7 @@ class KeyRotationTest {
   class A_token_changed_during_a_refresh {
 
     @Test
-    void is_not_overwritten_and_is_counted_as_still_stale() {
+    void is_not_overwritten_and_is_counted_as_changed_meanwhile() {
       try (var before = Apps.start("changed", ENV, MAIN_SECRET)) {
         long github = connections(before).create(GITHUB, GITHUB_TOKEN);
         connections(before).create("slack", SLACK_TOKEN);
@@ -234,7 +245,7 @@ class KeyRotationTest {
               .param("id", github)
               .update();
 
-          assertThat(connections(after).refresh(read)).isEqualTo(new Refreshed(Fix.NONE, true));
+          assertThat(connections(after).refresh(read)).isEqualTo(new Swept.ChangedMeanwhile());
           assertThat(Apps.storedTokens(after).getFirst()).isEqualTo(newer);
         }
       }

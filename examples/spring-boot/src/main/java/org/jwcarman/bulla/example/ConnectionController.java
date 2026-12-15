@@ -15,8 +15,6 @@
  */
 package org.jwcarman.bulla.example;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.util.HexFormat;
 import java.util.List;
 import org.jwcarman.bulla.Opened;
@@ -58,8 +56,8 @@ class ConnectionController {
    */
   record OpenedToken(String accessToken, WriterView writer) {
 
-    static OpenedToken of(Opened<byte[]> opened) {
-      return new OpenedToken(new String(opened.value(), UTF_8), WriterView.of(opened.writer()));
+    static OpenedToken of(Opened<String> opened) {
+      return new OpenedToken(opened.value(), WriterView.of(opened.writer()));
     }
   }
 

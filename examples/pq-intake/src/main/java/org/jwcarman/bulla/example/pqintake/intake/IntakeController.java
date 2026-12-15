@@ -15,10 +15,9 @@
  */
 package org.jwcarman.bulla.example.pqintake.intake;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.io.IOException;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.example.pqintake.SubmissionStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,11 +33,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class IntakeController {
 
-  private final Bulla bulla;
+  private final Sealer<Long, String> sealer;
   private final SubmissionStore store;
 
   IntakeController(Bulla bulla, SubmissionStore store) {
-    this.bulla = bulla;
+    this.sealer = bulla.sealer(SubmissionStore.SUBMISSION);
     this.store = store;
   }
 
@@ -52,8 +51,7 @@ class IntakeController {
     if (text == null || text.isBlank()) {
       return ResponseEntity.badRequest().build();
     }
-    byte[] plaintext = text.getBytes(UTF_8);
-    long id = store.add(n -> bulla.seal(plaintext, SubmissionStore.context(n)).text());
+    long id = store.add(n -> sealer.seal(n, text).text());
     return ResponseEntity.status(HttpStatus.CREATED).body(new Receipt(id));
   }
 

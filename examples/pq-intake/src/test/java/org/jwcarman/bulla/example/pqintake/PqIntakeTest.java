@@ -40,11 +40,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Writer;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -146,7 +149,16 @@ class PqIntakeTest {
         "submissions", KeyAlgs.ML_KEM_768, KID, intakeKeys.get(Keys.KEM_PUBLIC));
   }
 
-  /** A forger that seals with the public key and signs with a key of its own. */
+  /**
+   * The submission kind as a forger who doesn't sign would declare it: the same purpose and
+   * context, so its envelopes are bound exactly as the intake's are, but unsigned.
+   */
+  private static final Kind<Long, String> UNSIGNED_SUBMISSION =
+      Kind.ofString(SubmissionStore.SUBMISSION.purpose(), Long.class)
+          .contextLong("submission", Long::longValue)
+          .unsigned();
+
+  /** A forger that seals with the public key and signs, as "intake", with a key of its own. */
   private static long forgeSignedBy(Identity signer) throws IOException {
     var forger =
         Bulla.builder()
@@ -155,12 +167,12 @@ class PqIntakeTest {
             .signer(signer)
             .sealSigner("intake")
             .build();
-    return forge(forger);
+    return forge(forger.sealer(SubmissionStore.SUBMISSION));
   }
 
-  private static long forge(Bulla forger) throws IOException {
+  private static long forge(Sealer<Long, String> forger) throws IOException {
     var forgery = new SubmissionStore(store);
-    return forgery.add(id -> forger.seal(TEXT.getBytes(UTF_8), SubmissionStore.context(id)).text());
+    return forgery.add(id -> forger.seal(id, TEXT).text());
   }
 
   record Receipt(long id) {}
@@ -196,10 +208,9 @@ class PqIntakeTest {
     void can_not_open_what_it_wrote() throws IOException {
       long id = submit(TEXT);
       Envelope envelope = Envelope.fromText(stored(id));
-      var ctx = SubmissionStore.context(id);
-      var bulla = intake.getBean(Bulla.class);
+      var opener = intake.getBean(Bulla.class).opener(SubmissionStore.SUBMISSION);
 
-      assertThatThrownBy(() -> bulla.open(envelope, ctx))
+      assertThatThrownBy(() -> opener.open(id, envelope))
           .isInstanceOf(KeyUnusableException.class)
           .hasMessage("key 'submissions' is unusable");
     }
@@ -276,12 +287,11 @@ class PqIntakeTest {
     @Test
     void is_open_only_and_can_not_seal() {
       var bulla = reader.getBean(Bulla.class);
-      byte[] plaintext = TEXT.getBytes(UTF_8);
-      var ctx = SubmissionStore.context(1);
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, ctx))
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessage("this Bulla instance is open-only");
+      assertThatThrownBy(() -> bulla.sealer(SubmissionStore.SUBMISSION))
+          .isInstanceOf(ConfigurationException.class)
+          .hasMessage(
+              "kind 'pq-intake.submission': a sealer cannot be created on an open-only Bulla");
       Apps.http(reader)
           .get()
           .uri(ACTUATOR)
@@ -297,7 +307,7 @@ class PqIntakeTest {
     void refuses_an_unsigned_envelope_from_a_forger_holding_the_public_key() throws IOException {
       var forger =
           Bulla.builder().key(publicKeyOnly().withSignatures(SignaturePolicy.OPTIONAL)).build();
-      long id = forge(forger);
+      long id = forge(forger.sealer(UNSIGNED_SUBMISSION));
 
       assertThat(refused(id)).isEqualTo(new Refusal(REFUSAL));
     }
@@ -451,8 +461,11 @@ class PqIntakeTest {
         assertThat(yaml).as(file).doesNotContain("secret:");
         assertThat(yaml.lines().filter(line -> line.contains("-key:")))
             .as(file)
+            .isNotEmpty()
             .allSatisfy(line -> assertThat(line).contains("${intake-signer."));
-        assertThat(generated).allSatisfy(value -> assertThat(yaml).doesNotContain(value));
+        assertThat(generated)
+            .isNotEmpty()
+            .allSatisfy(value -> assertThat(yaml).doesNotContain(value));
       }
     }
   }

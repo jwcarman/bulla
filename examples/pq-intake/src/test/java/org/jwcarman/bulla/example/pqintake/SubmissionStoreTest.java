@@ -24,6 +24,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.List;
 import java.util.function.LongFunction;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -31,7 +34,12 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.RefusedException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SubmissionStoreTest {
@@ -150,9 +158,41 @@ class SubmissionStoreTest {
   @Nested
   class Context_binding {
 
+    /**
+     * Opened with a raw kind under the context spelled out in full, a submission sealed for id 3
+     * shows exactly what it is bound to: its kind's purpose and its id.
+     */
     @Test
-    void binds_each_submission_to_its_id() {
-      assertThat(SubmissionStore.context(3)).isEqualTo(Context.of("submission", "3"));
+    void binds_each_submission_to_its_purpose_and_id() throws GeneralSecurityException {
+      var bulla = intakeAndReader();
+      Envelope envelope = bulla.sealer(SubmissionStore.SUBMISSION).seal(3L, "text");
+      var raw = bulla.opener(Kind.raw());
+
+      byte[] opened =
+          raw.open(Context.of("purpose", "pq-intake.submission", "submission", "3"), envelope);
+
+      assertThat(new String(opened, UTF_8)).isEqualTo("text");
+    }
+
+    @Test
+    void does_not_open_under_another_id() throws GeneralSecurityException {
+      var bulla = intakeAndReader();
+      Envelope envelope = bulla.sealer(SubmissionStore.SUBMISSION).seal(3L, "text");
+      var opener = bulla.opener(SubmissionStore.SUBMISSION);
+
+      assertThatThrownBy(() -> opener.open(4L, envelope)).isInstanceOf(RefusedException.class);
+    }
+
+    /** One instance that signs as {@code intake} and opens, with a local key. */
+    private static Bulla intakeAndReader() throws GeneralSecurityException {
+      byte[] secret = new byte[32];
+      new SecureRandom().nextBytes(secret);
+      return Bulla.builder()
+          .deployment("test")
+          .key(KeyConfig.local("main", "main", Base64.getEncoder().encodeToString(secret)))
+          .signer(Keys.stranger("intake-test"))
+          .sealSigner("intake")
+          .build();
     }
   }
 }

@@ -15,15 +15,109 @@
  */
 package org.jwcarman.bulla.example;
 
+import java.util.ArrayList;
+import java.util.List;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.Remaining;
+import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.example.ConnectionService.Swept;
+
 /**
- * What a refresh pass did.
+ * What a refresh pass did, one count per {@link Refreshed} outcome.
  *
- * @param checked the connections whose tokens were opened and checked
- * @param rewrapped the ones moved onto the current sealing keys ({@code Fix.REWRAP})
- * @param reencrypted the ones re-encrypted under the current cipher ({@code Fix.REENCRYPT})
- * @param resigned the ones re-signed by the current signer ({@code Fix.RESIGN})
- * @param stillStale the ones that are stale even after their fix, and need another pass: a rewrap
- *     keeps the old signature, for example, so it can leave a resign to do
+ * @param checked the connections looked at
+ * @param unchanged the ones that were current, and left alone
+ * @param updated the ones refreshed and now current
+ * @param partial the ones refreshed as far as this service can, with reasons left
+ * @param blocked the ones stale with nothing this service could fix
+ * @param rejected the ones written by a writer the kind doesn't accept: never refreshed or vouched
+ *     for automatically, for a person to look at
+ * @param refused the ones that don't open at all
+ * @param changedMeanwhile the ones replaced while the pass ran: not written, for the next pass
+ * @param remaining what is left on the partial and blocked ones: one entry per reason, with what
+ *     stood in the way
  */
 public record RefreshReport(
-    int checked, int rewrapped, int reencrypted, int resigned, int stillStale) {}
+    int checked,
+    int unchanged,
+    int updated,
+    int partial,
+    int blocked,
+    int rejected,
+    int refused,
+    int changedMeanwhile,
+    List<Left> remaining) {
+
+  /** Copies the remaining reasons. */
+  public RefreshReport {
+    remaining = List.copyOf(remaining);
+  }
+
+  /**
+   * One stale reason a refresh couldn't fix.
+   *
+   * @param id the connection
+   * @param reason why it is still stale
+   * @param obstacle what stood in the way, such as {@code OutsideIdentity}: only the value's writer
+   *     can fix it
+   */
+  public record Left(long id, Staleness.Reason reason, String obstacle) {
+
+    static Left of(long id, Remaining remaining) {
+      return new Left(id, remaining.reason(), remaining.obstacle().getClass().getSimpleName());
+    }
+  }
+
+  /** Counts a pass row by row. */
+  static final class Tally {
+
+    private int checked;
+    private int unchanged;
+    private int updated;
+    private int partial;
+    private int blocked;
+    private int rejected;
+    private int refused;
+    private int changedMeanwhile;
+    private final List<Left> remaining = new ArrayList<>();
+
+    void add(long id, Swept swept) {
+      checked++;
+      switch (swept) {
+        case Swept.Done(var outcome) -> add(id, outcome);
+        case Swept.ChangedMeanwhile() -> changedMeanwhile++;
+        case Swept.Refused() -> refused++;
+      }
+    }
+
+    private void add(long id, Refreshed<Envelope> outcome) {
+      switch (outcome) {
+        case Refreshed.Unchanged<Envelope>() -> unchanged++;
+        case Refreshed.Updated<Envelope> _ -> updated++;
+        case Refreshed.Partial<Envelope>(_, var left) -> {
+          partial++;
+          left.forEach(each -> remaining.add(Left.of(id, each)));
+        }
+        case Refreshed.Blocked<Envelope>(var left) -> {
+          blocked++;
+          left.forEach(each -> remaining.add(Left.of(id, each)));
+        }
+        case Refreshed.Rejected<Envelope> _ -> rejected++;
+      }
+    }
+
+    RefreshReport report() {
+      return new RefreshReport(
+          checked,
+          unchanged,
+          updated,
+          partial,
+          blocked,
+          rejected,
+          refused,
+          changedMeanwhile,
+          remaining);
+    }
+  }
+}
