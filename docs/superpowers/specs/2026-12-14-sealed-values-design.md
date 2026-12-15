@@ -1,6 +1,7 @@
 # Sealed values: sealing and opening application values without assembling contexts
 
-Status: draft, revision 2 (after the first Fable review), for a second review and then approval.
+Status: draft, revision 3 (after the second Fable review), for a third review and then approval.
+What changed since revision 2 is listed at the end.
 
 ## Intent
 
@@ -39,13 +40,15 @@ Goals:
 - One declaration of a value's purpose, context and encoding that writer and reader build
   from, so the two cannot disagree.
 - Types that offer only what the service can do: a reader has no `seal` method.
-- Every configuration mistake fails when the sealer or opener is created, at startup, not on
-  first use.
+- Every configuration mistake fails when the sealer or opener is created, or at startup, not
+  on first use.
 - Reads have no side effects: opening never writes anything back.
-- Staleness can't be silently dropped: refreshing is one explicit call with a clear outcome,
-  and stale reads are easy to count.
-- Re-signing never changes who a value claims to be from, except within one identity's own
-  lineage.
+- Staleness can't be silently dropped: refreshing is one explicit call with a clear outcome.
+- Re-signing never changes who a value claims to be from: a service re-signs only values
+  signed by an earlier key of the same identity.
+- Configuration is explicit wherever security depends on it: which key signs, which keys
+  belong to an identity, and which identities a reader accepts are all stated, never inferred
+  from order or convention.
 - Multi-tenancy is supported from the start, as ordinary context.
 
 Non-goals:
@@ -56,8 +59,8 @@ Non-goals:
 - **Migrating existing plaintext.** Encrypting an existing column is an explicit migration (a
   new column, a job that seals into it, then a switch); nothing opens plaintext on the fly.
 - **Any byte format change.** Envelopes produced through this layer are ordinary envelopes.
-- **Remote verification-key sources** (X.509, JWKS). The SPI is designed here; the sources
-  are follow-up modules.
+- **Remote verification-key sources** (X.509, JWKS). Deferred entirely, SPI included (see
+  Verification-key sources); configuration reserves room for them.
 - **Deciding the relationship with the `codec-crypto` module** of the codec library. Parked.
 
 Anti-goals (would make this a failure even if it works):
@@ -68,6 +71,7 @@ Anti-goals (would make this a failure even if it works):
 - An API whose easy path drops staleness, as Ledgerless's wrapper did.
 - A reader that can call an operation it isn't configured for and fails only at runtime.
 - A sweep that re-signs another writer's values under the sweeper's identity.
+- A rotation that quietly never finishes.
 
 ## Constraints
 
@@ -77,7 +81,8 @@ Anti-goals (would make this a failure even if it works):
   sorted canonically by key, so insertion order never matters.
 - Core's `open` reports every failure as one `EnvelopeOpenException` that says nothing about
   which check failed. Nothing here may weaken that, including through timing or KMS audit
-  differences between refusal reasons.
+  differences between refusal reasons. Any new, distinguishable outcome is allowed only after
+  the envelope has fully authenticated: header MAC, body, and signature (if any) all verified.
 - No secret, plaintext or context value ever appears in an exception message or log.
 - Repository rules: no warning suppressions, no star imports, JUnit 5 with snake_case names,
   `@DisplayNameGeneration(ReplaceUnderscores.class)` and `@Nested` grouping.
@@ -88,9 +93,9 @@ Anti-goals (would make this a failure even if it works):
    writes the glue, and the staleness handling is the part people skip. Rejected.
 2. **One combined object per value** with `seal`, `open` and `refresh`. A reader in use case 2
    would hold a `seal` method it can't use. Rejected.
-3. **A shareable description plus separate `Sealer` and `Opener`, built from it by `Bulla`.**
-   The description holds what both sides must agree on; sealers and openers hold this
-   service's capabilities. **Chosen.**
+3. **A shareable description plus separate `Sealer` and `Opener`, built from it for a
+   configured `Bulla`.** The description holds what both sides must agree on; sealers and
+   openers hold this service's capabilities. **Chosen.**
 
 Also rejected:
 
@@ -107,9 +112,16 @@ Also rejected:
 - **A typed envelope (`Envelope<V>`)** replacing today's `Envelope` utility class: the type
   parameter is an unchecked assertion (`Envelope<Quote> e = Envelope.fromText(s)` compiles for
   any `V`), and it forced a breaking rename. An untyped value type beside `Envelope` is enough.
-- **A `state` on signer entries** (`verify-only`): whether an entry can sign is already a fact
-  about it (it has a private key or not), so configuration says it structurally instead (two
-  sections, below).
+- **A `state` on signer entries** (`verify-only`): whether an entry can sign is a fact about it,
+  so configuration says it structurally instead (two sections, below).
+- **One key per signer or verifier entry, with lineage as a list of other entries' sids**
+  (revision 2). Readers narrowed to an entry broke on every writer rotation, lineage needed
+  cross-entry validation, and lineage fed from a key source turned key distribution into a
+  signing oracle. Replaced by identities that own their keys.
+- **`current` / `previous` blocks per signer.** Heavier configuration and a second shape that
+  verifiers don't share. Replaced by one flat `keys` list.
+- **"The first key in the list signs."** Reordering the list would silently change the signing
+  key. Replaced by "the one key with private material signs", checked at startup.
 
 ## Overview
 
@@ -121,20 +133,22 @@ public static final SealedKind<QuoteRef, Quote> PRICE =
         .context("id", QuoteRef::id);
 
 // writer
-Sealer<QuoteRef, Quote> sealer = bulla.sealer(PRICE);
+SealedValues values = SealedValues.of(bulla);
+Sealer<QuoteRef, Quote> sealer = values.sealer(PRICE);
 SealedEnvelope sealed = sealer.seal(ref, quote);
 cache.put(key, sealed.text());
 
 // reader
-Opener<QuoteRef, Quote> opener = bulla.opener(PRICE).signedBy("pricing-svc");
+Opener<QuoteRef, Quote> opener = values.opener(PRICE).signedBy("pricing-svc");
 Quote quote = opener.open(ref, SealedEnvelope.fromText(cache.get(key)));
 ```
 
 The new types live in a new module, **`bulla-values`**, which depends on `bulla-core` and on
 `org.jwcarman.codec:codec-core` (no runtime dependencies of its own). `bulla-core` stays free
-of the codec dependency. The signer changes (per-call signer policy, signer lineage, the
-`signers`/`verifiers` split and the verification-key source SPI) are in `bulla-core` and
-`bulla-autoconfigure`, because both the layer and the core API need them.
+of the codec dependency, which is why sealers and openers come from `SealedValues` rather than
+from methods on `Bulla`. The signer changes (identities with keys, the `signers`/`verifiers`
+split, lineage and the per-call signer policy) are in `bulla-core` and `bulla-autoconfigure`,
+because both the layer and the core API need them.
 
 ## `SealedKind<R, V>`: the description
 
@@ -170,9 +184,9 @@ Validation:
 - When the description is built: the purpose is non-blank; keys are non-blank; a key declared
   twice is refused; `purpose` is reserved; the entry count stays within `Context`'s limit.
   Reported as `IllegalArgumentException`.
-- At seal and open: a function returning `null`, or a string function returning a blank
-  string, is refused with an exception naming the purpose and the key, never a value. The null
-  check runs before any conversion.
+- At seal, open, refresh and adopt: a function returning `null`, or a string function returning
+  a blank string, is refused with an exception naming the purpose and the key, never a value.
+  The null check runs before any conversion.
 
 A description is immutable; `.context(...)` returns a new description.
 
@@ -189,32 +203,36 @@ wrapping attached-envelope bytes:
   algorithms, signer sid and algorithm). Everything in the header is in the stored bytes, so a
   tool can read it later without keys; an application may also copy, say, the slot kids into
   an indexed column to find rows still on an old key.
-- Equality is by bytes; `toString` never prints the envelope.
+- It copies its bytes in and out. Equality is by bytes; `toString` never prints the envelope.
 
 Today's `Envelope` utility class is unchanged. Detached and streamed values stay on the core
 API.
 
-## `Sealer<R, V>` and `Opener<R, V>`: the operations
+## `SealedValues`, `Sealer<R, V>` and `Opener<R, V>`: the operations
 
-Built from a description by the configured `Bulla`:
+`SealedValues.of(bulla)` wraps one configured `Bulla` and is the factory for everything else:
 
-- `bulla.sealer(kind)` returns a `Sealer` with `seal`, `refresh` and `adopt`.
-- `bulla.opener(kind)` returns an `Opener` with `open`.
+- `values.sealer(kind)` returns a `Sealer` with `seal`, `refresh` and `adopt`.
+- `values.opener(kind)` returns an `Opener` with `open`.
 
-A service that both writes and reads builds both from the same description. Both are
-immutable and thread-safe; configuration methods return new instances.
+An application creates one `SealedValues` per `Bulla` (the Spring starter provides it as a
+bean). A service that both writes and reads builds both from the same description. All three
+types are immutable apart from `SealedValues`'s record of kinds it has seen, and all are
+thread-safe; configuration methods on sealers and openers return new instances.
 
 **Seal:** encodes with the codec, builds the context from the reference, and seals through core
 with the sealer's signer policy (below).
 
 **Open:** builds the context and opens through core with the opener's signer policy (below),
-which core enforces during authentication, before any slot is tried. Only after a successful
-open does it notify `onStale` (if set and the value is stale) and then decode. A refused value
-is never decoded or reported to `onStale`.
+which core enforces during authentication. Only after a successful open does it notify
+`onStale` (if set and the value is stale) and then decode. A refused value is never decoded or
+reported to `onStale`.
 
-**Duplicate kinds:** a `Bulla` refuses to create a sealer or opener for a kind whose purpose it
-has already seen with a different set of context keys or a different codec instance, since two
-such kinds produce interchangeable envelopes. The message names the purpose.
+**Duplicate kinds:** a `SealedValues` refuses to create a sealer or opener for a kind whose
+purpose it has already seen with a different set of context keys or a different codec
+instance, since two such kinds produce interchangeable envelopes. The message names the
+purpose. (Two separate `SealedValues` over one `Bulla` don't see each other's kinds; the docs
+say to create one.)
 
 **Codec errors:**
 
@@ -231,116 +249,174 @@ such kinds produce interchangeable envelopes. The message names the purpose.
 ### Why the configuration changes
 
 Today one map, `bulla.signers`, holds both the identities a service signs as (entries with a
-private key) and the identities it trusts (entries with only a public key). Signer staleness is
-"signed by anyone other than the current `seal.signer`", and `resign`, `reencrypt` and
-`recontext` re-sign any verified signed envelope with `seal.signer`.
+private key) and the identities it trusts (entries with only a public key), one key per entry.
+Signer staleness is "signed by anyone other than the current `seal.signer`", and `resign`,
+`reencrypt` and `recontext` re-sign any verified signed envelope with `seal.signer`.
 
-With more than one writer in the trust list, that lets a sweep launder values: a value planted
-by writer B (trusted for something else) under another kind's context is refused by readers
-that insist on writer A, until A's sweep re-signs it as A, after which they accept it. The fix
-is to re-sign only within one identity's lineage, and that needs configuration to say which
-identities are "me, earlier" and which are someone else.
+That has two problems:
+
+- **Laundering.** With more than one writer in the trust list, a sweep re-signs other writers'
+  values as itself: a value planted by writer B (trusted for something else) under another
+  kind's context is refused by readers that insist on writer A, until A's sweep re-signs it as
+  A, after which they accept it.
+- **Rotation breaks narrowed readers.** An entry is one key, so after a writer rotates, a
+  reader that accepts only that writer's entry refuses either the old values or the new ones
+  until its code changes.
+
+Both are fixed by making an entry an **identity that owns its keys over time**.
 
 ### Configuration
 
 ```yaml
 bulla:
+  deployment: prod
   seal:
-    signer: vault                    # the default signer for sealers that don't name one
+    signer: vault                    # the default identity for sealers that don't name one
   signers:                           # identities this service signs as
     vault:
-      sid: vault-svc-2026
-      alg: ML-DSA-65
-      public-key: ${…}
-      private-key-ref: openbao:transit/vault-signing   # or private-key
-      lineage: [vault-svc-2025]      # this identity's earlier sids (proposal, see below)
+      keys:
+        - sid: vault-svc-2026
+          alg: ML-DSA-65
+          public-key: ${…}
+          private-key-ref: openbao:transit/vault-signing   # or private-key
+        - sid: vault-svc-2025        # an earlier key of the same identity
+          alg: ML-DSA-65
+          public-key: ${…}
   verifiers:                         # identities whose signatures this service accepts
-    vault-2025:
-      sid: vault-svc-2025
-      alg: ML-DSA-65
-      public-key: ${…}
     pricing-svc:
-      source: x509                   # a sourced verifier (follow-up module)
-      trust-anchor: /etc/pki/internal-ca.pem
-      certificates: https://pricing.internal/certs.pem
+      keys:
+        - { sid: pricing-2026, alg: ML-DSA-65, public-key: ${…} }
+        - { sid: pricing-2025, alg: ML-DSA-65, public-key: ${…} }
 ```
 
-- **`signers`:** a private key or private-key reference is required; an entry without one is
-  refused at startup. `public-key` stays required for now (it is what readers verify with, and
-  startup checks the pair matches). Improvement noted for later: a `PrivateKeyHolder` could
-  supply the public key of a held key.
-- **`verifiers`:** public keys only; an entry with a private key is refused at startup. Each
-  entry is either static (`sid`, `alg`, `public-key`) or sourced (`source: <type>` plus that
-  type's settings).
-- **The trust list** is every signer's and every verifier's keys. An application trusts its own
-  signers without repeating them under `verifiers`. An open-only service has no `signers`
-  section.
-- A `sid` that appears in two entries (across both sections and every source's current set) is
-  refused, at startup or, for a source, at refresh (the refresh is rejected and the last good
-  set kept).
-- This replaces today's single `bulla.signers` map; the core builder's `SignerConfig` splits
-  accordingly. It is a breaking configuration change, called out in the CHANGELOG with a
-  migration note.
+- **One shape for both sections:** an identity is a name and a non-empty `keys` list; each key
+  has `sid`, `alg` and `public-key`.
+- **`signers`:** exactly one key in each identity carries private material (`private-key` or
+  `private-key-ref`), and that key is the one the identity signs with. Startup refuses an
+  identity with none or with more than one, naming the identity and the sids involved. The
+  signing key's `public-key` stays required (it is what readers verify with, and startup
+  checks the pair matches). Improvement noted for later: a `PrivateKeyHolder` could supply the
+  public key of a held key.
+- **`verifiers`:** public keys only. A key with private material under `verifiers` is refused at
+  startup.
+- **The trust list** is every key of every identity in both sections. An application trusts its
+  own signers' keys without repeating them under `verifiers`.
+- **A `sid` appears at most once** across all identities in both sections; a repeat is refused
+  at startup, naming both identities. Since lineage is a signer's own key list, this alone
+  makes lineages disjoint: no key can belong to two identities.
+- **Keys are by `sid`.** A `sid` is permanent and is what envelopes carry. Pointing an existing
+  `sid` at a different public key is a trust change the operator owns: values signed by the old
+  key stop verifying, and values signed by the new one are accepted as that identity. The docs
+  say never to do it.
+- **Names vs sids:** `seal.signer`, `.signer(...)` and `.signedBy(...)` take identity names,
+  which may be renamed freely; lineage and staleness work on sids, which may not.
+- **`source:` is reserved.** An identity with a `source` key is refused at startup with a
+  message saying key sources are not supported yet. See Verification-key sources.
+- This replaces today's single `bulla.signers` map; the core builder's `SignerConfig` becomes
+  an identity holding a list of keys (key types clone their byte arrays and define equality by
+  content, as `SignerConfig` does today). It is a breaking configuration change, called out in
+  the CHANGELOG with a migration note: a public-only entry under `signers` now fails at startup,
+  and its message points to `verifiers`.
 
-### Lineage (proposal; the second review should test it)
+### Startup rules for the split
 
-A signer's **lineage** is its own current `sid` plus its earlier `sid`s. Two ways to state the
-earlier ones, both supported:
+In addition to the rules above:
 
-- **Inline:** `lineage: [vault-svc-2025]`, each naming a `sid` that must be in the trust list
-  (typically a static verifier entry kept after retirement).
-- **By source:** `lineage-from: vault-history`, naming a verifier entry whose every published
-  `sid` belongs to this identity. This suits sourced verifiers, which naturally publish one
-  identity's keys over time (an X.509 source lists every certificate for one subject; a JWKS
-  lists current and recent keys).
+- An open-only `Bulla` refuses a non-empty `signers` section, as it refuses seal settings today.
+- `deployment` is required when any identity is configured, in either section.
+- The "something can open" check counts verifier keys as trusted signers, as it counts
+  public-only signer entries today.
+- The startup summary prints each identity, its sids, and for signers which sid signs. The CBOM
+  lists every key.
+
+### Lineage
+
+A signer identity's **lineage** is its own `keys` list: the signing key plus its earlier keys.
+There is no separate lineage setting, no reference to another identity, and nothing fed from a
+source.
 
 Rules, enforced in core:
 
-- A value is **signer-stale for a signer** if and only if its verified writer's `sid` is in that
-  signer's lineage and is not its current `sid`. Values from any other trusted writer are never
-  signer-stale for it.
+- A value is **signer-stale for a signer identity** if and only if its verified writer's `sid`
+  is one of that identity's keys and is not its signing key. Values from any other trusted
+  writer are never signer-stale for it.
 - A signer **re-signs only values from its own lineage.** `resign`, `reencrypt` and `recontext`
-  of a value signed by someone outside the signer's lineage are refused with a distinct
-  outcome (not `EnvelopeOpenException`, since the value authenticated; an exception naming the
-  operation and saying the writer is outside the signer's lineage, never the sids). `rewrap`
-  is unaffected: it carries the signature over unchanged.
+  of a value signed by a key outside the signing identity are refused with a distinct outcome:
+  an exception naming the operation and saying the writer is outside the identity, never the
+  sids. **Ordering:** this refusal is raised only after the value has fully authenticated,
+  including its signature over the body. Until then every failure stays `EnvelopeOpenException`,
+  so the distinct outcome reveals nothing about a value that wouldn't have opened. `rewrap` is
+  unaffected: it carries the signature over unchanged.
 - An unsigned value is never signer-stale. Re-signing it is `attest`, as today.
-- This applies to the core API too: with `seal.signer` as the signer. **Behaviour change:**
-  deployments that rotate by switching `seal.signer` to a new entry must now put the old `sid`
-  in the new signer's lineage, or old values stop being reported signer-stale. CHANGELOG entry
-  required.
+- **`attest` bypasses lineage by design.** It replaces any trusted signature, or adds one to an
+  unsigned value, with the sealing identity's. It is the audited escape hatch for a deliberate
+  decision to vouch for a value; the sealed-values layer never calls it.
+- These rules apply to the core API too, with `seal.signer` as the signing identity.
 
-Rotating a signer becomes: add the new signer with the old `sid` in its lineage, move the old
-entry from `signers` to `verifiers` (dropping its private key), sweep, then remove the old
-verifier entry. (Signers can't be forbidden by `sid`; retiring one means removing its entry.)
+### Rotating a signing key
+
+Routine rotation (scheduled, nothing compromised):
+
+1. **Trust the new key everywhere first.** Generate the new key pair. Add its public key to the
+   identity on every reader (under `verifiers`) and to the signer identity on every writer
+   instance, without private material, and deploy. Writers still sign with the old key. This
+   phase exists so a rolling deploy never produces values that some instances refuse.
+2. **Switch the signing key.** On the writers, add the private material to the new key and
+   remove it from the old one, and deploy. The startup summary shows the new signing sid.
+3. **Sweep.** Values signed by the old key are now signer-stale; `Sealer.refresh` re-signs them
+   with the new key (verifying with the old public key; the old private key isn't needed).
+4. **Retire the old key.** When the sweep reports nothing signer-stale for that identity,
+   remove the old key from writers and readers.
+
+Rotation after a compromise is different. If the old private key may have leaked, anyone could
+have forged values under its sid, and they verify. A sweep would re-sign the forgeries with
+the new key and make them indistinguishable from genuine ones. So:
+
+1. Remove the compromised key from every writer and reader at once. Values it signed stop
+   opening.
+2. Sign with a new key, as in steps 1 and 2 above, compressed as far as availability allows.
+3. Recover the affected values from a source the operator trusts (re-sealing from the system of
+   record, or restoring from a backup known to predate the compromise). Bulla cannot tell a
+   genuine value from a forged one signed by the same key, so it offers no automatic recovery.
+
+**Behaviour change.** Today a deployment rotates by pointing `seal.signer` at a different entry.
+Under this design that makes a new identity, not a new key of the same one: values signed by
+the old identity are no longer signer-stale and can no longer be re-signed, so the rotation
+would quietly never finish. The CHANGELOG says this plainly, the migration note shows the
+`keys` list, and the docs' rotation page leads with the procedure above.
 
 ### Per-call signer policy (core)
 
-Both the layer and the fixes above need core to accept a signer policy per call rather than
+Both the layer and the lineage rules need core to accept a signer policy per call rather than
 reading only global settings. It carries:
 
-- **sign as:** the signer to use (default `seal.signer`), or none;
-- **accept from:** the trust list restricted to named entries, or the full list, and whether an
-  unsigned value is acceptable;
-- **lineage:** derived from the sign-as signer, for staleness and re-signing.
+- **sign as:** the signer identity to use (default `seal.signer`), or none;
+- **accept from:** the trust list restricted to named identities (all of each identity's keys),
+  or the full list, and whether an unsigned value is acceptable;
+- **lineage:** the sign-as identity's keys, for staleness and re-signing.
 
 Core enforces "accept from" during authentication, exactly where an unconfigured signer is
 refused today, so a refusal by an opener's narrowing has the same timing and KMS behaviour as
-any other untrusted signer. How core exposes the policy (an options parameter, overloads, a
-policy object) is left to the builder; existing calls keep their behaviour apart from the
-lineage change above.
+any other untrusted signer. An **unsigned value under a policy that requires a signature** is
+refused at the same point, before any slot is tried: the header shows that no signature is
+present, so refusing early reveals nothing the bytes don't, and it saves a key-service call.
+(The existing refusal of unsigned values by a key's `required` signature policy stays where it
+is, after unwrap.)
+
+How core exposes the policy (an options parameter, overloads, a policy object) is left to the
+builder; existing calls keep their behaviour apart from the lineage rules above.
 
 ### On the sealer
 
-- Default: sign with `seal.signer`, or don't sign if none is configured.
-- `.signer("vault")`: sign with a named entry. For applications with more than one identity,
+- Default: sign as the `seal.signer` identity, or don't sign if none is configured.
+- `.signer("vault")`: sign as a named identity. For applications with more than one identity,
   such as Spring Modulith modules that may later be extracted into their own services. Within
   one process this records provenance; it does not isolate modules from each other, since they
   share the private keys. The docs say so.
 - `.unsigned()`: deliberately don't sign, even when a global signer exists.
-- Refused at creation (`BullaConfigurationException`, naming the purpose and the entry): a
-  signer name that isn't in `signers`; a sealer that would be unsigned while a sealing key
-  requires signatures; any sealer on an open-only `Bulla`.
+- Refused at creation (`BullaConfigurationException`, naming the purpose and the identity): a
+  name that isn't under `signers` (including a name that is under `verifiers`); a sealer that
+  would be unsigned while a sealing key requires signatures; any sealer on an open-only `Bulla`.
 - Core's startup rule is unchanged: a `Bulla` whose sealing keys require signatures still needs
   `seal.signer`.
 
@@ -351,46 +427,38 @@ One setting with three states:
 - **default:** follow the opening key's signature policy (`required` keys refuse unsigned
   values; `optional` keys accept them); any trusted writer.
 - **`.signed()`:** any trusted writer; unsigned values refused regardless of key policy.
-- **`.signedBy("pricing-svc", ...)`:** only writers whose `sid` belongs to the named entries
-  (signer or verifier entries; for a sourced verifier, every `sid` it currently publishes);
-  unsigned values refused.
+- **`.signedBy("pricing-svc", ...)`:** only writers whose `sid` is a key of one of the named
+  identities (from either section); unsigned values refused. Because an identity owns all its
+  keys, a reader narrowed this way survives the writer's rotation with a configuration change
+  (step 1 above) and no code change.
 
 Narrowing matters when writers are not equally trusted: a signer can sign any context, so
 without it any trusted writer can create any kind of value. The use-case-2 docs lead with
-`.signedBy`. A name that is not a configured entry is refused at creation.
+`.signedBy`. A name that is not a configured identity is refused at creation.
 
-## Verification-key sources (SPI)
+## Verification-key sources (deferred)
 
-```java
-public interface VerificationKeySource {
-  /** The source type this implements, such as "x509" or "jwks". */
-  String type();
+Fetching verifier keys from somewhere other than static configuration (an X.509 certificate
+chain, a JWKS endpoint) is deferred, SPI included. Core isn't shaped for it yet: it has no
+refresh lifecycle (no scheduler, no `close()`), signature schemes are loaded only for
+algorithms static configuration names, and the configuration summary and CBOM assume static
+keys. Several rules also need deciding with a real implementation in hand: retention of keys
+until values are swept, certificate expiry (the signature input carries no signing time),
+empty or failed loads, startup without network, and limiting which sids a source may publish.
 
-  /** Loads the current set; called at startup and on refresh, never while verifying. */
-  List<VerificationKey> load(String verifierName, KeySettings settings);
-}
+What this design fixes now so sources can be added later without breaking anything:
 
-public record VerificationKey(String sid, String alg, byte[] publicKey) {}
-```
+- Configuration reserves `source:` on an identity (refused today).
+- An identity already holds a list of keys, which is the shape a source fills.
+- **Sources never define lineage.** Only signer identities have lineage, signer identities are
+  always static (they hold private material), and a source can only add keys to a verifier
+  identity. Letting a source add a key to a signer's lineage would let whoever controls key
+  distribution have the signer re-sign values under its real key.
 
-- Discovered with `ServiceLoader`, like the other SPIs in `org.jwcarman.bulla.spi`; settings
-  are passed through like key backends' settings.
-- **Static** is built in. `x509` and `jwks` are follow-up modules (`bulla-x509`, `bulla-jwks`).
-  Standards status as of December 2026: ML-DSA and SLH-DSA in X.509 are RFC 9881 and RFC 9909
-  (all parameter sets Bulla supports); ML-DSA in JOSE/COSE is RFC 9964 (the `AKP` key type);
-  SLH-DSA in JOSE/COSE is still a draft and registers only the two 128s sets. X.509 is the
-  first candidate for that reason.
-- **Bulla's side of the contract:** verification never calls a source. Bulla loads at startup
-  and on a refresh schedule (the `refresh` setting, with a default left to the builder) and
-  verifies against the cached set. A failed first load fails startup, naming the verifier. A
-  failed refresh keeps the last good set and logs, naming the verifier. Bulla validates every
-  returned key: the `alg` is a known signature scheme, the public key decodes for it, and no
-  `sid` collides with another entry's.
-- **The algorithm is pinned per `sid` by the source**, never taken from the envelope, as today.
-- **Trust:** a source is a trust anchor. Whoever controls it can add keys every reader accepts
-  for that entry. `.signedBy` narrows to an entry, not to particular keys, so it does not
-  contain a compromised source. The security docs say so; each source module documents its own
-  transport and pinning.
+Standards status as of December 2026, for the follow-up: ML-DSA and SLH-DSA in X.509 are RFC
+9881 and RFC 9909 (all parameter sets Bulla supports); ML-DSA in JOSE/COSE is RFC 9964 (the
+`AKP` key type); SLH-DSA in JOSE/COSE is still a draft and registers only the two 128s sets.
+X.509 is the first candidate for that reason.
 
 ## Stale values
 
@@ -404,60 +472,98 @@ fixed, and an old key can be retired only once everything has moved.
 Refreshed r = sealer.refresh(ref, stored);
 switch (r) {
   case Refreshed.Current c -> { }
-  case Refreshed.Updated u -> store.replaceIfUnchanged(ref.id(), stored, u.envelope());
-  case Refreshed.Blocked b -> residue.add(ref, b.reason());
+  case Refreshed.Updated u -> {
+    store.replaceIfUnchanged(ref.id(), stored, u.envelope());
+    if (!u.remaining().isEmpty()) residue.add(ref, u.remaining());
+  }
+  case Refreshed.Blocked b -> residue.add(ref, b.reasons());
 }
 ```
 
 - `refresh` authenticates the value under the sealer's signer policy, with "accept from" the
   full trust list, and computes staleness against the global seal policy and the sealer's
-  signer lineage.
-- If stale, it applies the fixes needed to make it current. At most two steps are needed
-  (a reencrypt makes cipher, slots and signer current in one step; otherwise a rewrap then a
-  resign). The implementation bounds the loop and throws `IllegalStateException` if the value
-  is still stale after the bound, which would indicate core's fix and staleness logic
-  disagreeing.
+  identity's lineage.
+- If stale, it applies every fix that this service, as configured, can apply. At most two steps
+  are needed (a reencrypt makes cipher, slots and signer current in one step; otherwise a
+  rewrap then a resign). The implementation bounds the loop and throws `IllegalStateException`
+  if it doesn't converge, which would indicate core's fix and staleness logic disagreeing.
 - It always passes `VERIFY_BODY` and never `DROP_FOREIGN`. Foreign slots (keys this service
   doesn't configure) may be how another service opens the value, so a refresh never removes
   them. Forbidden slots are not foreign and are dropped by rewrap, as today.
-- **Outcome:** `Refreshed` is a sealed interface with three cases: `Current` (nothing to do),
-  `Updated(SealedEnvelope)`, and `Blocked(Reason)` for values that can never be fixed by this
-  service as configured. Reasons include: a cipher change needed while foreign slots are
-  present; a signature-requiring sealing key and an unsigned value (attest it first); a fix
-  that would exceed eight slots; a re-sign or re-encrypt of a value from outside the signer's
-  lineage. A sweep can finish and report the residue.
+- **Outcome:** `Refreshed` is a sealed interface with three cases:
+  - `Current`: nothing was stale.
+  - `Updated(SealedEnvelope envelope, Set<Reason> remaining)`: at least one fix was applied.
+    `remaining` is empty when the value is now fully current, and otherwise lists what this
+    service couldn't fix. Example: a value on a decrypt-only key that also needs a cipher
+    change, but has foreign slots. Refresh still rewraps it off the retiring key (the urgent
+    part) and reports the cipher change as remaining.
+  - `Blocked(Set<Reason> reasons)`: stale, and nothing could be applied.
+- **Reasons** are structural (an enum or sealed type, returned by core, not parsed from
+  exception messages). They include: a cipher change needed while foreign slots are present; a
+  signature-requiring sealing key and an unsigned value (attest it first); a fix that would
+  exceed eight slots; a re-sign or re-encrypt of a value from outside the sealer's identity;
+  signer-stale for another identity in this process (that identity's sealer can fix it).
 - **Transient failures** (a key service unreachable) throw core's exception
   (`KeyServiceUnavailableException`), unchanged, so a sweep can retry.
 - **Cost:** a refresh should authenticate and unwrap once where possible. Core gains an
-  operation that authenticates once, computes staleness under the per-call policy and applies
-  the needed steps, or at minimum fix operations return the resulting staleness so the loop
-  needs no extra open. The exact shape is left to the builder.
+  operation that authenticates once, computes staleness under the per-call policy, applies the
+  steps it can and returns the result with structural reasons. The exact shape is left to the
+  builder.
 - `refresh` never invokes the codec, so a sweep survives codec or schema problems, and it never
   fires `onStale`.
 - The caller owns the write and its concurrency. The docs show writing back only if the stored
   value hasn't changed meanwhile (compare-and-set), as the agility example does.
 - An `.unsigned()` sealer never re-signs: a signed value is not signer-stale for it, rewrap
-  keeps the signature, and a needed reencrypt of a signed value is `Blocked` rather than
-  stripping the signature.
+  keeps the signature, and a needed reencrypt of a signed value is reported as remaining or
+  `Blocked` rather than stripping the signature.
 
 ### Adoption of existing data
 
 Values sealed before this layer existed (Ledgerless's `table`/`column`/`id` contexts, with no
-`purpose`) don't open through a kind. `sealer.adopt(ref, stored, legacyContext)` moves one to
-the kind's context through core's `recontext` and returns the new envelope. `recontext`
-re-signs, so adopting is subject to the lineage rule: a value signed by someone outside the
-sealer's lineage is refused. Adoption is a migration, run as a sweep with the same
-compare-and-set write.
+`purpose`) don't open through a kind. Moving them is a migration with three parts.
+
+**Reading during the migration.** An opener can be given a legacy context for the duration:
+
+```java
+Opener<TokenRef, String> tokens = values.opener(TOKEN)
+    .legacyContext(ref -> Context.of("table", "items", "column", "token", "id", ref.id()));
+```
+
+`open` tries the kind's context first and, if that fails, the legacy context. A value that
+fails both throws `EnvelopeOpenException` as usual. The function returns a whole `Context`,
+because legacy contexts are whatever the application built by hand. A failed open costs two
+attempts while the fallback is set; the docs say to remove it when the adoption sweep is done.
+`onStale` and the signer policy apply to both attempts.
+
+**Adopting.** `sealer.adopt(ref, stored, legacyContext)` returns an `Adopted` outcome:
+
+- `Already`: the value already opens under the kind's context (tried first); nothing changed.
+  This makes a restarted sweep safe: done rows are recognised, not reported as tampered.
+- `Moved(SealedEnvelope envelope)`: moved to the kind's context through core's `recontext`.
+- Anything that opens under neither context throws `EnvelopeOpenException`.
+
+`recontext` re-signs, so adoption follows the lineage rules: a value signed by a key outside the
+sealer's identity is refused (after full authentication, as above). An **unsigned** legacy value
+stays unsigned when adopted, even by a signing sealer, since the layer never calls `attest`. If
+its sealing key requires signatures, `refresh` later reports it as `Blocked` with that reason;
+an operator who vouches for the old data attests it through the core API. The docs show this.
+
+**Finishing.** Run adoption as a sweep with the same compare-and-set write, then remove the
+opener's `legacyContext`.
 
 ### Stale-read notification, on the opener
 
 ```java
-Opener<UploadRef, Upload> uploads = bulla.opener(UPLOAD)
+Opener<UploadRef, Upload> uploads = values.opener(UPLOAD)
     .onStale((ref, staleness) -> staleReads.increment(staleness.fix().name()));
 ```
 
 - Informational only: no fix, no write. `open` calls it after a successful, accepted open when
   the value is stale, then decodes and returns the value.
+- **What it measures against:** this service's own configuration. Cipher and slot staleness are
+  judged against this service's seal policy. A value is signer-stale on open when its writer's
+  `sid` is a non-signing key of any signer identity configured here. Because sids are unique
+  across identities, that agrees with what `refresh` on that identity's sealer would report.
 - Refused at creation on an open-only `Bulla`: core has no seal policy there to measure
   staleness against, and `Opened.staleness()` throws.
 - If the callback throws, the exception is logged (naming the purpose, never the value) and
@@ -467,9 +573,12 @@ Opener<UploadRef, Upload> uploads = bulla.opener(UPLOAD)
 
 ### Who sweeps, per topology
 
-- **Own data (use case 1):** the application sweeps with its own sealer.
-- **Writer and readers with local or KMS keys:** the writer sweeps; readers can count stale
-  reads but cannot fix.
+- **Own data (use case 1):** the application sweeps with its own sealer and can count stale
+  reads with `onStale`.
+- **Writer and readers with local or KMS keys:** the writer sweeps. Readers can't tell when the
+  writer's data is stale: an open-only reader has no staleness at all, and a reader that also
+  seals measures against its own seal policy and identities, not the writer's. Progress is
+  measured on the writer, from its sweep's outcomes.
 - **ML-KEM (the writer holds only the public key):** the writer can't open, so it can't
   refresh. A reader holding the private key can rewrap (the signature is carried over) but
   can't re-sign or re-encrypt, since those need the writer's signing key. A cipher or signer
@@ -489,35 +598,44 @@ plaintext and decodes by it.
 
 ## Spring
 
-- The starter binds the new `signers` and `verifiers` sections, including `source` and its
-  pass-through settings, and registers any `VerificationKeySource` beans alongside the
-  `ServiceLoader` ones.
-- No properties for kinds, sealers or openers: applications build them from the `Bulla` bean,
-  typically as `@Bean`s, with a `CodecFactory` bean from the codec starter supplying codecs.
+- The starter depends on `bulla-values`, so adding the starter is enough. (`codec-core` comes
+  with it and has no runtime dependencies.) The auto-configuration provides a `SealedValues`
+  bean for the `Bulla` bean, conditional on the class being present, so an application that
+  excludes the module still starts.
+- It binds the new `signers` and `verifiers` sections, with their `keys` lists, and refuses
+  `source:` as described.
+- No properties for kinds, sealers or openers: applications build them from the `SealedValues`
+  bean, typically as `@Bean`s, with a `CodecFactory` bean from the codec starter supplying
+  codecs where the codec starter is present.
 
 ## Errors at a glance
 
 | Problem | When | Reported as |
 |---|---|---|
 | Blank purpose, duplicate or reserved key | building the kind | `IllegalArgumentException` |
-| Unknown or wrong-section signer or verifier name, unsigned where required, sealing on open-only, `onStale` on open-only, duplicate kind | creating the sealer or opener | `BullaConfigurationException`, naming the purpose and the entry |
-| Signer without private key, verifier with one, `sid` collision, bad lineage reference, failed first source load | startup | `BullaConfigurationException`, naming the entry |
+| Unknown identity, a verifier named as a sealer's signer, unsigned where required, sealing on open-only, `onStale` on open-only, duplicate kind | creating the sealer or opener | `BullaConfigurationException`, naming the purpose and the identity |
+| Signer identity with no or several private keys, private material under `verifiers`, a repeated `sid`, a `source:` entry, `signers` on open-only, identities without `deployment`, a public-only identity under `signers` (message points to `verifiers`) | startup | `BullaConfigurationException`, naming the identity and sids |
 | A context function returns null or blank | seal, open, refresh, adopt | an exception naming the purpose and key |
 | Wrong context, tampering, untrusted, unaccepted or missing signature | open | `EnvelopeOpenException`, unchanged |
-| Re-sign outside lineage (core API) | resign, reencrypt, recontext | a dedicated exception naming the operation |
-| Value can't be fixed as configured | refresh | `Refreshed.Blocked(reason)` |
-| Key service unreachable | refresh, seal, open | core's `KeyServiceUnavailableException` |
+| Re-sign outside the identity (core API), after full authentication | resign, reencrypt, recontext, adopt | a dedicated exception naming the operation |
+| Value only partly fixable, or not at all, as configured | refresh | `Refreshed.Updated` with remaining reasons, or `Refreshed.Blocked` |
+| Key service unreachable | refresh, seal, open, adopt | core's `KeyServiceUnavailableException` |
 | Bytes don't decode as `V`, or `V` doesn't encode | open, seal | the codec-error exception: purpose and cause class only |
 
 ## Documentation
 
 - A new page, "Sealing values", leading with use case 1 then use case 2 (with `.signedBy`),
   replacing the hand-built helpers in "Getting started".
-- The configuration page: the `signers`/`verifiers` split, lineage and signer rotation, and
-  verification-key sources, with the trust-anchor warning.
+- The configuration page: identities with `keys`, the `signers`/`verifiers` split, and the
+  migration from today's `bulla.signers`.
+- The rotation page: routine signing-key rotation and rotation after a compromise, as above,
+  and the behaviour change.
+- Adopting existing data: `legacyContext`, the adoption sweep, and attesting unsigned legacy
+  values through the core API.
 - A recipe for the committed development key: commit it in `application-dev.yml` and forbid its
   kid in production with `bulla.forbid.keys`.
-- A note that changing a kid's secret makes old values fail like tampered ones.
+- A note that changing a kid's secret, or pointing a sid at a different public key, makes old
+  values fail like tampered ones.
 - The sweep pattern with compare-and-set, and who sweeps per topology.
 - Update the agility and cli examples to the new layer where it simplifies them.
 
@@ -528,21 +646,49 @@ plaintext and decodes by it.
   sealer and opener per field, and may offer opportunistic fixing on load (refresh, then mark
   the entity dirty, relying on optimistic locking). This design keeps that possible: kinds can
   be built from functions discovered at runtime, and `onStale` is a plain callback.
-- **`bulla-x509` and `bulla-jwks`** verification-key sources.
+- **Verification-key sources** (`bulla-x509` first, then perhaps `bulla-jwks`), with the SPI
+  designed alongside the first implementation.
 - **A bulk rewrap job** (already planned as an add-on) built on `Sealer.refresh`.
 - **Per-tenant keys:** a kind choosing its sealing key from the reference, with staleness
   judged per value.
 - **Public keys supplied by `PrivateKeyHolder`s** for held signing keys.
 - **The relationship with `codec-crypto`.**
-- **Ledgerless's rotation question:** rotating keys today means renaming key entries, and code
-  that looks keys up by entry name follows along.
+- **Ledgerless's rotation question:** rotating sealing keys today means renaming key entries,
+  and code that looks keys up by entry name follows along. Identities with key lists may be
+  the model for sealing keys too.
 
 ## Left to the builder
 
 - How core exposes the per-call signer policy and the single-authentication refresh operation,
   within the constraints above.
-- Exception names (codec error, null context value, re-sign outside lineage) and the
-  `Refreshed.Blocked` reason type.
-- The verification-key source refresh default and scheduling mechanism.
-- Test structure, provided every validation rule, every lineage rule and every row of the
-  errors table is tested.
+- Exception names (codec error, null context value, re-sign outside the identity) and the
+  shape of the `Reason` type.
+- The names of the identity and key types in core's builder API.
+- Test structure, provided every validation rule, every lineage and ordering rule, both
+  rotation procedures' observable steps, and every row of the errors table is tested.
+
+## Changes in revision 3
+
+From the second review:
+
+- Signers and verifiers are identities that own a `keys` list; exactly one key of a signer
+  identity has private material and signs. Lineage is that list. `lineage` and `lineage-from`
+  are gone (N1, N2, N3).
+- Sids are unique across all identities, which makes lineages disjoint (N3).
+- Both rotation procedures, the trust-first phase, the startup summary of signing sids, and a
+  plain behaviour-change note (N4).
+- The outside-identity refusal comes only after full authentication (N5).
+- `onStale` measures against this service's own identities; the topology claim about readers is
+  corrected (N6).
+- `Refreshed.Updated` carries remaining reasons; `Blocked` means nothing could be applied;
+  reasons are structural (N7, and a consider).
+- Adoption has a read path (`legacyContext`), a restart-safe outcome (`Already` / `Moved`), and
+  a stated unsigned case (N8).
+- The key-source SPI is deferred; `source:` is reserved; sources can never define lineage (N9).
+- Startup rules for the split (N10).
+- Considers taken: `attest` is the stated escape hatch the layer never calls; unsigned values
+  are refused before any slot when the policy requires a signature; key types clone their
+  bytes.
+
+Also new: `SealedValues` as the factory (core can't depend on the layer), and the starter
+bringing `bulla-values` along.
