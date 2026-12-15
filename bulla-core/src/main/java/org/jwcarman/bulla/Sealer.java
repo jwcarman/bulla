@@ -67,6 +67,44 @@ public final class Sealer<R, V> {
     }
   }
 
+  /**
+   * Vouches for a value: signs it as this sealer's identity whoever wrote it, and returns the new
+   * envelope under the context it was found under (the kind's, or a previous one). An existing
+   * signature from a trusted, non-forbidden signer is checked over the body first; one from an
+   * unknown or forbidden signer is dropped unread, so vouching endorses the content, including a
+   * forgery signed by a compromised key, a value from a writer the kind does not accept, or an
+   * unsigned value. The kind's writer rule is not applied, and the opening key's signature policy
+   * is bypassed. Nothing calls this automatically: a sweep must never vouch for {@code Rejected} or
+   * {@code UnsignedValue} results without a person deciding to.
+   *
+   * <p>One audit record is logged on the {@code org.jwcarman.bulla.audit} logger at {@code INFO}:
+   * the purpose (or {@code raw}), the vouching sid, the previous writer, digests before and after,
+   * and the reason; never a value or a context.
+   *
+   * @param ref what the value belongs to
+   * @param envelope the stored value
+   * @param reason why the value is trusted; one non-blank line
+   * @return the vouched envelope
+   * @throws IllegalStateException if this sealer does not sign (an {@code unsigned} kind, or no
+   *     default signer for a kind without {@code writtenBy}), or the audit logger does not record
+   *     {@code INFO}
+   * @throws IllegalArgumentException if the reason is blank or not a single line
+   * @throws RefusedException if the value does not authenticate under the kind's context or a
+   *     previous one, or its existing signature from a trusted signer does not verify
+   */
+  public Envelope vouch(R ref, Envelope envelope, String reason) {
+    Objects.requireNonNull(ref, "ref");
+    Objects.requireNonNull(envelope, "envelope");
+    Objects.requireNonNull(reason, "reason");
+    if (!(signAs instanceof SignAs.Identity identity)) {
+      throw new IllegalStateException(
+          "this sealer does not sign (" + binding.label() + "), so it cannot vouch");
+    }
+    return Envelope.fromBytes(
+        engine.vouch(
+            envelope.bytes(), binding.candidates(ref), identity.name(), binding.label(), reason));
+  }
+
   /** Names the kind; never anything else. */
   @Override
   public String toString() {

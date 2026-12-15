@@ -715,7 +715,7 @@ public final class Engine {
             .sealSigner()
             .orElseThrow(() ->
                 new IllegalStateException("an envelope cannot be attested without a seal signer"));
-    byte[] attested = attested(envelope, ctx, signer);
+    byte[] attested = attested(envelope, List.of(ctx), signer);
     audit.attested(
         signer.sid(),
         beforeMac(Containers.parse(envelope)),
@@ -725,12 +725,67 @@ public final class Engine {
   }
 
   /**
+   * Vouches for an attached envelope: the attest of {@link #attest}, under the first of {@code
+   * candidates} the header MAC verifies under (the context it is then sealed under again, so a
+   * value found under a previous context stays under it), signed as the signer identity {@code
+   * identity}. The writer rule of the kind is not applied: vouching endorses whatever the value is.
+   * One audit record is logged, only on success, holding {@code label}, the new signature's sid,
+   * who the value was signed by before ({@code identity/sid}, {@code unsigned} or {@code dropped
+   * unread}), digests before and after, and the reason.
+   *
+   * @param envelope the attached envelope
+   * @param candidates the contexts it may have been sealed under, in order
+   * @param identity the signer identity of this service to sign as
+   * @param label the kind's purpose, or {@code raw}, for the audit record
+   * @param reason why the value is vouched for, recorded in the audit log
+   * @return the vouched envelope
+   * @throws RefusedException as for {@link #attest}, if it authenticates under no candidate
+   * @throws IllegalArgumentException if the reason is blank or not a single line
+   * @throws IllegalStateException if this engine is open-only, {@code identity} is no signer
+   *     identity here, or the audit logger does not record {@code INFO}
+   */
+  public byte[] vouch(
+      byte[] envelope, List<Context> candidates, String identity, String label, String reason) {
+    policy.requireSealing();
+    AuditLog.requireReason(reason);
+    audit.requireRecording("vouch");
+    TrustedSigner signer =
+        policy
+            .signingKeyOf(identity)
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "'" + identity + "' is not a signer identity of this service"));
+    byte[] vouched = attested(envelope, candidates, signer);
+    Header before = Containers.parse(envelope).header();
+    audit.vouched(
+        label,
+        signer.sid(),
+        previousWriter(before.signature()),
+        beforeMac(Containers.parse(envelope)),
+        beforeMac(Containers.parse(vouched)),
+        reason);
+    return vouched;
+  }
+
+  /** Who a vouched value was signed by: a trusted signer's {@code identity/sid}, or nobody. */
+  private String previousWriter(SignatureSection signature) {
+    return switch (signature) {
+      case SignatureSection.Absent _ -> "unsigned";
+      case SignatureSection.Present present ->
+          policy
+              .trustedSigner(present.sid())
+              .map(signer -> signer.identity() + "/" + signer.sid())
+              .orElse("dropped unread");
+    };
+  }
+
+  /**
    * Attest-opens an attached envelope (checking an existing signature from a trusted, non-forbidden
    * signer over the body, and dropping any other unread), then builds the attested envelope: the
    * same slots, data section and frames, a new signature by {@code signer} and a new MAC, all under
    * the same data key and context.
    */
-  private byte[] attested(byte[] envelope, Context ctx, TrustedSigner signer) {
+  private byte[] attested(byte[] envelope, List<Context> candidates, TrustedSigner signer) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     Header header = parsed.header();
@@ -738,7 +793,7 @@ public final class Engine {
     byte[] frames = framesOf(header, body);
     return unlock(
         parsed,
-        List.of(ctx),
+        candidates,
         (cipher, selection, ctxBytes, _) -> {
           DataSection data = header.data();
           Optional<PendingSignature> vouched =
