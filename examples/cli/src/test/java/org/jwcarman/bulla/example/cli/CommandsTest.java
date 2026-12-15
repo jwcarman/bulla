@@ -165,7 +165,8 @@ class CommandsTest {
 
       assertThat(out)
           .contains("new envelopes are not signed")
-          .contains(DemoKeys.WRITER + " is only verified now");
+          .contains(DemoKeys.WRITER + " is only verified now")
+          .contains("a cipher change cannot re-encrypt them until you sign again");
       assertThat(driver.run("keys")).containsPattern(DemoKeys.WRITER + " +ML-DSA-65 +verify ");
     }
 
