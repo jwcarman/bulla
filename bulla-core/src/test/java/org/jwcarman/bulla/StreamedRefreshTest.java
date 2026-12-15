@@ -66,6 +66,7 @@ class StreamedRefreshTest {
   private static final Provenance PARTNER =
       new Provenance.Signed("partner", "partner-sid", "ML-DSA-65");
   private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
+  private static final Obstacle NEEDS_IN_MEMORY_REFRESH = new Obstacle.NeedsInMemoryRefresh();
   private static final Obstacle OUTSIDE = new Obstacle.OutsideIdentity();
   private static final Kind<Ref, String> NOTE =
       Kind.ofString("note", Ref.class).context("id", Ref::id);
@@ -433,7 +434,8 @@ class StreamedRefreshTest {
 
       assertThat(streamed.outcome())
           .isEqualTo(
-              new RefreshOutcome.Blocked<>(List.of(new Remaining(Reason.SLOT_SET, NEEDS_BODY))));
+              new RefreshOutcome.Blocked<>(
+                  List.of(new Remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH))));
       assertThat(streamed.out()).isEmpty();
       Envelope whole = Envelope.of(genuine.header(), Body.fromBytes(genuine.body()));
       Envelope moved = replaced(raw(service).refresh(CTX, whole));

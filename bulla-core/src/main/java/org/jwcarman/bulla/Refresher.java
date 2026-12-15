@@ -98,7 +98,7 @@ public final class Refresher<R> {
    * {@code in} and, only for {@link RefreshOutcome.Replaced}, writes the new envelope to {@code
    * out}. Every fix applies, as in memory, but one: a value signed under a key that requires
    * signatures is moved onto a key that accepts unsigned values only in memory; streamed, that
-   * remains with {@link Obstacle.NeedsBody}.
+   * remains with {@link Obstacle.NeedsInMemoryRefresh}.
    *
    * <p>For {@code Current} and {@code Blocked} nothing is written, but the answer means what it
    * means in memory: the whole body is read and verified, and the writer rule applied, before it is
@@ -154,10 +154,11 @@ public final class Refresher<R> {
    * value on a {@code writtenBy} kind (openers still refuse it).
    *
    * <p>A fix that changes the body (a cipher change, a re-sign, moving a signed value) remains with
-   * {@link Obstacle.NeedsBody}, and so does a rewrap that must verify the signature over the body
-   * first (a signed value opened by a key that requires signatures, moving onto a sealing key that
-   * doesn't): {@link #refreshBody} applies them. A signed value under a previous context is
-   * rewrapped under that context.
+   * {@link Obstacle.NeedsBody}: {@link #refreshBody} applies those. A rewrap that must verify the
+   * signature over the body first (a signed value opened by a key that requires signatures, moving
+   * onto a sealing key that doesn't) remains with {@link Obstacle.NeedsInMemoryRefresh}: only
+   * {@code refresh(ref, Envelope.of(header, body))} makes it. A signed value under a previous
+   * context is rewrapped under that context.
    *
    * <pre>{@code
    * if (refresher.refreshHeader(ref, Header.fromText(row.header()))
@@ -190,10 +191,11 @@ public final class Refresher<R> {
   /**
    * Refreshes a header stored apart from its body, reading the body from {@code bodyIn} and, only
    * for {@link RefreshOutcome.Replaced}, writing the new body to {@code bodyOut}; otherwise as
-   * {@link #refresh(Object, InputStream, OutputStream, RefreshOption...)}, every fix applying. A
-   * {@code Replaced} holds the new header; store it with the new body, which is always written in
-   * its stored form ({@link Body#bytes()}). {@code bodyIn} holds the stored body, which must belong
-   * to the header; or, when {@code header} was read off a whole envelope by {@link
+   * {@link #refresh(Object, InputStream, OutputStream, RefreshOption...)}: every fix the streamed
+   * refresh applies, and {@link Obstacle.NeedsInMemoryRefresh} for the one it can't. A {@code
+   * Replaced} holds the new header; store it with the new body, which is always written in its
+   * stored form ({@link Body#bytes()}). {@code bodyIn} holds the stored body, which must belong to
+   * the header; or, when {@code header} was read off a whole envelope by {@link
    * Header#fromStream(InputStream)}, the rest of that same stream. A failure at the end throws
    * after output was written: discard it.
    *

@@ -236,6 +236,8 @@ final class RefreshCommand {
       case Obstacle.UnsignedValue _ ->
           "unsigned, and its new key requires signatures: attest it first";
       case Obstacle.NeedsBody _ -> "the fix needs the body, which was not passed";
+      case Obstacle.NeedsInMemoryRefresh _ ->
+          "its signature must be proven before its slots move, which only a whole record can do";
       case Obstacle.ForeignSlots _ ->
           "it has slots for keys this setup does not configure, which a re-encrypt would drop";
       case Obstacle.SlotLimit _ -> "a rewrap would give it more than eight slots";
@@ -250,6 +252,7 @@ final class RefreshCommand {
       case Obstacle.UnsignedValue _ ->
           "Bulla never endorses a record's writer on its own. Try: attest <record> <reason>";
       case Obstacle.NeedsBody _ -> "refresh them with their bodies";
+      case Obstacle.NeedsInMemoryRefresh _ -> "refresh them whole, in memory, not streamed";
       case Obstacle.ForeignSlots _ ->
           "Bulla keeps slots for keys it does not know, since someone else may open with them."
               + " If no one does, try: refresh "
