@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -273,7 +274,7 @@ public final class Engine {
             signing,
             (headerBytes, params, trailer) ->
                 new Sealing(
-                    headerBytes,
+                    ByteBuffer.wrap(headerBytes),
                     framing(
                         new BorrowedOutputStream(out),
                         params,
@@ -287,27 +288,11 @@ public final class Engine {
       body.finish();
     }
     out.flush();
-    return Containers.detachedHeader(sealing.headerBytes());
+    return Containers.detachedHeader(sealing.header().array());
   }
 
   /** A header built for a streamed seal, with the stream that seals its body. */
-  private static final class Sealing {
-    private final byte[] headerBytes;
-    private final FramingOutputStream body;
-
-    Sealing(byte[] headerBytes, FramingOutputStream body) {
-      this.headerBytes = headerBytes;
-      this.body = body;
-    }
-
-    byte[] headerBytes() {
-      return headerBytes;
-    }
-
-    FramingOutputStream body() {
-      return body;
-    }
-  }
+  private record Sealing(ByteBuffer header, FramingOutputStream body) {}
 
   /**
    * Opens and fully verifies an attached envelope that may have been sealed under any of {@code
@@ -562,7 +547,7 @@ public final class Engine {
     require(parsed, Form.ATTACHED);
     byte[] headerBytes;
     try (Endorsing endorsing = endorsing(parsed, candidates, signer)) {
-      headerBytes = endorsing.headerBytes();
+      headerBytes = endorsing.header().array();
       out.write(Containers.attached(headerBytes, NO_BYTES));
       BodyRewrite.resign(
           envelope,
@@ -610,28 +595,8 @@ public final class Engine {
    * and data section, a new signature section and MAC), the old frame keys with the opener that
    * checks the existing signature (or skips one dropped unread), and the new signature.
    */
-  private static final class Endorsing implements AutoCloseable {
-    private final byte[] headerBytes;
-    private final BodyKeys old;
-    private final TrailerSealer signature;
-
-    Endorsing(byte[] headerBytes, BodyKeys old, TrailerSealer signature) {
-      this.headerBytes = headerBytes;
-      this.old = old;
-      this.signature = signature;
-    }
-
-    byte[] headerBytes() {
-      return headerBytes;
-    }
-
-    BodyKeys old() {
-      return old;
-    }
-
-    TrailerSealer signature() {
-      return signature;
-    }
+  private record Endorsing(ByteBuffer header, BodyKeys old, TrailerSealer signature)
+      implements AutoCloseable {
 
     @Override
     public void close() {
@@ -676,8 +641,13 @@ public final class Engine {
                             footer.trailer(),
                             () ->
                                 new Endorsing(
-                                    sealHeader(
-                                        keys, data, header.slots(), footer.section(), ctxBytes),
+                                    ByteBuffer.wrap(
+                                        sealHeader(
+                                            keys,
+                                            data,
+                                            header.slots(),
+                                            footer.section(),
+                                            ctxBytes)),
                                     old,
                                     footer.trailer()));
                       }));
