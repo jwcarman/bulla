@@ -292,7 +292,9 @@ public final class BullaBuilder {
   public Bulla build() {
     if (keys.isEmpty()) {
       throw new BullaConfigurationException(
-          "no key is configured: add at least one with key(KeyConfig)");
+          "no key is configured: add at least one with key(KeyConfig), or, with the Spring Boot"
+              + " starter, as bulla.keys.<name> with alg, kid and the material its alg needs"
+              + " (secret for LOCAL-HKDF-SHA256)");
     }
     if (openOnly) {
       refuseSealSettings();

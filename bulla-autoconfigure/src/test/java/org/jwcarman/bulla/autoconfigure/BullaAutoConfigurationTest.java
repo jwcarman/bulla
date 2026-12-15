@@ -152,6 +152,18 @@ class BullaAutoConfigurationTest {
     }
 
     @Test
+    void keys_added_only_by_a_customizer_are_enough() {
+      var key = TestConfigs.local("main", SECRET);
+      runner
+          .withBean(BullaBuilderCustomizer.class, () -> builder -> builder.key(key))
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            var env = context.getBean(Bulla.class).seal(RECORD, CTX);
+            assertThat(context.getBean(Bulla.class).open(env, CTX).bytes()).isEqualTo(RECORD);
+          });
+    }
+
+    @Test
     void customizers_run_after_the_properties() {
       runner
           .withPropertyValues(localKey("bulla.seal.cipher=AES-256-GCM-SHA256"))
@@ -180,7 +192,7 @@ class BullaAutoConfigurationTest {
       return Stream.of(
           Arguments.of(
               new String[] {"bulla.deployment=prod"},
-              "bulla.keys: no key is configured; add one as bulla.keys.<name> with alg, kid"),
+              "Spring Boot starter, as bulla.keys.<name> with alg, kid"),
           Arguments.of(
               new String[] {"bulla.keys.main.kid=k", "bulla.keys.main.secret=" + SECRET},
               "key 'main': alg is required"),

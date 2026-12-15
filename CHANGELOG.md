@@ -25,9 +25,10 @@ version they introduce.
 
 ### Changed
 
-- With no key configured, the starter now names what to add (`bulla.keys.<name>` with `alg`,
-  `kid` and its material) instead of only saying that a key is required; `BullaBuilder.build()`
-  points to `key(KeyConfig)`.
+- With no key configured, `BullaBuilder.build()` now names what to add (`key(KeyConfig)`, or with
+  the starter `bulla.keys.<name>` with `alg`, `kid` and its material) instead of only saying that a
+  key is required. The check runs after every `BullaBuilderCustomizer`, so keys added by a
+  customizer alone still count.
 
 ## [0.2.0] - 2026-12-14
 

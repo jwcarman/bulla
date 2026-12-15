@@ -88,11 +88,6 @@ public record BullaProperties(
    * @throws BullaConfigurationException naming the entry and setting at fault, never a value
    */
   void applyTo(BullaBuilder builder) {
-    if (keys.isEmpty()) {
-      throw new BullaConfigurationException(
-          "bulla.keys: no key is configured; add one as bulla.keys.<name> with alg, kid and the"
-              + " material its alg needs (secret for LOCAL-HKDF-SHA256)");
-    }
     Optional.ofNullable(deployment).ifPresent(builder::deployment);
     if (openOnly) {
       builder.openOnly();
