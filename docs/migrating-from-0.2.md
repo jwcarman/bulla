@@ -59,8 +59,10 @@ switch (opened.staleness().fix()) {
   case NONE -> { }
 }
 
-// 0.3
-switch (bulla.refresher(Kind.raw().unsigned()).refresh(ctx, envelope)) {
+// 0.3: create the refresher once, before the sweep, not per value
+Refresher<Context> refresher = bulla.refresher(Kind.raw());
+
+switch (refresher.refresh(ctx, envelope)) {
   case Refreshed.Unchanged<Envelope>() -> { }
   case Refreshed.Updated<Envelope>(Envelope fresh) -> storeIfUnchanged(envelope, fresh);
   case Refreshed.Partial<Envelope>(Envelope fresh, List<Remaining> left) -> {

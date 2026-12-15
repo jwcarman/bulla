@@ -22,8 +22,9 @@ goes.
   entries (`context`, `contextUuid`, `contextLong`, `contextInt`, each read from the reference),
   who writes it (`writtenBy(identities...)` or `unsigned()`), and the contexts its values were
   sealed under before (`previously`). `Kind.ofString` and `Kind.ofBytes` use the built-in codecs.
-  A purpose names one kind per `Bulla`. `Kind.raw()` returns a `RawKind`, for bytes under a
-  context the caller builds, labelled `raw`.
+  A purpose names one kind per `Bulla`, and is checked when the kind is built: printable (no
+  spaces), at most 128 bytes in UTF-8 (`Kind.MAX_PURPOSE_BYTES`), and not `raw`. `Kind.raw()`
+  returns a `RawKind`, for bytes under a context the caller builds, labelled `raw`.
 - **`ValueCodec<V>`** (`encode`, `decode`; `utf8()`, `bytes()`, `of(encoder, decoder)`), with
   `CodecException`, which carries the purpose and the cause's class name only.
 - **`Bulla.sealer`, `opener`, `refresher`, `readerRefresher`, `streamSealer` and

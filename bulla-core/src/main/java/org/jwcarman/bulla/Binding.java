@@ -70,12 +70,16 @@ record Binding<R, V>(
   /**
    * Encodes a value; the caller wipes the result.
    *
-   * @throws CodecException if the codec throws or returns {@code null}, without the cause
+   * @throws CodecException if the codec throws or returns {@code null}, without the cause; a {@code
+   *     CodecException} the codec throws itself is rethrown as it is
    */
   byte[] encode(V value) {
     byte[] bytes;
     try {
       bytes = codec.encode(value);
+    } catch (CodecException e) {
+      // The codec's own CodecException already carries only a purpose and a class name.
+      throw e;
     } catch (Exception e) {
       // Exception, not only RuntimeException: a codec may throw an undeclared checked one.
       throw new CodecException(label, e);
@@ -89,12 +93,16 @@ record Binding<R, V>(
   /**
    * Decodes a value; the caller wipes {@code plaintext} afterwards.
    *
-   * @throws CodecException if the codec throws or returns {@code null}, without the cause
+   * @throws CodecException if the codec throws or returns {@code null}, without the cause; a {@code
+   *     CodecException} the codec throws itself is rethrown as it is
    */
   V decode(byte[] plaintext) {
     V value;
     try {
       value = codec.decode(plaintext);
+    } catch (CodecException e) {
+      // The codec's own CodecException already carries only a purpose and a class name.
+      throw e;
     } catch (Exception e) {
       // Exception, not only RuntimeException: a codec may throw an undeclared checked one.
       throw new CodecException(label, e);

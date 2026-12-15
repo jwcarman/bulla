@@ -29,6 +29,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class KindTest {
@@ -112,6 +114,62 @@ class KindTest {
     @Test
     void an_empty_purpose_is_refused() {
       assertThatIllegalArgumentException().isThrownBy(() -> Kind.ofString("", TokenRef.class));
+    }
+
+    @Test
+    void the_purpose_raw_is_refused_because_it_labels_raw_kinds() {
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> Kind.ofString("raw", TokenRef.class))
+          .withMessageContaining("'raw'");
+    }
+
+    @Test
+    void a_purpose_differing_from_raw_only_in_case_is_allowed() {
+      assertThat(Kind.ofString("Raw", TokenRef.class).purpose()).isEqualTo("Raw");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "plaid access-token",
+          "plaid\taccess",
+          "plaid\naccess",
+          "plaid\u0000access",
+          "plaid\u202Eaccess",
+          "plaid\u200Baccess",
+          "plaid\u00A0access",
+          "plaid\uE000access"
+        })
+    void an_unprintable_purpose_is_refused_without_echoing_it(String purpose) {
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> Kind.ofBytes(purpose, TokenRef.class))
+          .withMessage("kind purpose " + Identifiers.NOT_PRINTABLE);
+    }
+
+    @Test
+    void a_purpose_of_the_maximum_length_is_allowed() {
+      String purpose = "p".repeat(Kind.MAX_PURPOSE_BYTES);
+
+      assertThat(Kind.ofString(purpose, TokenRef.class).contextFor(REF))
+          .isEqualTo(Context.of("purpose", purpose));
+    }
+
+    @Test
+    void a_purpose_one_byte_too_long_is_refused() {
+      String purpose = "p".repeat(Kind.MAX_PURPOSE_BYTES + 1);
+
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> Kind.ofString(purpose, TokenRef.class))
+          .withMessage("kind purpose must be at most 128 bytes in UTF-8");
+    }
+
+    @Test
+    void purpose_length_is_counted_in_utf8_bytes() {
+      String purpose = "\u00E9".repeat(Kind.MAX_PURPOSE_BYTES / 2 + 1);
+
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> Kind.ofString(purpose, TokenRef.class))
+          .withMessageContaining("bytes in UTF-8");
     }
 
     @Test

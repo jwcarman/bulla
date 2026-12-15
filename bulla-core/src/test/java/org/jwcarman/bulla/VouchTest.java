@@ -203,13 +203,13 @@ class VouchTest {
     @ParameterizedTest
     @ValueSource(
         strings = {
-          "x sid=evil previous=unsigned",
-          "say \"hi\" sid=evil",
-          "two\nlines sid=evil",
-          "cr\rlf nul\u0000 sep\u2028 bidi\u202E",
-          "back\\slash\\\" sid=evil"
+          "x\"sid=evil\"previous=unsigned",
+          "say\"hi\"sid=evil",
+          "back\\slash\\\"sid=evil",
+          "trailing\\"
         })
-    void a_hostile_purpose_cannot_forge_a_field_or_split_the_line(String purpose) {
+    void a_printable_but_hostile_purpose_cannot_forge_a_field(String purpose) {
+      // Unprintable purposes (spaces, line breaks, controls) are refused when the kind is built.
       record Ref(String id) {}
       Kind<Ref, byte[]> kind = Kind.ofBytes(purpose, Ref.class).context("id", Ref::id);
       byte[] sealed = vouching.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
@@ -544,7 +544,7 @@ class VouchTest {
 
       assertThatThrownBy(() -> sealer.vouch(CTX, envelope, REASON))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("this sealer does not sign (raw), so it cannot vouch")
+          .hasMessage("kind 'raw': this sealer does not sign, so it cannot vouch")
           .hasNoCause();
       assertThat(audit.records).isEmpty();
     }
@@ -557,7 +557,7 @@ class VouchTest {
 
       assertThatThrownBy(() -> sealer.vouch(CTX, envelope, REASON))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("this sealer does not sign (raw), so it cannot vouch")
+          .hasMessage("kind 'raw': this sealer does not sign, so it cannot vouch")
           .hasNoCause();
       assertThat(audit.records).isEmpty();
     }

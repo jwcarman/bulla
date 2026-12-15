@@ -260,6 +260,25 @@ class FramingOutputStreamTest {
     }
 
     @Test
+    void a_target_that_fails_to_close_leaves_finish_failed_not_finished() {
+      var target =
+          new ByteArrayOutputStream() {
+            @Override
+            public void close() throws IOException {
+              throw new IOException("close failed");
+            }
+          };
+      var fresh = new FramingOutputStream(target, params(), new byte[0], TrailerSealer.none());
+      assertThatThrownBy(fresh::finish).isInstanceOf(IOException.class).hasMessage("close failed");
+
+      assertThatThrownBy(fresh::finish).isInstanceOf(IOException.class).hasMessage("stream closed");
+      assertThatThrownBy(() -> fresh.write(1))
+          .isInstanceOf(IOException.class)
+          .hasMessage("stream closed");
+      assertThatCode(fresh::close).doesNotThrowAnyException();
+    }
+
+    @Test
     void the_held_back_plaintext_is_wiped_at_once() {
       failFirstFrame();
 

@@ -92,7 +92,8 @@ static final Kind<PatientRef, String> DIAGNOSIS =
 
 - **The purpose** (`acme.patient-diagnosis`) names the kind of value and goes into the context.
   Write it by hand and never change it once data exists: it is not derived from a class, field
-  or column name, so a rename can't break stored values.
+  or column name, so a rename can't break stored values. It must be printable (no spaces), at
+  most 128 bytes in UTF-8, and not `raw`.
 - **The reference** (`PatientRef`) is what a reader has when it wants the value back: here a
   tenant and an id. The context is built from it, so a value copied into another patient's row
   doesn't open there.

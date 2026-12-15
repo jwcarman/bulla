@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -34,7 +35,11 @@ import java.util.function.ToLongFunction;
  *
  * <p>The purpose names the kind of value ({@code plaid-access-token}). It goes into the context
  * under the key {@code purpose} and must never change once data exists, so write it by hand rather
- * than deriving it from a class, field or column name.
+ * than deriving it from a class, field or column name. Because it can't change later, it is checked
+ * now: it must not be blank, must be printable (no whitespace, control, format, separator,
+ * surrogate, unassigned or private-use characters, the rule every identifier follows), must be at
+ * most {@value #MAX_PURPOSE_BYTES} bytes in UTF-8, and must not be {@code raw}, which labels raw
+ * kinds.
  *
  * <p>Context comes only from the reference: no request-scoped, thread-local or ambient values.
  * Bulla can't enforce that, so keep context functions pure.
@@ -49,6 +54,9 @@ import java.util.function.ToLongFunction;
  * @param <V> the value type
  */
 public final class Kind<R, V> {
+
+  /** The most bytes a purpose may take in UTF-8. */
+  public static final int MAX_PURPOSE_BYTES = 128;
 
   private static final String PURPOSE_KEY = "purpose";
   private static final RawKind RAW = new RawKind();
@@ -78,21 +86,21 @@ public final class Kind<R, V> {
   /**
    * A kind with the codec given.
    *
-   * @param purpose names the kind of value; must not be blank
+   * @param purpose names the kind of value; printable, at most {@value #MAX_PURPOSE_BYTES} bytes in
+   *     UTF-8, and not {@code raw}
    * @param referenceType the reference class, so chained calls infer {@code R}
    * @param codec turns values into bytes and back
    * @param <R> the reference type
    * @param <V> the value type
    * @return the kind, trusting any writer, with only {@code purpose} in its context
-   * @throws IllegalArgumentException if the purpose is blank
+   * @throws IllegalArgumentException if the purpose is blank, not printable, longer than {@value
+   *     #MAX_PURPOSE_BYTES} bytes in UTF-8, or {@code raw}
    */
   public static <R, V> Kind<R, V> of(String purpose, Class<R> referenceType, ValueCodec<V> codec) {
     Objects.requireNonNull(purpose, "purpose");
     Objects.requireNonNull(referenceType, "referenceType");
     Objects.requireNonNull(codec, "codec");
-    if (purpose.isBlank()) {
-      throw new IllegalArgumentException("kind purpose must not be blank");
-    }
+    checkPurpose(purpose);
     return new Kind<>(
         purpose, referenceType, codec, new WriterRule.AnyTrusted(), Map.of(), List.of());
   }
@@ -100,11 +108,13 @@ public final class Kind<R, V> {
   /**
    * A kind of {@code String} values, stored as UTF-8 ({@link ValueCodec#utf8()}).
    *
-   * @param purpose names the kind of value; must not be blank
+   * @param purpose names the kind of value; printable, at most {@value #MAX_PURPOSE_BYTES} bytes in
+   *     UTF-8, and not {@code raw}
    * @param referenceType the reference class, so chained calls infer {@code R}
    * @param <R> the reference type
    * @return the kind, trusting any writer, with only {@code purpose} in its context
-   * @throws IllegalArgumentException if the purpose is blank
+   * @throws IllegalArgumentException if the purpose is refused, as {@link #of(String, Class,
+   *     ValueCodec)} says
    * @see #of(String, Class, ValueCodec)
    */
   public static <R> Kind<R, String> ofString(String purpose, Class<R> referenceType) {
@@ -115,11 +125,13 @@ public final class Kind<R, V> {
    * A kind of {@code byte[]} values ({@link ValueCodec#bytes()}). Only byte kinds stream, so a
    * value too large to hold in memory is declared this way from the start.
    *
-   * @param purpose names the kind of value; must not be blank
+   * @param purpose names the kind of value; printable, at most {@value #MAX_PURPOSE_BYTES} bytes in
+   *     UTF-8, and not {@code raw}
    * @param referenceType the reference class, so chained calls infer {@code R}
    * @param <R> the reference type
    * @return the kind, trusting any writer, with only {@code purpose} in its context
-   * @throws IllegalArgumentException if the purpose is blank
+   * @throws IllegalArgumentException if the purpose is refused, as {@link #of(String, Class,
+   *     ValueCodec)} says
    * @see #of(String, Class, ValueCodec)
    */
   public static <R> Kind<R, byte[]> ofBytes(String purpose, Class<R> referenceType) {
@@ -371,6 +383,23 @@ public final class Kind<R, V> {
     added.put(key, entry);
     return new Kind<>(
         purpose, referenceType, codec, writerRule, Collections.unmodifiableMap(added), previous);
+  }
+
+  /** Refuses a purpose that is blank, unprintable, too long or {@code raw}, never echoing it. */
+  private static void checkPurpose(String purpose) {
+    if (purpose.isBlank()) {
+      throw new IllegalArgumentException("kind purpose must not be blank");
+    }
+    if (!Identifiers.isPrintable(purpose)) {
+      throw new IllegalArgumentException("kind purpose " + Identifiers.NOT_PRINTABLE);
+    }
+    if (purpose.getBytes(StandardCharsets.UTF_8).length > MAX_PURPOSE_BYTES) {
+      throw new IllegalArgumentException(
+          "kind purpose must be at most " + MAX_PURPOSE_BYTES + " bytes in UTF-8");
+    }
+    if (purpose.equals(RAW.label())) {
+      throw new IllegalArgumentException("kind purpose must not be 'raw', which labels raw kinds");
+    }
   }
 
   private Kind<R, V> withWriterRule(WriterRule rule) {

@@ -33,7 +33,9 @@ import org.jwcarman.bulla.SealingStream;
  * is wiped and neither the final frame nor the trailer is written, so the output never opens. Both
  * close the target and wipe the frame parameters and trailer, which this stream owns; close is
  * idempotent, and a no-op after {@code finish()}. Writing or finishing again after a successful
- * {@code finish()} throws {@link IllegalStateException}: the envelope is complete.
+ * {@code finish()} throws {@link IllegalStateException}: the envelope is complete. A {@code
+ * finish()} that fails, whether emitting the final frame or closing the target, leaves the stream
+ * closed and failed, not finished, so a retry throws {@link IOException}.
  *
  * <p>Any failure while emitting a frame (sealing it, signing, or writing it) or while flushing
  * poisons the stream: the held-back plaintext and the keys are wiped at once, every later {@code
@@ -136,8 +138,13 @@ public final class FramingOutputStream extends SealingStream {
     FramingOutputStream self = this;
     try (self) {
       emit(true);
-      finished = true;
+    } catch (IOException | RuntimeException e) {
+      // The final frame or closing the target failed: the stream is closed and failed, never
+      // finished, so a retry reports it as closed rather than complete.
+      failed = true;
+      throw e;
     }
+    finished = true;
   }
 
   @Override
