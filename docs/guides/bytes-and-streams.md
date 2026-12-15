@@ -19,7 +19,7 @@ Envelope envelope = bulla.sealer(FILES).seal(ctx, bytes);
 byte[] opened = bulla.opener(FILES).open(ctx, envelope);
 ```
 
-- A raw kind has `.writtenBy`, `.unsigned` and `.previously(Function<Context, Context>)`, and no
+- A raw kind has `.writtenBy`, `.unsigned` and `.previously(UnaryOperator<Context>)`, and no
   context methods, so nothing it offers can fail for being unsupported.
 - Its sealer, opener and refresher are `Sealer<Context, byte[]>`, `Opener<Context, byte[]>` and
   `Refresher<Context>`, with the same rules as any kind's.

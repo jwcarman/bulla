@@ -13,7 +13,7 @@ static final Kind<TokenRef, String> ACCESS_TOKEN =
 ```
 
 `.previously` may be called more than once; earlier declarations are tried first. A raw kind has
-`.previously(Function<Context, Context>)`, mapping the current context to a previous one.
+`.previously(UnaryOperator<Context>)`, mapping the current context to a previous one.
 
 ## Reading
 

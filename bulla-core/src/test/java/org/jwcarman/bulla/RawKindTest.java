@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.Set;
-import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
@@ -124,7 +124,7 @@ class RawKindTest {
 
     @Test
     void map_the_current_context_in_declaration_order() {
-      RawKind raw = Kind.raw().previously(c -> FROM).previously(Function.identity());
+      RawKind raw = Kind.raw().previously(c -> FROM).previously(UnaryOperator.identity());
 
       assertThat(raw.hasPrevious()).isTrue();
       assertThat(raw.previousContextsFor(CURRENT)).containsExactly(FROM, CURRENT).isUnmodifiable();
@@ -158,7 +158,7 @@ class RawKindTest {
   @Nested
   class Equality {
 
-    private static final Function<Context, Context> PREVIOUS = c -> FROM;
+    private static final UnaryOperator<Context> PREVIOUS = c -> FROM;
 
     @Test
     void equal_writer_rules_and_the_same_previous_functions_are_equal() {
@@ -175,7 +175,7 @@ class RawKindTest {
 
     @Test
     void a_different_previous_function_is_not_equal() {
-      Function<Context, Context> other = c -> FROM;
+      UnaryOperator<Context> other = c -> FROM;
 
       assertThat(Kind.raw().previously(other)).isNotEqualTo(Kind.raw().previously(PREVIOUS));
     }
