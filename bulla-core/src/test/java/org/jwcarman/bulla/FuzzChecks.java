@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -73,7 +74,7 @@ final class FuzzChecks {
    * {@link Envelope#header}, opening and {@link Envelope#fromText}.
    */
   static void decodeArbitraryBytes(byte[] input) {
-    allowGenericFailure(() -> Envelope.fromBytes(input).header());
+    allowRefusal(() -> Envelope.fromBytes(input).header());
     allowRefusal(() -> Header.fromBytes(input).slots());
     parseEnvelope(input)
         .ifPresent(envelope ->
@@ -94,7 +95,12 @@ final class FuzzChecks {
           check(
               ATTACHED.envelope,
               mutate(ATTACHED.envelope, data),
-              bytes -> Ops.open(ATTACHED.bulla, Envelope.fromBytes(bytes), ATTACHED.ctx).value(),
+              bytes ->
+                  Ops.open(
+                          ATTACHED.bulla,
+                          wholeEnvelope(() -> Envelope.fromBytes(bytes)),
+                          ATTACHED.ctx)
+                      .value(),
               ATTACHED.plaintext);
       case STREAMED ->
           check(
@@ -108,7 +114,8 @@ final class FuzzChecks {
             text,
             mutate(text, data),
             bytes -> {
-              Envelope decoded = Envelope.fromText(new String(bytes, StandardCharsets.ISO_8859_1));
+              String mutated = new String(bytes, StandardCharsets.ISO_8859_1);
+              Envelope decoded = wholeEnvelope(() -> Envelope.fromText(mutated));
               return Ops.open(ATTACHED.bulla, decoded, ATTACHED.ctx).value();
             },
             ATTACHED.plaintext);
@@ -250,6 +257,19 @@ final class FuzzChecks {
   }
 
   /**
+   * Parses a whole envelope with {@code parse}, but turns its refusal of the other parts, which
+   * names the part, into the generic one, so the open oracle applies.
+   */
+  private static Envelope wholeEnvelope(Supplier<Envelope> parse) {
+    try {
+      return parse.get();
+    } catch (RefusedException e) {
+      requireGenericOrNamingThePart(e);
+      throw new RefusedException();
+    }
+  }
+
+  /**
    * Parses a stored header as {@link Header#fromBytes} does, but turns its refusal of the other
    * parts, which names the part, into the generic one, so the open oracle applies.
    */
@@ -289,7 +309,7 @@ final class FuzzChecks {
     try {
       return Optional.of(Envelope.fromBytes(input));
     } catch (RefusedException e) {
-      requireGeneric(e);
+      requireGenericOrNamingThePart(e);
       return Optional.empty();
     }
   }

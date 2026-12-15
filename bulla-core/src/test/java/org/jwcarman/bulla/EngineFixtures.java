@@ -128,8 +128,20 @@ final class EngineFixtures {
   }
 
   /**
-   * Asserts that the bytes fail with the bare generic exception, either when parsed as an envelope
-   * or, if they parse, when opened.
+   * Asserts a refusal from parsing a part: the generic one, or, when the input is a whole other
+   * part (a stored header or body where an envelope was expected, say), the one that names the
+   * part.
+   */
+  static void assertParseRefusal(Throwable thrown) {
+    assertThat(thrown).isExactlyInstanceOf(RefusedException.class).hasNoCause();
+    if (!thrown.getMessage().startsWith("this is a ")) {
+      assertThat(thrown).hasMessage(OPEN_FAILURE);
+    }
+  }
+
+  /**
+   * Asserts that the bytes are refused: when parsed as an envelope (generically, or naming the part
+   * they are instead), or, if they parse, generically when opened.
    *
    * @return true if the bytes parsed and the failure came from {@code open}
    */
@@ -138,10 +150,7 @@ final class EngineFixtures {
     try {
       parsed = Envelope.fromBytes(envelope);
     } catch (RefusedException e) {
-      assertThat(e)
-          .isExactlyInstanceOf(RefusedException.class)
-          .hasMessage(OPEN_FAILURE)
-          .hasNoCause();
+      assertParseRefusal(e);
       return false;
     }
     assertThatThrownBy(() -> Ops.open(bulla, parsed, ctx))

@@ -116,6 +116,10 @@ public final class Body {
   /**
    * Returns the text form: {@code "bulla1."} followed by unpadded base64url of {@link #bytes()}.
    *
+   * <pre>{@code
+   * statement.setString(2, envelope.body().text());
+   * }</pre>
+   *
    * @return the text form
    */
   public String text() {
@@ -124,6 +128,10 @@ public final class Body {
 
   /**
    * Returns a copy of the stored form of the body, the one {@link #fromBytes} takes.
+   *
+   * <pre>{@code
+   * blobStore.put(id, envelope.body().bytes());
+   * }</pre>
    *
    * @return a new array
    */

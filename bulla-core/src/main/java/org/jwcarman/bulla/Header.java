@@ -199,6 +199,10 @@ public final class Header {
   /**
    * Returns the text form: {@code "bulla1."} followed by unpadded base64url of {@link #bytes()}.
    *
+   * <pre>{@code
+   * statement.setString(1, envelope.header().text());
+   * }</pre>
+   *
    * @return the text form
    */
   public String text() {
@@ -207,6 +211,10 @@ public final class Header {
 
   /**
    * Returns a copy of the stored form of the header, the one {@link #fromBytes} takes.
+   *
+   * <pre>{@code
+   * statement.setBytes(1, envelope.header().bytes());
+   * }</pre>
    *
    * @return a new array
    */
