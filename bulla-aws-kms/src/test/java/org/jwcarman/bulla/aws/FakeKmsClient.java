@@ -270,13 +270,15 @@ final class FakeKmsClient implements KmsClient {
     var family = usableFamily(arn);
     var blob = ByteBuffer.wrap(request.ciphertextBlob().asByteArray());
     String blobFamily;
-    byte[] nonce = new byte[NONCE_LENGTH];
+    byte[] nonce;
     byte[] sealed;
     try {
       var familyBytes = new byte[blob.getShort()];
       blob.get(familyBytes);
       blobFamily = new String(familyBytes, UTF_8);
-      blob.get(nonce);
+      // The nonce is the one Encrypt chose at random and stored in the blob.
+      nonce = Arrays.copyOfRange(blob.array(), blob.position(), blob.position() + NONCE_LENGTH);
+      blob.position(blob.position() + NONCE_LENGTH);
       sealed = new byte[blob.remaining()];
       blob.get(sealed);
     } catch (RuntimeException _) {

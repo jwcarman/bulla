@@ -18,6 +18,7 @@ package org.jwcarman.bulla.internal.crypto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
@@ -39,9 +40,18 @@ import org.jwcarman.bulla.spi.SuiteHash;
 class CheckedCipherTest {
 
   private static final byte[] KEY = new byte[32];
-  private static final byte[] NONCE = new byte[12];
+
+  /** A random nonce, as the engine always uses: never a fixed one, even in a test. */
+  private static final byte[] NONCE = randomNonce();
+
   private static final byte[] PLAIN = {1, 2, 3, 4, 5};
   private static final byte[] AAD = {9, 9};
+
+  private static byte[] randomNonce() {
+    byte[] nonce = new byte[12];
+    new SecureRandom().nextBytes(nonce);
+    return nonce;
+  }
 
   /** A cipher whose seal and open results are scripted, and which records what it was passed. */
   private static final class Scripted implements DataCipher {
