@@ -54,6 +54,7 @@ class PublishedBomTest {
           "bulla-openbao",
           "bulla-pkcs11",
           "bulla-bouncycastle",
+          "bulla-test",
           "bulla-autoconfigure",
           "bulla-spring-boot-starter");
 
