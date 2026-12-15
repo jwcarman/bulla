@@ -171,18 +171,41 @@ class EnvelopeTest {
   class Refusals {
 
     @Test
-    void a_stored_header_is_refused() {
+    void a_stored_header_is_refused_with_a_message_naming_the_fix() {
       Ops.Stored stored = Ops.sealBody(bulla, plaintext(10), CTX);
+      byte[] headerBytes = stored.header().bytes();
+      String headerText = stored.header().text();
 
-      assertRefused(() -> Envelope.fromBytes(stored.header().bytes()));
-      assertRefused(() -> Envelope.fromText(stored.header().text()));
+      assertRefusedAsHeader(() -> Envelope.fromBytes(headerBytes));
+      assertRefusedAsHeader(() -> Envelope.fromText(headerText));
     }
 
     @Test
-    void a_stored_body_is_refused() {
-      byte[] body = Ops.sealBody(bulla, plaintext(10), CTX).body();
+    void a_stored_body_is_refused_with_a_message_naming_the_fix() {
+      Envelope envelope = Ops.seal(bulla, plaintext(10), CTX);
+      byte[] bodyBytes = envelope.body().bytes();
+      String bodyText = envelope.body().text();
 
-      assertRefused(() -> Envelope.fromBytes(body));
+      assertRefusedAsBody(() -> Envelope.fromBytes(bodyBytes));
+      assertRefusedAsBody(() -> Envelope.fromText(bodyText));
+    }
+
+    private static void assertRefusedAsHeader(ThrowingCallable call) {
+      assertThatThrownBy(call)
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessage(
+              "this is a header, not a whole envelope: use Header.fromBytes or Header.fromText"
+                  + " for it, or Envelope.of(header, body) to join it with its body")
+          .hasNoCause();
+    }
+
+    private static void assertRefusedAsBody(ThrowingCallable call) {
+      assertThatThrownBy(call)
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessage(
+              "this is a body, not a whole envelope: use Body.fromBytes or Body.fromText for it,"
+                  + " or Envelope.of(header, body) to join it with its header")
+          .hasNoCause();
     }
 
     @Test

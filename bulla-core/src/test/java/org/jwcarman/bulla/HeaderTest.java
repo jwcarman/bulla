@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
 import static org.jwcarman.bulla.EngineFixtures.FRAME_SIZE;
 import static org.jwcarman.bulla.EngineFixtures.OPEN_FAILURE;
+import static org.jwcarman.bulla.EngineFixtures.assertParseRefusal;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
@@ -431,7 +432,7 @@ class HeaderTest {
     }
 
     @Test
-    void every_single_bit_flip_of_an_envelope_header_is_read_or_refused_generically() {
+    void every_single_bit_flip_of_an_envelope_header_is_read_or_refused() {
       byte[] envelope = foreignEnvelope();
       for (int index = 0; index < foreignHeader().length; index++) {
         for (int bit = 0; bit < Byte.SIZE; bit++) {
@@ -468,10 +469,7 @@ class HeaderTest {
       Throwable thrown = catchThrowable(() -> view(input));
 
       if (thrown != null) {
-        assertThat(thrown)
-            .isExactlyInstanceOf(RefusedException.class)
-            .hasMessage(OPEN_FAILURE)
-            .hasNoCause();
+        assertParseRefusal(thrown);
       }
     }
   }

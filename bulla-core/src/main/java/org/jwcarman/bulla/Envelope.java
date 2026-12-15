@@ -48,8 +48,15 @@ public final class Envelope {
 
   private Envelope(byte[] bytes) {
     Parsed parsed = Containers.parse(bytes);
-    if (parsed.form() != Form.ATTACHED) {
-      throw new RefusedException();
+    if (parsed.form() == Form.DETACHED_HEADER) {
+      throw ErrorAccess.refused(
+          "this is a header, not a whole envelope: use Header.fromBytes or Header.fromText for it,"
+              + " or Envelope.of(header, body) to join it with its body");
+    }
+    if (parsed.form() == Form.DETACHED_BODY) {
+      throw ErrorAccess.refused(
+          "this is a body, not a whole envelope: use Body.fromBytes or Body.fromText for it,"
+              + " or Envelope.of(header, body) to join it with its header");
     }
     this.bytes = bytes;
     this.header = Header.from(parsed);
@@ -84,10 +91,15 @@ public final class Envelope {
    * {@link #text()} produces for some bytes, so padding, whitespace, other alphabets and non-zero
    * trailing bits are refused.
    *
+   * <pre>{@code
+   * Envelope envelope = Envelope.fromText(row.getString("token"));
+   * String token = opener.open(userId, envelope).value();
+   * }</pre>
+   *
    * @param text the text form
    * @return the envelope
    * @throws RefusedException if the text is not the canonical text form of a well-formed envelope;
-   *     a header on its own and a body on its own are refused too
+   *     the message says so when it is a stored header or a stored body instead
    * @throws NullPointerException if {@code text} is null
    */
   public static Envelope fromText(String text) {
@@ -98,10 +110,15 @@ public final class Envelope {
   /**
    * Rebuilds an envelope from its bytes, copying them.
    *
+   * <pre>{@code
+   * Envelope envelope = Envelope.fromBytes(row.getBytes("token"));
+   * String token = opener.open(userId, envelope).value();
+   * }</pre>
+   *
    * @param bytes the envelope bytes
    * @return the envelope
-   * @throws RefusedException if the bytes are not a well-formed envelope; a header on its own and a
-   *     body on its own are refused too
+   * @throws RefusedException if the bytes are not a well-formed envelope; the message says so when
+   *     they are a stored header or a stored body instead
    * @throws NullPointerException if {@code bytes} is null
    */
   public static Envelope fromBytes(byte[] bytes) {
@@ -112,6 +129,10 @@ public final class Envelope {
   /**
    * Returns the text form: {@code "bulla1."} followed by unpadded base64url.
    *
+   * <pre>{@code
+   * statement.setString(1, sealer.seal(userId, token).text());
+   * }</pre>
+   *
    * @return the text form
    */
   public String text() {
@@ -120,6 +141,10 @@ public final class Envelope {
 
   /**
    * Returns a copy of the raw bytes.
+   *
+   * <pre>{@code
+   * statement.setBytes(1, sealer.seal(userId, token).bytes());
+   * }</pre>
    *
    * @return a new array
    */
