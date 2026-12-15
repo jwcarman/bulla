@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
@@ -282,6 +283,53 @@ class FramingInputStreamTest {
       FramesTest.assertWiped(params);
       assertThat(in.available()).isZero();
       assertThatThrownBy(in::read).isExactlyInstanceOf(RefusedException.class);
+    }
+  }
+
+  @Nested
+  class The_trailer_opener {
+
+    /** Records every byte it is fed. */
+    private static final class Recording implements TrailerOpener {
+
+      private final ByteArrayOutputStream fed = new ByteArrayOutputStream();
+
+      @Override
+      public int length() {
+        return 0;
+      }
+
+      @Override
+      public void update(byte[] bytes, int offset, int length) {
+        fed.write(bytes, offset, length);
+      }
+
+      @Override
+      public void verify(byte[] trailer) {
+        // Nothing to check.
+      }
+
+      @Override
+      public void close() {
+        // Nothing to wipe.
+      }
+    }
+
+    @Test
+    void is_fed_a_frame_only_once_it_authenticates() {
+      byte[] sealed =
+          FrameSealer.sealAll(
+              params(), FramesTest.bytes(3 * FramesTest.FRAME), TrailerSealer.none());
+      int full = FramesTest.FRAME + 16;
+      sealed[full + 3] ^= 1;
+      var recording = new Recording();
+      FramingInputStream in =
+          new FramingInputStream(new ByteArrayInputStream(sealed), params(), recording);
+      byte[] sink = new byte[3 * FramesTest.FRAME];
+
+      assertThatThrownBy(() -> in.readNBytes(sink, 0, sink.length))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(recording.fed.toByteArray()).isEqualTo(Arrays.copyOf(sealed, full));
     }
   }
 

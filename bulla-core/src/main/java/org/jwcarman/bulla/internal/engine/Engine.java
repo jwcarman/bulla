@@ -15,6 +15,8 @@
  */
 package org.jwcarman.bulla.internal.engine;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -107,14 +109,22 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * no secret but the frame key and, for a signed envelope, the signature box key, which it owns and
  * wipes on close. It releases the final frame only after the signature over every frame verifies.
  *
- * <p>A refresh authenticates exactly as open does before it changes anything: no backend is asked
- * for a new key-wrapping key, and nothing is signed, until the header MAC, commitment and signature
- * policy have passed, and an attached body (or a detached one, when given) is verified, signature
- * included. A detached header refreshed without its body carries the signature over unread, and
- * leaves a rewrap that must verify it first undone. What a refresh can't fix is reported, never
- * thrown. Endorse runs an endorse-open instead: every check of an open, every frame included,
- * except signature policy, which it replaces; it refuses a blank or multi-line reason with an
- * {@link IllegalArgumentException} before anything is parsed or any backend is called.
+ * <p>A refresh authenticates the header exactly as open does (slot unwrap, header MAC, commitment,
+ * signature policy) and plans its fixes from it before it changes anything. Whatever rewrites a
+ * body, in memory or streamed, goes through one streaming pipeline ({@link BodyRewrite}): the new
+ * header is written first, then each old frame once it authenticates (copied, or decrypted and
+ * sealed again), and at the end the old signature is verified and the writer rule applied before
+ * the signature that ends the new body is written. A streamed refresh decides {@code Current} and
+ * {@code Blocked} from the header and reads no body for them; when a fix applies, a body that does
+ * not verify or a writer the rule refuses throws at the end, after output was written, which the
+ * caller discards. An in-memory refresh verifies the whole body and applies the writer rule first,
+ * so no backend is asked for a new key-wrapping key, and nothing is signed, for a value that fails.
+ * A detached header refreshed without its body carries the signature over unread, and leaves a
+ * rewrap that must verify it first undone. What a refresh can't fix is reported as remaining; a
+ * writer the rule refuses is thrown as {@link WriterNotAccepted}, once the writer is verified.
+ * Endorse runs an endorse-open instead: every check of an open, every frame included, except
+ * signature policy, which it replaces; it refuses a blank or multi-line reason with an {@link
+ * IllegalArgumentException} before anything is parsed or any backend is called.
  *
  * <p>Under an open-only policy every operation that produces an envelope (seal in each form,
  * refresh and endorse) refuses with an {@link IllegalStateException} before anything else happens,
@@ -190,12 +200,7 @@ public final class Engine {
     return switch (signAs) {
       case SignAs.None _ -> (_, _, _, _) -> Footer.unsigned();
       case SignAs.Identity(var name) -> {
-        TrustedSigner signer =
-            policy
-                .signingKeyOf(name)
-                .orElseThrow(() ->
-                    new IllegalStateException(
-                        "'" + name + "' is not a signer identity of this service"));
+        TrustedSigner signer = signerIdentity(name);
         yield (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
       }
     };
@@ -465,62 +470,16 @@ public final class Engine {
   }
 
   /**
-   * Builds an attached envelope from the parts of a header and the frames: the header with {@code
-   * footer}'s signature section and a new MAC, then the frames and {@code footer}'s trailer over
-   * them. Closes the footer.
-   */
-  private static byte[] sealed(
-      DataKeys keys,
-      DataSection data,
-      List<Slot> slots,
-      Footer footer,
-      byte[] ctxBytes,
-      byte[] frames) {
-    try (TrailerSealer trailer = footer.trailer()) {
-      byte[] headerBytes = sealHeader(keys, data, slots, footer.section(), ctxBytes);
-      return Containers.attached(headerBytes, FrameSealer.withTrailer(frames, trailer));
-    }
-  }
-
-  /**
-   * Returns the frames of a body: all of it when unsigned, all but the {@code encSigLength} bytes
-   * of the signature after them when signed.
-   *
-   * @throws RefusedException if the body is shorter than the signature
-   */
-  private static byte[] framesOf(Header header, byte[] body) {
-    int trailer =
-        header.signature() instanceof SignatureSection.Present present ? present.encSigLength() : 0;
-    if (body.length < trailer) {
-      throw new RefusedException();
-    }
-    return Arrays.copyOf(body, body.length - trailer);
-  }
-
-  /**
-   * Endorses for an attached envelope (spec "Endorse"): signs it as the signer identity {@code
-   * identity}, asserting a provenance the operator established out of band. It runs an endorse-open
-   * first, under the first of {@code candidates} the header MAC verifies under (the context it is
-   * then sealed under again, so a value found under a previous context stays under it): every check
-   * of an open (cipher, slot unwrap, header MAC, commitment, every frame) except signature policy,
-   * the thing being replaced. An existing signature is checked before it is replaced when its
-   * signer is configured here and neither the signer nor its algorithm is forbidden: it must name
-   * that signer's configured scheme and length and verify over the body as it stands, so a body a
-   * reader swapped in under a trusted writer's header is refused, not re-signed. A signature from a
-   * retired signer, one that is unknown here or forbidden, is dropped unread. Every slot, the data
-   * section and the frames are kept byte for byte; the new signature has a fresh salt and the
-   * header MAC is recomputed. The writer rule of the kind is not applied: endorsing endorses
-   * whatever the value is.
-   *
-   * <p>One audit record is logged, only on success, holding {@code label}, the new signature's sid,
-   * who the value was signed by before ({@code identity/sid}, {@code unsigned} or {@code dropped
-   * unread}), digests before and after, and the reason.
+   * Endorses an attached envelope (spec "Endorse"): signs it as the signer identity {@code
+   * identity}, asserting a provenance the operator established out of band. As {@link
+   * #endorse(InputStream, OutputStream, List, String, String, String)}, in memory: nothing is
+   * returned unless the whole envelope verified.
    *
    * @param envelope the attached envelope
    * @param candidates the contexts it may have been sealed under, in order
    * @param identity the signer identity of this service to sign as
    * @param label the kind's purpose, or {@code raw}, for the audit record
-   * @param reason why the value is endorsed for, recorded in the audit log
+   * @param reason why the value is endorsed, recorded in the audit log
    * @return the endorsed envelope
    * @throws RefusedException for any malformed or unauthentic envelope, one that authenticates
    *     under no candidate, or a signature from a trusted, non-forbidden signer that is not of its
@@ -532,25 +491,100 @@ public final class Engine {
    */
   public byte[] endorse(
       byte[] envelope, List<Context> candidates, String identity, String label, String reason) {
+    var out = new ByteArrayOutputStream(envelope.length);
+    try {
+      endorse(new ByteArrayInputStream(envelope), out, candidates, identity, label, reason);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return out.toByteArray();
+  }
+
+  /**
+   * Endorses an attached envelope read from {@code envelope}, writing the endorsed envelope to
+   * {@code out} (spec "Endorse"): signs it as the signer identity {@code identity}, asserting a
+   * provenance the operator established out of band. It runs an endorse-open under the first of
+   * {@code candidates} the header MAC verifies under (the context it is then sealed under again, so
+   * a value found under a previous context stays under it): every check of an open (cipher, slot
+   * unwrap, header MAC, commitment, every frame) except signature policy, the thing being replaced.
+   * An existing signature is checked before it is replaced when its signer is configured here and
+   * neither the signer nor its algorithm is forbidden: it must name that signer's configured scheme
+   * and length and verify over the body as it stands, so a body a reader swapped in under a trusted
+   * writer's header is refused, not re-signed. A signature from a retired signer, one that is
+   * unknown here or forbidden, is dropped unread. Every slot, the data section and the frames are
+   * kept byte for byte; the new signature has a fresh salt and the header MAC is recomputed. The
+   * writer rule of the kind is not applied: an endorse takes responsibility for whatever the value
+   * is.
+   *
+   * <p>The new header is written first, then each frame once it authenticates; the new signature is
+   * written only once the old one has verified. A failure at the end (an existing signature that
+   * does not verify) therefore throws after output was written, and the caller must discard it.
+   * Memory is bounded by the format, whatever the body's size. Neither stream is closed.
+   *
+   * <p>One audit record is logged, only on success, holding {@code label}, the new signature's sid,
+   * who the value was signed by before ({@code identity/sid}, {@code unsigned} or {@code dropped
+   * unread}), digests of the header before and after, and the reason.
+   *
+   * @param envelope the attached envelope; read to its end, never closed
+   * @param out where the endorsed envelope goes; never closed
+   * @param candidates the contexts it may have been sealed under, in order
+   * @param identity the signer identity of this service to sign as
+   * @param label the kind's purpose, or {@code raw}, for the audit record
+   * @param reason why the value is endorsed, recorded in the audit log
+   * @return the endorsed envelope's header, in its stored form
+   * @throws RefusedException for any malformed or unauthentic envelope, one that authenticates
+   *     under no candidate, or a signature from a trusted, non-forbidden signer that is not of its
+   *     configured scheme or does not verify over the body; possibly after output was written
+   * @throws IllegalArgumentException if the reason is blank or not a single line
+   * @throws ConfigurationException if the audit logger does not record {@code INFO}
+   * @throws IllegalStateException if this engine is open-only, or {@code identity} is no signer
+   *     identity here
+   * @throws IOException if reading or writing fails
+   */
+  public byte[] endorse(
+      InputStream envelope,
+      OutputStream out,
+      List<Context> candidates,
+      String identity,
+      String label,
+      String reason)
+      throws IOException {
     policy.requireSealing();
     AuditLog.requireReason(reason);
     audit.requireRecording();
-    TrustedSigner signer =
-        policy
-            .signingKeyOf(identity)
-            .orElseThrow(() ->
-                new IllegalStateException(
-                    "'" + identity + "' is not a signer identity of this service"));
-    byte[] endorsed = endorsedEnvelope(envelope, candidates, signer);
-    Header before = Containers.parse(envelope).header();
+    TrustedSigner signer = signerIdentity(identity);
+    Parsed parsed = headerOf(envelope);
+    require(parsed, Form.ATTACHED);
+    byte[] headerBytes;
+    try (Endorsing endorsing = endorsing(parsed, candidates, signer)) {
+      headerBytes = endorsing.headerBytes();
+      out.write(Containers.attached(headerBytes, NO_BYTES));
+      BodyRewrite.resign(
+          envelope,
+          out,
+          endorsing.old().params(),
+          endorsing.old().trailer(),
+          endorsing.signature(),
+          () -> {});
+    }
+    byte[] stored = Containers.detachedHeader(headerBytes);
     audit.endorsed(
         label,
         signer.sid(),
-        previousWriter(before.signature()),
-        beforeMac(Containers.parse(envelope)),
-        beforeMac(Containers.parse(endorsed)),
+        previousWriter(parsed.header().signature()),
+        beforeMac(parsed),
+        beforeMac(Containers.parse(stored)),
         reason);
-    return endorsed;
+    return stored;
+  }
+
+  /** The signer identity of this service named {@code identity}, with its signing key. */
+  private TrustedSigner signerIdentity(String identity) {
+    return policy
+        .signingKeyOf(identity)
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "'" + identity + "' is not a signer identity of this service"));
   }
 
   /** Who an endorsed value was signed by: a trusted signer's {@code identity/sid}, or nobody. */
@@ -566,55 +600,88 @@ public final class Engine {
   }
 
   /**
-   * Endorse-opens an attached envelope (checking an existing signature from a trusted,
-   * non-forbidden signer over the body, and dropping any other unread), then builds the endorsed
-   * envelope: the same slots, data section and frames, a new signature by {@code signer} and a new
-   * MAC, all under the same data key and context.
+   * What an endorse writes, with the keys it streams the body under: the new header (the same slots
+   * and data section, a new signature section and MAC), the old frame keys with the opener that
+   * checks the existing signature (or skips one dropped unread), and the new signature.
    */
-  private byte[] endorsedEnvelope(byte[] envelope, List<Context> candidates, TrustedSigner signer) {
-    Parsed parsed = Containers.parse(envelope);
-    require(parsed, Form.ATTACHED);
+  private record Endorsing(byte[] headerBytes, BodyKeys old, TrailerSealer signature)
+      implements AutoCloseable {
+
+    @Override
+    public void close() {
+      try (old) {
+        signature.close();
+      }
+    }
+  }
+
+  /**
+   * Endorse-opens a header (every check of an open but signature policy) and prepares its endorse
+   * under the same data key and context; the data key is wiped before this returns.
+   */
+  private Endorsing endorsing(Parsed parsed, List<Context> candidates, TrustedSigner signer) {
     Header header = parsed.header();
-    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-    byte[] frames = framesOf(header, body);
+    DataSection data = header.data();
     return unlock(
         parsed,
         candidates,
         (cipher, selection, ctxBytes, _) -> {
-          DataSection data = header.data();
-          Optional<PendingSignature> endorsed =
+          Optional<PendingSignature> checked =
               endorsedSignature(header, ctxBytes, cipher.suiteHash());
-          verifyEndorsed(cipher, selection, data, endorsed, endorsed.isPresent() ? body : frames);
-          return withDataKey(
-              cipher,
-              selection,
-              (dek, keys) ->
-                  sealed(
-                      keys,
-                      data,
-                      header.slots(),
-                      signWith(signer, dek, keys.hash(), data, ctxBytes),
-                      ctxBytes,
-                      frames));
+          FrameParams params = frameParams(cipher, selection, data);
+          BodyKeys old =
+              Handoff.closingOnFailure(
+                  params,
+                  () ->
+                      new BodyKeys(
+                          params,
+                          checked.isPresent()
+                              ? trailerOpener(selection, checked)
+                              : unread(header.signature())));
+          return Handoff.closingOnFailure(
+              old,
+              () ->
+                  withDataKey(
+                      cipher,
+                      selection,
+                      (dek, keys) -> {
+                        Footer footer = signWith(signer, dek, keys.hash(), data, ctxBytes);
+                        return Handoff.closingOnFailure(
+                            footer.trailer(),
+                            () ->
+                                new Endorsing(
+                                    sealHeader(
+                                        keys, data, header.slots(), footer.section(), ctxBytes),
+                                    old,
+                                    footer.trailer()));
+                      }));
         });
+  }
+
+  /** Skips a signature an endorse drops unread; nothing for an unsigned body. */
+  private static TrailerOpener unread(SignatureSection signature) {
+    return switch (signature) {
+      case SignatureSection.Absent _ -> TrailerOpener.none();
+      case SignatureSection.Present present -> BodyRewrite.unread(present.encSigLength());
+    };
   }
 
   /**
    * Brings an attached envelope up to the current seal policy as far as this service can, in one
-   * pass (spec "Refreshing"):
+   * pass (spec "Refreshing"), in memory:
    *
    * <ol>
    *   <li>authenticates under the first of {@code candidates} the header MAC verifies under,
    *       accepting any trusted writer, and unsigned values per the opening key's signature policy;
    *       then opens every frame and verifies the signature over them;
    *   <li>only then applies {@code rule}: a writer it doesn't accept throws {@link
-   *       WriterNotAccepted}, and nothing is applied;
+   *       WriterNotAccepted}, and nothing is applied: no backend is asked for a new key and nothing
+   *       is signed;
    *   <li>takes the stale reasons ({@code CONTEXT} when a previous candidate matched, {@code
    *       SLOT_SET} with {@link RefreshOption#ALWAYS_REWRAP}); none is {@code Current};
-   *   <li>plans the fixes ({@link RefreshPlan}) and builds one result: a re-encrypt of the
-   *       plaintext already opened, under the first candidate; or one new header, with rewrapped
-   *       slots if the rewrap applies, the first candidate's context if the move applies, and a new
-   *       signature (frames kept, new trailer) if a re-sign applies;
+   *   <li>plans the fixes ({@link RefreshPlan}) and, if any applies, writes the result through the
+   *       same streaming pipeline as {@link #refresh(InputStream, OutputStream, List, WriterRule,
+   *       Set)};
    *   <li>rechecks the result's staleness against the reasons left unfixed.
    * </ol>
    *
@@ -626,8 +693,10 @@ public final class Engine {
    * @param candidates the contexts to try, the current one first
    * @param rule the writers the kind accepts
    * @param options the refresh options
-   * @return what the refresh did
+   * @return what the refresh did; a replacement is the whole new envelope
    * @throws RefusedException for any malformed, unauthentic or refused envelope
+   * @throws WriterNotAccepted if the envelope verified in full but {@code rule} does not accept its
+   *     writer; nothing was applied
    * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
    *     not what the plan left
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
@@ -638,26 +707,267 @@ public final class Engine {
     policy.requireSealing();
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
-    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    int offset = parsed.bodyOffset();
+    int length = envelope.length - offset;
     try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      byte[] plaintext;
-      try (BodyKeys keys = bodyKeys(unwrapped)) {
-        plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
+      // In memory the whole body is at hand, so it is verified, and the writer rule applied,
+      // before anything else, as an open would; the pipeline then checks it again as it streams.
+      drain(new ByteArrayInputStream(envelope, offset, length), unwrapped);
+      requireAccepted(rule, unwrapped.provenance());
+      var out = new ByteArrayOutputStream(envelope.length);
+      var streams =
+          new Streams(new ByteArrayInputStream(envelope, offset, length), false, out, true);
+      RefreshOutcome<byte[]> outcome =
+          rewritten(authenticated, parsed, candidates, rule, options, streams);
+      return outcome instanceof RefreshOutcome.Replaced<byte[]>(var _, var remaining)
+          ? new RefreshOutcome.Replaced<>(out.toByteArray(), remaining)
+          : outcome;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * As {@link #refresh(byte[], List, WriterRule, Set)}, streamed: reads an attached envelope from
+   * {@code envelope} and, only for {@code Replaced}, writes the new envelope to {@code out}.
+   *
+   * <p>The header is read and authenticated, and the fixes planned from it, before any body byte is
+   * read: {@code Current} and {@code Blocked} read no body and write nothing, so a writer {@code
+   * rule} refuses and a body that does not verify go unnoticed for them. When a fix applies, the
+   * new header is written first, then the body streams through: each old frame is authenticated
+   * before anything derived from it is written (copied unchanged for a rewrap, a move or a re-sign;
+   * decrypted and sealed again for a re-encrypt); at the end the old signature is decrypted and
+   * verified, {@code rule} is applied, and only then is the signature that ends the new body
+   * written (the old one for a rewrap, a new one otherwise). A failure at the end, a signature that
+   * does not verify ({@link RefusedException}) or a writer {@code rule} does not accept ({@link
+   * WriterNotAccepted}), therefore throws after output was written: the caller must discard it.
+   * Memory is bounded by the format, whatever the body's size. Neither stream is closed.
+   *
+   * @param envelope the attached envelope; read to its end for {@code Replaced}, never closed
+   * @param out where the new envelope goes, for {@code Replaced} only; never closed
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers the kind accepts, applied at the end of the body
+   * @param options the refresh options
+   * @return what the refresh did; a replacement is the new header, in its stored form
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, possibly after
+   *     output was written
+   * @throws WriterNotAccepted if the envelope verified in full but {@code rule} does not accept its
+   *     writer, after output was written
+   * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
+   *     not what the plan left
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IOException if reading or writing fails
+   */
+  public RefreshOutcome<byte[]> refresh(
+      InputStream envelope,
+      OutputStream out,
+      List<Context> candidates,
+      WriterRule rule,
+      Set<RefreshOption> options)
+      throws IOException {
+    policy.requireSealing();
+    Parsed parsed = headerOf(envelope);
+    require(parsed, Form.ATTACHED);
+    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
+      return rewritten(
+          authenticated,
+          parsed,
+          candidates,
+          rule,
+          options,
+          new Streams(envelope, false, out, true));
+    }
+  }
+
+  /**
+   * As {@link #refresh(InputStream, OutputStream, List, WriterRule, Set)}, for a header stored
+   * apart from its body: reads the body from {@code body} and, only for {@code Replaced}, writes
+   * the new body to {@code bodyOut}, in its stored form. Every fix applies, as for a whole
+   * envelope; the body is read only once one does. A failure at the end throws after output was
+   * written, which the caller must discard.
+   *
+   * @param header the stored header
+   * @param body the body: its stored form, which must belong to the header, or, with {@code
+   *     rawBody}, the rest of a whole envelope whose header was just read off it; read to its end
+   *     for {@code Replaced}, never closed
+   * @param rawBody whether {@code body} is the raw rest of a whole envelope
+   * @param bodyOut where the new body goes, for {@code Replaced} only; never closed
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers the kind accepts, applied at the end of the body
+   * @param options the refresh options
+   * @return what the refresh did; a replacement is the new header, in its stored form
+   * @throws RefusedException for any malformed, unauthentic or refused header, or a body that is
+   *     not the header's or does not verify, possibly after output was written
+   * @throws WriterNotAccepted if the value verified in full but {@code rule} does not accept its
+   *     writer, after output was written
+   * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
+   *     not what the plan left
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   * @throws IOException if reading or writing fails
+   */
+  public RefreshOutcome<byte[]> refreshBody(
+      byte[] header,
+      InputStream body,
+      boolean rawBody,
+      OutputStream bodyOut,
+      List<Context> candidates,
+      WriterRule rule,
+      Set<RefreshOption> options)
+      throws IOException {
+    policy.requireSealing();
+    Parsed parsed = Containers.parse(header);
+    require(parsed, Form.DETACHED_HEADER);
+    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
+      return rewritten(
+          authenticated,
+          parsed,
+          candidates,
+          rule,
+          options,
+          new Streams(body, !rawBody, bodyOut, false));
+    }
+  }
+
+  /**
+   * Where a body being refreshed comes from and where the new one goes.
+   *
+   * @param in the old body
+   * @param storedBody whether {@code in} starts with a stored body's prefix, to check against the
+   *     header, rather than with the first frame
+   * @param out where the new body goes
+   * @param envelope whether the new header goes first, making a whole envelope, rather than a
+   *     stored body's prefix
+   */
+  private record Streams(InputStream in, boolean storedBody, OutputStream out, boolean envelope) {
+
+    /**
+     * Returns the old body from its first frame, having checked a stored body's prefix.
+     *
+     * @throws RefusedException if a stored body does not belong to the header
+     */
+    InputStream frames(Parsed header) throws IOException {
+      if (storedBody) {
+        requireBodyOf(header, headerOf(in));
       }
-      try {
-        if (!accepts(rule, unwrapped.provenance())) {
-          throw new WriterNotAccepted(unwrapped.provenance());
-        }
-        return refreshed(
-            new Opening(
-                unwrapped,
-                new Body.Attached(body, plaintext),
-                candidates,
-                authenticated.candidate()),
-            options);
-      } finally {
-        Arrays.fill(plaintext, (byte) 0);
+      return in;
+    }
+
+    /**
+     * Writes what precedes the new frames: the new header, or a stored body's prefix with the new
+     * header's {@code dataVersion}.
+     */
+    void begin(byte[] headerBytes, int dataVersion) throws IOException {
+      out.write(
+          envelope
+              ? Containers.attached(headerBytes, NO_BYTES)
+              : Containers.detachedBodyPrefix(dataVersion));
+    }
+  }
+
+  /**
+   * Plans the refresh of an authenticated value whose body is at hand and, if a fix applies, writes
+   * the new header (or a stored body's prefix) and streams the new body. Returns the new header in
+   * its stored form.
+   */
+  private RefreshOutcome<byte[]> rewritten(
+      Authenticated authenticated,
+      Parsed parsed,
+      List<Context> candidates,
+      WriterRule rule,
+      Set<RefreshOption> options,
+      Streams streams)
+      throws IOException {
+    Unwrapped unwrapped = authenticated.unwrapped();
+    return switch (decide(unwrapped, authenticated.candidate(), options, false, false)) {
+      case Decision.Settled(var outcome) -> outcome;
+      case Decision.Planned planned -> {
+        InputStream frames = streams.frames(parsed);
+        Runnable atEnd = () -> requireAccepted(rule, unwrapped.provenance());
+        byte[] headerBytes =
+            planned.plan().reencrypt()
+                ? reencrypted(authenticated, planned, candidates, frames, streams, atEnd)
+                : copied(authenticated, planned, candidates, frames, streams, atEnd);
+        yield new RefreshOutcome.Replaced<>(
+            Containers.detachedHeader(headerBytes), planned.plan().remaining());
+      }
+    };
+  }
+
+  /**
+   * A refresh that keeps the frames (a rewrap, a move, a re-sign): builds the new header, then
+   * copies each frame once it authenticates, ending with the old signature or a new one.
+   */
+  private byte[] copied(
+      Authenticated authenticated,
+      Decision.Planned planned,
+      List<Context> candidates,
+      InputStream frames,
+      Streams streams,
+      Runnable atEnd)
+      throws IOException {
+    Unwrapped unwrapped = authenticated.unwrapped();
+    try (Rebuilt rebuilt = rebuilt(unwrapped, planned, planned.target(candidates));
+        BodyKeys old = bodyKeys(unwrapped)) {
+      recheck(rebuilt.headerBytes(), planned.after(unwrapped.provenance()), planned);
+      // The new header and every key the body needs are built: the data key is wiped now, not
+      // after the body has streamed.
+      authenticated.close();
+      streams.begin(rebuilt.headerBytes(), unwrapped.header().data().dataVersion());
+      if (rebuilt.signature().isPresent()) {
+        BodyRewrite.resign(
+            frames, streams.out(), old.params(), old.trailer(), rebuilt.signature().get(), atEnd);
+      } else {
+        BodyRewrite.carry(frames, streams.out(), old.params(), old.trailer(), atEnd);
+      }
+      return rebuilt.headerBytes();
+    }
+  }
+
+  /**
+   * A re-encrypt: seals a new header under a new data key and the first candidate's context, then
+   * decrypts each old frame once it authenticates and seals its plaintext again, signed by the
+   * writer's owning identity if the value was signed.
+   */
+  private byte[] reencrypted(
+      Authenticated authenticated,
+      Decision.Planned planned,
+      List<Context> candidates,
+      InputStream frames,
+      Streams streams,
+      Runnable atEnd)
+      throws IOException {
+    Unwrapped unwrapped = authenticated.unwrapped();
+    Provenance writer = unwrapped.provenance();
+    try (BodyKeys old = bodyKeys(unwrapped);
+        Fresh fresh =
+            sealWith(candidates.getFirst(), resigningAs(writer, planned.owner()), Fresh::new)) {
+      recheck(fresh.headerBytes(), planned.after(writer), planned);
+      // Every key the body needs is built: the old data key is wiped now.
+      authenticated.close();
+      streams.begin(fresh.headerBytes(), DATA_VERSION);
+      BodyRewrite.reencrypt(
+          frames,
+          streams.out(),
+          old.params(),
+          old.trailer(),
+          fresh.params(),
+          fresh.trailer(),
+          atEnd);
+      return fresh.headerBytes();
+    }
+  }
+
+  /** A newly sealed header, with the keys its body is sealed under. Closing wipes them. */
+  private record Fresh(byte[] headerBytes, FrameParams params, TrailerSealer trailer)
+      implements AutoCloseable {
+
+    @Override
+    public void close() {
+      try (params) {
+        trailer.close();
       }
     }
   }
@@ -706,6 +1016,8 @@ public final class Engine {
    * @return what the refresh did, the value a detached header
    * @throws RefusedException for any malformed, unauthentic or refused header, or a body that does
    *     not belong to it or does not verify
+   * @throws WriterNotAccepted if the body verified but {@code rule} does not accept its writer;
+   *     nothing was applied
    * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
    *     not what the plan left
    * @throws UncheckedIOException if reading the body fails
@@ -723,7 +1035,7 @@ public final class Engine {
 
   private RefreshOutcome<byte[]> refreshDetached(
       byte[] header,
-      Body.Detached body,
+      Body body,
       List<Context> candidates,
       WriterRule rule,
       Set<RefreshOption> options) {
@@ -734,82 +1046,91 @@ public final class Engine {
       Unwrapped unwrapped = authenticated.unwrapped();
       if (body instanceof Body.WithBody(InputStream stream)) {
         verifyBody(parsed, stream, unwrapped);
-        if (!accepts(rule, unwrapped.provenance())) {
-          throw new WriterNotAccepted(unwrapped.provenance());
+        requireAccepted(rule, unwrapped.provenance());
+      }
+      boolean bodyRequired = body instanceof Body.HeaderOnly && mustVerifyBody(unwrapped);
+      return switch (decide(unwrapped, authenticated.candidate(), options, true, bodyRequired)) {
+        case Decision.Settled(var outcome) -> outcome;
+        case Decision.Planned planned -> {
+          if (planned.plan().reencrypt() || planned.plan().resign()) {
+            throw new IllegalStateException("a header refresh never rewrites the body");
+          }
+          try (Rebuilt rebuilt = rebuilt(unwrapped, planned, planned.target(candidates))) {
+            recheck(rebuilt.headerBytes(), unwrapped.provenance(), planned);
+            yield new RefreshOutcome.Replaced<>(
+                Containers.detachedHeader(rebuilt.headerBytes()), planned.plan().remaining());
+          }
         }
-      }
-      return refreshed(
-          new Opening(unwrapped, body, candidates, authenticated.candidate()), options);
+      };
     }
   }
 
-  /** A verified value a refresh works from: one unwrap, and what it holds of the body. */
-  private record Opening(Unwrapped unwrapped, Body body, List<Context> candidates, int matched) {
-
-    Context current() {
-      return candidates.getFirst();
-    }
-
-    /**
-     * The attached body, for the fixes that rewrite it; the plan never picks them for a detached
-     * header.
-     */
-    Body.Attached attached() {
-      if (body instanceof Body.Attached attached) {
-        return attached;
-      }
-      throw new IllegalStateException("a detached header's body is never rewritten");
-    }
-  }
-
-  /** What a refresh holds of a value's body. */
+  /** What a header refresh holds of a value's body, which it never rewrites. */
   private sealed interface Body {
 
-    /** An attached envelope's verified body and its plaintext, for a re-encrypt. */
-    record Attached(byte[] bytes, byte[] plaintext) implements Body {
-
-      /** Compares both arrays by content. */
-      @Override
-      public boolean equals(Object other) {
-        return other instanceof Attached(var thatBytes, var thatPlaintext)
-            && Arrays.equals(bytes, thatBytes)
-            && Arrays.equals(plaintext, thatPlaintext);
-      }
-
-      @Override
-      public int hashCode() {
-        return 31 * Arrays.hashCode(bytes) + Arrays.hashCode(plaintext);
-      }
-
-      /** Never prints the plaintext. */
-      @Override
-      public String toString() {
-        return "Attached[" + bytes.length + " body bytes]";
-      }
-    }
-
-    /** A detached header, refreshed with or without its body; the body is never rewritten. */
-    sealed interface Detached extends Body {}
-
     /** A detached header refreshed alone: its body was never passed, so nothing verified it. */
-    record HeaderOnly() implements Detached {}
+    record HeaderOnly() implements Body {}
 
     /**
      * A detached header refreshed with its body, which is verified (and read past) before anything
      * else.
      */
-    record WithBody(InputStream stream) implements Detached {}
+    record WithBody(InputStream stream) implements Body {}
   }
 
-  private RefreshOutcome<byte[]> refreshed(Opening opening, Set<RefreshOption> options) {
-    Unwrapped unwrapped = opening.unwrapped();
-    Set<Reason> reasons = reasons(staleness(unwrapped, opening.matched()));
+  /** Whether a refresh changes anything, and if so what. */
+  private sealed interface Decision {
+
+    /** Nothing applies: the value is {@code Current}, or {@code Blocked}. */
+    record Settled(RefreshOutcome<byte[]> outcome) implements Decision {}
+
+    /**
+     * The fixes that apply.
+     *
+     * @param plan the fixes and what remains
+     * @param kept the slots for keys not configured here that a rewrap keeps
+     * @param owner the signing key of the signer identity that owns the writer's sid, if any
+     * @param matched the index of the candidate context the header authenticated under
+     * @param alwaysRewrap whether {@link RefreshOption#ALWAYS_REWRAP} was given
+     */
+    record Planned(
+        RefreshPlan plan,
+        List<Slot> kept,
+        Optional<TrustedSigner> owner,
+        int matched,
+        boolean alwaysRewrap)
+        implements Decision {
+
+      /** The context the result is sealed under: the current one once moved, else the matched. */
+      Context target(List<Context> candidates) {
+        return plan.reencrypt() || plan.move() ? candidates.getFirst() : candidates.get(matched);
+      }
+
+      /** The writer the result is signed by. */
+      Provenance after(Provenance writer) {
+        return plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
+      }
+    }
+  }
+
+  /**
+   * Takes the stale reasons of an authenticated value ({@code SLOT_SET} added with {@link
+   * RefreshOption#ALWAYS_REWRAP}) and plans the fixes from its header alone: {@code Current} with
+   * no reason, {@code Blocked} when no fix applies.
+   */
+  private Decision decide(
+      Unwrapped unwrapped,
+      int matched,
+      Set<RefreshOption> options,
+      boolean detached,
+      boolean bodyRequired) {
+    Set<Reason> reasons = reasons(staleness(unwrapped, matched));
     boolean alwaysRewrap = options.contains(RefreshOption.ALWAYS_REWRAP);
     if (alwaysRewrap) {
       reasons.add(Reason.SLOT_SET);
     }
     if (reasons.isEmpty()) {
-      return new RefreshOutcome.Current<>();
+      return new Decision.Settled(new RefreshOutcome.Current<>());
     }
     Provenance writer = unwrapped.provenance();
     Optional<TrustedSigner> owner = owningSigner(writer);
@@ -818,8 +1139,6 @@ public final class Engine {
         options.contains(RefreshOption.DROP_FOREIGN_SLOTS)
             ? List.of()
             : foreignSlots(unwrapped.header());
-    boolean detached = opening.body() instanceof Body.Detached;
-    boolean bodyMissing = opening.body() instanceof Body.HeaderOnly;
     RefreshPlan plan =
         RefreshPlan.of(
             new RefreshPlan.Facts(
@@ -830,18 +1149,11 @@ public final class Engine {
                 !kept.isEmpty(),
                 policy.sealKeys().size() + kept.size() > MAX_SLOTS,
                 detached,
-                bodyMissing && mustVerifyBody(unwrapped)));
+                bodyRequired));
     if (!plan.applies()) {
-      return new RefreshOutcome.Blocked<>(plan.remaining());
+      return new Decision.Settled(new RefreshOutcome.Blocked<>(plan.remaining()));
     }
-    byte[] result =
-        plan.reencrypt()
-            ? sealAttached(
-                opening.attached().plaintext(), opening.current(), resigningAs(writer, owner))
-            : rebuilt(opening, plan, kept, owner);
-    Provenance after = plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
-    recheck(result, after, plan, opening, alwaysRewrap);
-    return new RefreshOutcome.Replaced<>(result, plan.remaining());
+    return new Decision.Planned(plan, kept, owner, matched, alwaysRewrap);
   }
 
   private static Set<Reason> reasons(Staleness staleness) {
@@ -853,42 +1165,50 @@ public final class Engine {
   }
 
   /**
-   * Builds the one new header a refresh without a re-encrypt writes: the rewrapped slots or the old
-   * ones, under the current context if the move applies or the matched one otherwise, with a new
-   * signature by the owning identity if a re-sign applies (the frames kept, a new trailer) or the
-   * old signature section and body otherwise. A detached header comes back as a detached header;
-   * the plan never re-signs one.
+   * A header rebuilt without a re-encrypt, and how its body ends: with the old signature carried
+   * over (empty), or with a new one, which this owns until it is handed to the body.
    */
-  private byte[] rebuilt(
-      Opening opening, RefreshPlan plan, List<Slot> kept, Optional<TrustedSigner> owner) {
-    Unwrapped unwrapped = opening.unwrapped();
+  private record Rebuilt(byte[] headerBytes, Optional<TrailerSealer> signature)
+      implements AutoCloseable {
+
+    @Override
+    public void close() {
+      signature.ifPresent(TrailerSealer::close);
+    }
+  }
+
+  /**
+   * Builds the one new header a refresh without a re-encrypt writes: the rewrapped slots or the old
+   * ones, under {@code target}, with a new signature section by the owning identity if a re-sign
+   * applies or the old one otherwise.
+   */
+  private Rebuilt rebuilt(Unwrapped unwrapped, Decision.Planned planned, Context target) {
     Header header = unwrapped.header();
     DataSection data = header.data();
-    Context target = plan.move() ? opening.current() : opening.candidates().get(opening.matched());
+    RefreshPlan plan = planned.plan();
     byte[] ctxBytes = target.encoded();
     Optional<Signing> resigning =
-        plan.resign() ? Optional.of(resigningAs(unwrapped.provenance(), owner)) : Optional.empty();
+        plan.resign()
+            ? Optional.of(resigningAs(unwrapped.provenance(), planned.owner()))
+            : Optional.empty();
     return withDataKey(
         unwrapped,
         (dek, keys) -> {
           List<Slot> slots =
-              plan.rewrap() ? wrapSlots(policy.sealKeys(), kept, dek, data) : header.slots();
+              plan.rewrap()
+                  ? wrapSlots(policy.sealKeys(), planned.kept(), dek, data)
+                  : header.slots();
           if (resigning.isEmpty()) {
-            byte[] headerBytes = sealHeader(keys, data, slots, header.signature(), ctxBytes);
-            return switch (opening.body()) {
-              case Body.Attached attached -> Containers.attached(headerBytes, attached.bytes());
-              case Body.Detached _ -> Containers.detachedHeader(headerBytes);
-            };
+            return new Rebuilt(
+                sealHeader(keys, data, slots, header.signature(), ctxBytes), Optional.empty());
           }
-          // The frames first: once signed, the footer's trailer is open until sealed closes it.
-          byte[] frames = framesOf(header, opening.attached().bytes());
-          return sealed(
-              keys,
-              data,
-              slots,
-              resigning.get().sign(dek, keys.hash(), data, ctxBytes),
-              ctxBytes,
-              frames);
+          Footer footer = resigning.get().sign(dek, keys.hash(), data, ctxBytes);
+          return Handoff.closingOnFailure(
+              footer.trailer(),
+              () ->
+                  new Rebuilt(
+                      sealHeader(keys, data, slots, footer.section(), ctxBytes),
+                      Optional.of(footer.trailer())));
         });
   }
 
@@ -896,22 +1216,29 @@ public final class Engine {
    * Checks that the result is stale with exactly the reasons the plan left unfixed: anything else
    * means the fixes and the staleness rules disagree, a bug.
    */
-  private void recheck(
-      byte[] result, Provenance after, RefreshPlan plan, Opening opening, boolean alwaysRewrap) {
+  private void recheck(byte[] headerBytes, Provenance after, Decision.Planned planned) {
+    RefreshPlan plan = planned.plan();
     Set<Reason> left = EnumSet.noneOf(Reason.class);
     plan.remaining().forEach(remaining -> left.add(remaining.reason()));
     Set<Reason> measured =
-        reasons(StaleCheck.check(policy, Containers.parse(result).header(), after));
+        reasons(StaleCheck.check(policy, HeaderCodec.decode(headerBytes), after));
     boolean moved = plan.reencrypt() || plan.move();
-    if (!moved && opening.matched() != 0) {
+    if (!moved && planned.matched() != 0) {
       measured.add(Reason.CONTEXT);
     }
-    if (alwaysRewrap && left.contains(Reason.SLOT_SET)) {
+    if (planned.alwaysRewrap() && left.contains(Reason.SLOT_SET)) {
       measured.add(Reason.SLOT_SET);
     }
     if (!measured.equals(left)) {
       throw new IllegalStateException(
           "refresh did not converge: " + measured + " remain stale, but " + left + " were left");
+    }
+  }
+
+  /** Signals a writer {@code rule} does not accept; checked only once the writer is verified. */
+  private static void requireAccepted(WriterRule rule, Provenance writer) {
+    if (!accepts(rule, writer)) {
+      throw new WriterNotAccepted(writer);
     }
   }
 
@@ -1008,37 +1335,42 @@ public final class Engine {
   }
 
   /**
-   * Opens every frame of {@code body}, wiping the plaintext. A body that ends with a signature to
-   * check ({@code endorsed}) is verified through it; otherwise {@code body} is the frames alone.
-   */
-  private void verifyEndorsed(
-      CheckedCipher cipher,
-      Selection selection,
-      DataSection data,
-      Optional<PendingSignature> endorsed,
-      byte[] body) {
-    try (BodyKeys keys = bodyKeys(cipher, selection, data, endorsed)) {
-      Arrays.fill(
-          FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer()), (byte) 0);
-    }
-  }
-
-  /**
    * Streams a detached body past the frame opener, which authenticates every frame, the end of the
    * body and the signature after it, if any; the caller's stream is read but never closed.
    */
   private void verifyBody(Parsed header, InputStream body, Unwrapped unwrapped) {
     requireBodyOf(header, Containers.parseHeaderPrefix(body));
+    drain(body, unwrapped);
+  }
+
+  /**
+   * Reads {@code frames} (a body from its first frame) to its end through the frame opener, which
+   * authenticates every frame, the end of the body and the signature after it, if any; the
+   * plaintext is wiped, and the caller's stream is never closed.
+   */
+  private void drain(InputStream frames, Unwrapped unwrapped) {
     byte[] chunk = new byte[DRAIN_CHUNK];
-    try (InputStream frames = framing(new BorrowedStream(body), bodyKeys(unwrapped))) {
+    try (InputStream opened = framing(new BorrowedStream(frames), bodyKeys(unwrapped))) {
       int read;
       do {
-        read = frames.read(chunk);
+        read = opened.read(chunk);
       } while (read >= 0);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } finally {
       Arrays.fill(chunk, (byte) 0);
+    }
+  }
+
+  /**
+   * Reads a container's prefix and header off a caller's stream, passing an I/O failure through as
+   * it is.
+   */
+  private static Parsed headerOf(InputStream in) throws IOException {
+    try {
+      return Containers.parseHeaderPrefix(in, false);
+    } catch (UncheckedIOException e) {
+      throw e.getCause();
     }
   }
 
@@ -1284,9 +1616,7 @@ public final class Engine {
       try {
         // The writer rule applies only now that the header, every frame and the signature have
         // verified: a writer is named to the caller only once it is certain to be that writer.
-        if (!accepts(rule, unwrapped.provenance())) {
-          throw new WriterNotAccepted(unwrapped.provenance());
-        }
+        requireAccepted(rule, unwrapped.provenance());
         var result =
             new OpenResult(
                 plaintext,
@@ -1528,7 +1858,7 @@ public final class Engine {
    * signer, checked exactly as {@link #pendingSignature} would, so one whose header {@code sigAlg}
    * or {@code encSigLength} is not that signer's configured scheme is refused. A signature from any
    * other signer, unknown or forbidden, is a retired signer's: it is dropped unread, and the
-   * operator endorses for the envelope.
+   * operator takes responsibility for the envelope unchecked.
    */
   private Optional<PendingSignature> endorsedSignature(Header header, byte[] ctx, JcaHash hash) {
     return switch (header.signature()) {

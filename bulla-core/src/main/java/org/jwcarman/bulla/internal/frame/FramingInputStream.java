@@ -28,8 +28,10 @@ import org.jwcarman.bulla.RefusedException;
  * final exactly when the input ends within a frame and a trailer after it, so that much plus one
  * byte is read ahead. A non-final frame's plaintext is released once that frame authenticates; the
  * final frame's only once the {@link TrailerOpener}, fed every frame as stored, has verified the
- * trailer, and only then is the end of input reported. Truncation at a frame boundary is only
- * detected when the input ends, as the final frame or the trailer then fails to authenticate.
+ * trailer, and only then is the end of input reported. The trailer opener is fed a frame only once
+ * that frame has authenticated, so what it is fed may be passed on as authentic (a refresh copies
+ * frames this way). Truncation at a frame boundary is only detected when the input ends, as the
+ * final frame or the trailer then fails to authenticate.
  *
  * <p>This stream owns its frame parameters and trailer opener and wipes them as soon as they are no
  * longer needed: when the final frame and trailer have been checked, when either fails, and on
