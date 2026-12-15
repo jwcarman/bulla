@@ -208,15 +208,163 @@ public final class Bulla {
   }
 
   /**
+   * Creates a refresher for a kind written by this service: it moves values onto this service's
+   * sealing keys and cipher, which it logs once, at {@code INFO}. A reader with seal settings of
+   * its own can still cut a writer off with it for a kind with no {@code writtenBy}, an {@code
+   * unsigned} kind or a raw kind, since this service is then assumed to be the writer. A listed
+   * identity that isn't configured here is logged at {@code WARNING}. The purpose registry and the
+   * previous-context warning are as for {@link #sealer(Kind)}.
+   *
+   * @param kind the kind
+   * @param <R> the reference type
+   * @return the refresher
+   * @throws ConfigurationException naming the purpose if this instance is open-only; if the kind is
+   *     {@code writtenBy} identities none of which is a signer identity of this service (a reader
+   *     meant to refresh uses {@link #readerRefresher(Kind)}); or if another kind with the same
+   *     purpose is in use here
+   */
+  public <R> Refresher<R> refresher(Kind<R, ?> kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = refreshing(kind.purpose(), kind.writerRule());
+    register(kind);
+    warnUnconfigured(kind.purpose(), unconfigured);
+    logRefresher(kind.purpose());
+    return new Refresher<>(Binding.of(kind), engine);
+  }
+
+  /**
+   * Creates a refresher for a raw kind, whose reference is the context itself. Raw kinds are not
+   * entered in the purpose registry.
+   *
+   * @param kind the raw kind
+   * @return the refresher
+   * @throws ConfigurationException as for {@link #refresher(Kind)}, naming {@code raw}, except for
+   *     the purpose registry
+   */
+  public Refresher<Context> refresher(RawKind kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = refreshing(kind.label(), kind.writerRule());
+    warnUnconfigured(kind.label(), unconfigured);
+    logRefresher(kind.label());
+    return new Refresher<>(Binding.of(kind), engine);
+  }
+
+  /**
+   * Creates a refresher for a reader that is meant to refresh a kind someone else writes, such as
+   * an ML-KEM reader holding the private key while the writer holds only the public key.
+   *
+   * <p><strong>Precondition:</strong> this service's sealing keys and cipher must be the writer's,
+   * or refreshing will move the writer's values onto this service's keys and cut the writer off.
+   * The refresher logs this once at creation, at {@code WARNING}, with the sealing keys and cipher.
+   * Fixes that need the writer's signature come back {@link Obstacle.OutsideIdentity}. A listed
+   * identity that isn't configured here is logged at {@code WARNING}; the purpose registry and the
+   * previous-context warning are as for {@link #sealer(Kind)}.
+   *
+   * @param kind the kind
+   * @param <R> the reference type
+   * @return the refresher
+   * @throws ConfigurationException naming the purpose if this instance is open-only; if none of the
+   *     kind's {@code writtenBy} identities is configured here, as a signer or a verifier; or if
+   *     another kind with the same purpose is in use here
+   */
+  public <R> Refresher<R> readerRefresher(Kind<R, ?> kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = readerRefreshing(kind.purpose(), kind.writerRule());
+    register(kind);
+    warnUnconfigured(kind.purpose(), unconfigured);
+    logReaderRefresher(kind.purpose());
+    return new Refresher<>(Binding.of(kind), engine);
+  }
+
+  /**
+   * As {@link #readerRefresher(Kind)}, for a raw kind, whose reference is the context itself. Raw
+   * kinds are not entered in the purpose registry.
+   *
+   * @param kind the raw kind
+   * @return the refresher
+   * @throws ConfigurationException as for {@link #readerRefresher(Kind)}, naming {@code raw},
+   *     except for the purpose registry
+   */
+  public Refresher<Context> readerRefresher(RawKind kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = readerRefreshing(kind.label(), kind.writerRule());
+    warnUnconfigured(kind.label(), unconfigured);
+    logReaderRefresher(kind.label());
+    return new Refresher<>(Binding.of(kind), engine);
+  }
+
+  /**
+   * Refuses a refresher this service can't make: on an open-only instance, or for a kind written by
+   * identities none of which is a signer here.
+   *
+   * @return the {@code writtenBy} identities not configured here
+   * @throws ConfigurationException naming the label, the identities and {@code readerRefresher}
+   */
+  private List<String> refreshing(String label, WriterRule rule) {
+    requireSealingFor(label, "a refresher");
+    if (rule instanceof WriterRule.WrittenBy writtenBy
+        && writtenBy.identities().stream()
+            .noneMatch(name -> policy.signingKeyOf(name).isPresent())) {
+      throw new ConfigurationException(
+          "kind '"
+              + label
+              + "' is written by "
+              + quoted(writtenBy.identities())
+              + ", none of which is a signer identity of this service, so refreshing would move"
+              + " another writer's values onto this service's sealing keys and cipher; if those"
+              + " are the writer's, create the refresher with readerRefresher");
+    }
+    return unconfiguredWriters(label, rule);
+  }
+
+  /**
+   * Refuses a reader refresher this service can't make: on an open-only instance, or for a kind
+   * none of whose identities is configured here, as for an opener.
+   *
+   * @return the {@code writtenBy} identities not configured here
+   */
+  private List<String> readerRefreshing(String label, WriterRule rule) {
+    requireSealingFor(label, "a reader refresher");
+    return unconfiguredWriters(label, rule);
+  }
+
+  private void requireSealingFor(String label, String what) {
+    if (policy.openOnly()) {
+      throw new ConfigurationException(
+          "kind '" + label + "': " + what + " cannot be created on an open-only Bulla");
+    }
+  }
+
+  private void logRefresher(String label) {
+    warnings.log(
+        Level.INFO, "kind '" + label + "': refresher moves values onto " + sealPolicyDescription());
+  }
+
+  private void logReaderRefresher(String label) {
+    warnings.log(
+        Level.WARNING,
+        "kind '"
+            + label
+            + "': reader refresher moves values onto this service's "
+            + sealPolicyDescription()
+            + "; these must be the writer's, or refreshing will cut the writer off");
+  }
+
+  /** The sealing keys, by name, and the seal cipher; never a kid or anything secret. */
+  private String sealPolicyDescription() {
+    return "sealing keys "
+        + quoted(policy.sealKeys().stream().map(KeyConfig::name).toList())
+        + " and cipher "
+        + policy.sealCipher().id();
+  }
+
+  /**
    * Whom a sealer for a kind signs as, refusing a sealer this service can't make.
    *
    * @throws ConfigurationException naming the label and the identities
    */
   private SignAs signingAs(String label, WriterRule rule) {
-    if (policy.openOnly()) {
-      throw new ConfigurationException(
-          "kind '" + label + "': a sealer cannot be created on an open-only Bulla");
-    }
+    requireSealingFor(label, "a sealer");
     SignAs signAs =
         switch (rule) {
           case WriterRule.WrittenBy writtenBy -> new SignAs.Identity(soleSigner(label, writtenBy));

@@ -40,6 +40,8 @@ import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.OpenedBy;
+import org.jwcarman.bulla.RefreshOption;
+import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SealingStream;
@@ -801,6 +803,219 @@ public final class Engine {
   }
 
   /**
+   * Brings an attached envelope up to the current seal policy as far as this service can, in one
+   * pass (spec "Refreshing"):
+   *
+   * <ol>
+   *   <li>authenticates under the first of {@code candidates} the header MAC verifies under,
+   *       accepting any trusted writer, and unsigned values per the opening key's signature policy;
+   *       then opens every frame and verifies the signature over them;
+   *   <li>only then applies {@code rule}: a writer it doesn't accept is {@code Rejected}, and
+   *       nothing is applied;
+   *   <li>takes the stale reasons ({@code CONTEXT} when a previous candidate matched, {@code
+   *       SLOT_SET} with {@link RefreshOption#ALWAYS_REWRAP}); none is {@code Unchanged};
+   *   <li>plans the fixes ({@link RefreshPlan}) and builds one result: a re-encrypt of the
+   *       plaintext already opened, under the first candidate; or one new header, with rewrapped
+   *       slots if the rewrap applies, the first candidate's context if the move applies, and a new
+   *       signature (frames kept, new trailer) if a re-sign applies;
+   *   <li>rechecks the result's staleness against the reasons left unfixed.
+   * </ol>
+   *
+   * <p>The slot is unwrapped once, by authentication, and every step works from that data key.
+   * Re-signing uses only the signing key of the signer identity that owns the writer's sid; an
+   * unsigned value stays unsigned. The codec is never called and nothing is reported.
+   *
+   * @param envelope the attached envelope
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers the kind accepts
+   * @param options the refresh options
+   * @return what the refresh did
+   * @throws RefusedException for any malformed, unauthentic or refused envelope
+   * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
+   *     not what the plan left
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   */
+  public Refreshed<byte[]> refresh(
+      byte[] envelope, List<Context> candidates, WriterRule rule, Set<RefreshOption> options) {
+    policy.requireSealing();
+    Parsed parsed = Containers.parse(envelope);
+    require(parsed, Form.ATTACHED);
+    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
+      Unwrapped unwrapped = authenticated.unwrapped();
+      byte[] plaintext;
+      try (BodyKeys keys = bodyKeys(unwrapped)) {
+        plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
+      }
+      try {
+        if (!accepts(rule, unwrapped.writer())) {
+          return new Refreshed.Rejected<>(unwrapped.writer());
+        }
+        return refreshed(
+            new Opening(unwrapped, body, plaintext, candidates, authenticated.candidate()),
+            options);
+      } finally {
+        Arrays.fill(plaintext, (byte) 0);
+      }
+    }
+  }
+
+  /** A fully verified attached envelope a refresh works from: one unwrap, one opened body. */
+  private record Opening(
+      Unwrapped unwrapped, byte[] body, byte[] plaintext, List<Context> candidates, int matched) {
+
+    Context current() {
+      return candidates.getFirst();
+    }
+  }
+
+  private Refreshed<byte[]> refreshed(Opening opening, Set<RefreshOption> options) {
+    Unwrapped unwrapped = opening.unwrapped();
+    Set<Reason> reasons = reasons(staleness(unwrapped, opening.matched()));
+    boolean alwaysRewrap = options.contains(RefreshOption.ALWAYS_REWRAP);
+    if (alwaysRewrap) {
+      reasons.add(Reason.SLOT_SET);
+    }
+    if (reasons.isEmpty()) {
+      return new Refreshed.Unchanged<>();
+    }
+    Writer writer = unwrapped.writer();
+    Optional<TrustedSigner> owner = owningSigner(writer);
+    boolean signed = writer instanceof Writer.Signed;
+    List<Slot> kept =
+        options.contains(RefreshOption.DROP_FOREIGN_SLOTS)
+            ? List.of()
+            : foreignSlots(unwrapped.header());
+    RefreshPlan plan =
+        RefreshPlan.of(
+            new RefreshPlan.Facts(
+                reasons,
+                signed,
+                owner.isPresent(),
+                !signed && sealKeysRequireSignatures(),
+                !kept.isEmpty(),
+                policy.sealKeys().size() + kept.size() > MAX_SLOTS));
+    if (!plan.applies()) {
+      return new Refreshed.Blocked<>(plan.remaining());
+    }
+    byte[] result =
+        plan.reencrypt()
+            ? sealAttached(opening.plaintext(), opening.current(), resigningAs(writer, owner))
+            : rebuilt(opening, plan, kept, owner);
+    Writer after = plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
+    recheck(result, after, plan, opening, alwaysRewrap);
+    return plan.remaining().isEmpty()
+        ? new Refreshed.Updated<>(result)
+        : new Refreshed.Partial<>(result, plan.remaining());
+  }
+
+  private static Set<Reason> reasons(Staleness staleness) {
+    Set<Reason> reasons = EnumSet.noneOf(Reason.class);
+    if (staleness instanceof Staleness.Stale stale) {
+      reasons.addAll(stale.reasons());
+    }
+    return reasons;
+  }
+
+  /**
+   * Builds the one new header a refresh without a re-encrypt writes: the rewrapped slots or the old
+   * ones, under the current context if the move applies or the matched one otherwise, with a new
+   * signature by the owning identity if a re-sign applies (the frames kept, a new trailer) or the
+   * old signature section and body otherwise.
+   */
+  private byte[] rebuilt(
+      Opening opening, RefreshPlan plan, List<Slot> kept, Optional<TrustedSigner> owner) {
+    Unwrapped unwrapped = opening.unwrapped();
+    Header header = unwrapped.header();
+    DataSection data = header.data();
+    Context target = plan.move() ? opening.current() : opening.candidates().get(opening.matched());
+    byte[] ctxBytes = target.encoded();
+    Optional<Signing> resigning =
+        plan.resign() ? Optional.of(resigningAs(unwrapped.writer(), owner)) : Optional.empty();
+    return withDataKey(
+        unwrapped,
+        (dek, keys) -> {
+          List<Slot> slots =
+              plan.rewrap() ? wrapSlots(policy.sealKeys(), kept, dek, data) : header.slots();
+          if (resigning.isEmpty()) {
+            return Containers.attached(
+                sealHeader(keys, data, slots, header.signature(), ctxBytes), opening.body());
+          }
+          return sealed(
+              keys,
+              data,
+              slots,
+              resigning.get().sign(dek, keys.hash(), data, ctxBytes),
+              ctxBytes,
+              framesOf(header, opening.body()));
+        });
+  }
+
+  /**
+   * Checks that the result is stale with exactly the reasons the plan left unfixed: anything else
+   * means the fixes and the staleness rules disagree, a bug.
+   */
+  private void recheck(
+      byte[] result, Writer after, RefreshPlan plan, Opening opening, boolean alwaysRewrap) {
+    Set<Reason> left = EnumSet.noneOf(Reason.class);
+    plan.remaining().forEach(remaining -> left.add(remaining.reason()));
+    Set<Reason> measured =
+        reasons(StaleCheck.check(policy, Containers.parse(result).header(), after));
+    boolean moved = plan.reencrypt() || plan.move();
+    if (!moved && opening.matched() != 0) {
+      measured.add(Reason.CONTEXT);
+    }
+    if (alwaysRewrap && left.contains(Reason.SLOT_SET)) {
+      measured.add(Reason.SLOT_SET);
+    }
+    if (!measured.equals(left)) {
+      throw new IllegalStateException(
+          "refresh did not converge: " + measured + " remain stale, but " + left + " were left");
+    }
+  }
+
+  /**
+   * The signer identity key that may re-sign a value: for a signed value, the signing key of the
+   * signer identity that owns its writer's sid, if any.
+   */
+  private Optional<TrustedSigner> owningSigner(Writer writer) {
+    return writer instanceof Writer.Signed signed
+        ? policy.identityOf(signed.sid()).flatMap(policy::signingKeyOf)
+        : Optional.empty();
+  }
+
+  /**
+   * How a refresh signs what it rebuilds: an unsigned value stays unsigned; a signed one is signed
+   * by {@code owner}, which must belong to the writer's own identity.
+   *
+   * @throws IllegalStateException if it would sign outside the writer's identity (a bug)
+   */
+  private Signing resigningAs(Writer writer, Optional<TrustedSigner> owner) {
+    if (!(writer instanceof Writer.Signed signed)) {
+      return (_, _, _, _) -> Footer.unsigned();
+    }
+    TrustedSigner signer =
+        owner
+            .filter(key -> key.identity().equals(signed.identity()))
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "a value may only be re-signed by the signer identity that owns its writer"));
+    return (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
+  }
+
+  private static Writer resignedWriter(Writer writer, Optional<TrustedSigner> owner) {
+    return writer instanceof Writer.Signed && owner.isPresent()
+        ? new Writer.Signed(owner.get().identity(), owner.get().sid(), owner.get().alg())
+        : writer;
+  }
+
+  private boolean sealKeysRequireSignatures() {
+    return policy.sealKeys().stream()
+        .anyMatch(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED);
+  }
+
+  /**
    * Authenticates, applies the rewrap refusals, then builds the new header: fresh slots for the
    * sealing keys, then the kept foreign slots, the signature section unchanged, a new MAC.
    */
@@ -897,9 +1112,7 @@ public final class Engine {
    * open, and signing it here would launder it (spec section 9).
    */
   private void requireSignedOnto(SignatureSection signature, String operation) {
-    if (signature instanceof SignatureSection.Absent
-        && policy.sealKeys().stream()
-            .anyMatch(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED)) {
+    if (signature instanceof SignatureSection.Absent && sealKeysRequireSignatures()) {
       throw new IllegalStateException(
           "unsigned envelope cannot be "
               + operation
@@ -1086,6 +1299,14 @@ public final class Engine {
     if (!accepted) {
       throw new RefusedException();
     }
+  }
+
+  /** Whether a rule accepts a verified writer: an unsigned one only without {@code WrittenBy}. */
+  private static boolean accepts(WriterRule rule, Writer writer) {
+    return switch (writer) {
+      case Writer.Signed signed -> writes(rule, signed.identity());
+      case Writer.Unsigned _ -> !(rule instanceof WriterRule.WrittenBy);
+    };
   }
 
   private static boolean writes(WriterRule rule, String identity) {

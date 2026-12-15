@@ -1,0 +1,153 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.internal.engine;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.Remaining;
+import org.jwcarman.bulla.Staleness.Reason;
+
+/**
+ * Which fixes a refresh applies to an authenticated value, and what remains: the spec's
+ * reason-by-obstacle table and precedence, decided from facts about the value alone, before any
+ * backend is asked for anything.
+ *
+ * <p>A re-encrypt fixes every reason in one step, so it is chosen whenever {@code CIPHER} is stale
+ * and nothing blocks it. Otherwise each reason gets its own fix or its first obstacle: a context
+ * move for {@code CONTEXT} (re-signing a signed value), a rewrap for {@code SLOT_SET} and {@code
+ * DECRYPT_ONLY_KEY}, a re-sign for {@code SIGNER}; a blocked {@code CIPHER} stays.
+ *
+ * @param reencrypt whether to re-encrypt, which fixes everything
+ * @param rewrap whether to rewrap the slots onto the current sealing keys
+ * @param move whether to move the value to the kind's current context
+ * @param resign whether to sign the value again, as its owning identity
+ * @param remaining one entry per reason left unfixed, in reason order
+ */
+record RefreshPlan(
+    boolean reencrypt, boolean rewrap, boolean move, boolean resign, List<Remaining> remaining) {
+
+  /**
+   * What decides the plan.
+   *
+   * @param reasons the stale reasons, in reason order
+   * @param signed whether the value is signed
+   * @param ownedHere whether its writer's sid belongs to a signer identity of this service, which
+   *     can re-sign it; always false for an unsigned value
+   * @param unsignedOntoRequired whether the value is unsigned and a sealing key requires signatures
+   * @param foreignKept whether slots for keys not configured here would be kept
+   * @param overSlotLimit whether a rewrap would write more than eight slots
+   */
+  record Facts(
+      Set<Reason> reasons,
+      boolean signed,
+      boolean ownedHere,
+      boolean unsignedOntoRequired,
+      boolean foreignKept,
+      boolean overSlotLimit) {}
+
+  private static final Obstacle OUTSIDE_IDENTITY = new Obstacle.OutsideIdentity();
+  private static final Obstacle UNSIGNED_VALUE = new Obstacle.UnsignedValue();
+  private static final Obstacle FOREIGN_SLOTS = new Obstacle.ForeignSlots();
+  private static final Obstacle SLOT_LIMIT = new Obstacle.SlotLimit();
+
+  RefreshPlan {
+    remaining = List.copyOf(remaining);
+  }
+
+  /**
+   * Plans a refresh.
+   *
+   * @throws IllegalStateException if {@code SIGNER} is stale on a value this service can't re-sign,
+   *     which staleness rules out
+   */
+  static RefreshPlan of(Facts facts) {
+    if (facts.reasons().contains(Reason.CIPHER) && reencryptObstacle(facts).isEmpty()) {
+      return new RefreshPlan(true, false, false, false, List.of());
+    }
+    boolean rewrap = false;
+    boolean move = false;
+    boolean resign = false;
+    List<Remaining> remaining = new ArrayList<>();
+    for (Reason reason : facts.reasons()) {
+      Optional<Obstacle> obstacle =
+          switch (reason) {
+            case CIPHER -> reencryptObstacle(facts);
+            case SLOT_SET, DECRYPT_ONLY_KEY -> rewrapObstacle(facts);
+            case SIGNER -> resignObstacle(facts);
+            case CONTEXT -> moveObstacle(facts);
+          };
+      if (obstacle.isPresent()) {
+        remaining.add(new Remaining(reason, obstacle.get()));
+      } else {
+        switch (reason) {
+          case SLOT_SET, DECRYPT_ONLY_KEY -> rewrap = true;
+          case SIGNER -> resign = true;
+          case CONTEXT -> {
+            move = true;
+            resign |= facts.signed();
+          }
+          case CIPHER -> throw new IllegalStateException("an unblocked cipher change re-encrypts");
+        }
+      }
+    }
+    return new RefreshPlan(false, rewrap, move, resign, remaining);
+  }
+
+  /** Whether any fix is applied. */
+  boolean applies() {
+    return reencrypt || rewrap || move || resign;
+  }
+
+  private static Optional<Obstacle> reencryptObstacle(Facts facts) {
+    if (facts.signed() && !facts.ownedHere()) {
+      return Optional.of(OUTSIDE_IDENTITY);
+    }
+    if (facts.unsignedOntoRequired()) {
+      return Optional.of(UNSIGNED_VALUE);
+    }
+    if (facts.foreignKept()) {
+      return Optional.of(FOREIGN_SLOTS);
+    }
+    return Optional.empty();
+  }
+
+  private static Optional<Obstacle> rewrapObstacle(Facts facts) {
+    if (facts.unsignedOntoRequired()) {
+      return Optional.of(UNSIGNED_VALUE);
+    }
+    if (facts.overSlotLimit()) {
+      return Optional.of(SLOT_LIMIT);
+    }
+    return Optional.empty();
+  }
+
+  /** A signer-stale value's writer is by definition a local signer identity's key. */
+  private static Optional<Obstacle> resignObstacle(Facts facts) {
+    if (!facts.ownedHere()) {
+      throw new IllegalStateException(
+          "a value stale with SIGNER must be signed by a signer identity of this service");
+    }
+    return Optional.empty();
+  }
+
+  /** A move never touches slots, so it never meets UnsignedValue. */
+  private static Optional<Obstacle> moveObstacle(Facts facts) {
+    return facts.signed() && !facts.ownedHere() ? Optional.of(OUTSIDE_IDENTITY) : Optional.empty();
+  }
+}
