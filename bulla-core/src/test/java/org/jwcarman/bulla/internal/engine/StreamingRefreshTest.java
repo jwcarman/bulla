@@ -621,15 +621,6 @@ class StreamingRefreshTest {
     private final Engine ontoOptional =
         engine(List.of(REQUIRING, B), List.of(B), TestCiphers.AES, WRITER);
 
-    private List<String> kidsWritten(byte[] written) {
-      if (written.length == 0) {
-        return List.of();
-      }
-      return Containers.parseHeaderPrefix(in(written), false).header().slots().stream()
-          .map(Slot::kid)
-          .toList();
-    }
-
     @Test
     void a_forged_signature_never_gets_a_slot_for_a_key_that_accepts_unsigned_values() {
       byte[] genuine = underRequiring.seal(PLAINTEXT, CTX, AS_WRITER);

@@ -42,7 +42,8 @@ class WriterRuleTest {
       names.clear();
 
       assertThat(rule.identities()).containsExactly("pricing", "billing", "audit");
-      assertThatThrownBy(() -> rule.identities().add("other"))
+      var identities = rule.identities();
+      assertThatThrownBy(() -> identities.add("other"))
           .isInstanceOf(UnsupportedOperationException.class);
     }
 
