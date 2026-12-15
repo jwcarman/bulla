@@ -786,17 +786,24 @@ class BullaBuilderTest {
   class Signatures {
 
     @Test
-    void required_seal_key_without_signer_refused() {
+    void required_seal_key_without_any_signer_refused() {
       var builder = Bulla.builder().key(required("a"));
 
-      assertRefused(builder, "seal.signer", "key 'a'", "requires signatures");
+      assertRefused(builder, "key 'a'", "requires signatures", "no signer identity");
+    }
+
+    @Test
+    void required_seal_key_with_a_signer_and_no_seal_signer_builds() {
+      var builder = Bulla.builder().deployment("prod").key(required("a")).signer(api());
+
+      assertThatCode(builder::build).doesNotThrowAnyException();
     }
 
     @Test
     void mlkem_defaults_to_required() {
       var builder = Bulla.builder().key(kemKey(Optional.empty()));
 
-      assertRefused(builder, "seal.signer", "key 'kem'", "requires signatures");
+      assertRefused(builder, "key 'kem'", "requires signatures", "no signer identity");
     }
 
     @Test
@@ -821,7 +828,7 @@ class BullaBuilderTest {
               .keyWrapper(StubKeyWrapper.publicKey(ADD_ON_KEM))
               .key(key("frodo", ADD_ON_KEM, "frodo-kid", KeyState.ACTIVE, Optional.empty()));
 
-      assertRefused(builder, "seal.signer", "key 'frodo'", "requires signatures");
+      assertRefused(builder, "key 'frodo'", "requires signatures", "no signer identity");
     }
 
     @Test

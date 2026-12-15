@@ -151,8 +151,10 @@ public final class BullaBuilder {
   }
 
   /**
-   * Names the signer identity whose signing key signs new envelopes. Required when a sealing key
-   * requires signatures; not allowed in an open-only configuration.
+   * Names the default signer: the signer identity whose signing key signs values of kinds with no
+   * {@code writtenBy} and no {@code unsigned}. Optional; while a sealing key requires signatures, a
+   * sealer that would not sign (such a kind with no default signer, or an {@code unsigned} kind) is
+   * refused when it is created. Not allowed in an open-only configuration.
    *
    * @param identityName the name of an identity configured with {@link #signer(Identity)}
    * @return this builder
@@ -373,15 +375,38 @@ public final class BullaBuilder {
     var enabled = enabledCiphers(algorithms);
     checkSealCipher(algorithms, enabled);
     var sealKeyConfigs = resolveSealKeys(forbidden);
-    var signer = resolveSealSigner(sealKeyConfigs, trusted, algorithms);
-    return new Policy(
-        deployment,
-        refs,
-        trusted,
-        new Seal(enabled.get(sealCipher), FRAME_SIZE, sealKeyConfigs, signer),
-        forbidden,
-        List.copyOf(enabled.values()),
-        algorithms::wrapper);
+    var signer = resolveSealSigner(trusted);
+    var policy =
+        new Policy(
+            deployment,
+            refs,
+            trusted,
+            new Seal(enabled.get(sealCipher), FRAME_SIZE, sealKeyConfigs, signer),
+            forbidden,
+            List.copyOf(enabled.values()),
+            algorithms::wrapper);
+    checkSomeoneSigns(policy, sealKeyConfigs);
+    return policy;
+  }
+
+  /**
+   * A sealing key that requires signatures with no trusted signer at all could neither seal (no
+   * sealer could sign) nor open anything it sealed: refuse it at startup. With an identity
+   * configured, whether a kind can seal is decided when its sealer is created.
+   */
+  private static void checkSomeoneSigns(Policy policy, List<KeyConfig> sealKeyConfigs) {
+    if (policy.hasTrustedSigner()) {
+      return;
+    }
+    sealKeyConfigs.stream()
+        .filter(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED)
+        .findFirst()
+        .ifPresent(key -> {
+          throw new ConfigurationException(
+              "seal.keys: key '"
+                  + key.name()
+                  + "' requires signatures, but no signer identity is configured to sign");
+        });
   }
 
   // No seal settings, no sealing key and no seal signer: only what opening needs.
@@ -951,21 +976,12 @@ public final class BullaBuilder {
     return new ConfigurationException("seal.keys: key '" + name + "' " + problem);
   }
 
-  private Optional<TrustedSigner> resolveSealSigner(
-      List<KeyConfig> sealKeyConfigs, List<TrustedSigner> trusted, Algorithms algorithms) {
+  /**
+   * The default signer, if one is named. It is not required here: a kind that would seal unsigned
+   * while a sealing key requires signatures is refused when its sealer is created.
+   */
+  private Optional<TrustedSigner> resolveSealSigner(List<TrustedSigner> trusted) {
     if (sealSigner == null) {
-      var needsSigner =
-          sealKeyConfigs.stream()
-              .filter(key ->
-                  Policy.signatures(key, algorithms.wrapper(key.alg()).orElse(null))
-                      == SignaturePolicy.REQUIRED)
-              .findFirst();
-      if (needsSigner.isPresent()) {
-        throw new ConfigurationException(
-            "seal.signer must be set because key '"
-                + needsSigner.get().name()
-                + "' requires signatures");
-      }
       return Optional.empty();
     }
     if (verifiers.stream().anyMatch(identity -> identity.name().equals(sealSigner))) {

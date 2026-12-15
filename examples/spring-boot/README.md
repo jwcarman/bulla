@@ -576,7 +576,7 @@ bulla:
   deployment: example
   seal:
     keys: [ kem ]
-    signer: app                                 # ML-KEM keys require writer signatures
+    signer: app                                 # the default signer: the token kind has no writtenBy
   keys:
     kem:
       alg: ML-KEM-768-SHA256

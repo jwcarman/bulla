@@ -94,6 +94,10 @@ goes.
   its other keys are earlier keys. The 0.2 flat form (`bulla.signers.<name>.sid` and the rest) fails
   startup with a message that says where each entry moves. `sealSigner` names an identity, the
   default signer for kinds with no `writtenBy`.
+- `seal.signer` is no longer required when a sealing key requires signatures. It is the default
+  signer, for kinds with no `writtenBy`; a kind that would seal unsigned while a sealing key
+  requires signatures has its sealer refused at creation, naming the purpose. Startup still
+  refuses such a key when no signer identity is configured at all.
 - `bulla.verifiers.<name>.keys[]` (`BullaBuilder.verifier(Identity)`) lists the identities whose
   signatures this service accepts, public keys only. An open-only service lists its writers there
   and refuses `bulla.signers`. Identity names are unique across both sections, and a `sid` belongs

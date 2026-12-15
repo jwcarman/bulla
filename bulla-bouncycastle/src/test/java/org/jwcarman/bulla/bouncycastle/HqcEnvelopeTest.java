@@ -154,7 +154,8 @@ class HqcEnvelopeTest {
 
     assertThatThrownBy(builder::build)
         .isExactlyInstanceOf(ConfigurationException.class)
-        .hasMessageContaining("seal.signer must be set because key 'hqc' requires signatures");
+        .hasMessageContaining(
+            "key 'hqc' requires signatures, but no signer identity is configured to sign");
   }
 
   @Test
