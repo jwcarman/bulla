@@ -58,8 +58,9 @@ record RefreshPlan(
    * @param foreignKept whether slots for keys not configured here would be kept
    * @param overSlotLimit whether a rewrap would write more than eight slots
    * @param detached whether the value is a detached header, whose body a refresh can't rewrite
-   * @param bodyRequired whether a rewrap must verify the body first and the body wasn't passed;
-   *     only ever true for a detached header
+   * @param bodyRequired whether a rewrap must verify the body first and can't: a detached header
+   *     refreshed without its body, or a streamed refresh, which writes the new slots before the
+   *     body is proven
    */
   record Facts(
       Set<Reason> reasons,

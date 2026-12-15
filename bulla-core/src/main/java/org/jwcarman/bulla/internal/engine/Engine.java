@@ -748,8 +748,15 @@ public final class Engine {
    * and only then is the signature that ends the new body written (the old one for a rewrap, a new
    * one otherwise). A failure at the end, a signature that does not verify ({@link
    * RefusedException}) or a writer {@code rule} does not accept ({@link WriterNotAccepted}),
-   * therefore throws after output was written: the caller must discard it. Memory is bounded by the
-   * format, whatever the body's size. Neither stream is closed.
+   * therefore throws after output was written: the caller must discard it. The final frame is held
+   * back until those checks pass. Memory is bounded by the format, whatever the body's size.
+   * Neither stream is closed.
+   *
+   * <p>Since new slots are written before the signature is proven, a value signed under a key that
+   * requires signatures is never rewrapped here when a sealing key accepts unsigned values: a
+   * forger who can make a slot for the first key could strip the signature under the second. That
+   * rewrap remains with {@code NeedsBody}; only the in-memory {@link #refresh(byte[], List,
+   * WriterRule, Set)}, which proves the whole body first, moves such a value.
    *
    * @param envelope the attached envelope; read to its end, never closed
    * @param out where the new envelope goes, for {@code Replaced} only; never closed
@@ -792,9 +799,11 @@ public final class Engine {
   /**
    * As {@link #refresh(InputStream, OutputStream, List, WriterRule, Set)}, for a header stored
    * apart from its body: reads the body from {@code body} and, only for {@code Replaced}, writes
-   * the new body to {@code bodyOut}, in its stored form. Every fix applies, as for a whole
-   * envelope, and the body is always read to its end and verified, as there. A failure at the end
-   * of a fix throws after output was written, which the caller must discard.
+   * the new body to {@code bodyOut}, in its stored form. Every fix applies, as for a whole envelope
+   * but one, and the body is always read to its end and verified, as there: a value signed under a
+   * key that requires signatures is not rewrapped onto a sealing key that accepts unsigned values
+   * (that remains with {@code NeedsBody}; the in-memory refresh does it). A failure at the end of a
+   * fix throws after output was written, which the caller must discard.
    *
    * @param header the stored header
    * @param body the body: its stored form, which must belong to the header, or, with {@code
@@ -893,7 +902,12 @@ public final class Engine {
       boolean bodyVerified)
       throws IOException {
     Unwrapped unwrapped = authenticated.unwrapped();
-    return switch (decide(unwrapped, authenticated.candidate(), options, false, false)) {
+    // A streamed rewrap writes its new slots before the old signature is proven. When a sealing key
+    // accepts unsigned values and the opening key requires signatures, that would hand a forger's
+    // data key a slot to strip the signature under (see mustVerifyBody): such a rewrap needs the
+    // body proven first, which only the in-memory refresh does.
+    boolean bodyRequired = !bodyVerified && mustVerifyBody(unwrapped);
+    return switch (decide(unwrapped, authenticated.candidate(), options, false, bodyRequired)) {
       case Decision.Settled(var outcome) -> {
         // Nothing is written, but the answer means what it means in memory: the whole body is
         // authenticated, the signature verified and the writer rule applied before it is given.
