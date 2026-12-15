@@ -533,6 +533,7 @@ class DocsExamplesTest {
             .contains(
                 "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256,"
                     + " frame-size 65536\n"
+                    + "  stale reads: logged\n"
                     + "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                     + " description 'kid main-2026'")
             .contains("org.jwcarman.bulla.config")

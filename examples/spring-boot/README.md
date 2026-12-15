@@ -36,6 +36,7 @@ and the demo adds a line with where to start:
 
 ```
 Bulla configuration: deployment 'demo', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
+  stale reads: logged
   key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures required, description 'kid demo-main'
   key 'kem': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid demo-kem, public-key sha256:…'
   signer 'app': sids 'demo-app'; signs with 'demo-app'
@@ -236,7 +237,7 @@ panel reads it:
 
 ```bash
 curl -s localhost:8080/actuator/bulla
-# {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536},
+# {"header":{"deployment":"demo","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536,"staleReads":"logged"},
 #  "keys":[{"name":"main","role":"seal","alg":"LOCAL-HKDF-SHA256","signatures":"required",
 #  "description":"kid demo-main"},{"name":"kem",...}],"signers":[{"identity":"app",...}],
 #  "restrictions":{...}}

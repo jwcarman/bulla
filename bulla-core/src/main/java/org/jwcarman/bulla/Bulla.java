@@ -18,14 +18,21 @@ package org.jwcarman.bulla;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.lang.System.Logger.Level;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.Policy;
+import org.jwcarman.bulla.internal.engine.SignAs;
+import org.jwcarman.bulla.internal.engine.StaleLog;
 
 /**
  * Envelope encryption under a configured policy. Create one with {@link #builder()}; an instance is
@@ -46,6 +53,10 @@ public final class Bulla {
   private final Engine engine;
   private final StartupSummary.Built built;
   private final Supplier<ConfigurationSummary> summary;
+  private final StaleReporter staleReporter;
+  private final System.Logger warnings;
+  private final Map<String, Kind<?, ?>> purposes = new ConcurrentHashMap<>();
+  private final Set<String> warnedPrevious = ConcurrentHashMap.newKeySet();
 
   Bulla(StartupSummary.Built built, Supplier<ConfigurationSummary> summary) {
     this.policy = built.policy();
@@ -53,6 +64,8 @@ public final class Bulla {
     this.engine = new Engine(policy, algorithms);
     this.built = built;
     this.summary = summary;
+    this.staleReporter = new StaleReporter(built.staleListener().orElseGet(StaleLog::system));
+    this.warnings = built.warnings();
   }
 
   /**
@@ -110,6 +123,226 @@ public final class Bulla {
     Objects.requireNonNull(options, OPTIONS);
     boolean includeKeyRefs = List.of(options).contains(CbomOption.INCLUDE_KEY_REFS);
     return Cbom.json(built, summary.get(), includeKeyRefs, Instant.now(), UUID.randomUUID());
+  }
+
+  /**
+   * Creates a sealer for a kind. It signs as the kind's writer: the one {@code writtenBy} identity
+   * that is a signer of this service, nobody for an {@code unsigned} kind, and otherwise the
+   * default signer ({@link BullaBuilder#sealSigner}), if any.
+   *
+   * <p>A purpose names one kind per {@code Bulla}: a kind whose purpose was already seen here on a
+   * kind that isn't equal to this one is refused. Kinds are meant to be constants, since kinds
+   * holding functions are equal only when they hold the very same function objects. A refused
+   * creation is not recorded. A kind with previous contexts is logged once per purpose, at {@code
+   * WARNING}, as a reminder to remove them once the refresh sweep is done.
+   *
+   * @param kind the kind
+   * @param <R> the reference type
+   * @param <V> the value type
+   * @return the sealer
+   * @throws ConfigurationException naming the purpose if this instance is open-only; if none, or
+   *     more than one, of the kind's {@code writtenBy} identities is a signer of this service; if
+   *     the sealer would not sign while a sealing key requires signatures; or if another kind with
+   *     the same purpose is in use here
+   */
+  public <R, V> Sealer<R, V> sealer(Kind<R, V> kind) {
+    Objects.requireNonNull(kind, "kind");
+    SignAs signAs = signingAs(kind.purpose(), kind.writerRule());
+    register(kind);
+    return new Sealer<>(Binding.of(kind), engine, signAs);
+  }
+
+  /**
+   * Creates a sealer for a raw kind, whose reference is the context itself. Raw kinds are not
+   * entered in the purpose registry.
+   *
+   * @param kind the raw kind
+   * @return the sealer
+   * @throws ConfigurationException as for {@link #sealer(Kind)}, naming {@code raw}, except for the
+   *     purpose registry
+   */
+  public Sealer<Context, byte[]> sealer(RawKind kind) {
+    Objects.requireNonNull(kind, "kind");
+    SignAs signAs = signingAs(kind.label(), kind.writerRule());
+    return new Sealer<>(Binding.of(kind), engine, signAs);
+  }
+
+  /**
+   * Creates an opener for a kind. It accepts the writers the kind's rule accepts: only the {@code
+   * writtenBy} identities, signed, when it has any; otherwise any trusted writer, and unsigned
+   * values the opening key's signature policy allows. A listed identity that isn't configured here
+   * is logged at creation, at {@code WARNING}; values it signed are refused. The purpose registry
+   * and the previous-context warning are as for {@link #sealer(Kind)}.
+   *
+   * @param kind the kind
+   * @param <R> the reference type
+   * @param <V> the value type
+   * @return the opener
+   * @throws ConfigurationException naming the purpose if none of the kind's {@code writtenBy}
+   *     identities is configured here, as a signer or a verifier, or if another kind with the same
+   *     purpose is in use here
+   */
+  public <R, V> Opener<R, V> opener(Kind<R, V> kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = unconfiguredWriters(kind.purpose(), kind.writerRule());
+    register(kind);
+    warnUnconfigured(kind.purpose(), unconfigured);
+    return new Opener<>(Binding.of(kind), engine, staleReporter);
+  }
+
+  /**
+   * Creates an opener for a raw kind, whose reference is the context itself. Raw kinds are not
+   * entered in the purpose registry, and stale reads of them are reported with the purpose {@code
+   * raw}.
+   *
+   * @param kind the raw kind
+   * @return the opener
+   * @throws ConfigurationException as for {@link #opener(Kind)}, naming {@code raw}, except for the
+   *     purpose registry
+   */
+  public Opener<Context, byte[]> opener(RawKind kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = unconfiguredWriters(kind.label(), kind.writerRule());
+    warnUnconfigured(kind.label(), unconfigured);
+    return new Opener<>(Binding.of(kind), engine, staleReporter);
+  }
+
+  /**
+   * Whom a sealer for a kind signs as, refusing a sealer this service can't make.
+   *
+   * @throws ConfigurationException naming the label and the identities
+   */
+  private SignAs signingAs(String label, WriterRule rule) {
+    if (policy.openOnly()) {
+      throw new ConfigurationException(
+          "kind '" + label + "': a sealer cannot be created on an open-only Bulla");
+    }
+    SignAs signAs =
+        switch (rule) {
+          case WriterRule.WrittenBy writtenBy -> new SignAs.Identity(soleSigner(label, writtenBy));
+          case WriterRule.Unsigned _ -> new SignAs.None();
+          case WriterRule.AnyTrusted _ ->
+              policy
+                  .sealSigner()
+                  .<SignAs>map(signer -> new SignAs.Identity(signer.identity()))
+                  .orElseGet(SignAs.None::new);
+        };
+    if (signAs instanceof SignAs.None) {
+      Optional<KeyConfig> requiring =
+          policy.sealKeys().stream()
+              .filter(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED)
+              .findFirst();
+      if (requiring.isPresent()) {
+        throw new ConfigurationException(
+            "kind '"
+                + label
+                + "' would be sealed unsigned ("
+                + (rule instanceof WriterRule.Unsigned
+                    ? "it is unsigned"
+                    : "it has no writtenBy and seal.signer is not set")
+                + "), but sealing key '"
+                + requiring.get().name()
+                + "' requires signatures");
+      }
+    }
+    return signAs;
+  }
+
+  /** The one {@code writtenBy} identity that is a signer of this service. */
+  private String soleSigner(String label, WriterRule.WrittenBy writtenBy) {
+    List<String> signers =
+        writtenBy.identities().stream()
+            .filter(name -> policy.signingKeyOf(name).isPresent())
+            .toList();
+    if (signers.size() == 1) {
+      return signers.getFirst();
+    }
+    String listed = quoted(writtenBy.identities());
+    throw new ConfigurationException(
+        signers.isEmpty()
+            ? "kind '"
+                + label
+                + "' is written by "
+                + listed
+                + ", none of which is a signer identity of this service; a sealer signs as one"
+            : "kind '"
+                + label
+                + "' is written by "
+                + listed
+                + ", and "
+                + quoted(signers)
+                + " are all signer identities of this service; a sealer signs as exactly one, so"
+                + " list only one of them");
+  }
+
+  /**
+   * The {@code writtenBy} identities not configured here, refusing a kind none of whose identities
+   * is.
+   *
+   * @throws ConfigurationException naming the label and the identities
+   */
+  private List<String> unconfiguredWriters(String label, WriterRule rule) {
+    if (!(rule instanceof WriterRule.WrittenBy writtenBy)) {
+      return List.of();
+    }
+    List<String> unconfigured =
+        writtenBy.identities().stream().filter(name -> !policy.hasIdentity(name)).toList();
+    if (unconfigured.size() == writtenBy.identities().size()) {
+      throw new ConfigurationException(
+          "kind '"
+              + label
+              + "' is written by "
+              + quoted(writtenBy.identities())
+              + ", none of which is configured here as a signer or verifier identity");
+    }
+    return unconfigured;
+  }
+
+  private void warnUnconfigured(String label, List<String> unconfigured) {
+    for (String name : unconfigured) {
+      warnings.log(
+          Level.WARNING,
+          "kind '"
+              + label
+              + "': writtenBy identity '"
+              + name
+              + "' is not configured here, so values it signed are refused");
+    }
+  }
+
+  /**
+   * Records a kind under its purpose, refusing another kind with the same purpose; then warns, once
+   * per purpose, about previous contexts.
+   */
+  private void register(Kind<?, ?> kind) {
+    String purpose = kind.purpose();
+    Kind<?, ?> seen = purposes.putIfAbsent(purpose, kind);
+    if (seen != null && !seen.equals(kind)) {
+      throw new ConfigurationException(
+          "kind '"
+              + purpose
+              + "': another kind with this purpose is already in use here; a purpose names one"
+              + " kind, so declare each kind once, as a constant");
+    }
+    if (kind.hasPrevious() && warnedPrevious.add(purpose)) {
+      warnings.log(
+          Level.WARNING,
+          "kind '"
+              + purpose
+              + "' declares a previous context, whose weaker binding still opens values; remove it"
+              + " once a refresh sweep reports nothing stale with CONTEXT");
+    }
+  }
+
+  private static String quoted(Iterable<String> names) {
+    var joined = new StringBuilder();
+    for (String name : names) {
+      if (!joined.isEmpty()) {
+        joined.append(", ");
+      }
+      joined.append('\'').append(name).append('\'');
+    }
+    return joined.toString();
   }
 
   /**

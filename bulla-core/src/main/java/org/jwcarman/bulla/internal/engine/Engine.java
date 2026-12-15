@@ -21,8 +21,10 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -43,7 +45,9 @@ import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.WriterRule;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.crypto.ConstantTime;
@@ -133,6 +137,7 @@ public final class Engine {
   private static final int MAX_SLOTS = 8;
   private static final int DRAIN_CHUNK = 8192;
   private static final byte[] NO_BYTES = new byte[0];
+  private static final WriterRule ANY_TRUSTED = new WriterRule.AnyTrusted();
 
   private final Policy policy;
   private final Algorithms algorithms;
@@ -171,6 +176,40 @@ public final class Engine {
    */
   public byte[] seal(byte[] plaintext, Context ctx) {
     return sealAttached(plaintext, ctx, this::sign);
+  }
+
+  /**
+   * Seals a value under the current policy, signed as {@code signAs} says rather than by the seal
+   * signer.
+   *
+   * @param plaintext the value
+   * @param ctx the context to bind
+   * @param signAs whether, and as which signer identity of this service, to sign
+   * @return the attached envelope
+   * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
+   *     identity of this service
+   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
+   * @throws KeyUnusableException if a sealing key is unusable
+   */
+  public byte[] seal(byte[] plaintext, Context ctx, SignAs signAs) {
+    policy.requireSealing();
+    return sealAttached(plaintext, ctx, signing(signAs));
+  }
+
+  /** How a value is signed as {@code signAs} says. */
+  private Signing signing(SignAs signAs) {
+    return switch (signAs) {
+      case SignAs.None _ -> (_, _, _, _) -> Footer.unsigned();
+      case SignAs.Identity identity -> {
+        TrustedSigner signer =
+            policy
+                .signingKeyOf(identity.name())
+                .orElseThrow(() ->
+                    new IllegalStateException(
+                        "'" + identity.name() + "' is not a signer identity of this service"));
+        yield (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
+      }
+    };
   }
 
   private byte[] sealAttached(byte[] plaintext, Context ctx, Signing signing) {
@@ -273,9 +312,30 @@ public final class Engine {
    * @throws KeyUnusableException if no slot failed generically and the last slot tried was unusable
    */
   public Opened<byte[]> open(byte[] envelope, Context ctx) {
+    return asOpened(open(envelope, List.of(ctx), ANY_TRUSTED));
+  }
+
+  /**
+   * Opens and fully verifies an attached envelope that may have been sealed under any of {@code
+   * candidates}, accepting only the writers {@code rule} accepts. The slot is unwrapped once and
+   * the header MAC checked under each candidate in order, skipping one equal to an earlier one; a
+   * value that authenticates only under a later candidate is stale with {@code CONTEXT}. A writer
+   * {@code rule} refuses is refused before any slot is tried, as an unknown signer is.
+   *
+   * @param envelope the envelope bytes
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers to accept
+   * @return the verified result, whose plaintext the caller owns
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, or one that
+   *     authenticates under no candidate
+   * @throws KeyServiceUnavailableException as for {@link #open(byte[], Context)}
+   * @throws KeyUnusableException as for {@link #open(byte[], Context)}
+   */
+  public OpenResult open(byte[] envelope, List<Context> candidates, WriterRule rule) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
-    return opened(parsed, Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length), ctx);
+    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
+    return opened(parsed, candidates, rule, Long.MAX_VALUE, _ -> body);
   }
 
   /**
@@ -291,12 +351,26 @@ public final class Engine {
    * @throws KeyUnusableException as for {@link #open}
    */
   public Opened<byte[]> openDetached(byte[] header, byte[] body, Context ctx) {
+    return asOpened(openDetached(header, body, List.of(ctx), ANY_TRUSTED));
+  }
+
+  /**
+   * As {@link #open(byte[], List, WriterRule)}, for a detached header and body.
+   *
+   * @param header the detached header
+   * @param body the detached body
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers to accept
+   * @return the verified result, whose plaintext the caller owns
+   */
+  public OpenResult openDetached(
+      byte[] header, byte[] body, List<Context> candidates, WriterRule rule) {
     Parsed parsedHeader = Containers.parse(header);
     require(parsedHeader, Form.DETACHED_HEADER);
     Parsed parsedBody = Containers.parse(body);
     requireBodyOf(parsedHeader, parsedBody);
-    return opened(
-        parsedHeader, Arrays.copyOfRange(body, parsedBody.bodyOffset(), body.length), ctx);
+    byte[] frames = Arrays.copyOfRange(body, parsedBody.bodyOffset(), body.length);
+    return opened(parsedHeader, candidates, rule, Long.MAX_VALUE, _ -> frames);
   }
 
   /**
@@ -374,11 +448,27 @@ public final class Engine {
    * @throws UncheckedIOException if reading fails
    */
   public Opened<byte[]> openVerified(InputStream source, Context ctx, long maxBytes) {
+    return asOpened(openVerified(source, List.of(ctx), ANY_TRUSTED, maxBytes));
+  }
+
+  /**
+   * As {@link #openVerified(InputStream, Context, long)}, under candidate contexts and a writer
+   * rule as {@link #open(byte[], List, WriterRule)} does.
+   *
+   * @param source the envelope
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers to accept
+   * @param maxBytes the largest plaintext accepted, never more than the largest array
+   * @return the verified result, whose plaintext the caller owns
+   */
+  public OpenResult openVerified(
+      InputStream source, List<Context> candidates, WriterRule rule, long maxBytes) {
     Parsed parsed = Containers.parseHeaderPrefix(source);
     require(parsed, Form.ATTACHED);
     return opened(
         parsed,
-        ctx,
+        candidates,
+        rule,
         maxBytes,
         keys ->
             readBody(
@@ -646,8 +736,8 @@ public final class Engine {
     byte[] frames = framesOf(header, body);
     return unlock(
         parsed,
-        ctx,
-        (cipher, selection, ctxBytes) -> {
+        List.of(ctx),
+        (cipher, selection, ctxBytes, _) -> {
           DataSection data = header.data();
           Optional<PendingSignature> vouched =
               vouchedSignature(header, ctxBytes, cipher.suiteHash());
@@ -943,16 +1033,28 @@ public final class Engine {
    * check after the MAC stays authoritative. Attest goes through {@link #unlock} directly:
    * replacing such a signature is its purpose.
    */
-  Unwrapped authenticate(Parsed parsed, Context ctx) {
+  private Unwrapped authenticate(Parsed parsed, Context ctx) {
+    return authenticate(parsed, List.of(ctx), ANY_TRUSTED).unwrapped();
+  }
+
+  /**
+   * As {@link #authenticate(Parsed, Context)}, under the first of {@code candidates} the header MAC
+   * verifies under, and accepting only the writers {@code rule} accepts.
+   *
+   * <p>A writer the rule refuses is refused from the header alone, before any slot is tried,
+   * exactly as an unknown signer is: a signature from an identity outside {@code WrittenBy}, and a
+   * missing signature under {@code WrittenBy}. The slot is unwrapped once; then the header MAC is
+   * checked under each candidate in order, skipping a candidate equal to an earlier one. Only a MAC
+   * that does not verify falls through to the next candidate; a key service failure propagates from
+   * slot selection, before any candidate is tried.
+   */
+  Authenticated authenticate(Parsed parsed, List<Context> candidates, WriterRule rule) {
     Header header = parsed.header();
-    if (header.signature() instanceof SignatureSection.Present present
-        && trustedSignerFor(present).isEmpty()) {
-      throw new RefusedException();
-    }
+    refuseFromHeader(header.signature(), rule);
     return unlock(
         parsed,
-        ctx,
-        (cipher, selection, ctxBytes) -> {
+        candidates,
+        (cipher, selection, ctxBytes, candidate) -> {
           Optional<PendingSignature> pending =
               pendingSignature(header, ctxBytes, cipher.suiteHash());
           Writer writer =
@@ -961,8 +1063,34 @@ public final class Engine {
                       new Writer.Signed(
                           p.signer().identity(), p.section().sid(), p.section().sigAlg()))
                   .orElseGet(() -> unsigned(selection.key()));
-          return new Unwrapped(header, cipher, selection.copy(), writer, pending);
+          return new Authenticated(
+              new Unwrapped(header, cipher, selection.copy(), writer, pending), candidate);
         });
+  }
+
+  /**
+   * The refusals decidable from the header alone (spec invariant 6): a signer that is not
+   * configured here, is forbidden or does not match its configured scheme; a signer outside the
+   * rule's {@code WrittenBy}; no signature where the rule requires one. They reveal nothing the
+   * bytes don't, so they happen before any backend call, all with the one refusal.
+   */
+  private void refuseFromHeader(SignatureSection signature, WriterRule rule) {
+    boolean accepted =
+        switch (signature) {
+          case SignatureSection.Present present ->
+              trustedSignerFor(present)
+                  .filter(signer -> writes(rule, signer.identity()))
+                  .isPresent();
+          case SignatureSection.Absent _ -> !(rule instanceof WriterRule.WrittenBy);
+        };
+    if (!accepted) {
+      throw new RefusedException();
+    }
+  }
+
+  private static boolean writes(WriterRule rule, String identity) {
+    return !(rule instanceof WriterRule.WrittenBy writtenBy)
+        || writtenBy.identities().contains(identity);
   }
 
   /**
@@ -970,20 +1098,23 @@ public final class Engine {
    * and unwrap, header MAC, commitment. Hands the selection, which still holds the data key, to
    * {@code then}, and wipes it once {@code then} returns or throws.
    */
-  private <T> T unlock(Parsed parsed, Context ctx, Unlocked<T> then) {
+  private <T> T unlock(Parsed parsed, List<Context> candidates, Unlocked<T> then) {
     Header header = parsed.header();
     DataSection data = header.data();
     CheckedCipher cipher = policy.cipher(data.enc()).orElseThrow(RefusedException::new);
     requireHashLengths(cipher, header);
-    byte[] ctxBytes = ctx.encoded();
     try (Selection selection = selector.select(header)) {
+      Match match;
       try (DataKeys keys = selection.keys(cipher)) {
-        verifyMac(keys, parsed, ctxBytes);
+        match = matchMac(keys, parsed, candidates);
         verifyCommit(keys, data);
       }
-      return then.apply(cipher, selection, ctxBytes);
+      return then.apply(cipher, selection, match.context().encoded(), match.candidate());
     }
   }
+
+  /** The candidate context a header MAC verified under, and its index. */
+  private record Match(int candidate, Context context) {}
 
   /**
    * Refuses a header whose {@code commit} or {@code hdrMac} is not exactly as long as the data
@@ -999,7 +1130,7 @@ public final class Engine {
   /** What to do with a header whose MAC and commitment have verified, under its data key. */
   @FunctionalInterface
   private interface Unlocked<T> {
-    T apply(CheckedCipher cipher, Selection selection, byte[] ctxBytes);
+    T apply(CheckedCipher cipher, Selection selection, byte[] ctxBytes, int candidate);
   }
 
   /**
@@ -1093,26 +1224,60 @@ public final class Engine {
         encKey -> new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad));
   }
 
-  private Opened<byte[]> opened(Parsed parsed, byte[] body, Context ctx) {
-    return opened(parsed, ctx, Long.MAX_VALUE, _ -> body);
+  private static Opened<byte[]> asOpened(OpenResult result) {
+    return new Opened<>(result.plaintext(), result.writer(), result.staleness(), result.openedBy());
   }
 
   /** Authenticates the header, then opens the body {@code bodyFor} gives under its keys. */
-  private Opened<byte[]> opened(
-      Parsed parsed, Context ctx, long maxBytes, Function<BodyKeys, byte[]> bodyFor) {
-    try (Unwrapped unwrapped = authenticate(parsed, ctx);
-        BodyKeys keys = bodyKeys(unwrapped)) {
+  private OpenResult opened(
+      Parsed parsed,
+      List<Context> candidates,
+      WriterRule rule,
+      long maxBytes,
+      Function<BodyKeys, byte[]> bodyFor) {
+    try (Authenticated authenticated = authenticate(parsed, candidates, rule);
+        BodyKeys keys = bodyKeys(authenticated.unwrapped())) {
+      Unwrapped unwrapped = authenticated.unwrapped();
       byte[] plaintext =
           FrameOpener.openAll(keys.params(), bodyFor.apply(keys), maxBytes, keys.trailer());
-      // The array is handed over to the caller, who owns it: it is never zeroed here.
-      return new Opened<>(
-          plaintext,
-          unwrapped.writer(),
-          policy.openOnly()
-              ? new Staleness.Unmeasured()
-              : StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()),
-          new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion()));
+      // Once handed over, the array is the caller's, who owns it: it is zeroed here only if
+      // something fails before then.
+      boolean handedOver = false;
+      try {
+        var result =
+            new OpenResult(
+                plaintext,
+                unwrapped.writer(),
+                staleness(unwrapped, authenticated.candidate()),
+                new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion()));
+        handedOver = true;
+        return result;
+      } finally {
+        if (!handedOver) {
+          Arrays.fill(plaintext, (byte) 0);
+        }
+      }
     }
+  }
+
+  /**
+   * How an authenticated envelope differs from current policy: nothing is measured under an
+   * open-only policy; otherwise {@link StaleCheck}'s reasons, and {@code CONTEXT} when the header
+   * authenticated only under a later candidate.
+   */
+  private Staleness staleness(Unwrapped unwrapped, int candidate) {
+    if (policy.openOnly()) {
+      return new Staleness.Unmeasured();
+    }
+    Staleness measured = StaleCheck.check(policy, unwrapped.header(), unwrapped.writer());
+    if (candidate == 0) {
+      return measured;
+    }
+    Set<Reason> reasons = EnumSet.of(Reason.CONTEXT);
+    if (measured instanceof Staleness.Stale stale) {
+      reasons.addAll(stale.reasons());
+    }
+    return new Staleness.Stale(reasons);
   }
 
   private static void require(Parsed parsed, Form form) {
@@ -1254,18 +1419,30 @@ public final class Engine {
     return Arrays.copyOf(headerBytes, headerBytes.length - 1 - parsed.header().hdrMac().length);
   }
 
-  /** Verifies the MAC over the header bytes exactly as stored, in constant time. */
-  private static void verifyMac(DataKeys keys, Parsed parsed, byte[] ctx) {
+  /**
+   * Finds the first candidate context the MAC over the header bytes, exactly as stored, verifies
+   * under, comparing in constant time. A candidate equal to an earlier one is skipped: it would
+   * repeat the same check.
+   *
+   * @throws RefusedException if it verifies under none
+   */
+  private static Match matchMac(DataKeys keys, Parsed parsed, List<Context> candidates) {
+    Header header = parsed.header();
     byte[] beforeMac = beforeMac(parsed);
     byte[] hdrKey = keys.hdrKey();
     try {
-      HeaderMac.verify(
-          keys.hash(),
-          hdrKey,
-          parsed.header().headerVersion(),
-          beforeMac,
-          ctx,
-          parsed.header().hdrMac());
+      for (int i = 0; i < candidates.size(); i++) {
+        Context candidate = candidates.get(i);
+        if (!candidates.subList(0, i).contains(candidate)) {
+          byte[] mac =
+              HeaderMac.compute(
+                  keys.hash(), hdrKey, header.headerVersion(), beforeMac, candidate.encoded());
+          if (ConstantTime.equals(mac, header.hdrMac())) {
+            return new Match(i, candidate);
+          }
+        }
+      }
+      throw new RefusedException();
     } finally {
       Arrays.fill(hdrKey, (byte) 0);
     }

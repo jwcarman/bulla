@@ -273,6 +273,7 @@ class StartupSummaryTest {
               lines(
                   "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256,"
                       + " frame-size 65536",
+                  "  stale reads: logged",
                   "  key 'a': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid a-kid'"));
     }
@@ -286,6 +287,7 @@ class StartupSummaryTest {
               lines(
                   "Bulla configuration: deployment 'prod', mode sealing, cipher"
                       + " ChaCha20-Poly1305-SHA256, frame-size 65536",
+                  "  stale reads: logged",
                   "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid main-2026'",
                   "  key 'dr': role seal, alg ML-KEM-1024-SHA256, signatures required,"
@@ -366,6 +368,7 @@ class StartupSummaryTest {
           .isEqualTo(
               lines(
                   "Bulla configuration: deployment 'prod', mode open-only",
+                  "  stale reads: not measured (open-only)",
                   "  key 'intake': role open, alg ML-KEM-768-SHA256, signatures required,"
                       + " description 'kid intake-2026, public-key "
                       + fingerprint(ConfigFixtures.rawPublic(KEM_768))
@@ -486,7 +489,7 @@ class StartupSummaryTest {
     void cannot_close_its_quotes_to_forge_a_field() {
       assertThat(describedAs(_ -> "kid x', role forbidden, path C:\\keys"))
           .endsWith(KEY_LINE + ", description 'kid x\\', role forbidden, path C:\\\\keys'")
-          .hasLineCount(2);
+          .hasLineCount(3);
     }
 
     @Test
@@ -537,7 +540,7 @@ class StartupSummaryTest {
 
       assertThat(summary())
           .startsWith("Bulla configuration: deployment 'prod\\u000A  key \\'fake\\'', mode sealing")
-          .hasLineCount(2);
+          .hasLineCount(3);
     }
 
     @Test
@@ -586,7 +589,7 @@ class StartupSummaryTest {
       var model = everything().build().configurationSummary();
 
       assertThat(model.header())
-          .isEqualTo(new Header("prod", "sealing", Ciphers.CHACHA20_POLY1305, 65_536));
+          .isEqualTo(new Header("prod", "sealing", Ciphers.CHACHA20_POLY1305, 65_536, "logged"));
       assertThat(model.keys())
           .containsExactly(
               new Key("main", "seal", LOCAL_ALG, "optional", "kid main-2026"),
@@ -647,7 +650,8 @@ class StartupSummaryTest {
       var model =
           Bulla.builder().openOnly().key(ConfigFixtures.local("a")).build().configurationSummary();
 
-      assertThat(model.header()).isEqualTo(new Header("", "open-only", null, null));
+      assertThat(model.header())
+          .isEqualTo(new Header("", "open-only", null, null, "not measured (open-only)"));
       assertThat(model.signers()).isEmpty();
       assertThat(model.restrictions()).isEqualTo(new Restrictions(List.of(), 0, List.of()));
     }
@@ -734,7 +738,7 @@ class StartupSummaryTest {
 
     @Test
     void refuses_null_parts() {
-      var header = new Header("", "open-only", null, null);
+      var header = new Header("", "open-only", null, null, "not measured (open-only)");
       var none = List.<String>of();
       var restrictions = new Restrictions(none, 0, none);
       List<Key> keys = List.of();

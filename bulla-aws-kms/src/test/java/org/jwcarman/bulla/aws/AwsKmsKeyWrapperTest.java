@@ -802,6 +802,7 @@ class AwsKmsKeyWrapperTest {
                 """
                 Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256, \
                 frame-size 65536
+                  stale reads: logged
                   key 'prod-aws': role seal, alg AWS-KMS-AES-256-GCM-SHA256, signatures optional, \
                 description 'region us-east-2, key mrk-1234abcd'
                   key 'single': role open, alg AWS-KMS-AES-256-GCM-SHA256, signatures optional, \

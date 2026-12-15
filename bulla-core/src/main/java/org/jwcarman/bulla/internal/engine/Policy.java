@@ -292,6 +292,17 @@ public final class Policy {
   }
 
   /**
+   * Returns whether an identity, signer or verifier, of this name is configured, whether or not its
+   * keys are forbidden.
+   *
+   * @param identity the name of an identity
+   * @return true if it is configured in either section
+   */
+  public boolean hasIdentity(String identity) {
+    return signers.stream().anyMatch(signer -> signer.identity().equals(identity));
+  }
+
+  /**
    * Returns the name of the identity, signer or verifier, that owns a signer id. Signer ids are
    * unique across identities, so there is at most one.
    *

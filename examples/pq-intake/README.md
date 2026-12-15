@@ -136,6 +136,7 @@ key. The fingerprints differ every run:
 
 ```
 Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
+  stale reads: logged
   key 'submissions': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
   signer 'intake': sids 'intake-2026'; signs with 'intake-2026'
   sid 'intake-2026' of 'intake': role seal, alg ML-DSA-65, public-key sha256:03cfbe19…95d9
@@ -153,6 +154,7 @@ The two fingerprints are the intake's:
 
 ```
 Bulla configuration: deployment 'pq-intake', mode open-only
+  stale reads: not measured (open-only)
   key 'submissions': role open, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8'
   verifier 'intake': sids 'intake-2026'
   sid 'intake-2026' of 'intake': role verify, alg ML-DSA-65, public-key sha256:03cfbe19…95d9
@@ -185,7 +187,7 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/submissions/1
 # 404
 
 curl -s localhost:8081/actuator/bulla
-# {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536},
+# {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536,"staleReads":"logged"},
 #  "keys":[{"name":"submissions","role":"seal","alg":"ML-KEM-768-SHA256","signatures":"required",
 #  "description":"kid submissions-2026, public-key sha256:…, writer-only"}],...}
 ```
@@ -200,7 +202,7 @@ curl -s localhost:8082/submissions/1
 # {"id":1,"text":"The night shift skips the cold-chain log at the Elm St depot","writer":{"identity":"intake","sid":"intake-2026","alg":"ML-DSA-65"}}
 
 curl -s localhost:8082/actuator/bulla
-# {"header":{"deployment":"pq-intake","mode":"open-only"},
+# {"header":{"deployment":"pq-intake","mode":"open-only","staleReads":"not measured (open-only)"},
 #  "keys":[{"name":"submissions","role":"open",...}],
 #  "signers":[{"identity":"intake","section":"verifiers","role":"verify","sid":"intake-2026",...}],...}
 ```
