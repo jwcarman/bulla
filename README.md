@@ -180,8 +180,10 @@ being asked, and `bulla.refresher(DIAGNOSIS).refresh(patientId, env)` brings one
 one call. See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for the
 whole flow, and [Migrating from 0.2](docs/migrating-from-0.2.md) if you are upgrading.
 
-In a unit test, `Bulla.forTests()` gives an instance with no configuration and a throwaway
-random key; it logs a warning on every call, because nothing it seals opens anywhere else.
+In a unit test, `TestBulla.create()` from `bulla-test` (test scope) gives an instance with no
+configuration and throwaway random keys; `TestBulla.signingAs(identity)` also signs, and
+`sealStale` makes stale values for testing a refresh sweep. See
+[Testing](https://jwcarman.github.io/bulla/testing/).
 
 **Coding agents:** [`llms.txt`](llms.txt) indexes the docs, and the Claude Code skill in
 [`skills/bulla/SKILL.md`](skills/bulla/SKILL.md) gives an agent the setup, the four operations,

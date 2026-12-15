@@ -161,24 +161,17 @@ Values of any size work: the same verbs take streams for a byte kind (`Kind.ofBy
 
 ## 5. Test without configuration
 
-`Bulla.forTests()` builds an instance with no configuration, for unit tests: one fresh random
-local key per call, no signer, and stale reads ignored.
+Add `bulla-test` at test scope, and `TestBulla.create()` gives a `Bulla` with no configuration:
 
 ```java
-Bulla bulla = Bulla.forTests();
-Envelope envelope = bulla.sealer(DIAGNOSIS).seal(ref, "flu");
-assertThat(bulla.opener(DIAGNOSIS).open(ref, envelope).value()).isEqualTo("flu");
+TestBulla test = TestBulla.create();
+Envelope envelope = test.bulla().sealer(DIAGNOSIS).seal(ref, "flu");
+assertThat(test.bulla().opener(DIAGNOSIS).open(ref, envelope).value()).isEqualTo("flu");
 ```
 
-!!! warning "Never in production"
-    Each call has a new random key, so what one instance seals opens only in that same
-    instance: never after a restart, and never in another instance. Every call logs a `WARNING`
-    saying so. A `RefusedException` in a test usually means two `forTests()` instances are being
-    mixed; seal and open with the same one. Use the starter or `Bulla.builder()` with a real key
-    everywhere else.
-
-It has no signer, so it suits kinds that are `.unsigned()` or name no writer; a kind with
-`.writtenBy(...)` needs a configured signer identity.
+Its keys are random and live only as long as the kit, so never use it outside tests.
+`TestBulla.signingAs("acme.api-svc")` also signs, for `.writtenBy(...)` kinds and `endorse`, and
+`sealStale` makes stale values for testing a refresh sweep. [Testing](testing.md) has the rest.
 
 [Spring Boot](spring-boot.md) has complete, tested configuration examples for AWS KMS, OpenBao,
 signing and allow and forbid lists, and shows how to supply your own beans and route the audit

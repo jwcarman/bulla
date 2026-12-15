@@ -16,10 +16,7 @@
 package org.jwcarman.bulla;
 
 import java.lang.System.Logger.Level;
-import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,14 +31,12 @@ import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.config.SignaturePolicy;
 import org.jwcarman.bulla.config.WriterRule;
 import org.jwcarman.bulla.error.ConfigurationException;
-import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.engine.Algorithms;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.Policy;
 import org.jwcarman.bulla.internal.engine.SignAs;
 import org.jwcarman.bulla.internal.engine.StaleLog;
 import org.jwcarman.bulla.refresh.Obstacle;
-import org.jwcarman.bulla.refresh.StaleListener;
 
 /**
  * Envelope encryption under a configured policy. Create one with {@link #builder()}; an instance is
@@ -56,9 +51,6 @@ import org.jwcarman.bulla.refresh.StaleListener;
  */
 public final class Bulla {
 
-  private static final int TEST_KEY_BYTES = 32;
-
-  private static final SecureRandom TEST_KEY_RANDOM = new SecureRandom();
   private static final String OPTIONS = "options";
   private static final String KIND_PREFIX = "kind '";
 
@@ -89,52 +81,6 @@ public final class Bulla {
    */
   public static BullaBuilder builder() {
     return new BullaBuilder(System.getLogger(Bulla.class.getName()));
-  }
-
-  /**
-   * Never use in production code: the key is random per instance and lost on restart.
-   *
-   * <p>Creates an instance for unit tests, with no configuration: one fresh random {@code
-   * LOCAL-HKDF-SHA256} key (32 random bytes from {@link SecureRandom}), deployment {@code test}, no
-   * signer, and stale reads ignored. Each call has a new key, so what an instance seals opens only
-   * in that same instance, and cannot be opened by a production configuration. Each call logs one
-   * {@code WARNING} saying so.
-   *
-   * <pre>{@code
-   * Bulla bulla = Bulla.forTests();
-   * Kind<String, String> kind = Kind.ofString("test.value", String.class).context("id", id -> id);
-   * Envelope envelope = bulla.sealer(kind).seal("1", "v");
-   * String value = bulla.opener(kind).open("1", envelope).value();
-   * // another instance cannot open it: Bulla.forTests().opener(kind).open("1", envelope)
-   * // throws RefusedException, because the envelope was sealed under another instance's key
-   * }</pre>
-   *
-   * <p>If you see that {@link RefusedException} in a test, two {@code forTests()} instances are
-   * being mixed: seal and open with the same one. If you see it in production, replace {@code
-   * forTests()} with {@link #builder()} or the Spring Boot starter and configure a real key.
-   *
-   * @return a sealing instance with its own throwaway key
-   */
-  public static Bulla forTests() {
-    byte[] secret = new byte[TEST_KEY_BYTES];
-    TEST_KEY_RANDOM.nextBytes(secret);
-    System.getLogger(Bulla.class.getName())
-        .log(
-            Level.WARNING,
-            "Bulla.forTests(): throwaway random key; values sealed by this instance cannot be"
-                + " opened after a restart or by any other instance. Use Bulla.builder() or the"
-                + " Spring Boot starter in production.");
-    String encoded;
-    try {
-      encoded = Base64.getEncoder().encodeToString(secret);
-    } finally {
-      Arrays.fill(secret, (byte) 0);
-    }
-    return builder()
-        .deployment("test")
-        .key(KeyConfig.local("test", "test-kid", encoded))
-        .staleListener(StaleListener.ignore())
-        .build();
   }
 
   /**

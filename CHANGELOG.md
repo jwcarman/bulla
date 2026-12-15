@@ -99,9 +99,12 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
   compile. Streamed methods declare plain `IOException` and pass I/O failures through untouched.
   A failure at the end (a bad signature, `RejectedWriterException`) can come after output was
   written: discard it.
-- **`Bulla.forTests()`**: an instance for unit tests with no configuration, with one fresh random
-  local key per call, so nothing it seals opens anywhere else or after a restart. Every call logs a
-  `WARNING` saying so and naming the production setup.
+- **`bulla-test`**, a test kit to add at test scope: `TestBulla.create()` builds a `Bulla` with
+  no configuration and throwaway random keys; `TestBulla.signingAs(identity)` also signs as an
+  identity with an in-memory `ML-DSA-65` key, for `writtenBy` kinds and `endorse`;
+  `sealStale(kind, ref, value)` seals under a retired key, for testing refresh sweeps; and
+  `RecordingStaleListener` remembers stale reads and refresh leftovers. It replaces
+  `Bulla.forTests()`, which was briefly on this branch and never released: core has no test kit.
 - **`readerRefresher`**, for a reader meant to refresh a kind someone else writes, such as an
   ML-KEM reader holding the private key; its sealing keys and cipher must be the writer's, which
   it logs at creation.

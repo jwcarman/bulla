@@ -116,6 +116,7 @@
         <module>bulla-openbao</module>
         <module>bulla-pkcs11</module>
         <module>bulla-bouncycastle</module>
+        <module>bulla-test</module>
         <module>bulla-autoconfigure</module>
         <module>bulla-spring-boot-starter</module>
         <module>examples</module>

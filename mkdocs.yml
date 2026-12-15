@@ -101,7 +101,8 @@ plugins:
       sections:
         Start here:
           - index.md: what Bulla is and where the name comes from
-          - getting-started.md: installation, a first key, a first kind with its sealer, opener and refresher, Bulla.forTests() for unit tests, and the plain-Java builder
+          - getting-started.md: installation, a first key, a first kind with its sealer, opener and refresher, a first test with bulla-test, and the plain-Java builder
+          - testing.md: bulla-test, the test kit, with TestBulla.create() for no configuration, TestBulla.signingAs(identity) for writtenBy kinds and endorse, sealStale for refresh sweeps, RecordingStaleListener
           - migrating-from-0.2.md: every 0.2 call and setting and where it goes in 0.3, and the behaviour changes
           - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), kinds as beans, the bulla.stale.reads and bulla.refresh.leftovers Micrometer counters, beans, audit logging, the read-only bulla actuator endpoint
           - examples.md: a runnable Spring Boot application with a sealed column, key rotation, OpenBao Transit and OpenBao KV via Spring Cloud Vault; a post-quantum write-only intake (ML-KEM-768, ML-DSA-65) with an open-only reader that opens only what the intake signed; an interactive crypto-agility CLI with a scripted walkthrough and a CycloneDX CBOM; a Docker-only move of a service's keys from OpenBao Transit to an HSM by configuration
@@ -140,6 +141,7 @@ nav:
   - Getting Started: getting-started.md
   - Spring Boot: spring-boot.md
   - Examples: examples.md
+  - Testing: testing.md
   - Guides:
       - Your Own Data: guides/own-data.md
       - One Writer, Other Readers: guides/writer-and-readers.md
