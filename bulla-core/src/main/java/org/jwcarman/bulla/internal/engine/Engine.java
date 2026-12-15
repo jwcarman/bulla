@@ -894,8 +894,9 @@ public final class Engine {
     // accepts unsigned values and the opening key requires signatures, that would hand a forger's
     // data key a slot to strip the signature under (see mustVerifyBody): such a rewrap needs the
     // body proven first, which only the in-memory refresh does.
-    boolean bodyRequired = !bodyVerified && mustVerifyBody(unwrapped);
-    return switch (decide(unwrapped, authenticated.candidate(), options, false, bodyRequired)) {
+    boolean needsInMemoryRefresh = !bodyVerified && mustVerifyBody(unwrapped);
+    return switch (decide(
+        unwrapped, authenticated.candidate(), options, false, needsInMemoryRefresh)) {
       case Decision.Settled(var outcome) -> {
         // Nothing is written, but the answer means what it means in memory: the whole body is
         // authenticated, the signature verified and the writer rule applied before it is given.
@@ -1024,8 +1025,9 @@ public final class Engine {
     require(parsed, Form.DETACHED_HEADER);
     try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      boolean bodyRequired = mustVerifyBody(unwrapped);
-      return switch (decide(unwrapped, authenticated.candidate(), options, true, bodyRequired)) {
+      boolean needsInMemoryRefresh = mustVerifyBody(unwrapped);
+      return switch (decide(
+          unwrapped, authenticated.candidate(), options, true, needsInMemoryRefresh)) {
         case Decision.Settled(var outcome) -> outcome;
         case Decision.Planned planned -> {
           if (planned.plan().reencrypt() || planned.plan().resign()) {
@@ -1086,7 +1088,7 @@ public final class Engine {
       int matched,
       Set<RefreshOption> options,
       boolean detached,
-      boolean bodyRequired) {
+      boolean needsInMemoryRefresh) {
     Set<Reason> reasons = reasons(staleness(unwrapped, matched));
     boolean alwaysRewrap = options.contains(RefreshOption.ALWAYS_REWRAP);
     if (alwaysRewrap) {
@@ -1112,7 +1114,7 @@ public final class Engine {
                 !kept.isEmpty(),
                 policy.sealKeys().size() + kept.size() > MAX_SLOTS,
                 detached,
-                bodyRequired));
+                needsInMemoryRefresh));
     if (!plan.applies()) {
       return new Decision.Settled(new RefreshOutcome.Blocked<>(plan.remaining()));
     }

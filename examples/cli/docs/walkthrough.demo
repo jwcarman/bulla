@@ -66,7 +66,7 @@ refresh
 # record-0001 was written before signing was turned on, and ML-KEM keys require
 # signatures. Bulla never endorses a record's writer on its own: a person
 # does, with a reason that goes to the audit log. Then refresh can move it.
-attest record-0001 written before signing; checked against the source chart
+endorse record-0001 written before signing; checked against the source chart
 refresh
 list
 

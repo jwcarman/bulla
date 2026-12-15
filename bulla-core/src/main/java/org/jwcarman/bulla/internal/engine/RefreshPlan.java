@@ -59,7 +59,7 @@ record RefreshPlan(
    * @param foreignKept whether slots for keys not configured here would be kept
    * @param overSlotLimit whether a rewrap would write more than eight slots
    * @param detached whether the value is a detached header, whose body a refresh can't rewrite
-   * @param bodyRequired whether a rewrap must verify the body first and can't: a detached header
+   * @param needsInMemoryRefresh whether a rewrap must verify the body first and can't: a header
    *     refreshed without its body, or a streamed refresh, which writes the new slots before the
    *     body is proven; only the in-memory refresh can make that rewrap
    */
@@ -71,7 +71,7 @@ record RefreshPlan(
       boolean foreignKept,
       boolean overSlotLimit,
       boolean detached,
-      boolean bodyRequired) {}
+      boolean needsInMemoryRefresh) {}
 
   private static final Obstacle OUTSIDE_IDENTITY = new Obstacle.OutsideIdentity();
   private static final Obstacle UNSIGNED_VALUE = new Obstacle.UnsignedValue();
@@ -148,7 +148,7 @@ record RefreshPlan(
     if (facts.unsignedOntoRequired()) {
       return Optional.of(UNSIGNED_VALUE);
     }
-    if (facts.bodyRequired()) {
+    if (facts.needsInMemoryRefresh()) {
       return Optional.of(NEEDS_IN_MEMORY_REFRESH);
     }
     if (facts.overSlotLimit()) {

@@ -376,13 +376,13 @@ class CommandsTest {
     }
 
     @Test
-    void leaves_an_unsigned_record_for_attest_rather_than_endorse_it() {
+    void leaves_an_unsigned_record_for_a_person_to_endorse() {
       String out = driver.run("write one", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
       assertThat(out)
           .contains(
               "record-0001  still stale (slot set): unsigned, and its new key requires signatures:"
-                  + " attest it first")
+                  + " endorse it first")
           .contains("0 updated, 0 partly updated, 1 blocked")
           .contains("1 record is still stale: Bulla never endorses");
     }
@@ -528,13 +528,13 @@ class CommandsTest {
   }
 
   @Nested
-  class Attest {
+  class Endorse {
 
     @Test
     void signs_an_unsigned_record_on_your_word_and_shows_the_audit_record() {
       driver.run("write one", "sign ML-DSA-65", "use " + KEM_768);
 
-      String out = driver.run("attest record-0001 checked against the source");
+      String out = driver.run("endorse record-0001 checked against the source");
 
       assertThat(out)
           .contains("record-0001 is signed by writer-65-")
@@ -548,13 +548,13 @@ class CommandsTest {
 
     @Test
     void needs_a_record_and_a_reason() {
-      assertThat(driver.run("attest record-0001")).contains("usage: attest <record> <reason>");
-      assertThat(driver.run("attest record-0042 why")).contains("no record record-0042");
+      assertThat(driver.run("endorse record-0001")).contains("usage: endorse <record> <reason>");
+      assertThat(driver.run("endorse record-0042 why")).contains("no record record-0042");
     }
 
     @Test
     void refuses_a_record_that_is_already_signed() {
-      String out = driver.run("sign ML-DSA-65", "write one", "attest record-0001 because");
+      String out = driver.run("sign ML-DSA-65", "write one", "endorse record-0001 because");
 
       assertThat(out)
           .containsPattern("record-0001 is already signed by writer-65-[0-9a-f]{6}")
@@ -564,18 +564,18 @@ class CommandsTest {
     @Test
     void says_in_help_that_it_is_for_unsigned_records_and_is_audited() {
       assertThat(driver.run("help"))
-          .contains("attest <record> <why>   endorse an unsigned record, on your word and audited");
+          .contains("endorse <record> <why>  sign an unsigned record, on your word and audited");
     }
 
     @Test
     void is_refused_without_a_signer() {
-      assertThat(driver.run("write one", "attest record-0001 because"))
+      assertThat(driver.run("write one", "endorse record-0001 because"))
           .contains("refused by Bulla: kind 'raw': this sealer has no signing key to endorse with");
     }
 
     @Test
     void is_refused_for_a_reason_on_more_than_one_line() {
-      assertThat(driver.run("write one", "sign ML-DSA-65", "attest record-0001 a\u0007b"))
+      assertThat(driver.run("write one", "sign ML-DSA-65", "endorse record-0001 a\u0007b"))
           .contains("refused by Bulla: reason must be one line");
     }
   }

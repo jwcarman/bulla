@@ -41,7 +41,7 @@ final class Shell {
           "list",
           "show",
           "refresh",
-          "attest",
+          "endorse",
           "retire",
           "enable",
           "keys",
@@ -61,7 +61,7 @@ final class Shell {
         list                    one line per record: what its header says, and whether it is stale
         show [record]           draw a record's header field by field; nothing is decrypted
         refresh                 bring each stale record up to date as far as this setup can; --drop-foreign drops unknown keys' slots
-        attest <record> <why>   endorse an unsigned record, on your word and audited, so it can move to a signed-only key
+        endorse <record> <why>  sign an unsigned record, on your word and audited, so it can move to a signed-only key
         retire <alg> [--force]  stop using a key algorithm, without stranding any record
         enable <alg>            bring a retired key algorithm back
         keys                    the keys and signers, their roles, and the records using each
@@ -87,7 +87,7 @@ final class Shell {
   private final StoreCommands store;
   private final RefreshCommand refresh;
   private final RetireCommand retire;
-  private final AttestCommand attest;
+  private final EndorseCommand endorse;
   private final InventoryCommands inventory;
   private final CbomCommand cbom;
   private final FileCommands files;
@@ -104,7 +104,7 @@ final class Shell {
     this.store = new StoreCommands(ws, out, paint);
     this.refresh = new RefreshCommand(ws, out, paint);
     this.retire = new RetireCommand(ws, out, paint);
-    this.attest = new AttestCommand(ws, out, paint);
+    this.endorse = new EndorseCommand(ws, out, paint);
     this.inventory = new InventoryCommands(ws, out, paint);
     this.cbom = new CbomCommand(ws, out, paint);
     this.files = new FileCommands(ws, out, paint);
@@ -212,7 +212,7 @@ final class Shell {
       case "list", "ls" -> store.list();
       case "show" -> store.show(argument);
       case "refresh" -> refresh.run(argument);
-      case "attest" -> attest.attest(argument);
+      case "endorse" -> endorse.endorse(argument);
       case "retire" -> retire.retire(argument);
       case "enable" -> retire.enable(argument);
       case "keys" -> inventory.keys();

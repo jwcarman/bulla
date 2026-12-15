@@ -110,7 +110,7 @@ final class Repl {
               "use", shell::useChoices,
               "sign", shell::signChoices,
               "show", shell::recordIds,
-              "attest", shell::recordIds,
+              "endorse", shell::recordIds,
               "retire", shell::keyAlgs,
               "enable", shell::keyAlgs);
       List<String> words = line.words();
