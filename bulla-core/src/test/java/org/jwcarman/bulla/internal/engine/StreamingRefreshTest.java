@@ -17,6 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -42,12 +43,14 @@ import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.DetachedEnvelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Obstacle;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.SealingStream;
+import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.WriterRule;
@@ -238,19 +241,22 @@ class StreamingRefreshTest {
 
   /**
    * Checks, after every write, that what has been read but not yet written stays within {@code
-   * bound}: what a pipeline holds in memory is at most that.
+   * bound}, and that no single write is longer than {@code maxWrite}, so output that was buffered
+   * and written in bulk fails too: what a pipeline holds in memory is at most that.
    */
   private static final class Bounded extends FilterOutputStream {
 
     private final Counting source;
     private final long bound;
+    private final long maxWrite;
     private long written;
     private long worst;
 
-    Bounded(OutputStream out, Counting source, long bound) {
+    Bounded(OutputStream out, Counting source, long bound, long maxWrite) {
       super(out);
       this.source = source;
       this.bound = bound;
+      this.maxWrite = maxWrite;
     }
 
     @Override
@@ -266,6 +272,7 @@ class StreamingRefreshTest {
     }
 
     private void account(int length) {
+      assertThat((long) length).as("one write").isLessThanOrEqualTo(maxWrite);
       written += length;
       long held = source.count() - written;
       worst = Math.max(worst, held);
@@ -433,11 +440,12 @@ class StreamingRefreshTest {
       }
       byte[] sample = from.seal(new byte[0], CTX, AS_WRITER);
       Parsed header = parsed(sample);
-      long bound = header.bodyOffset() + BIG_FRAME_SIZE + 16L + encSigLength(header) + SLACK;
+      long maxWrite = BIG_FRAME_SIZE + 16L + encSigLength(header) + SLACK;
+      long bound = header.bodyOffset() + maxWrite;
 
       RefreshOutcome<byte[]> outcome;
       try (var source = new Counting(Files.newInputStream(sealed));
-          var target = new Bounded(Files.newOutputStream(refreshed), source, bound)) {
+          var target = new Bounded(Files.newOutputStream(refreshed), source, bound, maxWrite)) {
         outcome = to.refresh(source, target, CANDIDATES, ANY, Set.of());
         assertThat(target.worst()).isLessThanOrEqualTo(bound);
       }
@@ -551,6 +559,115 @@ class StreamingRefreshTest {
   }
 
   @Nested
+  class A_signature_a_rewrap_must_prove {
+
+    /** Requires signatures, as an ML-KEM key does: anyone with its public key can make a slot. */
+    private static final KeyConfig REQUIRING =
+        ConfigFixtures.key(
+            "r",
+            ConfigFixtures.LOCAL_ALG,
+            "r-kid",
+            KeyState.ACTIVE,
+            Optional.of(SignaturePolicy.REQUIRED));
+
+    private final Engine underRequiring =
+        engine(List.of(REQUIRING), List.of(REQUIRING), TestCiphers.AES, WRITER);
+
+    /** Rotates onto {@code b}, which accepts unsigned values. */
+    private final Engine ontoOptional =
+        engine(List.of(REQUIRING, B), List.of(B), TestCiphers.AES, WRITER);
+
+    private List<String> kidsWritten(byte[] written) {
+      if (written.length == 0) {
+        return List.of();
+      }
+      return Containers.parseHeaderPrefix(in(written), false).header().slots().stream()
+          .map(slot -> slot.kid())
+          .toList();
+    }
+
+    @Test
+    void a_forged_signature_never_gets_a_slot_for_a_key_that_accepts_unsigned_values() {
+      byte[] genuine = underRequiring.seal(PLAINTEXT, CTX, AS_WRITER);
+      var forged = in(flip(genuine, genuine.length - 1));
+      var out = new ByteArrayOutputStream();
+
+      Throwable thrown =
+          catchThrowable(() -> ontoOptional.refresh(forged, out, CANDIDATES, ANY, Set.of()));
+
+      assertThat(thrown).isExactlyInstanceOf(RefusedException.class);
+      assertThat(kidsWritten(out.toByteArray())).doesNotContain("b-kid");
+    }
+
+    @Test
+    void a_genuine_value_needs_the_in_memory_refresh() throws IOException {
+      byte[] genuine = underRequiring.seal(PLAINTEXT, CTX, AS_WRITER);
+      var out = new ByteArrayOutputStream();
+
+      var streamed = ontoOptional.refresh(in(genuine), out, CANDIDATES, ANY, Set.of());
+      byte[] inMemory = replacement(ontoOptional.refresh(genuine, CANDIDATES, ANY, Set.of()));
+
+      assertThat(streamed)
+          .isEqualTo(
+              new RefreshOutcome.Blocked<byte[]>(
+                  List.of(new Remaining(Reason.SLOT_SET, new Obstacle.NeedsBody()))));
+      assertThat(out.size()).isZero();
+      assertThat(parsed(inMemory).header().slots()).extracting("kid").containsExactly("b-kid");
+    }
+  }
+
+  @Nested
+  class An_unsigned_value {
+
+    private final Engine unsignedOnA =
+        engine(List.of(A), List.of(A), TestCiphers.AES, FRAME_SIZE, List.of(), Optional.empty());
+    private final Engine unsignedOntoB =
+        engine(List.of(A, B), List.of(B), TestCiphers.AES, FRAME_SIZE, List.of(), Optional.empty());
+
+    @Test
+    void is_rewrapped_with_its_frames_unchanged() throws IOException {
+      byte[] unsigned = unsignedOnA.seal(PLAINTEXT, CTX, new SignAs.None());
+      var out = new ByteArrayOutputStream();
+
+      replacement(unsignedOntoB.refresh(in(unsigned), out, CANDIDATES, ANY, Set.of()));
+
+      byte[] rewrapped = out.toByteArray();
+      assertThat(framesOf(rewrapped)).isEqualTo(framesOf(unsigned));
+      assertOpens(unsignedOntoB, rewrapped, new Provenance.Unsigned());
+    }
+
+    @Test
+    void whose_writer_the_kind_does_not_accept_never_gets_its_final_frame_written() {
+      byte[] unsigned = unsignedOnA.seal(PLAINTEXT, CTX, new SignAs.None());
+      var source = in(unsigned);
+      var out = new ByteArrayOutputStream();
+      var writtenBy = new WriterRule.WrittenBy(Set.of("writer"));
+
+      assertThatThrownBy(() -> unsignedOntoB.refresh(source, out, CANDIDATES, writtenBy, Set.of()))
+          .isInstanceOf(WriterNotAccepted.class);
+      byte[] written = out.toByteArray();
+      assertThat(written).hasSize(parsed(written).bodyOffset() + 2 * (FRAME_SIZE + 16));
+      assertThatThrownBy(() -> unsignedOntoB.open(written, CANDIDATES, ANY))
+          .isInstanceOf(RefusedException.class);
+    }
+
+    @Test
+    void truncated_at_a_frame_boundary_is_refused_and_never_ends_in_a_final_frame() {
+      byte[] unsigned = unsignedOnA.seal(PLAINTEXT, CTX, new SignAs.None());
+      int boundary = parsed(unsigned).bodyOffset() + 2 * (FRAME_SIZE + 16);
+      var truncated = in(Arrays.copyOf(unsigned, boundary));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> unsignedOntoB.refresh(truncated, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      byte[] written = out.toByteArray();
+      assertThat(written).hasSize(parsed(written).bodyOffset() + FRAME_SIZE + 16);
+      assertThatThrownBy(() -> unsignedOntoB.open(written, CANDIDATES, ANY))
+          .isInstanceOf(RefusedException.class);
+    }
+  }
+
+  @Nested
   class A_failure {
 
     @Test
@@ -575,6 +692,19 @@ class StreamingRefreshTest {
       assertThat(out.size()).isPositive();
       assertThatThrownBy(() -> reencrypting.open(out.toByteArray(), CANDIDATES, ANY))
           .isInstanceOf(RefusedException.class);
+    }
+
+    @Test
+    void a_body_shorter_than_its_signature_is_refused_with_no_frame_written() {
+      byte[] onRetiringKey = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      int bodyOffset = parsed(onRetiringKey).bodyOffset();
+      var tooShort = in(Arrays.copyOf(onRetiringKey, bodyOffset + 10));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> rotating.refresh(tooShort, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      byte[] written = out.toByteArray();
+      assertThat(written).hasSize(parsed(written).bodyOffset());
     }
 
     @Test

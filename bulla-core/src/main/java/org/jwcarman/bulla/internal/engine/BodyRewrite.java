@@ -41,11 +41,13 @@ import org.jwcarman.bulla.internal.frame.TrailerSealer;
  * therefore throws after the new header and the frames before it have reached the output, which the
  * caller must discard.
  *
- * <p>Memory is bounded by the format, whatever the body's size: a copy holds one frame and the
- * look-ahead the opener needs to find the final frame (the sealed signature and one byte); a
- * re-encrypt holds that and one frame of plaintext waiting to be sealed. Plaintext is wiped as soon
- * as it has been passed on; the frame keys and signature keys are owned by the streams that use
- * them and wiped when they close. The caller's streams are never closed.
+ * <p>Memory is bounded by the format, whatever the body's size: a copy holds about one frame (the
+ * frame being passed on, and the look-ahead the opener needs to find the final frame: the sealed
+ * signature and one byte); a re-encrypt holds about two frames, since it also holds one frame of
+ * plaintext until the next byte shows whether it is the final one. A copy holds back the final
+ * frame until the end checks pass, so a body refused at the end never reaches the output whole.
+ * Plaintext is wiped as soon as it has been passed on; the frame keys and signature keys are owned
+ * by the streams that use them and wiped when they close. The caller's streams are never closed.
  */
 final class BodyRewrite {
 
@@ -115,12 +117,14 @@ final class BodyRewrite {
     byte[] chunk = new byte[CHUNK];
     try (signature;
         InputStream opened = new FramingInputStream(new BorrowedStream(frames), params, tee)) {
-      // Each read loads at most one frame, which reaches the tee only once it authenticates.
+      // Each read loads at most one frame, which reaches the tee only once it authenticates. The
+      // final frame is held back until atEnd passes, so a refused writer never gets a complete
+      // body, not even an unsigned one.
       while (opened.read(chunk) >= 0) {
         tee.writeAuthenticated(out);
       }
-      tee.writeAuthenticated(out);
       atEnd.run();
+      tee.writeFinal(out);
       out.write(carry ? tee.verifiedSignature() : signature.finish());
     } finally {
       Arrays.fill(chunk, (byte) 0);
@@ -205,6 +209,7 @@ final class BodyRewrite {
     private final TrailerSealer signature;
     private final ByteArrayOutputStream authenticated = new ByteArrayOutputStream();
     private byte[] verified = NO_BYTES;
+    private boolean ended;
 
     Tee(TrailerOpener old, TrailerSealer signature) {
       this.old = old;
@@ -227,10 +232,23 @@ final class BodyRewrite {
     public void verify(byte[] trailer) {
       old.verify(trailer);
       verified = trailer.clone();
+      ended = true;
     }
 
-    /** Writes the frames that have authenticated since the last call. */
+    /**
+     * Writes the frames that have authenticated since the last call, unless the final one is among
+     * them: the opener checks the signature right after the final frame, so once it has, what is
+     * held is the final frame, kept for {@link #writeFinal}.
+     */
     void writeAuthenticated(OutputStream out) throws IOException {
+      if (!ended) {
+        authenticated.writeTo(out);
+        authenticated.reset();
+      }
+    }
+
+    /** Writes the final frame, once the body has ended and everything after it has passed. */
+    void writeFinal(OutputStream out) throws IOException {
       authenticated.writeTo(out);
       authenticated.reset();
     }
