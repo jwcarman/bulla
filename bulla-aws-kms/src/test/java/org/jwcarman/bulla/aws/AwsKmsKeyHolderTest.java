@@ -50,6 +50,7 @@ import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
@@ -206,9 +207,13 @@ class AwsKmsKeyHolderTest {
 
     @Test
     void a_kms_held_key_opens_what_a_writer_only_key_and_a_kms_signer_sealed() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      var opened = reader(heldKem()).build().open(Envelope.fromBytes(envelope), CTX);
+      var opened =
+          reader(heldKem())
+              .build()
+              .opener(Kind.raw())
+              .openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
@@ -220,11 +225,16 @@ class AwsKmsKeyHolderTest {
               .key(heldKem().withSignatures(SignaturePolicy.OPTIONAL))
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+      var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader =
           Bulla.builder().openOnly().key(localKem().withSignatures(SignaturePolicy.OPTIONAL));
 
-      assertThat(reader.build().open(Envelope.fromBytes(envelope), CTX).value())
+      assertThat(
+              reader
+                  .build()
+                  .opener(Kind.raw())
+                  .openDetailed(CTX, Envelope.fromBytes(envelope))
+                  .value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -252,36 +262,39 @@ class AwsKmsKeyHolderTest {
 
     @Test
     void throttling_on_open_is_service_unavailable() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader = reader(heldKem()).build();
       kms.fail(KEM_ARN, AwsErrorsTest.coded("ThrottlingException", 400));
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
+      var rawOpener = reader.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
 
     @Test
     void access_denied_on_open_fails_generically() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader = reader(heldKem()).build();
       kms.fail(KEM_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
+      var rawOpener = reader.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
 
     @Test
     void a_different_kms_key_fails_generically() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader = reader(heldKem()).build();
       kms.mlKem(KEM_ARN, kemPair());
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
+      var rawOpener = reader.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
@@ -377,9 +390,14 @@ class AwsKmsKeyHolderTest {
     void a_signature_input_over_the_4096_byte_raw_limit_verifies() {
       var bulla = sealer().build();
       var big = Context.of("blob", "x".repeat(4000));
-      var envelope = bulla.seal(PLAINTEXT, big).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(big, PLAINTEXT).bytes();
 
-      assertThat(reader(heldKem()).build().open(Envelope.fromBytes(envelope), big).value())
+      assertThat(
+              reader(heldKem())
+                  .build()
+                  .opener(Kind.raw())
+                  .openDetailed(big, Envelope.fromBytes(envelope))
+                  .value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -398,7 +416,7 @@ class AwsKmsKeyHolderTest {
               .sealSigner("writer")
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, big).bytes();
+      var envelope = writer.sealer(Kind.raw()).seal(big, PLAINTEXT).bytes();
       var reader =
           Bulla.builder()
               .deployment("live")
@@ -407,7 +425,8 @@ class AwsKmsKeyHolderTest {
               .verifier(verifyOnly())
               .build();
 
-      assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -422,7 +441,8 @@ class AwsKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_ARN, AwsErrorsTest.coded("ThrottlingException", 400));
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
+      var rawSealer = bulla.sealer(Kind.raw());
+      assertThatThrownBy(() -> rawSealer.seal(CTX, PLAINTEXT))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("writer");
     }
@@ -432,7 +452,8 @@ class AwsKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
+      var rawSealer = bulla.sealer(Kind.raw());
+      assertThatThrownBy(() -> rawSealer.seal(CTX, PLAINTEXT))
           .isInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("writer");
     }

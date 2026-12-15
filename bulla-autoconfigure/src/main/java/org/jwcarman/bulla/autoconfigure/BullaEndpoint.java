@@ -59,7 +59,7 @@ public class BullaEndpoint {
    */
   @ReadOperation
   public ConfigurationDescriptor configuration() {
-    var summary = bulla.configurationSummary();
+    var summary = bulla.summary();
     return new ConfigurationDescriptor(
         summary.header(), summary.keys(), summary.signers(), summary.restrictions());
   }

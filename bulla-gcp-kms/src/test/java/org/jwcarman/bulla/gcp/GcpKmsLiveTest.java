@@ -57,6 +57,7 @@ import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.bouncycastle.XWingKeyWrapper;
@@ -165,9 +166,10 @@ class GcpKmsLiveTest {
             List.of(),
             KeySettings.of(Map.of()));
     var bulla = Bulla.builder().key(key).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -217,7 +219,7 @@ class GcpKmsLiveTest {
                 KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey)
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
     var reader =
         Bulla.builder()
@@ -226,7 +228,8 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   /**
@@ -243,7 +246,7 @@ class GcpKmsLiveTest {
         Bulla.builder()
             .key(xWing(Map.of("public-key", publicKey)).withSignatures(SignaturePolicy.OPTIONAL))
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
     var reader =
         Bulla.builder()
@@ -252,7 +255,8 @@ class GcpKmsLiveTest {
                     .withSignatures(SignaturePolicy.OPTIONAL))
             .build();
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   private static KeyConfig xWing(Map<String, String> settings) {
@@ -301,7 +305,7 @@ class GcpKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(version))))
             .sealSigner("kms")
             .build();
-    var envelope = writer.seal(PLAINTEXT, big).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(big, PLAINTEXT).bytes();
     // Open-only: a verify-only signer can't seal, so a sealing reader would need a seal signer.
     var reader =
         Bulla.builder()
@@ -315,7 +319,8 @@ class GcpKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   /**
@@ -354,7 +359,7 @@ class GcpKmsLiveTest {
                         "kms-sid", SLH_DSA, raw, Optional.empty(), Optional.of(version))))
             .sealSigner("kms")
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     var reader =
         Bulla.builder()
             .deployment("live")
@@ -366,6 +371,7 @@ class GcpKmsLiveTest {
                     new IdentityKey("kms-sid", SLH_DSA, raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 }

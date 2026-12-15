@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.autoconfigure;
 
+import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -371,7 +372,7 @@ public record BullaProperties(
    */
   public record Signer(
       @DefaultValue List<IdentityKeyEntry> keys,
-      Map<String, Object> source,
+      Source source,
       String sid,
       String alg,
       String publicKey,
@@ -425,7 +426,7 @@ public record BullaProperties(
    * @param keys The identity's public keys; private-key and private-key-ref are refused.
    * @param source Reserved for verification-key sources; setting it fails startup.
    */
-  public record Verifier(@DefaultValue List<IdentityKeyEntry> keys, Map<String, Object> source) {
+  public record Verifier(@DefaultValue List<IdentityKeyEntry> keys, Source source) {
 
     /** Copies the keys. */
     public Verifier {
@@ -451,8 +452,34 @@ public record BullaProperties(
     }
   }
 
+  /**
+   * The reserved {@code source} setting of an identity, which fails startup in any form: nested
+   * settings ({@code source.type: x509}), a single value ({@code source: x509}) or an empty one
+   * ({@code source:}). A map binds the nested form; the constructor taking a string lets Spring
+   * Boot bind the other two to it, instead of failing with a generic conversion error or ignoring
+   * them.
+   */
+  public static final class Source extends LinkedHashMap<String, Object> {
+
+    @Serial private static final long serialVersionUID = 1L;
+
+    /** Holds nested settings, as Spring Boot binds them. */
+    public Source() {
+      // Spring Boot adds the entries.
+    }
+
+    /**
+     * Stands for a single value; the value itself is not kept.
+     *
+     * @param value the value, unused
+     */
+    public Source(String value) {
+      // Only that source is set matters: it is refused.
+    }
+  }
+
   private static Identity identity(
-      String label, String name, Map<String, Object> source, List<IdentityKeyEntry> keys) {
+      String label, String name, Source source, List<IdentityKeyEntry> keys) {
     if (source != null) {
       throw new ConfigurationException(
           label + "source: key sources are not supported yet; list the keys under keys");

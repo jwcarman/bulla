@@ -50,6 +50,7 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -198,9 +199,10 @@ class AzureKeyVaultKeyWrapperTest {
                       List.of(),
                       KeySettings.of(Map.of())))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
@@ -685,8 +687,8 @@ class AzureKeyVaultKeyWrapperTest {
     @Test
     void seal_open_round_trip() {
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID)).build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("prod-azure");
@@ -704,7 +706,8 @@ class AzureKeyVaultKeyWrapperTest {
       vault.disable("kwk");
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID)).build();
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
+      var rawSealer = bulla.sealer(Kind.raw());
+      assertThatThrownBy(() -> rawSealer.seal(CTX, PLAINTEXT))
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasMessage("key 'prod-azure' is unusable");
     }
@@ -718,10 +721,10 @@ class AzureKeyVaultKeyWrapperTest {
               .key(config("west", OTHER))
               .sealKeys("east", "west")
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       vault.fail("kwk", 503, error("ServiceUnavailable", "fake"));
 
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("west");

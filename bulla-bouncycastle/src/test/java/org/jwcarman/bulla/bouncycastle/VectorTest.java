@@ -26,6 +26,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Writer;
 
 /** The committed SLH-DSA vector opens, and so does a freshly generated one. */
@@ -56,7 +57,9 @@ class VectorTest {
     assertThat(HEX.formatHex(ctx.encoded())).isEqualTo(fields.get("context"));
 
     var opened =
-        Vectors.opener(fields).open(Envelope.fromBytes(HEX.parseHex(fields.get("envelope"))), ctx);
+        Vectors.opener(fields)
+            .opener(Kind.raw())
+            .openDetailed(ctx, Envelope.fromBytes(HEX.parseHex(fields.get("envelope"))));
 
     assertThat(opened.value()).isEqualTo(HEX.parseHex(fields.get("plaintext")));
     assertThat(opened.writer())

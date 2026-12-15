@@ -15,17 +15,22 @@
  */
 package org.jwcarman.bulla.autoconfigure;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
+import org.jwcarman.bulla.StaleListener;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeyWrapper;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 /**
  * Builds the application's {@link Bulla} from the {@code bulla.*} properties, unless the
@@ -38,10 +43,19 @@ import org.springframework.context.annotation.Bean;
  * {@code bulla.allow.ciphers} still decide what is used. {@link BullaBuilderCustomizer} beans run
  * last.
  *
+ * <p>Stale reads go to the application's {@link StaleListener} bean if it has one; otherwise, when
+ * Micrometer is on the classpath and a {@link MeterRegistry} bean exists, to a {@link
+ * MicrometerStaleListener} counting {@value MicrometerStaleListener#METER}; otherwise Bulla logs
+ * them. An open-only {@code Bulla} accepts a listener and never calls it.
+ *
  * <p>An invalid configuration fails startup with a {@code ConfigurationException} naming the entry
  * and setting at fault, never a value.
  */
-@AutoConfiguration
+@AutoConfiguration(
+    afterName = {
+      "org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration",
+      "org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration"
+    })
 @EnableConfigurationProperties(BullaProperties.class)
 public class BullaAutoConfiguration {
 
@@ -58,6 +72,8 @@ public class BullaAutoConfiguration {
    * @param dataCiphers data cipher beans, registered explicitly
    * @param signatureSchemes signature scheme beans, registered explicitly
    * @param privateKeyHolders private key holder beans, registered explicitly
+   * @param staleListener the application's stale listener, or the Micrometer one; without either,
+   *     Bulla logs stale reads
    * @param customizers applied after the properties, in order
    * @return the validated instance
    */
@@ -69,6 +85,7 @@ public class BullaAutoConfiguration {
       ObjectProvider<DataCipher> dataCiphers,
       ObjectProvider<SignatureScheme> signatureSchemes,
       ObjectProvider<PrivateKeyHolder> privateKeyHolders,
+      ObjectProvider<StaleListener> staleListener,
       ObjectProvider<BullaBuilderCustomizer> customizers) {
     BullaBuilder builder = Bulla.builder();
     properties.applyTo(builder);
@@ -76,7 +93,27 @@ public class BullaAutoConfiguration {
     dataCiphers.orderedStream().forEach(builder::dataCipher);
     signatureSchemes.orderedStream().forEach(builder::signatureScheme);
     privateKeyHolders.orderedStream().forEach(builder::privateKeyHolder);
+    staleListener.ifAvailable(builder::staleListener);
     customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
     return builder.build();
+  }
+
+  /** Counts stale reads in Micrometer, only when the application has it. */
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnClass(MeterRegistry.class)
+  static class MicrometerStaleListenerConfiguration {
+
+    /**
+     * Counts stale reads, unless the application has its own listener.
+     *
+     * @param registry the application's meter registry
+     * @return the listener
+     */
+    @Bean
+    @ConditionalOnBean(MeterRegistry.class)
+    @ConditionalOnMissingBean(StaleListener.class)
+    MicrometerStaleListener bullaStaleListener(MeterRegistry registry) {
+      return new MicrometerStaleListener(registry);
+    }
   }
 }

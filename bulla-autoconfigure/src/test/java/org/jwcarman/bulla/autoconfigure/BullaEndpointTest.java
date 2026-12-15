@@ -415,7 +415,7 @@ class BullaEndpointTest {
       runner
           .withPropertyValues(with(LOCAL_KEY, ACCESS, EXPOSE))
           .run(context -> {
-            var model = context.getBean(Bulla.class).configurationSummary();
+            var model = context.getBean(Bulla.class).summary();
             var response = context.getBean(BullaEndpoint.class).configuration();
             assertThat(
                     new ConfigurationSummary(

@@ -53,6 +53,8 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -91,7 +93,11 @@ class Pkcs11SoftHsmTest {
     void round_trip() {
       var bulla = bulla(hsm.config("hsm"));
 
-      var opened = bulla.open(Envelope.fromBytes(bulla.seal(PLAINTEXT, CTX).bytes()), CTX);
+      var opened =
+          bulla
+              .opener(Kind.raw())
+              .openDetailed(
+                  CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("hsm");
@@ -112,16 +118,17 @@ class Pkcs11SoftHsmTest {
               config.settings());
       var bulla = bulla(key);
 
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots().getFirst().alg())
           .isEqualTo(SoftHsm.ALG_384);
     }
 
     @Test
     void the_slot_holds_one_32_byte_salt() {
-      var envelope = bulla(hsm.config("hsm")).seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla(hsm.config("hsm")).sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
       var slot = Envelope.fromBytes(envelope).header().slots().getFirst();
 
@@ -141,12 +148,15 @@ class Pkcs11SoftHsmTest {
       new SecureRandom().nextBytes(large);
       var sealed = new ByteArrayOutputStream();
 
-      try (var out = bulla.sealing(sealed, CTX)) {
+      try (var out = bulla.streamSealer(Kind.raw()).sealing(CTX, sealed)) {
         out.write(large);
         out.finish();
       }
       byte[] opened;
-      try (var in = bulla.opening(new ByteArrayInputStream(sealed.toByteArray()), CTX)) {
+      try (var in =
+          bulla
+              .streamOpener(Kind.raw())
+              .opening(CTX, new ByteArrayInputStream(sealed.toByteArray()))) {
         opened = in.readAllBytes();
       }
 
@@ -162,10 +172,15 @@ class Pkcs11SoftHsmTest {
       new SecureRandom().nextBytes(plaintext);
       // An unsigned body is all frames, and its length depends only on the plaintext's. A
       // detached body container is magic(4) | dataVersion u8 | form u8 | body (format spec).
-      var bodyLength = sealer.sealDetached(plaintext, CTX).body().length - DETACHED_BODY_PREFIX;
-      var before = sealer.seal(plaintext, CTX).bytes();
+      var bodyLength =
+          sealer.streamSealer(Kind.raw()).sealDetached(CTX, plaintext).body().length
+              - DETACHED_BODY_PREFIX;
+      var before = sealer.sealer(Kind.raw()).seal(CTX, plaintext).bytes();
 
-      var after = bulla.rewrap(Envelope.fromBytes(before), CTX).bytes();
+      var refreshed = bulla.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(before));
+
+      assertThat(refreshed).isInstanceOf(Refreshed.Updated.class);
+      var after = ((Refreshed.Updated<Envelope>) refreshed).value().bytes();
 
       assertThat(bodyLength).isGreaterThan(plaintext.length);
       assertThat(tail(after, bodyLength)).isEqualTo(tail(before, bodyLength));
@@ -174,7 +189,11 @@ class Pkcs11SoftHsmTest {
       assertThat(Envelope.fromBytes(after).header().slots())
           .singleElement()
           .satisfies(slot -> assertThat(slot.alg()).isEqualTo(SoftHsm.ALG));
-      assertThat(bulla(hsm.config("hsm")).open(Envelope.fromBytes(after), CTX).value())
+      assertThat(
+              bulla(hsm.config("hsm"))
+                  .opener(Kind.raw())
+                  .openDetailed(CTX, Envelope.fromBytes(after))
+                  .value())
           .isEqualTo(plaintext);
     }
 
@@ -195,22 +214,24 @@ class Pkcs11SoftHsmTest {
                   new Pkcs11KeyWrapper.Sha256(ref -> TokenKey.open(ref, Prf.HMAC_SHA256), fixed))
               .key(hsm.config("hsm"))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var at = indexOf(envelope, salt);
       assertThat(at).isNotNegative();
       envelope[at + 7] ^= 0x01;
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> bulla.open(envelopeEnv, CTX))
+      var rawOpener = bulla.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isExactlyInstanceOf(RefusedException.class);
     }
 
     @Test
     void another_key_under_the_same_kid_is_refused_generically() {
-      var envelope = bulla(hsm.config("hsm")).seal(PLAINTEXT, CTX);
+      var envelope = bulla(hsm.config("hsm")).sealer(Kind.raw()).seal(CTX, PLAINTEXT);
       var other = bulla(hsm.config("hsm", SoftHsm.OTHER_KEY, SoftHsm.PIN));
 
-      assertThatThrownBy(() -> other.open(envelope, CTX))
+      var rawOpener = other.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelope))
           .isExactlyInstanceOf(RefusedException.class);
     }
 
@@ -219,12 +240,13 @@ class Pkcs11SoftHsmTest {
       var bulla = bulla(hsm.config("hsm"));
       var envelopes =
           IntStream.range(0, 64)
-              .mapToObj(i -> bulla.seal(new byte[] {(byte) i}, CTX).bytes())
+              .mapToObj(i -> bulla.sealer(Kind.raw()).seal(CTX, new byte[] {(byte) i}).bytes())
               .toList();
       List<Callable<byte[]>> opens = new ArrayList<>();
+      var rawOpener = bulla.opener(Kind.raw());
       for (int round = 0; round < 4; round++) {
-        envelopes.forEach(
-            envelope -> opens.add(() -> bulla.open(Envelope.fromBytes(envelope), CTX).value()));
+        envelopes.forEach(envelope ->
+            opens.add(() -> rawOpener.openDetailed(CTX, Envelope.fromBytes(envelope)).value()));
       }
 
       List<Future<byte[]>> results;
@@ -246,7 +268,10 @@ class Pkcs11SoftHsmTest {
       var before = List.of(Security.getProviders());
 
       var bulla = bulla(hsm.config("isolated"));
-      bulla.open(Envelope.fromBytes(bulla.seal(PLAINTEXT, CTX).bytes()), CTX);
+      bulla
+          .opener(Kind.raw())
+          .openDetailed(
+              CTX, Envelope.fromBytes(bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes()));
 
       assertThat(List.of(Security.getProviders())).isEqualTo(before);
       assertThat(Security.getProvider("SunPKCS11-Bulla")).isNull();

@@ -56,6 +56,7 @@ import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.SignatureSchemes;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
@@ -66,6 +67,9 @@ import org.springframework.boot.Banner;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.export.simple.SimpleMetricsExportAutoConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -91,9 +95,18 @@ class DocsExamplesTest {
   private static final Context CTX = Context.of("table", "patients", "id", "42");
   private static final byte[] RECORD = "a record".getBytes(UTF_8);
 
-  /** An application with nothing but auto-configuration, found through the imports file. */
+  /**
+   * An application with nothing but auto-configuration, found through the imports file. Micrometer
+   * is on this module's test classpath for the stale-read counter's tests; the examples run without
+   * it, as the drop-in application does, so stale reads are logged.
+   */
   @Configuration(proxyBeanMethods = false)
-  @EnableAutoConfiguration
+  @EnableAutoConfiguration(
+      exclude = {
+        MetricsAutoConfiguration.class,
+        SimpleMetricsExportAutoConfiguration.class,
+        CompositeMeterRegistryAutoConfiguration.class
+      })
   static class App {}
 
   /** Stands in for the add-on key wrapper the extra example names. */
@@ -218,8 +231,9 @@ class DocsExamplesTest {
       try (var context =
           start("drop-in.yml", Map.of("BULLA_LOCAL_KEY", TestKeys.localSecret()), App.class)) {
         var bulla = context.getBean(Bulla.class);
-        byte[] env = bulla.seal(RECORD, CTX).bytes();
-        assertThat(bulla.open(Envelope.fromBytes(env), CTX).value()).isEqualTo(RECORD);
+        byte[] env = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
+        assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env)).value())
+            .isEqualTo(RECORD);
       }
     }
 
@@ -235,11 +249,17 @@ class DocsExamplesTest {
 
       try (var context = startFile(config, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+        var opened =
+            bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         var key = KeyConfig.local("main", "main-2026", secret);
         var elsewhere = Bulla.builder().key(key).build();
         assertThat(opened.value()).isEqualTo(RECORD);
-        assertThat(elsewhere.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
+        assertThat(
+                elsewhere
+                    .opener(Kind.raw())
+                    .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD))
+                    .value())
+            .isEqualTo(RECORD);
       }
     }
 
@@ -300,7 +320,8 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PRIVATE_KEY", TestKeys.seed(TestKeys.ML_DSA_65));
       try (var context = start("signing.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+        var opened =
+            bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(opened.writer())
             .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
@@ -329,7 +350,7 @@ class DocsExamplesTest {
                           base64.decode(TestKeys.seed(TestKeys.ML_DSA_65)))))
               .sealSigner("orders-api")
               .build();
-      byte[] env = writer.seal(RECORD, CTX).bytes();
+      byte[] env = writer.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
       var environment =
           Map.<String, Object>of(
               "BULLA_KEM_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_KEM_768),
@@ -337,14 +358,15 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_DSA_65));
       try (var context = start("ml-kem-reader.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened = bulla.open(Envelope.fromBytes(env), CTX);
-        var refusal = catchThrowable(() -> bulla.seal(RECORD, CTX).bytes());
+        var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env));
+        var raw = Kind.raw();
+        var refusal = catchThrowable(() -> bulla.sealer(raw));
         assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(opened.writer())
             .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
         assertThat(refusal)
-            .isExactlyInstanceOf(IllegalStateException.class)
-            .hasMessage("this Bulla instance is open-only");
+            .isExactlyInstanceOf(ConfigurationException.class)
+            .hasMessage("kind 'raw': a sealer cannot be created on an open-only Bulla");
       }
     }
 
@@ -367,7 +389,8 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PRIVATE_KEY", TestKeys.seed(TestKeys.ML_DSA_65));
       try (var context = start("ml-kem-one-key.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+        var opened =
+            bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(opened.openedBy().keyName()).isEqualTo("main");
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
@@ -381,7 +404,7 @@ class DocsExamplesTest {
               "BULLA_LOCAL_KEY", TestKeys.localSecret(),
               "BULLA_LOCAL_KEY_2025", TestKeys.localSecret());
       try (var context = start("policy.yml", environment, App.class, AddOnCipher.class)) {
-        var env = context.getBean(Bulla.class).seal(RECORD, CTX).bytes();
+        var env = context.getBean(Bulla.class).sealer(Kind.raw()).seal(CTX, RECORD).bytes();
         assertThat(Envelope.fromBytes(env).header().cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
       }
     }
@@ -489,8 +512,8 @@ class DocsExamplesTest {
           built::set);
       var bulla = built.get();
 
-      var envelope = bulla.seal(RECORD, CTX).bytes();
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(Envelope.fromBytes(envelope).header().slots()).hasSize(2);
       assertThat(opened.value()).isEqualTo(RECORD);

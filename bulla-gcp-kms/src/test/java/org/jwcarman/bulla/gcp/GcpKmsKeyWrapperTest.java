@@ -53,6 +53,7 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -171,9 +172,10 @@ class GcpKmsKeyWrapperTest {
                       List.of(),
                       KeySettings.of(Map.of())))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
@@ -602,8 +604,8 @@ class GcpKmsKeyWrapperTest {
     @Test
     void seal_open_round_trip() {
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-gcp", KID)).build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("prod-gcp");
@@ -618,10 +620,10 @@ class GcpKmsKeyWrapperTest {
               .key(config("europe", OTHER))
               .sealKeys("east", "europe")
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       kms.fail(KID, Code.UNAVAILABLE);
 
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("europe");

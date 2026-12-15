@@ -173,8 +173,11 @@ class VaultProfileTest {
 
       assertThat(yaml).doesNotContain("secret:");
       assertThat(yaml.lines().filter(line -> line.contains("-key:")))
+          .isNotEmpty()
           .allSatisfy(line -> assertThat(line).contains("${app-signer."));
-      assertThat(secrets.values()).allSatisfy(value -> assertThat(yaml).doesNotContain(value));
+      assertThat(secrets.values())
+          .isNotEmpty()
+          .allSatisfy(value -> assertThat(yaml).doesNotContain(value));
     }
 
     @Test

@@ -99,6 +99,13 @@
             <artifactId>spring-boot-actuator-autoconfigure</artifactId>
             <optional>true</optional>
         </dependency>
+        <!-- Only for the stale-read counter, registered when the application has Micrometer and a
+             MeterRegistry bean; without it, stale reads are logged. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <optional>true</optional>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -146,6 +153,13 @@
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Spring Boot's own metrics auto-configuration, to show the stale-read counter is
+             registered after the MeterRegistry it needs. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-metrics</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Spring Boot's YAML loader needs it; the examples in the docs are real YAML files. -->
