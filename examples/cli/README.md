@@ -11,7 +11,10 @@ the old records forward, retire the old key without stranding anything, and take
 inventory.
 
 It is plain Java with no framework: `bulla-core`, [JLine](https://jline.org) for the prompt,
-and Jackson to parse and extend the library's CBOM. Only Bulla's public API is used.
+and Jackson to parse and extend the library's CBOM. Only Bulla's public API is used. Every
+record and sealed file is a raw kind (`Kind.raw()`): bytes under a context the CLI builds
+itself, `Context.of("record", <id>)` or the file's name, so a sealer, an opener and a refresher
+for it are all the CLI needs.
 
 ## Run it
 
@@ -35,7 +38,7 @@ algorithms, ciphers, schemes and record ids they take; the up arrow recalls earl
   sealed record-0001: LOCAL-HKDF-SHA256 slot, AES-256-GCM-SHA256, unsigned, 278 bytes
 
 [LOCAL-HKDF-SHA256] > sign ML-DSA-65
-  new envelopes are signed with ML-DSA-65 by writer-65-c15188 (deployment bulla-cli-demo)
+  new envelopes are signed with ML-DSA-65 by writer-65-c15188 (bulla-cli.writer, deployment bulla-cli-demo)
   a reader now learns who wrote each record, not only which key opens it
 
 [LOCAL-HKDF-SHA256 + ML-DSA-65] > use ML-KEM-768-SHA256
@@ -84,19 +87,24 @@ own scripts the same way: one command per line, `#` for comments. The story:
    record still opens, under the same code: every key that sealed something stays configured.
 4. **`use ChaCha20-Poly1305-SHA256`.** The data cipher changes too. `list` shows what each header
    names, and opens every record to report its staleness: which records are out of date,
-   why, and which operation fixes each.
-5. **`refresh`.** Each stale record gets the fix its `Staleness` reasons call for: `rewrap`,
-   `reencrypt` or `resign`. The first record is unsigned, and Bulla never vouches for who
-   wrote a record on its own, so refresh leaves it. `attest` signs it on your word, with a
-   reason that goes to Bulla's audit log, and shows that audit record on screen; the next
-   `refresh` moves it. (A signed record is the other case refresh leaves: Bulla re-signs what it
-   moves, so with signing turned off it asks for `sign <scheme>` first.)
-6. **`retire LOCAL-HKDF-SHA256`.** Before forbidding a key algorithm, `retire` opens every
+   and why. Staleness says what is wrong, not what to do; `refresh` decides that.
+5. **`refresh`.** Bulla's `Refresher` chooses the fixes from each record's staleness (rewrap,
+   re-encrypt, re-sign) and applies them in one pass, and says what it did: `Updated`,
+   `Partial` or `Blocked`, with what is still stale and why. The first record is unsigned,
+   and Bulla never vouches for who wrote a record on its own, so refresh leaves it
+   (`UnsignedValue`). `attest` signs it on your word through `Sealer.vouch`, with a reason
+   that goes to Bulla's audit log, and shows that audit record on screen; the next `refresh`
+   moves it.
+6. **`sign ML-DSA-87`.** The signing key rotates. The CLI has one writer identity,
+   `bulla-cli.writer`, whose key list grows: the new ML-DSA-87 key signs from now on, and the
+   ML-DSA-65 key stays as an earlier key, so every record still opens. `list` shows them
+   stale with `signer`, and `refresh` re-signs them with the new key, as the same writer.
+7. **`retire LOCAL-HKDF-SHA256`.** Before forbidding a key algorithm, `retire` opens every
    record under the configuration that forbids it. Nothing needs the local key any more, so
    it is forbidden. Had a record still needed it, the key would have become decrypt-only
    instead (it opens, never seals) and the command would have named the records it would
    strand; `retire <alg> --force` forbids it anyway.
-7. **`cbom`.** What is actually protecting the stored data? A CycloneDX 1.6 cryptographic
+8. **`cbom`.** What is actually protecting the stored data? A CycloneDX 1.6 cryptographic
    bill of materials, written to `examples/cli/data/cbom.json`.
 
 ## Commands
@@ -104,33 +112,33 @@ own scripts the same way: one command per line, `#` for comments. The story:
 | Command | What it does |
 |---|---|
 | `use [alg or cipher]` | Rebuilds the `Bulla` instance with a new seal key (`LOCAL-HKDF-SHA256`, `ML-KEM-768-SHA256`, `ML-KEM-1024-SHA256`) or data cipher (`AES-256-GCM-SHA256`, `ChaCha20-Poly1305-SHA256`). On its own, shows the current choice and the options. Envelopes sealed before keep opening |
-| `sign [scheme or off]` | Signs new envelopes with `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`, bound to the deployment `bulla-cli-demo`, or stops signing |
+| `sign [scheme or off]` | Signs new envelopes as the writer identity `bulla-cli.writer` with its `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` key, bound to the deployment `bulla-cli-demo`. A scheme it has no key for yet adds one, and the key that signed before stays as an earlier key, whose records are signer-stale until `refresh` re-signs them. `off` stops signing: the writer is then only verified, so its records open but can't be re-signed here |
 | `write <text>` | Seals the text under `Context.of("record", <id>)` for a new record id, and stores the envelope |
 | `read` | Opens every record, and says which key opened it and who wrote it |
-| `list` | One line per record: cipher, key slots and signature from its header, size, and whether it is current or stale (and why) |
+| `list` | One line per record: cipher, key slots and signature from its header, size, and whether it is current or stale, with its `Staleness` reasons (`cipher`, `slot set`, `decrypt only key`, `signer`) |
 | `show [record]` | Draws a record's header field by field (format versions, cipher, frame size, each slot's algorithm and kid with a `symmetric`, `post-quantum` or `classical` badge, the signature, the size), with a bar per slot field, wrapped key, signature and the data, one block per 128 bytes, so envelopes compare at a glance. Nothing is decrypted |
-| `refresh` | Opens each record and applies the fix its staleness names: rewrap, reencrypt or resign. Reports what it did and what is still stale |
-| `attest <record> <reason>` | Signs an unsigned record with the current signer, on your word, and shows the audit record Bulla logs for it. A record that is already signed has nothing to vouch for |
+| `refresh [--drop-foreign]` | Refreshes each record with Bulla's `Refresher`, which applies every fix this setup can (rewrap, re-encrypt, re-sign) in one pass. Reports what it did, and for what is still stale the obstacle and what to do: attest an unsigned record (`UnsignedValue`), sign as its writer again (`OutsideIdentity`), or drop slots for keys the CLI doesn't know (`ForeignSlots`, with `--drop-foreign`) |
+| `attest <record> <reason>` | Signs an unsigned record with the current signer, on your word (`Sealer.vouch`), and shows the audit record Bulla logs for it. A record that is already signed has nothing to vouch for |
 | `retire <alg> [--force]` | Forbids a key algorithm, or makes it decrypt-only while records still need it, naming them |
 | `enable <alg>` | Brings a retired key algorithm back |
-| `keys` | The keys and signers, their roles, public-key fingerprints, and how many records use each |
-| `algorithms` | Every algorithm from `Bulla.configurationSummary()`, its role, its kind (symmetric, post-quantum or classical), and how many records use it (`algs` for short) |
+| `keys` | The keys and the writer identity's keys, their roles (`seal`, `earlier`, `verify`), public-key fingerprints, and how many records use each |
+| `algorithms` | Every algorithm from `Bulla.summary()`, its role, its kind (symmetric, post-quantum or classical), and how many records use it (`algs` for short) |
 | `cbom` | Writes a CycloneDX 1.6 CBOM of the configuration and the stored headers to `data/cbom.json` |
 | `seal-file <in> <out>` | Seals a file of any size as a stream, in constant memory. The sealed file is bound to its own name: rename it and it no longer opens. Replacing a file keeps its permissions; a new output is readable by its owner only |
 | `open-file <in> <out>` | Opens a sealed file as a stream, every frame verified; a cut or altered file leaves no output |
+| `help`, `exit` | The list, and the way out |
 
 Both file commands write to a temporary file beside the output and move it into place only
 when the whole file is done, so a failure leaves no partial file and never touches a file that
 was already there; and they refuse an output that is the input under another name (a link, or
 another case on a case-insensitive file system).
-| `help`, `exit` | The list, and the way out |
 
 ## Keys and data
 
 On the first run the CLI generates its keys into `examples/cli/data/keys.properties`: a
 local master key, an ML-KEM-768 and an ML-KEM-1024 key pair, and an ML-DSA-44, -65 and -87
-signer. Records are kept beside them in `data/envelopes`, one text file each, so what one
-session writes the next can read. The setup (`use`, `sign`, `retire`) is kept in
+key for the writer identity. Records are kept beside them in `data/envelopes`, one text file each, so what one
+session writes the next can read. The setup (`use`, `sign`, `retire`, and the writer's key list) is kept in
 `data/setup.properties`, algorithm names only, so the next session starts where this one
 ended and says so; otherwise a new session would start on the local key, unsigned, and
 `refresh` would move every record back. Delete `data/` for a clean start. The data directory
@@ -138,7 +146,7 @@ gets its own `.gitignore`, wherever it is.
 
 **The key file is DEV ONLY.** It holds secrets in the clear (readable by you only, where the
 file system allows), it is git-ignored, and nothing here prints it: public keys appear only
-as fingerprints, from `Bulla.configurationSummary()`. A real deployment keeps its keys in a
+as fingerprints, from `Bulla.summary()`. A real deployment keeps its keys in a
 KMS or a secrets manager and never on disk next to the data; see
 [Where secrets live](../../docs/secrets.md).
 
@@ -159,7 +167,9 @@ KMS or a secrets manager and never on disk next to the data; see
 ## Where to look
 
 Everything is in `src/main/java/org/jwcarman/bulla/example/cli`. `Workspace` builds the
-`Bulla` instance from a `Setup` (one immutable record per configuration change). The
+`Bulla` instance from a `Setup` (one immutable record per configuration change), holds the raw
+kind, and hands out its sealer, opener, refresher and stream forms; `DemoKeys` builds the writer
+identity from the key list the setup names. The
 commands are `SetupCommands` (`use`, `sign`), `StoreCommands` (`write`, `read`, `list`,
 `show`), `RefreshCommand`, `AttestCommand`, `RetireCommand`, `InventoryCommands` (`keys`,
 `algorithms`), `CbomCommand` and `FileCommands`. `Shell` dispatches a line; `Repl` and

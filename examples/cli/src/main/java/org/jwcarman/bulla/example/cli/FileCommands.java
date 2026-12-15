@@ -28,6 +28,7 @@ import java.util.Set;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.SealingStream;
+import org.jwcarman.bulla.StreamSealer;
 
 /**
  * {@code seal-file} and {@code open-file}: files of any size, sealed and opened as streams in
@@ -52,12 +53,13 @@ final class FileCommands {
   void seal(String argument) throws IOException {
     Paths paths = paths(argument, "seal-file <file> <sealed file>");
     Bulla bulla = ws.bulla();
+    StreamSealer<Context> sealer = ws.streamSealer();
     Context ctx = context(paths.target());
     try (InputStream source = Files.newInputStream(paths.source())) {
       replace(
           paths.target(),
           file -> {
-            try (SealingStream sealing = bulla.sealing(file, ctx)) {
+            try (SealingStream sealing = sealer.sealing(ctx, file)) {
               source.transferTo(sealing);
               sealing.finish();
             }
@@ -70,14 +72,14 @@ final class FileCommands {
             + " in, "
             + Text.count(Files.size(paths.target()), "byte")
             + " out, "
-            + Text.number(bulla.configurationSummary().header().frameSize())
+            + Text.number(bulla.summary().header().frameSize())
             + "-byte frames)");
   }
 
   void open(String argument) throws IOException {
     Paths paths = paths(argument, "open-file <sealed file> <file>");
     try (InputStream file = Files.newInputStream(paths.source());
-        InputStream opening = ws.bulla().opening(file, context(paths.source()))) {
+        InputStream opening = ws.streamOpener().opening(context(paths.source()), file)) {
       replace(paths.target(), opening::transferTo);
     }
     out.println(

@@ -23,13 +23,15 @@ import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
+import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
- * {@code attest <record> <reason>}: signs an unsigned record with the current signer, on your word.
+ * {@code attest <record> <reason>}: signs an unsigned record with the current signer, on your word,
+ * through {@code Sealer.vouch}.
  *
  * <p>An ML-KEM key requires signatures, because anyone holding its public key could seal an
  * envelope to it. So a record written before signing was turned on cannot simply be moved onto one:
@@ -92,21 +94,25 @@ final class AttestCommand {
     }
     var collector = new Collector();
     Logger.getLogger(Workspace.AUDIT_LOGGER).addHandler(collector);
+    Context ctx = Workspace.context(stored.id());
     Envelope attested;
     try {
-      attested = ws.bulla().attest(stored.envelope(), Workspace.context(stored.id()), words[1]);
+      attested = ws.sealer().vouch(ctx, stored.envelope(), words[1]);
     } finally {
       Logger.getLogger(Workspace.AUDIT_LOGGER).removeHandler(collector);
       collector.flush();
       collector.close();
     }
     ws.records().put(stored.id(), attested);
-    var writer = (Writer.Signed) ws.bulla().open(attested, Workspace.context(stored.id())).writer();
+    String vouchedBy =
+        switch (ws.opener().openDetailed(ctx, attested).writer()) {
+          case Writer.Signed(String identity, String sid, String alg) ->
+              sid + " (" + identity + ", " + alg + ")";
+          case Writer.Unsigned() -> throw new IllegalStateException("a vouched record is signed");
+        };
     out.println(
-        paint.green("  " + stored.id() + " is signed by " + writer.sid())
-            + " ("
-            + writer.alg()
-            + "), on your word. Bulla's audit log:");
+        paint.green("  " + stored.id() + " is signed by " + vouchedBy)
+            + ", on your word. Bulla's audit log:");
     collector.lines.forEach(line -> out.println(paint.faint("  " + Text.safe(line))));
   }
 }

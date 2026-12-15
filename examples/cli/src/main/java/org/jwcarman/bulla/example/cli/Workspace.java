@@ -37,6 +37,14 @@ import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.RawKind;
+import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.Sealer;
+import org.jwcarman.bulla.StaleListener;
+import org.jwcarman.bulla.StreamOpener;
+import org.jwcarman.bulla.StreamSealer;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 
 /**
@@ -53,15 +61,26 @@ final class Workspace {
   static final String AUDIT_LOGGER = "org.jwcarman.bulla.audit";
 
   /**
-   * Bulla's two loggers, set once and held here so the settings are never lost to garbage
-   * collection. The configuration summary logs only warnings: this demo builds an instance on every
-   * change of setup, and the {@code algorithms} and {@code keys} commands show the same summary on
-   * request. The audit log records {@code INFO}, since Bulla refuses to attest otherwise, and sends
-   * its records to {@link AttestCommand}, which shows them, rather than to standard error.
+   * What every record and sealed file is: bytes under a context this example builds itself ({@link
+   * #context(String)}, and the file's name for {@code seal-file}). A raw kind adds nothing to the
+   * context, so an envelope opens under exactly the context it was sealed with. It names no writer:
+   * new envelopes are signed by the default signer, when {@code sign} has chosen one, and a record
+   * from before signing was turned on still opens.
+   */
+  static final RawKind RAW = Kind.raw();
+
+  /**
+   * Bulla's loggers, set once and held here so the settings are never lost to garbage collection.
+   * The configuration summary, and the note each refresher logs when it is created, log only
+   * warnings: this demo builds an instance on every change of setup, the {@code algorithms} and
+   * {@code keys} commands show the same summary on request, and {@code refresh} says what it did.
+   * The audit log records {@code INFO}, since Bulla refuses to vouch otherwise, and sends its
+   * records to {@link AttestCommand}, which shows them, rather than to standard error.
    */
   static final List<Logger> BULLA_LOGS =
       List.of(
           level(Logger.getLogger("org.jwcarman.bulla.config")),
+          level(Logger.getLogger(Bulla.class.getName())),
           audit(Logger.getLogger(AUDIT_LOGGER)));
 
   /**
@@ -138,8 +157,8 @@ final class Workspace {
     require(keys.keyAlgs().contains(candidate.sealAlg()), "no key for " + candidate.sealAlg());
     require(SetupCommands.CIPHERS.contains(candidate.cipher()), "no cipher " + candidate.cipher());
     candidate
-        .signScheme()
-        .ifPresent(scheme -> require(keys.schemes().contains(scheme), "no signer for " + scheme));
+        .signKeys()
+        .forEach(scheme -> require(keys.schemes().contains(scheme), "no signer for " + scheme));
     candidate
         .retired()
         .keySet()
@@ -201,6 +220,31 @@ final class Workspace {
     return bulla;
   }
 
+  /** Seals records and attests them, as the current setup's signer, if any. */
+  Sealer<Context, byte[]> sealer() {
+    return bulla.sealer(RAW);
+  }
+
+  /** Opens records, from any writer this setup trusts. */
+  Opener<Context, byte[]> opener() {
+    return bulla.opener(RAW);
+  }
+
+  /** Brings records onto the current setup. */
+  Refresher<Context> refresher() {
+    return bulla.refresher(RAW);
+  }
+
+  /** Seals files as streams. */
+  StreamSealer<Context> streamSealer() {
+    return bulla.streamSealer(RAW);
+  }
+
+  /** Opens sealed files as streams. */
+  StreamOpener<Context> streamOpener() {
+    return bulla.streamOpener(RAW);
+  }
+
   /**
    * Switches to a new setup, and keeps it for the next session. Bulla builds the new instance
    * first, then the file is replaced in one step, and only then does the workspace switch: if
@@ -226,11 +270,17 @@ final class Workspace {
     setup = next;
   }
 
-  /** Builds the {@code Bulla} a setup describes, without switching to it. */
+  /**
+   * Builds the {@code Bulla} a setup describes, without switching to it. The writer identity, once
+   * {@code sign} has given it a key, is a signer while a scheme is chosen, and the default signer;
+   * with signing off it is only a verifier, so its values still open but nothing here can sign as
+   * it. Stale reads are not reported: {@code list} shows every record's staleness itself.
+   */
   Bulla build(Setup next) {
     BullaBuilder builder =
         Bulla.builder()
             .deployment(DEPLOYMENT)
+            .staleListener(StaleListener.ignore())
             .sealCipher(next.cipher())
             .sealKeys(keys.keyFor(next.sealAlg()).map(KeyConfig::name).orElseThrow());
     for (KeyConfig key : keys.keys()) {
@@ -240,8 +290,14 @@ final class Workspace {
               : key);
     }
     next.forbidden().forEach(builder::forbidAlg);
-    keys.signers().forEach(builder::signer);
-    next.signScheme().flatMap(keys::signerFor).map(Identity::name).ifPresent(builder::sealSigner);
+    if (!next.signKeys().isEmpty()) {
+      Identity writer = keys.writer(next.signKeys(), next.signScheme());
+      if (next.signScheme().isPresent()) {
+        builder.signer(writer).sealSigner(writer.name());
+      } else {
+        builder.verifier(writer);
+      }
+    }
     return builder.build();
   }
 }

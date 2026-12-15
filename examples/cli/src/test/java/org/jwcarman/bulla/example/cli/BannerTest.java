@@ -17,6 +17,7 @@ package org.jwcarman.bulla.example.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -51,6 +52,7 @@ class BannerTest {
             KeyAlgs.ML_KEM_768,
             Ciphers.AES_256_GCM,
             Optional.of("ML-DSA-65"),
+            List.of("ML-DSA-65"),
             Map.of(KeyAlgs.LOCAL_HKDF_SHA256, Setup.Retirement.DECRYPT_ONLY));
 
     String text = String.join("\n", Banner.lines(Paint.PLAIN, setup, 1));

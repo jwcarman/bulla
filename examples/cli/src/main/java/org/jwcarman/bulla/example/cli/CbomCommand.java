@@ -51,7 +51,7 @@ final class CbomCommand {
   }
 
   void run() throws IOException {
-    ConfigurationSummary summary = ws.bulla().configurationSummary();
+    ConfigurationSummary summary = ws.bulla().summary();
     Inventory inventory = Inventory.of(ws.records().all());
     ObjectNode bom = Cbom.build(ws.bulla().cbom(), summary, inventory, ws.keys());
     Path file = ws.dir().resolve(FILE);

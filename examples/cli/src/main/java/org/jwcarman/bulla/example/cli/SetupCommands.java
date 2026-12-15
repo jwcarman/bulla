@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.ConfigurationException;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.SignatureSchemes;
 
@@ -29,6 +30,10 @@ import org.jwcarman.bulla.SignatureSchemes;
  * {@code use} and {@code sign}: the one-line configuration changes. Each builds a new {@code Bulla}
  * from the changed {@link Setup}; if Bulla refuses it, its message is shown and nothing changes.
  * Envelopes sealed before keep opening, because every key that sealed them is still configured.
+ *
+ * <p>{@code sign} chooses the writer identity's signing key: a scheme it has no key for yet adds
+ * one, and the key that signed before stays as an earlier key, so the records it signed are
+ * signer-stale until {@code refresh} re-signs them. It is one writer throughout, rotating its key.
  */
 final class SetupCommands {
 
@@ -99,10 +104,31 @@ final class SetupCommands {
     } else if (name.equals(OFF)) {
       ws.apply(setup.withSignScheme(Optional.empty()));
       out.println("  new envelopes are not signed");
+      if (!setup.signKeys().isEmpty()) {
+        out.println(
+            "  "
+                + DemoKeys.WRITER
+                + " is only verified now: its records still open, but nothing here can sign as it");
+      }
     } else if (ws.keys().schemes().contains(name)) {
-      ws.apply(setup.withSignScheme(Optional.of(name)));
+      Setup next = setup.withSignScheme(Optional.of(name));
+      ws.apply(next);
       out.println("  new envelopes are " + signing(name));
-      out.println("  a reader now learns who wrote each record, not only which key opens it");
+      if (next.earlierKeys().isEmpty()) {
+        out.println("  a reader now learns who wrote each record, not only which key opens it");
+      } else {
+        List<String> earlier = next.earlierKeys().stream().map(this::sid).toList();
+        out.println(
+            "  "
+                + DemoKeys.WRITER
+                + " keeps "
+                + String.join(", ", earlier)
+                + (earlier.size() == 1 ? " as an earlier key" : " as earlier keys"));
+        out.println(
+            "  records signed with an earlier key still open, and are signer-stale until refresh"
+                + " re-signs them with "
+                + sid(name));
+      }
     } else {
       throw new UsageException(
           "no signature scheme " + Text.safe(name) + "; sign with one of " + signChoices());
@@ -147,9 +173,19 @@ final class SetupCommands {
   }
 
   private String signing(String scheme) {
-    String sid =
-        ws.keys().signerFor(scheme).map(signer -> DemoKeys.signingKey(signer).sid()).orElseThrow();
-    return "signed with " + scheme + " by " + sid + " (deployment " + Workspace.DEPLOYMENT + ")";
+    return "signed with "
+        + scheme
+        + " by "
+        + sid(scheme)
+        + " ("
+        + DemoKeys.WRITER
+        + ", deployment "
+        + Workspace.DEPLOYMENT
+        + ")";
+  }
+
+  private String sid(String scheme) {
+    return ws.keys().signingKeyFor(scheme).map(IdentityKey::sid).orElseThrow();
   }
 
   private String kid(String alg) {

@@ -149,7 +149,7 @@ final class RetireCommand {
 
   private static boolean opens(Bulla bulla, Stored stored) {
     try {
-      bulla.open(stored.envelope(), Workspace.context(stored.id()));
+      bulla.opener(Workspace.RAW).open(Workspace.context(stored.id()), stored.envelope());
       return true;
     } catch (BullaException _) {
       return false;

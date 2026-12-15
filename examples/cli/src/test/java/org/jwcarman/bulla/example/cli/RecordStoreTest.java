@@ -32,6 +32,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
@@ -43,7 +44,8 @@ class RecordStoreTest {
       Bulla.builder()
           .key(KeyConfig.local("main", "main-2026", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="))
           .build()
-          .seal(new byte[] {1, 2, 3}, Context.none());
+          .sealer(Kind.raw())
+          .seal(Context.none(), new byte[] {1, 2, 3});
 
   @TempDir Path dir;
   private RecordStore store;

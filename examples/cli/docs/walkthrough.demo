@@ -59,8 +59,8 @@ write Patient MRN-4473, dob 1975-12-02, dx diabetes
 # What is out of date, and why? Bulla tells us for every record.
 list
 
-# 5. Bring every record up to date. Each gets the fix its staleness names:
-#    rewrap, re-encrypt or re-sign.
+# 5. Bring every record up to date. Bulla chooses the fixes from each record's
+#    staleness (rewrap, re-encrypt, re-sign) and applies them in one pass.
 refresh
 
 # record-0001 was written before signing was turned on, and ML-KEM keys require
@@ -70,13 +70,21 @@ attest record-0001 written before signing; checked against the source chart
 refresh
 list
 
-# 6. Nothing needs the local key any more, so retire it. retire opens every
+# 6. Rotate the writer's signing key. It is still one writer: its new ML-DSA-87
+#    key signs from now on, and its ML-DSA-65 key stays as an earlier key, so
+#    every record still opens. Those records are signer-stale, and refresh
+#    re-signs them with the new key.
+sign ML-DSA-87
+list
+refresh
+
+# 7. Nothing needs the local key any more, so retire it. retire opens every
 #    record first: had one still needed the key, it would have made the key
 #    decrypt-only instead (it opens, never seals) and named the record.
 retire LOCAL-HKDF-SHA256
 read
 
-# 7. The question every migration starts with: what is actually protecting
+# 8. The question every migration starts with: what is actually protecting
 #    the stored data? Answered as a CycloneDX CBOM.
 cbom
 
