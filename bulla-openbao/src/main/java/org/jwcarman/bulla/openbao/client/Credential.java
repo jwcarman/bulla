@@ -15,8 +15,6 @@
  */
 package org.jwcarman.bulla.openbao.client;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,7 +52,7 @@ record Credential(String value, Path file) {
     if (file == null) {
       return value;
     }
-    var text = new String(Files.readAllBytes(file), UTF_8).strip();
+    var text = Files.readString(file).strip();
     if (!printable(text)) {
       throw new IOException("credential file is empty or not printable ASCII: " + file);
     }
