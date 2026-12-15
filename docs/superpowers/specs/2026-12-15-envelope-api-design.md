@@ -223,6 +223,7 @@ sealed interface Obstacle {
   record OutsideIdentity() implements Obstacle {}   // must re-sign a value another service wrote
   record UnsignedValue() implements Obstacle {}     // target keys require signatures: a person must endorse
   record NeedsBody() implements Obstacle {}         // header-only refresh; the fix needs the body
+  record NeedsInMemoryRefresh() implements Obstacle {} // the signature must be proven before the slots move
   record ForeignSlots() implements Obstacle {}      // a cipher change can't recreate other teams' slots
   record SlotLimit() implements Obstacle {}         // more than eight slots
 }
@@ -230,6 +231,13 @@ sealed interface Obstacle {
 
 `NeedsBody` replaces both `NeedsReseal` and `BodyRequired`. They merge because the streamed
 body refresh (below) can now produce a new body, so "pass the body" resolves both.
+
+`NeedsInMemoryRefresh` is for one rare setup: a signed value opened with a key that requires
+signatures, moving onto a key that accepts unsigned values. The signature must be proven before
+the data key is wrapped for that key, or a forger could strip it; a streamed refresh writes the
+header before it reaches the signature, so only the in-memory `refresh` can make that move. Every
+form that can't (`refreshHeader`, streamed `refresh`, `refreshBody`) reports this obstacle, and
+its name says the fix. (Decided during the build, after review found the forgery.)
 
 ### Endorse
 
@@ -345,8 +353,9 @@ RefreshOutcome<Header> r = refresher.refreshBody(ref, h, bodyIn, bodyOut, option
 ```
 
 - `refreshHeader` applies the fixes confined to the header (rewraps, and moving an unsigned
-  value's context) and reports `NeedsBody` for the rest; `refreshBody` applies every fix and
-  writes the new body to `bodyOut` (only for `Replaced`). Revision 7's header-refresh rules
+  value's context) and reports `NeedsBody` for the rest; `refreshBody` applies every fix the
+  streamed `refresh` applies and writes the new body to `bodyOut` (only for `Replaced`). The one
+  move neither can make is reported as `NeedsInMemoryRefresh`. Revision 7's header-refresh rules
   otherwise stand, including that a header-only refresh can't verify the writer.
 - **A proxy that inspects the header first** needs nothing more:
 
@@ -360,8 +369,8 @@ returning an `InputStream` for something to read later and data that arrives thr
 Those are rare in a blocking library, the phased objects are the easiest part to misuse, and
 adding them later breaks nothing. The sketch, for when someone asks: `sealer.writer(ref, out)`
 returns a `HeaderWriter` whose `write()` returns the `Header` and whose `body()` returns a
-`BodyWriter` (an `OutputStream`) with `finish()`; `opener.reader(ref, in)` returns a
-`HeaderReader` whose `read()` returns the `Header` and whose `body()` returns a `BodyReader` (an
+a `BodyOutput` (an `OutputStream`) with `finish()`; `opener.reader(ref, in)` returns a
+`HeaderReader` whose `read()` returns the `Header` and whose `body()` returns a `BodyInput` (an
 `InputStream`) whose `finish()` refuses unless it was read to the end and returns `Provenance`.
 All `AutoCloseable`.
 
