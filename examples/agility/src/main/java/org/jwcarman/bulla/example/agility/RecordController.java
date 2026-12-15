@@ -24,7 +24,7 @@ import java.util.Map;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.Opener;
 import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.Staleness;
@@ -130,7 +130,7 @@ class RecordController {
    */
   private List<String> keys(Envelope envelope) {
     return envelope.header().slots().stream()
-        .map(SlotView::kid)
+        .map(Slot::kid)
         .map(kid -> entryNames.getOrDefault(kid, kid))
         .toList();
   }

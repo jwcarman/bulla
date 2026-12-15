@@ -31,7 +31,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
@@ -121,7 +121,7 @@ class OpenBaoProfileTest {
     assertThat(token).isEqualTo(new OpenedToken(TOKEN, WriterView.UNSIGNED));
     assertThat(report).isEqualTo(new RefreshReport(1, 1, 0, 0, 0, 0, 0, 0, List.of()));
     assertThat(Envelope.fromText(stored).header().slots())
-        .extracting(SlotView::alg, SlotView::kid)
+        .extracting(Slot::alg, Slot::kid)
         .containsExactly(tuple("OPENBAO-AES-256-GCM-SHA256", "bao-example-2026"));
   }
 

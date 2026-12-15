@@ -170,4 +170,4 @@ Envelope envelope = Envelope.fromText(text);        // or Envelope.fromBytes(byt
 String headerText = detached.header().text();       // a DetachedHeader, the same shape
 ```
 
-`header()` on either gives the key-less [`HeaderView`](../operations.md#reading-a-header-without-keys).
+`header()` on either gives the key-less [`Header`](../operations.md#reading-a-header-without-keys).

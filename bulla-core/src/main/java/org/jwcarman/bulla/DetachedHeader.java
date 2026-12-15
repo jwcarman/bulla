@@ -34,7 +34,7 @@ import org.jwcarman.bulla.internal.header.TextForm;
 public final class DetachedHeader {
 
   private final byte[] bytes;
-  private final HeaderView header;
+  private final Header header;
 
   private DetachedHeader(byte[] bytes) {
     Parsed parsed = Containers.parse(bytes);
@@ -42,7 +42,7 @@ public final class DetachedHeader {
       throw new RefusedException();
     }
     this.bytes = bytes;
-    this.header = HeaderViews.of(parsed.header());
+    this.header = Header.from(parsed);
   }
 
   /**
@@ -100,12 +100,12 @@ public final class DetachedHeader {
    *
    * <p><b>The result is unauthenticated.</b> Nothing can be checked without the data key, so anyone
    * who can edit stored envelopes can make it say anything. Never make a security decision from it;
-   * see {@link HeaderView}. The header is parsed structurally only: names this deployment doesn't
-   * know are shown, not refused, and no configuration or key service is consulted.
+   * see {@link Header}. The header is parsed structurally only: names this deployment doesn't know
+   * are shown, not refused, and no configuration or key service is consulted.
    *
    * @return the header's unauthenticated view
    */
-  public HeaderView header() {
+  public Header header() {
     return header;
   }
 

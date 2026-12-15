@@ -38,8 +38,8 @@ class ExceptionsTest {
     }
 
     @Test
-    void has_exactly_one_constructor_and_it_takes_no_arguments() {
-      Constructor<?>[] constructors = RefusedException.class.getDeclaredConstructors();
+    void has_exactly_one_public_constructor_and_it_takes_no_arguments() {
+      Constructor<?>[] constructors = RefusedException.class.getConstructors();
 
       assertThat(constructors).hasSize(1);
       assertThat(constructors[0].getParameterCount()).isZero();

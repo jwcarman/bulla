@@ -43,7 +43,7 @@ import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.ConfigurationSummary.Signer;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -144,7 +144,7 @@ class BullaAutoConfigurationTest {
             var header = context.getBean(Bulla.class).sealer(Kind.raw()).seal(CTX, RECORD).header();
             assertThat(header.cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
             assertThat(header.slots())
-                .extracting(HeaderView.SlotView::kid)
+                .extracting(Header.Slot::kid)
                 .containsExactly("main-2026", "backup-2026");
           });
     }

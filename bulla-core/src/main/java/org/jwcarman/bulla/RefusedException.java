@@ -30,4 +30,12 @@ public final class RefusedException extends BullaException {
   public RefusedException() {
     super(MESSAGE, null);
   }
+
+  /**
+   * Creates the exception for a part given where another was expected, with a message that names
+   * the part. Parsing needs no keys, so naming it reveals nothing secret.
+   */
+  RefusedException(String message) {
+    super(message, null);
+  }
 }

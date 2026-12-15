@@ -17,7 +17,7 @@ package org.jwcarman.bulla.example;
 
 import java.util.List;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 
 /**
  * What a stored envelope's header says, read with {@link Envelope#header()} and without any key: no
@@ -59,14 +59,14 @@ record EnvelopeView(
    */
   record Slot(String alg, String kid, String kind) {
 
-    static Slot of(HeaderView.SlotView slot) {
+    static Slot of(Header.Slot slot) {
       String kind = slot.alg().startsWith("ML-KEM-") ? "post-quantum" : "classical";
       return new Slot(slot.alg(), slot.kid(), kind);
     }
   }
 
   static EnvelopeView of(long id, Envelope envelope) {
-    HeaderView header = envelope.header();
+    Header header = envelope.header();
     return new EnvelopeView(
         id,
         FORMAT,

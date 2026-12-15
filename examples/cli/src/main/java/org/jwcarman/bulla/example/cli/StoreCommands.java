@@ -26,9 +26,9 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
-import org.jwcarman.bulla.HeaderView.SignerView;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header;
+import org.jwcarman.bulla.Header.Signer;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Staleness;
@@ -159,7 +159,7 @@ final class StoreCommands {
     if (header.isEmpty()) {
       return List.of(stored.id(), "?", "?", "?", "?", DOES_NOT_OPEN);
     }
-    HeaderView view = header.get();
+    Header view = header.get();
     return List.of(
         stored.id(),
         Text.safe(view.cipher()),
@@ -183,7 +183,7 @@ final class StoreCommands {
   }
 
   /** {@code ML-KEM-768-SHA256 slot, AES-256-GCM-SHA256, signed ML-DSA-65}. */
-  static String describe(HeaderView header) {
+  static String describe(Header header) {
     return slots(header)
         + " slot, "
         + Text.safe(header.cipher())
@@ -208,15 +208,15 @@ final class StoreCommands {
     return constant.toLowerCase(Locale.ROOT).replace('_', ' ');
   }
 
-  private static String slots(HeaderView header) {
+  private static String slots(Header header) {
     return header.slots().stream()
-        .map(SlotView::alg)
+        .map(Slot::alg)
         .map(Text::safe)
         .collect(Collectors.joining(" + "));
   }
 
-  private static String signature(HeaderView header) {
-    return header.signer().map(SignerView::sigAlg).map(Text::safe).orElse(UNSIGNED);
+  private static String signature(Header header) {
+    return header.signer().map(Signer::sigAlg).map(Text::safe).orElse(UNSIGNED);
   }
 
   private String opener(Opened<byte[]> opened) {

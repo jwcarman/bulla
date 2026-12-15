@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
@@ -118,7 +118,7 @@ class ConnectionsTest {
 
       var slots = Envelope.fromText(storedToken(id)).header().slots();
 
-      assertThat(slots).extracting(SlotView::kid).containsExactly("demo-main", "demo-kem");
+      assertThat(slots).extracting(Slot::kid).containsExactly("demo-main", "demo-kem");
     }
 
     @Test

@@ -35,7 +35,7 @@ import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -150,7 +150,7 @@ class XWingEnvelopeTest {
     var slot = envelope.header().slots().getFirst();
 
     assertThat(slot.alg()).isEqualTo("X-WING-DRAFT-11-SHA256");
-    assertThat(slot.fields()).containsExactly(new HeaderView.FieldView("kemct", 1120));
+    assertThat(slot.fields()).containsExactly(new Header.Field("kemct", 1120));
   }
 
   @Test
@@ -231,7 +231,7 @@ class XWingEnvelopeTest {
     Envelope rewrapped = ((Refreshed.Updated<Envelope>) refreshed).value();
 
     assertThat(rewrapped.header().slots())
-        .extracting(HeaderView.SlotView::alg)
+        .extracting(Header.Slot::alg)
         .containsExactly(XWingKeyWrapper.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));

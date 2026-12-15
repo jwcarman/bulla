@@ -446,11 +446,11 @@ class OpenOnlyTest {
     }
 
     @Test
-    void the_header_view_works_unchanged() {
-      byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
+    void the_header_works_unchanged() {
+      Envelope envelope = Ops.seal(writer(), PLAINTEXT, CTX);
 
-      assertThat(Envelopes.view(envelope).slots())
-          .extracting(HeaderView.SlotView::kid)
+      assertThat(envelope.header().slots())
+          .extracting(Header.Slot::kid)
           .containsExactly("intake-kid");
     }
 

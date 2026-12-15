@@ -30,7 +30,6 @@ import org.jwcarman.bulla.internal.format.ByteWriter;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.DataSection;
 import org.jwcarman.bulla.internal.header.Field;
-import org.jwcarman.bulla.internal.header.Form;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.HeaderCodec;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -55,13 +54,6 @@ final class Envelopes {
   private static final int HEADER_VERSION = 1;
 
   private Envelopes() {}
-
-  /** The key-less view of an attached envelope or a detached header, from its bytes. */
-  static HeaderView view(byte[] bytes) {
-    return Containers.parse(bytes).form() == Form.DETACHED_HEADER
-        ? DetachedHeader.fromBytes(bytes).header()
-        : Envelope.fromBytes(bytes).header();
-  }
 
   static Header header(byte[] envelope) {
     return Containers.parse(envelope).header();

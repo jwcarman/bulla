@@ -38,9 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
-import org.jwcarman.bulla.HeaderView.SignerView;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header;
+import org.jwcarman.bulla.Header.Signer;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -297,7 +297,7 @@ class VaultProfileTest {
                 .openDetailed(7L, envelope);
 
         assertThat(envelope.header().slots())
-            .extracting(SlotView::kid)
+            .extracting(Slot::kid)
             .containsExactly("vault-kem-2026");
         assertThat(opened.value()).isEqualTo(TOKEN);
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
@@ -312,13 +312,13 @@ class VaultProfileTest {
     void seals_to_both_keys_signed_and_opens() {
       long id = connections().create("github", TOKEN);
 
-      HeaderView header = Envelope.fromText(stored(id)).header();
+      Header header = Envelope.fromText(stored(id)).header();
 
       assertThat(connections().accessToken(id)).contains(TOKEN);
       assertThat(header.slots())
-          .extracting(SlotView::kid)
+          .extracting(Slot::kid)
           .containsExactly("vault-main-2026", "vault-kem-2026");
-      assertThat(header.signer()).map(SignerView::sid).contains(SID);
+      assertThat(header.signer()).map(Signer::sid).contains(SID);
     }
 
     @Test

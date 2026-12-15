@@ -23,18 +23,26 @@ import org.jwcarman.bulla.internal.header.Parsed;
 import org.jwcarman.bulla.internal.header.TextForm;
 
 /**
- * An immutable attached envelope: the stored form of a sealed value.
+ * An immutable envelope: the stored form of a sealed value, made of a {@link Header} and a {@link
+ * Body}.
  *
  * <p>Store it as {@link #text()} (the {@code bulla1.} text form, for text columns, JSON and caches)
  * or as {@link #bytes()} (raw, for binary columns, files and queues); rebuild it with {@link
  * #fromText} or {@link #fromBytes}. Both parse the header eagerly and decode strictly. The value
  * copies its bytes in and out, is equal to another envelope with the same bytes, and never prints
- * them.
+ * them. To store the header and the body apart, store {@link #header()} and {@link #body()}, and
+ * rebuild the envelope with {@link #of}.
+ *
+ * <pre>{@code
+ * Envelope envelope = Envelope.fromText(row.value());
+ * Envelope same = Envelope.of(envelope.header(), envelope.body());
+ * }</pre>
  */
 public final class Envelope {
 
   private final byte[] bytes;
-  private final HeaderView header;
+  private final Header header;
+  private final int bodyOffset;
 
   private Envelope(byte[] bytes) {
     Parsed parsed = Containers.parse(bytes);
@@ -42,7 +50,31 @@ public final class Envelope {
       throw new RefusedException();
     }
     this.bytes = bytes;
-    this.header = HeaderViews.of(parsed.header());
+    this.header = Header.from(parsed);
+    this.bodyOffset = parsed.bodyOffset();
+  }
+
+  /**
+   * Joins a stored header and body back into the envelope they were taken from.
+   *
+   * <pre>{@code
+   * Envelope envelope = Envelope.of(Header.fromText(row.header()), Body.fromText(row.body()));
+   * }</pre>
+   *
+   * @param header the header
+   * @param body the body
+   * @return the envelope
+   * @throws RefusedException if the body was sealed with another data version than the header says
+   * @throws NullPointerException if either is null
+   */
+  public static Envelope of(Header header, Body body) {
+    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(body, "body");
+    if (body.dataVersion() != header.dataVersion()) {
+      throw new RefusedException(
+          "the body and the header disagree on the data version: they were not sealed together");
+    }
+    return new Envelope(Containers.attached(header.headerBytes(), body.frames()));
   }
 
   /**
@@ -52,8 +84,8 @@ public final class Envelope {
    *
    * @param text the text form
    * @return the envelope
-   * @throws RefusedException if the text is not the canonical text form of a well-formed attached
-   *     envelope; a detached header and a detached body are refused too
+   * @throws RefusedException if the text is not the canonical text form of a well-formed envelope;
+   *     a header on its own and a body on its own are refused too
    * @throws NullPointerException if {@code text} is null
    */
   public static Envelope fromText(String text) {
@@ -66,8 +98,8 @@ public final class Envelope {
    *
    * @param bytes the envelope bytes
    * @return the envelope
-   * @throws RefusedException if the bytes are not a well-formed attached envelope; a detached
-   *     header and a detached body are refused too
+   * @throws RefusedException if the bytes are not a well-formed envelope; a header on its own and a
+   *     body on its own are refused too
    * @throws NullPointerException if {@code bytes} is null
    */
   public static Envelope fromBytes(byte[] bytes) {
@@ -94,19 +126,28 @@ public final class Envelope {
   }
 
   /**
-   * Reads the header without any key, for inventory: which cipher, keys, key versions and signer
-   * the header names. An application may copy, say, the slot kids into an indexed column to find
+   * Returns the header, read without any key, for inventory: which cipher, keys, key versions and
+   * signer it names. An application may copy, say, the slot kids into an indexed column to find
    * rows still on an old key.
    *
    * <p><b>The result is unauthenticated.</b> Nothing can be checked without the data key, so anyone
    * who can edit stored envelopes can make it say anything. Never make a security decision from it;
-   * see {@link HeaderView}. The header is parsed structurally only: names this deployment doesn't
-   * know are shown, not refused, and no configuration or key service is consulted.
+   * see {@link Header}.
    *
-   * @return the header's unauthenticated view
+   * @return the header
    */
-  public HeaderView header() {
+  public Header header() {
     return header;
+  }
+
+  /**
+   * Returns the body: the encrypted frames, and the sealed signature when the envelope is signed.
+   * Store it with {@link #header()} and rebuild the envelope with {@link #of}.
+   *
+   * @return the body
+   */
+  public Body body() {
+    return Body.ofFrames(header.dataVersion(), Arrays.copyOfRange(bytes, bodyOffset, bytes.length));
   }
 
   @Override
