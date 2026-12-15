@@ -130,8 +130,9 @@ The plaintext must be exactly 32 bytes and the `KeyId` KMS reports must be the `
 ARN; otherwise the open fails generically. The same `KeyId` check applies on seal, where a
 mismatch is `KeyUnusableException`.
 
-The key version Bulla reports (`Opened.openedBy().keyVersion()`) is the `KeyMaterialId` of the `Encrypt` response,
-which changes when the key material is rotated. It never makes data stale on its own.
+The key version Bulla reports (`Opened.openedBy().keyVersion()`) is the `KeyMaterialId` of the
+`Decrypt` response on open (recorded at seal from the `GenerateDataKey` response), which changes
+when the key material is rotated. It never makes data stale on its own.
 
 ### Encryption context
 
