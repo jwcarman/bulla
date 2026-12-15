@@ -379,8 +379,12 @@ All `AutoCloseable`.
 - Javadoc with a short working example on every entry point.
 - An `llms.txt` and a Claude Code skill shipped with the library: setup, the four operations, a
   sweep, and the error rules.
-- A test kit (for example `Bulla.forTests()` with a dev key) so a first test runs with no
-  configuration. Revision 7's rule that the dev key is refused in production stands.
+- A test kit, `Bulla.forTests()`, so a first test runs with no configuration. Each call makes a
+  fresh random key, so nothing it seals opens anywhere else or after a restart. Misuse is made
+  loud rather than refused (the format records no deployment to refuse by): every call logs a
+  WARNING saying values sealed there are lost on restart and naming the production setup, and
+  the javadoc opens with the same warning. (Decided during the build; revision 7 only had a docs
+  recipe for a dev key, never a refusal.)
 - Every exception message names its fix.
 
 ## What this supersedes in revision 7
