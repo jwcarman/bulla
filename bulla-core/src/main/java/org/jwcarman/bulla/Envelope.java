@@ -15,98 +15,113 @@
  */
 package org.jwcarman.bulla;
 
+import java.util.Arrays;
 import java.util.Objects;
-import java.util.Optional;
-import org.jwcarman.bulla.HeaderView.FieldView;
-import org.jwcarman.bulla.HeaderView.SignerView;
-import org.jwcarman.bulla.HeaderView.SlotView;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
-import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Parsed;
-import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.TextForm;
 
-/** Key-less helpers for envelope bytes. */
+/**
+ * An immutable attached envelope: the stored form of a sealed value.
+ *
+ * <p>Store it as {@link #text()} (the {@code bulla1.} text form, for text columns, JSON and caches)
+ * or as {@link #bytes()} (raw, for binary columns, files and queues); rebuild it with {@link
+ * #fromText} or {@link #fromBytes}. Both parse the header eagerly and decode strictly. The value
+ * copies its bytes in and out, is equal to another envelope with the same bytes, and never prints
+ * them.
+ */
 public final class Envelope {
 
-  private Envelope() {}
+  private final byte[] bytes;
+  private final HeaderView header;
 
-  /**
-   * Returns the text form of any container (attached envelope, detached header or detached body):
-   * {@code "bulla1."} followed by unpadded base64url, for channels that carry only text.
-   *
-   * @param container the container bytes
-   * @return the text form
-   */
-  public static String toText(byte[] container) {
-    Objects.requireNonNull(container, "container");
-    return TextForm.encode(container);
+  private Envelope(byte[] bytes) {
+    Parsed parsed = Containers.parse(bytes);
+    if (parsed.form() != Form.ATTACHED) {
+      throw new RefusedException();
+    }
+    this.bytes = bytes;
+    this.header = HeaderViews.of(parsed.header());
   }
 
   /**
-   * Decodes the text form strictly: the text must be exactly what {@link #toText} produces for some
-   * bytes, so padding, whitespace, other alphabets and non-zero trailing bits are refused. The
-   * bytes are not otherwise checked until they are opened.
+   * Rebuilds an envelope from its text form, decoding strictly: the text must be exactly what
+   * {@link #text()} produces for some bytes, so padding, whitespace, other alphabets and non-zero
+   * trailing bits are refused.
    *
    * @param text the text form
-   * @return the container bytes
-   * @throws RefusedException if the text is not a canonical text form
+   * @return the envelope
+   * @throws RefusedException if the text is not the canonical text form of a well-formed attached
+   *     envelope; a detached header and a detached body are refused too
+   * @throws NullPointerException if {@code text} is null
    */
-  public static byte[] fromText(String text) {
+  public static Envelope fromText(String text) {
     Objects.requireNonNull(text, "text");
-    return TextForm.decode(text);
+    return new Envelope(TextForm.decode(text));
   }
 
   /**
-   * Reads an envelope's header without any key, for inventory: which cipher, keys, key versions and
-   * signer the header names.
+   * Rebuilds an envelope from its bytes, copying them.
+   *
+   * @param bytes the envelope bytes
+   * @return the envelope
+   * @throws RefusedException if the bytes are not a well-formed attached envelope; a detached
+   *     header and a detached body are refused too
+   * @throws NullPointerException if {@code bytes} is null
+   */
+  public static Envelope fromBytes(byte[] bytes) {
+    Objects.requireNonNull(bytes, "bytes");
+    return new Envelope(bytes.clone());
+  }
+
+  /**
+   * Returns the text form: {@code "bulla1."} followed by unpadded base64url.
+   *
+   * @return the text form
+   */
+  public String text() {
+    return TextForm.encode(bytes);
+  }
+
+  /**
+   * Returns a copy of the raw bytes.
+   *
+   * @return a new array
+   */
+  public byte[] bytes() {
+    return bytes.clone();
+  }
+
+  /**
+   * Reads the header without any key, for inventory: which cipher, keys, key versions and signer
+   * the header names. An application may copy, say, the slot kids into an indexed column to find
+   * rows still on an old key.
    *
    * <p><b>The result is unauthenticated.</b> Nothing can be checked without the data key, so anyone
    * who can edit stored envelopes can make it say anything. Never make a security decision from it;
    * see {@link HeaderView}. The header is parsed structurally only: names this deployment doesn't
-   * know are shown, not refused, and no configuration or key service is consulted. Only the header
-   * is read; an attached body is not examined. For the text form, decode it with {@link #fromText}
-   * first.
+   * know are shown, not refused, and no configuration or key service is consulted.
    *
-   * @param envelopeOrDetachedHeader an attached envelope or a detached header
    * @return the header's unauthenticated view
-   * @throws RefusedException if the bytes are not a well-formed attached envelope or detached
-   *     header (a detached body has no header), with the usual single message
-   * @throws NullPointerException if {@code envelopeOrDetachedHeader} is null
    */
-  public static HeaderView header(byte[] envelopeOrDetachedHeader) {
-    Objects.requireNonNull(envelopeOrDetachedHeader, "envelopeOrDetachedHeader");
-    Parsed parsed = Containers.parse(envelopeOrDetachedHeader);
-    if (parsed.form() == Form.DETACHED_BODY) {
-      throw new RefusedException();
-    }
-    return view(parsed.header());
+  public HeaderView header() {
+    return header;
   }
 
-  private static HeaderView view(Header header) {
-    var slots =
-        header.slots().stream()
-            .map(slot ->
-                new SlotView(
-                    slot.alg(),
-                    slot.kid(),
-                    slot.keyVersion(),
-                    slot.fields().stream()
-                        .map(field -> new FieldView(field.name(), field.value().length))
-                        .toList(),
-                    slot.ek().length))
-            .toList();
-    Optional<SignerView> signer =
-        header.signature() instanceof SignatureSection.Present present
-            ? Optional.of(new SignerView(present.sid(), present.sigAlg(), present.encSigLength()))
-            : Optional.empty();
-    return new HeaderView(
-        header.headerVersion(),
-        header.data().dataVersion(),
-        header.data().enc(),
-        header.data().frameSize(),
-        slots,
-        signer);
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof Envelope that && Arrays.equals(bytes, that.bytes);
+  }
+
+  @Override
+  public int hashCode() {
+    return Arrays.hashCode(bytes);
+  }
+
+  /** Prints the length only, never the bytes. */
+  @Override
+  public String toString() {
+    return "Envelope[" + bytes.length + " bytes]";
   }
 }

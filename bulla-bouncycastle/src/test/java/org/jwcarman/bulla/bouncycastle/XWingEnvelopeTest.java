@@ -142,9 +142,9 @@ class XWingEnvelopeTest {
 
   @Test
   void the_slot_holds_one_1120_byte_kemct() {
-    byte[] envelope = sealer(FULL).seal(PLAINTEXT, CTX);
+    Envelope envelope = sealer(FULL).seal(PLAINTEXT, CTX);
 
-    var slot = Envelope.header(envelope).slots().getFirst();
+    var slot = envelope.header().slots().getFirst();
 
     assertThat(slot.alg()).isEqualTo("X-WING-DRAFT-11-SHA256");
     assertThat(slot.fields()).containsExactly(new HeaderView.FieldView("kemct", 1120));
@@ -153,7 +153,7 @@ class XWingEnvelopeTest {
   @Test
   void a_writer_only_key_seals_but_cannot_open() {
     var writer = sealer(WRITER_ONLY);
-    byte[] envelope = writer.seal(PLAINTEXT, CTX);
+    Envelope envelope = writer.seal(PLAINTEXT, CTX);
 
     assertThat(sealer(FULL).open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     assertThatThrownBy(() -> writer.open(envelope, CTX))
@@ -184,14 +184,14 @@ class XWingEnvelopeTest {
     // A known eseed makes the slot's kemct the draft's ciphertext, so it can be found and changed.
     var random = new FixedSecureRandom(Records.hex(VECTOR.get("eseed")));
     var bulla = builder(FULL).keyWrapper(new XWingKeyWrapper(random)).sealSigner("writer").build();
-    byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+    byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
     byte[] ct = Records.hex(VECTOR.get("ct"));
     int at = indexOf(envelope, ct);
     assertThat(at).isPositive();
     envelope[at + 10] ^= 1;
     var opener = sealer(FULL);
 
-    assertThatThrownBy(() -> opener.open(envelope, CTX))
+    assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
@@ -210,20 +210,20 @@ class XWingEnvelopeTest {
             encoder.encodeToString(Arrays.copyOfRange(spki, 22, spki.length)),
             encoder.encodeToString(pair.getPrivate().getEncoded()));
     var sealer = sealer(kem);
-    byte[] original = sealer.seal(PLAINTEXT, CTX);
+    Envelope original = sealer.seal(PLAINTEXT, CTX);
     // The body (every frame and the signature trailer) is the envelope's tail. Its length is that
     // of a detached body of the same plaintext and configuration, less the detached body's
     // six-byte container prefix (spec section 6.1).
     int bodyLength = sealer.sealDetached(PLAINTEXT, CTX).body().length - 6;
     var migrating = builder(kem, FULL).sealKeys("xwing").sealSigner("writer").build();
 
-    byte[] rewrapped = migrating.rewrap(original, CTX);
+    Envelope rewrapped = migrating.rewrap(original, CTX);
 
-    assertThat(Envelope.header(rewrapped).slots())
+    assertThat(rewrapped.header().slots())
         .extracting(HeaderView.SlotView::alg)
         .containsExactly(XWingKeyWrapper.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
-    assertThat(tail(rewrapped, bodyLength)).isEqualTo(tail(original, bodyLength));
+    assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));
     assertThat(sealer(FULL).open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
   }
 

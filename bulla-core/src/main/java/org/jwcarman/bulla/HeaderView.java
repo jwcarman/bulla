@@ -21,7 +21,7 @@ import java.util.Optional;
 
 /**
  * What an envelope's header says about how it is protected, read without any key by {@link
- * Envelope#header(byte[])}.
+ * Envelope#header()} and {@link DetachedHeader#header()}.
  *
  * <p><b>Everything here is unauthenticated.</b> The header is only authenticated when the envelope
  * is opened (its MAC needs the data key), so anyone who can edit stored envelopes can make this

@@ -50,7 +50,8 @@ class AddOnCipherTest {
         .allowCipher(TOY)
         .sealCipher(TOY)
         .build()
-        .seal(plaintext(100), CTX);
+        .seal(plaintext(100), CTX)
+        .bytes();
   }
 
   private static void assertRefused(BullaBuilder builder, String message) {
@@ -69,7 +70,7 @@ class AddOnCipherTest {
       var bulla = builder().key(LOCAL).dataCipher(toy).allowCipher(TOY).sealCipher(TOY).build();
       int before = toy.calls();
 
-      byte[] envelope = bulla.seal(plaintext(140_000), CTX);
+      byte[] envelope = bulla.seal(plaintext(140_000), CTX).bytes();
 
       var data = Envelopes.header(envelope).data();
       assertThat(data.enc()).isEqualTo(TOY);
@@ -87,7 +88,8 @@ class AddOnCipherTest {
         assertThat(nonces.get(i)).isEqualTo(expected);
       }
       assertThat(toy.keyLengths()).containsOnly(48);
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(140_000));
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value())
+          .isEqualTo(plaintext(140_000));
     }
 
     @Test
@@ -100,10 +102,10 @@ class AddOnCipherTest {
               .sealCipher(TOY)
               .build();
 
-      byte[] envelope = bulla.seal(new byte[0], CTX);
+      byte[] envelope = bulla.seal(new byte[0], CTX).bytes();
 
       assertThat(Envelopes.body(envelope)).hasSize(32);
-      assertThat(bulla.open(envelope, CTX).value()).isEmpty();
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEmpty();
     }
 
     @Test
@@ -115,7 +117,7 @@ class AddOnCipherTest {
               .allowCipher(TOY)
               .sealCipher(TOY)
               .build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
       byte[] truncated = Arrays.copyOf(envelope, envelope.length - 11);
 
       assertOpenFails(bulla, truncated, CTX);
@@ -138,7 +140,7 @@ class AddOnCipherTest {
               .build();
 
       assertOpenFails(registeredOnly, envelope, CTX);
-      assertThat(allowed.open(envelope, CTX).value()).isEqualTo(plaintext(100));
+      assertThat(allowed.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(plaintext(100));
     }
 
     @Test
@@ -146,7 +148,7 @@ class AddOnCipherTest {
       var toy = ToyCipher.wide(TOY);
       var bulla = builder().key(LOCAL).dataCipher(toy).build();
 
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(Ciphers.AES_256_GCM);
       assertThat(toy.calls()).isZero();
@@ -165,7 +167,7 @@ class AddOnCipherTest {
 
     @Test
     void allowing_a_built_in_cipher_allows_only_it() {
-      byte[] envelope = builder().key(LOCAL).build().seal(plaintext(5), CTX);
+      byte[] envelope = builder().key(LOCAL).build().seal(plaintext(5), CTX).bytes();
       var bulla =
           builder()
               .key(LOCAL)

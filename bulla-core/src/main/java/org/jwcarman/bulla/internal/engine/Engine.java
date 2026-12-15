@@ -30,7 +30,8 @@ import java.util.function.Function;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.Detached;
+import org.jwcarman.bulla.DetachedEnvelope;
+import org.jwcarman.bulla.DetachedHeader;
 import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
@@ -194,15 +195,15 @@ public final class Engine {
    * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
    * @throws KeyUnusableException if a sealing key is unusable
    */
-  public Detached sealDetached(byte[] plaintext, Context ctx) {
+  public DetachedEnvelope sealDetached(byte[] plaintext, Context ctx) {
     return sealWith(
         ctx,
         this::sign,
         (headerBytes, params, trailer) -> {
           try (params;
               trailer) {
-            return new Detached(
-                Containers.detachedHeader(headerBytes),
+            return new DetachedEnvelope(
+                DetachedHeader.fromBytes(Containers.detachedHeader(headerBytes)),
                 Containers.detachedBody(
                     DATA_VERSION, FrameSealer.sealAll(params, plaintext, trailer)));
           }
@@ -252,7 +253,7 @@ public final class Engine {
                 this::sign,
                 (headerBytes, params, trailer) ->
                     new DetachedSealing(
-                        Containers.detachedHeader(headerBytes),
+                        DetachedHeader.fromBytes(Containers.detachedHeader(headerBytes)),
                         framing(
                             bodyTarget,
                             params,

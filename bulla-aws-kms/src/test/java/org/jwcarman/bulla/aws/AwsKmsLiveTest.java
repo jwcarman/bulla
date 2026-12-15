@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -116,10 +117,10 @@ class AwsKmsLiveTest {
     var replica = System.getenv("BULLA_AWS_REPLICA_ARN");
     assumeThat(replica).as("BULLA_AWS_REPLICA_ARN").isNotBlank();
     var writer = bulla(config("primary", primary, List.of()));
-    var envelope = writer.seal(PLAINTEXT, CTX);
+    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
     var reader = bulla(config("replica", replica, List.of(primary)));
 
-    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -174,14 +175,14 @@ class AwsKmsLiveTest {
         bulla(
             KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey)
                 .withSignatures(SignaturePolicy.OPTIONAL));
-    var envelope = writer.seal(PLAINTEXT, CTX);
+    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
     // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
     var reader =
         bulla(
             KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey, arn)
                 .withSignatures(SignaturePolicy.OPTIONAL));
 
-    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -219,7 +220,7 @@ class AwsKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(arn))))
             .sealSigner("kms")
             .build();
-    var envelope = writer.seal(PLAINTEXT, big);
+    var envelope = writer.seal(PLAINTEXT, big).bytes();
     // Open-only: a verify-only signer can't seal, so a sealing reader would need a seal signer.
     var reader =
         Bulla.builder()
@@ -233,6 +234,6 @@ class AwsKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
   }
 }

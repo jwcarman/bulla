@@ -67,7 +67,7 @@ class SignatureSchemeTest {
     void sign_and_verify_through_an_add_on_scheme() {
       var bulla = toyBulla(100);
 
-      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
+      Envelope envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
 
       assertThat(bulla.open(envelope, CTX).writer())
           .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
@@ -77,13 +77,13 @@ class SignatureSchemeTest {
     void large_signature_scheme_respects_65517() {
       var bulla = toyBulla(65517);
 
-      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      Envelope envelope = bulla.seal(new byte[] {1}, CTX);
 
-      assertThat(Envelopes.header(envelope).signature())
+      assertThat(Envelopes.header(envelope.bytes()).signature())
           .isInstanceOfSatisfying(
               SignatureSection.Present.class,
               box -> assertThat(box.encSigLength()).isEqualTo(65535));
-      assertThat(Envelopes.body(envelope)).hasSize(1 + 16 + 65535);
+      assertThat(Envelopes.body(envelope.bytes())).hasSize(1 + 16 + 65535);
       assertThat(bulla.open(envelope, CTX).writer())
           .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
     }
@@ -130,7 +130,7 @@ class SignatureSchemeTest {
 
     @Test
     void forbid_alg_covers_signature_schemes() {
-      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX).bytes();
       var reader =
           builder()
               .key(LOCAL)
@@ -148,7 +148,7 @@ class SignatureSchemeTest {
 
     @Test
     void header_sigAlg_must_match_the_configured_signer() {
-      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX).bytes();
       var reader =
           builder()
               .key(LOCAL)
@@ -161,7 +161,7 @@ class SignatureSchemeTest {
 
     @Test
     void an_ml_dsa_signer_does_not_verify_a_toy_sigalg_under_its_sid() {
-      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX).bytes();
       var reader =
           builder()
               .key(LOCAL)
@@ -181,7 +181,7 @@ class SignatureSchemeTest {
 
     @Test
     void an_enc_sig_longer_than_the_configured_scheme_allows_is_refused_before_verifying() {
-      byte[] envelope = toyBulla(101).seal(new byte[] {1}, CTX);
+      byte[] envelope = toyBulla(101).seal(new byte[] {1}, CTX).bytes();
       var lenient = new Lenient(100);
       var reader = lenientReader(lenient);
 
@@ -191,18 +191,18 @@ class SignatureSchemeTest {
 
     @Test
     void an_enc_sig_at_the_configured_limit_reaches_the_verifier() {
-      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX).bytes();
       var lenient = new Lenient(100);
       var reader = lenientReader(lenient);
 
-      assertThat(reader.open(envelope, CTX).writer())
+      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).writer())
           .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
       assertThat(lenient.verifies).hasValue(1);
     }
 
     @Test
     void an_enc_sig_at_the_configured_limit_opens() {
-      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX);
+      byte[] envelope = toyBulla(100).seal(new byte[] {1}, CTX).bytes();
       var reader =
           builder()
               .key(LOCAL)
@@ -210,7 +210,7 @@ class SignatureSchemeTest {
               .verifier(Identity.of("w", IdentityKey.verifying("w-sid", TOY, TOY_KEY)))
               .build();
 
-      assertThat(reader.open(envelope, CTX).writer())
+      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).writer())
           .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
     }
   }

@@ -171,10 +171,10 @@ class GcpKmsKeyWrapperTest {
                       List.of(),
                       KeySettings.of(Map.of())))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
-      assertThat(Envelope.header(envelope).slots())
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
     }
@@ -602,8 +602,8 @@ class GcpKmsKeyWrapperTest {
     @Test
     void seal_open_round_trip() {
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-gcp", KID)).build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
-      var opened = bulla.open(envelope, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("prod-gcp");
@@ -618,10 +618,10 @@ class GcpKmsKeyWrapperTest {
               .key(config("europe", OTHER))
               .sealKeys("east", "europe")
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       kms.fail(KID, Code.UNAVAILABLE);
 
-      var opened = bulla.open(envelope, CTX);
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("europe");

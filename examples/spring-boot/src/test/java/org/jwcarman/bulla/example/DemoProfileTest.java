@@ -35,7 +35,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.example.ConnectionController.ConnectionCreated;
 import org.jwcarman.bulla.example.ConnectionController.NewConnection;
 import org.jwcarman.bulla.example.ConnectionController.OpenedToken;
@@ -149,11 +148,13 @@ class DemoProfileTest {
   }
 
   private byte[] stored(long id) {
-    return Envelope.fromText(
+    // decoded without Envelope: a tampered header no longer parses, which is the point
+    String text =
         jdbc.sql("select access_token from connection where id = :id")
             .param("id", id)
             .query(String.class)
-            .single());
+            .single();
+    return Base64.getUrlDecoder().decode(text.substring("bulla1.".length()));
   }
 
   @Test

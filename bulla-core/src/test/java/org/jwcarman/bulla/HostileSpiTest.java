@@ -253,7 +253,7 @@ class HostileSpiTest {
     void hostile_cipher_exceptions_and_lengths_fail_generically(Misbehaviour misbehaviour) {
       var cipher = new HostileCipher();
       var bulla = hostile(cipher, new HostileScheme()).build();
-      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
+      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX).bytes();
       cipher.onOpen = misbehaviour;
 
       assertOpenFails(bulla, envelope, CTX);
@@ -279,7 +279,7 @@ class HostileSpiTest {
       cipher.onSeal = misbehaviour;
       byte[] plaintext = {1, 2, 3};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("data cipher HOSTILE returned the wrong length")
           .hasNoCause();
@@ -296,7 +296,7 @@ class HostileSpiTest {
       cipher.onSeal = Misbehaviour.SNEAKY;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("data cipher HOSTILE failed to seal")
           .hasNoCause();
@@ -309,7 +309,7 @@ class HostileSpiTest {
       cipher.onSeal = Misbehaviour.THROWS;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("hostile secret");
     }
@@ -321,7 +321,7 @@ class HostileSpiTest {
       scheme.onSign = Misbehaviour.SNEAKY;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("signature scheme HOSTILE-SIG failed to sign")
           .hasNoCause();
@@ -337,7 +337,7 @@ class HostileSpiTest {
       wrapper.onValidateFields = misbehaviour;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("key wrapper HOSTILE-KW returned fields it does not accept")
           .hasNoCause();
@@ -350,7 +350,7 @@ class HostileSpiTest {
       wrapper.onNew = Misbehaviour.SNEAKY;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("key wrapper HOSTILE-KW failed to wrap")
           .hasNoCause();
@@ -364,7 +364,9 @@ class HostileSpiTest {
     void a_correct_add_on_wrapper_round_trips() {
       var bulla = wrapped(new HostileWrapper());
 
-      assertThat(bulla.open(bulla.seal(new byte[] {7}, CTX), CTX).value()).containsExactly(7);
+      assertThat(
+              bulla.open(Envelope.fromBytes(bulla.seal(new byte[] {7}, CTX).bytes()), CTX).value())
+          .containsExactly(7);
     }
 
     @ParameterizedTest
@@ -374,7 +376,7 @@ class HostileSpiTest {
     void a_throwing_recover_fails_generically(Misbehaviour misbehaviour) {
       var wrapper = new HostileWrapper();
       var bulla = wrapped(wrapper);
-      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX).bytes();
       wrapper.onRecover = misbehaviour;
 
       assertOpenFails(bulla, envelope, CTX);
@@ -387,7 +389,7 @@ class HostileSpiTest {
     void a_throwing_field_check_fails_generically(Misbehaviour misbehaviour) {
       var wrapper = new HostileWrapper();
       var bulla = wrapped(wrapper);
-      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX).bytes();
       wrapper.onValidateFields = misbehaviour;
 
       assertOpenFails(bulla, envelope, CTX);
@@ -404,7 +406,7 @@ class HostileSpiTest {
     void a_throwing_verifier_fails_generically(Misbehaviour misbehaviour) {
       var scheme = new HostileScheme();
       var bulla = hostile(new HostileCipher(), scheme).build();
-      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX).bytes();
       scheme.onVerify = misbehaviour;
 
       assertOpenFails(bulla, envelope, CTX);
@@ -427,7 +429,7 @@ class HostileSpiTest {
     void a_refusing_verifier_fails_generically() {
       var scheme = new HostileScheme();
       var bulla = hostile(new HostileCipher(), scheme).build();
-      byte[] envelope = bulla.seal(new byte[] {1}, CTX);
+      byte[] envelope = bulla.seal(new byte[] {1}, CTX).bytes();
       scheme.refuseVerify = true;
 
       assertOpenFails(bulla, envelope, CTX);
@@ -443,7 +445,7 @@ class HostileSpiTest {
       scheme.onSign = misbehaviour;
       byte[] plaintext = {1};
 
-      assertThatThrownBy(() -> bulla.seal(plaintext, CTX))
+      assertThatThrownBy(() -> bulla.seal(plaintext, CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage("signature scheme HOSTILE-SIG returned a signature of the wrong length")
           .hasNoCause();
@@ -514,7 +516,7 @@ class HostileSpiTest {
               .signer(signer())
               .sealSigner("w")
               .build();
-      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX);
+      byte[] envelope = bulla.seal(new byte[] {1, 2, 3}, CTX).bytes();
       Header header = Envelopes.header(envelope);
       byte[] broken =
           Envelopes.withHeader(

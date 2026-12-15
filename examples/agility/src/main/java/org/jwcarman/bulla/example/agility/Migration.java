@@ -90,7 +90,7 @@ class Migration {
     if (!(bulla.open(envelope, ctx).staleness() instanceof Staleness.Stale)) {
       return false;
     }
-    store.replace(id, Envelope.toText(bulla.rewrap(envelope, ctx, VERIFY_BODY, DROP_FOREIGN)));
+    store.replace(id, bulla.rewrap(envelope, ctx, VERIFY_BODY, DROP_FOREIGN).text());
     return true;
   }
 }

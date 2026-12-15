@@ -2,18 +2,18 @@
 
 Beyond seal and open, Bulla has five operations for changing how stored data is protected.
 Each takes an envelope and the context it was sealed under, and returns a new envelope to
-store in place of the old one. [`Envelope.header`](#reading-a-header-without-keys) reads
+store in place of the old one. [`Envelope.header()`](#reading-a-header-without-keys) reads
 what protects an envelope without any key, to plan them.
 
 ```java
-byte[]  env    = bulla.seal(bytes, ctx);
+Envelope env    = bulla.seal(bytes, ctx);
 Opened<byte[]> opened = bulla.open(env, ctx);             // fully verified before returning
-byte[]  moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
-byte[]  moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign if signed
-byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
-byte[]  signed = bulla.resign(env, ctx);
-byte[]  att    = bulla.attest(env, ctx, reason);    // deliberate only
-HeaderView h   = Envelope.header(env);              // no keys; unauthenticated view
+Envelope moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
+Envelope moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign if signed
+Envelope fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
+Envelope signed = bulla.resign(env, ctx);
+Envelope att    = bulla.attest(env, ctx, reason);    // deliberate only
+HeaderView h    = env.header();                      // no keys; unauthenticated view
 ```
 
 | Operation | Use it to | Data re-encrypted? | Reads the body? |
@@ -30,7 +30,7 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
     operation in the table above throw
     `IllegalStateException("this Bulla instance is open-only")` before anything is read or
     any key service is called. What an open returns reports `Staleness.Unmeasured`. Every open and
-    `Envelope.header` work as usual.
+    `Envelope.header()` work as usual.
 
 !!! note "Detached envelopes"
     Only `rewrap` has a detached form (`rewrapHeader`). `recontext`, `reencrypt`,
@@ -39,11 +39,11 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
 
 ## Seal and open
 
-`seal` and `open` work on in-memory bytes. `open` verifies everything (header, context, key
+`seal` returns an `Envelope`, and `open` takes one. `open` verifies everything (header, context, key
 commitment, signature policy and every frame) before it returns anything.
 
 ```java
-byte[] envelope = bulla.seal(bytes, ctx);
+Envelope envelope = bulla.seal(bytes, ctx);
 Opened<byte[]> opened = bulla.open(envelope, ctx);
 ```
 
@@ -108,13 +108,13 @@ apart from the body (for an object store). Each part must belong to the other: a
 another envelope fails the key commitment, and a body with another `dataVersion` is refused.
 
 ```java
-Detached detached = bulla.sealDetached(bytes, ctx);
+DetachedEnvelope detached = bulla.sealDetached(bytes, ctx);
 Opened<byte[]> opened = bulla.openDetached(detached.header(), detached.body(), ctx);
 
 try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
   value.transferTo(sealing.body());                             // the header is ready already
   sealing.body().finish();                                      // only on success
-  rows.saveHeader(id, sealing.header());
+  rows.saveHeader(id, sealing.header().text());
 }
 
 try (InputStream in = bulla.openingDetached(header, objectStoreIn, ctx)) {
@@ -124,15 +124,18 @@ try (InputStream in = bulla.openingDetached(header, objectStoreIn, ctx)) {
 
 ### Text form
 
-For channels that carry only text, `Envelope.toText` turns any container (attached envelope,
-detached header or detached body) into `bulla1.` followed by unpadded base64url, and
-`Envelope.fromText` turns it back. Decoding is strict: padding, whitespace, the standard
-base64 alphabet and non-zero trailing bits are refused with the generic
-`RefusedException`.
+`Envelope` and `DetachedHeader` are values you store. `text()` gives `bulla1.` followed by
+unpadded base64url, for text columns, JSON and caches; `bytes()` gives the raw bytes, for
+binary columns, files and queues. `fromText` and `fromBytes` rebuild them, parsing the header
+eagerly. Decoding is strict: padding, whitespace, the standard base64 alphabet, non-zero
+trailing bits, a header of another form and anything malformed are refused with the generic
+`RefusedException`. A detached body is plain bytes (`DetachedEnvelope.body()`) and has no
+text form.
 
 ```java
-String text     = Envelope.toText(envelope);
-byte[] envelope = Envelope.fromText(text);
+String text       = envelope.text();
+Envelope envelope = Envelope.fromText(text);        // or Envelope.fromBytes(bytes)
+String headerText = detached.header().text();       // a DetachedHeader, the same shape
 ```
 
 ## Rewrap
@@ -152,12 +155,12 @@ The data key, the data section (cipher, frame size, nonce prefix, key commitment
 and the signature section stay byte for byte the same; only the header MAC is recomputed.
 
 ```java
-byte[] moved   = bulla.rewrap(env, ctx);
-byte[] checked = bulla.rewrap(env, ctx, RewrapOption.VERIFY_BODY);  // also open every frame
-byte[] trimmed = bulla.rewrap(env, ctx, RewrapOption.DROP_FOREIGN); // drop foreign slots
+Envelope moved   = bulla.rewrap(env, ctx);
+Envelope checked = bulla.rewrap(env, ctx, RewrapOption.VERIFY_BODY);  // also open every frame
+Envelope trimmed = bulla.rewrap(env, ctx, RewrapOption.DROP_FOREIGN); // drop foreign slots
 
-byte[] header2 = bulla.rewrapHeader(header, ctx);                    // detached: body untouched
-byte[] header3 = bulla.rewrapHeader(header, bodyIn, ctx, RewrapOption.VERIFY_BODY);
+DetachedHeader header2 = bulla.rewrapHeader(header, ctx);                    // detached: body untouched
+DetachedHeader header3 = bulla.rewrapHeader(header, bodyIn, ctx, RewrapOption.VERIFY_BODY);
 ```
 
 Rewrap authenticates the whole header first (it unwraps the data key, verifies the header
@@ -193,7 +196,7 @@ byte for byte, and recomputes the header MAC under `newCtx`. No key service is c
 Afterwards the envelope opens only under `newCtx`.
 
 ```java
-byte[] moved = bulla.recontext(env, oldCtx, newCtx);
+Envelope moved = bulla.recontext(env, oldCtx, newCtx);
 ```
 
 A signed envelope is re-signed over the new context, because the context is signed: Bulla
@@ -216,7 +219,7 @@ keys configured here *can* be recreated, since only the public key is needed.)
 
 ```java
 byte[] fresh   = bulla.reencrypt(env, ctx);
-byte[] dropped = bulla.reencrypt(env, ctx, RewrapOption.DROP_FOREIGN);
+Envelope dropped = bulla.reencrypt(env, ctx, RewrapOption.DROP_FOREIGN);
 ```
 
 Reencrypt always fully opens and verifies the envelope first, every frame included, then
@@ -238,7 +241,7 @@ signer or signature-algorithm rotation: the envelope reported stale for its sign
 A value never moves to another identity.
 
 ```java
-byte[] signed = bulla.resign(env, ctx);
+Envelope signed = bulla.resign(env, ctx);
 ```
 
 Resign authenticates the header first exactly as an open would: it unwraps the data key,
@@ -267,7 +270,7 @@ Signs a previously unsigned envelope (or one from a retired signer) with the cur
 run by library automation and always takes a reason.
 
 ```java
-byte[] attested = bulla.attest(env, ctx, "restored from the 2026-11 audited backup");
+Envelope attested = bulla.attest(env, ctx, "restored from the 2026-11 audited backup");
 ```
 
 !!! danger "Attest signs whatever it is given"
@@ -334,7 +337,7 @@ ML-KEM key: this is the main post-quantum migration path (local or KMS keys onto
 Add the key to `seal.keys`, then attest each envelope and rewrap the result:
 
 ```java
-byte[] moved = bulla.rewrap(bulla.attest(env, ctx, "legacy intake, verified in OPS-7"), ctx);
+Envelope moved = bulla.rewrap(bulla.attest(env, ctx, "legacy intake, verified in OPS-7"), ctx);
 ```
 
 The warning on [`attest`](#attest) applies in full. Run it only from an operator-invoked tool
@@ -343,13 +346,13 @@ on read.
 
 ## Reading a header without keys
 
-`Envelope.header` reads an attached envelope or a detached header without any key, for
+`Envelope.header()` (and `DetachedHeader.header()`) reads an envelope or a detached header without any key, for
 inventory and planning: which cipher, keys, key versions and signer protect what. It also
 gives the names and byte lengths (never the values) of each slot's fields, the wrapped key's
 length and the encrypted signature's length, as unauthenticated as the rest.
 
 ```java
-HeaderView h = Envelope.header(env);           // text form: Envelope.header(Envelope.fromText(text))
+HeaderView h = env.header();                   // from text: Envelope.fromText(text).header()
 h.cipher();                                    // "AES-256-GCM-SHA256"
 h.slots();                                     // [SlotView[alg=AWS-KMS-AES-256-GCM-SHA256, kid=arn:…, keyVersion=Optional.empty,
                                                //   fields=[FieldView[name=…, length=…]], wrappedKeyLength=48], …]

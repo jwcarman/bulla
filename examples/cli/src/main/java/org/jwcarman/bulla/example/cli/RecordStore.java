@@ -54,8 +54,8 @@ final class RecordStore {
   /** One stored envelope. */
   record Stored(String id, String text) {
 
-    /** The envelope's bytes. */
-    byte[] envelope() {
+    /** The envelope; refused if the stored text is not a well-formed envelope. */
+    Envelope envelope() {
       return Envelope.fromText(text);
     }
 
@@ -65,7 +65,7 @@ final class RecordStore {
      */
     Optional<HeaderView> header() {
       try {
-        return Optional.of(Envelope.header(envelope()));
+        return Optional.of(envelope().header());
       } catch (BullaException _) {
         return Optional.empty();
       }
@@ -118,9 +118,9 @@ final class RecordStore {
   }
 
   /** Stores an envelope under an id, replacing what was there. */
-  void put(String id, byte[] envelope) throws IOException {
+  void put(String id, Envelope envelope) throws IOException {
     Files.createDirectories(dir);
-    Files.writeString(file(id), Envelope.toText(envelope) + "\n", UTF_8);
+    Files.writeString(file(id), envelope.text() + "\n", UTF_8);
   }
 
   private Path file(String id) {

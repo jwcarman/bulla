@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
 import org.jwcarman.bulla.internal.crypto.EntropyRandom;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.ByteWriter;
+import org.jwcarman.bulla.internal.header.TextForm;
 
 /**
  * Every published format test vector, built deterministically: fixed keys, and every random input
@@ -406,15 +407,15 @@ final class VectorCatalog {
       }
       switch (form) {
         case ATTACHED -> v.putHex("envelope", Vectors.resealAttached(v));
-        case TEXT -> v.put("text", Envelope.toText(Vectors.resealAttached(v)));
+        case TEXT -> v.put("text", TextForm.encode(Vectors.resealAttached(v)));
         case DETACHED -> {
-          Detached sealed = Vectors.resealDetached(v);
-          v.putHex("header", sealed.header()).putHex("body", sealed.body());
+          DetachedEnvelope sealed = Vectors.resealDetached(v);
+          v.putHex("header", sealed.header().bytes()).putHex("body", sealed.body());
         }
         case DETACHED_TEXT -> {
-          Detached sealed = Vectors.resealDetached(v);
-          v.put("header-text", Envelope.toText(sealed.header()))
-              .put("body-text", Envelope.toText(sealed.body()));
+          DetachedEnvelope sealed = Vectors.resealDetached(v);
+          v.put("header-text", TextForm.encode(sealed.header().bytes()))
+              .put("body-text", TextForm.encode(sealed.body()));
         }
       }
       return v;

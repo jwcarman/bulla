@@ -160,8 +160,7 @@ class PqIntakeTest {
 
   private static long forge(Bulla forger) throws IOException {
     var forgery = new SubmissionStore(store);
-    return forgery.add(
-        id -> Envelope.toText(forger.seal(TEXT.getBytes(UTF_8), SubmissionStore.context(id))));
+    return forgery.add(id -> forger.seal(TEXT.getBytes(UTF_8), SubmissionStore.context(id)).text());
   }
 
   record Receipt(long id) {}
@@ -177,7 +176,7 @@ class PqIntakeTest {
     void stores_each_submission_sealed_in_text_form() throws IOException {
       long id = submit(TEXT);
 
-      var header = Envelope.header(Envelope.fromText(stored(id)));
+      var header = Envelope.fromText(stored(id)).header();
 
       assertThat(stored(id)).startsWith("bulla1.").doesNotContain(TEXT);
       assertThat(header.slots())
@@ -196,7 +195,7 @@ class PqIntakeTest {
     @Test
     void can_not_open_what_it_wrote() throws IOException {
       long id = submit(TEXT);
-      byte[] envelope = Envelope.fromText(stored(id));
+      Envelope envelope = Envelope.fromText(stored(id));
       var ctx = SubmissionStore.context(id);
       var bulla = intake.getBean(Bulla.class);
 

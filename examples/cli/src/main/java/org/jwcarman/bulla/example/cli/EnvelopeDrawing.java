@@ -54,9 +54,9 @@ final class EnvelopeDrawing {
 
   /** The drawing, one string per line, each indented two spaces. */
   List<String> draw(String id, String text) {
-    byte[] envelope = Envelope.fromText(text);
-    HeaderView header = Envelope.header(envelope);
-    List<Row> rows = rows(header, envelope, text.length());
+    Envelope envelope = Envelope.fromText(text);
+    HeaderView header = envelope.header();
+    List<Row> rows = rows(header, envelope.bytes(), text.length());
     int valueWidth = rows.stream().mapToInt(row -> row.value().length()).max().orElse(0);
     int badgeWidth = rows.stream().mapToInt(row -> row.badge().length()).max().orElse(0);
     int inner = Math.max(LABEL_WIDTH + valueWidth + 2 + badgeWidth, TITLE.length() + 2);

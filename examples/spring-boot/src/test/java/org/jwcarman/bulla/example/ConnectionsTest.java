@@ -115,7 +115,7 @@ class ConnectionsTest {
     void seals_with_the_keys_the_demo_profile_generates() {
       long id = create(GITHUB, GITHUB_TOKEN);
 
-      var slots = Envelope.header(Envelope.fromText(storedToken(id))).slots();
+      var slots = Envelope.fromText(storedToken(id)).header().slots();
 
       assertThat(slots).extracting(SlotView::kid).containsExactly("demo-main", "demo-kem");
     }

@@ -43,7 +43,8 @@ class CipherAllowlistTest {
         .allowCipher(cipher)
         .sealCipher(cipher)
         .build()
-        .seal(plaintext(10), CTX);
+        .seal(plaintext(10), CTX)
+        .bytes();
   }
 
   private static void assertRefused(BullaBuilder builder, String message) {
@@ -62,10 +63,11 @@ class CipherAllowlistTest {
     void every_built_in_seals_and_opens(String cipher) {
       var bulla = builder().key(LOCAL).sealCipher(cipher).build();
 
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(cipher);
-      assertThat(builder().key(LOCAL).build().open(envelope, CTX).value()).isEqualTo(plaintext(10));
+      assertThat(builder().key(LOCAL).build().open(Envelope.fromBytes(envelope), CTX).value())
+          .isEqualTo(plaintext(10));
     }
 
     @Test
@@ -77,7 +79,8 @@ class CipherAllowlistTest {
               .allowCipher(TOY)
               .sealCipher(TOY)
               .build()
-              .seal(plaintext(10), CTX);
+              .seal(plaintext(10), CTX)
+              .bytes();
       var bulla = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).build();
 
       assertOpenFails(bulla, envelope, CTX);
@@ -103,7 +106,9 @@ class CipherAllowlistTest {
               .sealCipher(Ciphers.AES_256_GCM_SHA384)
               .build();
 
-      assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).value()).isEqualTo(plaintext(10));
+      assertThat(
+              bulla.open(Envelope.fromBytes(bulla.seal(plaintext(10), CTX).bytes()), CTX).value())
+          .isEqualTo(plaintext(10));
     }
 
     @Test
@@ -113,7 +118,8 @@ class CipherAllowlistTest {
               .key(ScriptedKeyWrapper.key("s"))
               .keyWrapper(new ScriptedKeyWrapper())
               .build()
-              .seal(plaintext(5), CTX);
+              .seal(plaintext(5), CTX)
+              .bytes();
       var scripted = new ScriptedKeyWrapper();
       var opener =
           builder()
@@ -178,10 +184,10 @@ class CipherAllowlistTest {
       var toy = ToyCipher.wide(TOY);
       var bulla = builder().key(LOCAL).dataCipher(toy).allowCipher(TOY).sealCipher(TOY).build();
 
-      byte[] envelope = bulla.seal(plaintext(10), CTX);
+      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(TOY);
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(10));
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(plaintext(10));
       assertOpenFails(bulla, sealedWith(Ciphers.AES_256_GCM), CTX);
     }
   }

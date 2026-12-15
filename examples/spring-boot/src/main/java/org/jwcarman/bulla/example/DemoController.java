@@ -96,19 +96,18 @@ class DemoController {
       @RequestHeader(name = ConnectionController.MARKER, required = false) String marker) {
     ConnectionController.requireMarker(marker);
     return ResponseEntity.of(
-        connections
-            .envelope(id)
-            .map(bytes -> flip(id, bytes, offset == null ? bytes.length - 1 : offset)));
+        connections.envelope(id).map(envelope -> flip(id, envelope.bytes(), offset)));
   }
 
-  private Tampered flip(long id, byte[] envelope, int offset) {
+  private Tampered flip(long id, byte[] envelope, Integer requested) {
+    int offset = requested == null ? envelope.length - 1 : requested;
     if (offset < 0 || offset >= envelope.length) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "offset must be from 0 to " + (envelope.length - 1));
     }
     byte before = envelope[offset];
     envelope[offset] ^= 1;
-    connections.overwrite(id, envelope);
+    connections.overwriteRaw(id, envelope);
     return new Tampered(
         id,
         offset,

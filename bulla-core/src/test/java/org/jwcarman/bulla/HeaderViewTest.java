@@ -104,9 +104,9 @@ class HeaderViewTest {
 
     @Test
     void reads_without_keys() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
 
-      HeaderView view = Envelope.header(envelope);
+      HeaderView view = Envelopes.view(envelope);
 
       assertThat(view)
           .isEqualTo(
@@ -127,9 +127,9 @@ class HeaderViewTest {
 
     @Test
     void reads_a_detached_header() {
-      Detached detached = builder().key(A).build().sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = builder().key(A).build().sealDetached(PLAINTEXT, CTX);
 
-      HeaderView view = Envelope.header(detached.header());
+      HeaderView view = detached.header().header();
 
       assertThat(view.slots()).extracting(SlotView::kid).containsExactly("a-kid");
       assertThat(view.cipher()).isEqualTo(Ciphers.AES_256_GCM);
@@ -137,18 +137,18 @@ class HeaderViewTest {
 
     @Test
     void reads_the_bytes_of_a_text_form() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
-      byte[] decoded = Envelope.fromText(Envelope.toText(envelope));
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      Envelope decoded = Envelope.fromText(Envelope.fromBytes(envelope).text());
 
-      assertThat(Envelope.header(decoded)).isEqualTo(Envelope.header(envelope));
+      assertThat(decoded.header()).isEqualTo(Envelopes.view(envelope));
     }
 
     @Test
     void lists_slots_in_order() {
       var bulla = builder().key(A).key(B).key(C).sealKeys("c", "a", "b").build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      HeaderView view = Envelope.header(envelope);
+      HeaderView view = Envelopes.view(envelope);
 
       assertThat(view.slots()).extracting(SlotView::kid).containsExactly("c-kid", "a-kid", "b-kid");
     }
@@ -156,9 +156,9 @@ class HeaderViewTest {
     @Test
     void reports_signer_without_decrypting() {
       var bulla = builder().key(A).signer(writer()).sealSigner("writer").build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      HeaderView view = Envelope.header(envelope);
+      HeaderView view = Envelopes.view(envelope);
 
       assertThat(view.signer()).contains(new SignerView("writer-sid", "ML-DSA-65", 3327));
     }
@@ -167,22 +167,22 @@ class HeaderViewTest {
     void shows_unknown_ciphers_algs_and_signers_with_key_versions() {
       byte[] envelope = Containers.attached(HeaderCodec.encode(foreignHeader()), filled(20, 9));
 
-      assertThat(Envelope.header(envelope)).isEqualTo(FOREIGN_VIEW);
+      assertThat(Envelopes.view(envelope)).isEqualTo(FOREIGN_VIEW);
     }
 
     @Test
     void shows_a_foreign_detached_header_alike() {
       byte[] header = Containers.detachedHeader(HeaderCodec.encode(foreignHeader()));
 
-      assertThat(Envelope.header(header)).isEqualTo(FOREIGN_VIEW);
+      assertThat(Envelopes.view(header)).isEqualTo(FOREIGN_VIEW);
     }
 
     @Test
     void does_not_touch_the_input() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
       byte[] copy = envelope.clone();
 
-      Envelope.header(envelope);
+      Envelopes.view(envelope);
 
       assertThat(envelope).isEqualTo(copy);
     }
@@ -225,7 +225,7 @@ class HeaderViewTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformed")
     void malformed_input_throws_envelope_open(String label, byte[] input) {
-      assertThatThrownBy(() -> Envelope.header(input))
+      assertThatThrownBy(() -> Envelopes.view(input))
           .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
@@ -254,7 +254,7 @@ class HeaderViewTest {
     void truncating_an_attached_body_does_not_change_the_view() {
       for (int length = HEADER_END; length < ENVELOPE.length; length++) {
         byte[] prefix = Arrays.copyOf(ENVELOPE, length);
-        assertThat(Envelope.header(prefix)).isEqualTo(FOREIGN_VIEW);
+        assertThat(Envelopes.view(prefix)).isEqualTo(FOREIGN_VIEW);
       }
     }
 
@@ -280,7 +280,7 @@ class HeaderViewTest {
     void bit_flips_in_an_attached_body_do_not_change_the_view() {
       for (int index = HEADER_END; index < ENVELOPE.length; index++) {
         for (int bit = 0; bit < Byte.SIZE; bit++) {
-          assertThat(Envelope.header(flipped(ENVELOPE, index, bit))).isEqualTo(FOREIGN_VIEW);
+          assertThat(Envelopes.view(flipped(ENVELOPE, index, bit))).isEqualTo(FOREIGN_VIEW);
         }
       }
     }
@@ -292,7 +292,7 @@ class HeaderViewTest {
     }
 
     private static void assertRefused(byte[] input) {
-      assertThatThrownBy(() -> Envelope.header(input))
+      assertThatThrownBy(() -> Envelopes.view(input))
           .isExactlyInstanceOf(RefusedException.class)
           .hasMessage(OPEN_FAILURE)
           .hasNoCause();
@@ -300,15 +300,15 @@ class HeaderViewTest {
 
     @Test
     void null_is_refused() {
-      assertThatThrownBy(() -> Envelope.header(null))
+      assertThatThrownBy(() -> Envelope.fromBytes(null))
           .isExactlyInstanceOf(NullPointerException.class)
-          .hasMessage("envelopeOrDetachedHeader");
+          .hasMessage("bytes");
     }
   }
 
   /** Arbitrary bytes either read or fail with the bare generic exception, never anything else. */
   private static void assertRefusedOrRead(byte[] input) {
-    Throwable thrown = catchThrowable(() -> Envelope.header(input));
+    Throwable thrown = catchThrowable(() -> Envelopes.view(input));
 
     if (thrown != null) {
       assertThat(thrown)
@@ -335,7 +335,7 @@ class HeaderViewTest {
 
     @Test
     void to_string_escapes_control_format_and_separator_characters() {
-      HeaderView view = Envelope.header(hostileEnvelope());
+      HeaderView view = Envelopes.view(hostileEnvelope());
 
       assertThat(view)
           .hasToString(
@@ -349,7 +349,7 @@ class HeaderViewTest {
 
     @Test
     void accessors_stay_raw() {
-      HeaderView view = Envelope.header(hostileEnvelope());
+      HeaderView view = Envelopes.view(hostileEnvelope());
 
       assertThat(view.cipher()).isEqualTo("ENC\u001B[2J");
       assertThat(view.slots().getFirst())
@@ -416,7 +416,7 @@ class HeaderViewTest {
     void to_string_shows_identifiers_but_no_slot_contents() {
       byte[] envelope = Containers.attached(HeaderCodec.encode(foreignHeader()), filled(20, 9));
 
-      assertThat(Envelope.header(envelope))
+      assertThat(Envelopes.view(envelope))
           .hasToString(
               "HeaderView[headerVersion=1, dataVersion=1, cipher=FUTURE-CIPHER-9,"
                   + " frameSize=1048576, slots=[SlotView[alg=FUTURE-KEM, kid=dr-key,"
@@ -436,7 +436,7 @@ class HeaderViewTest {
 
     private static HeaderView foreignCopy() {
       byte[] header = Containers.detachedHeader(HeaderCodec.encode(foreignHeader()));
-      return Envelope.header(header);
+      return Envelopes.view(header);
     }
 
     static Stream<Arguments> nullComponents() {

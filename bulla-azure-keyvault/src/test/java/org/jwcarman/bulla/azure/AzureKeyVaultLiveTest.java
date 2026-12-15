@@ -38,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
@@ -116,9 +117,9 @@ class AzureKeyVaultLiveTest {
             KeySettings.of(Map.of()));
     // Found with ServiceLoader.
     var bulla = Bulla.builder().key(key).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX);
+    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test

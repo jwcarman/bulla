@@ -61,7 +61,7 @@ class TamperTest {
   }
 
   private static void assertGenericFailure(Bulla bulla, byte[] envelope, Context ctx) {
-    assertThatThrownBy(() -> bulla.open(envelope, ctx))
+    assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), ctx))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();
@@ -100,7 +100,8 @@ class TamperTest {
         tampered[i] ^= xor;
         assertGenericFailure(bulla, tampered, ctx);
       }
-      assertThat(bulla.open(envelope, ctx).value()).isEqualTo(twoSlot.hex("plaintext"));
+      assertThat(bulla.open(Envelope.fromBytes(envelope), ctx).value())
+          .isEqualTo(twoSlot.hex("plaintext"));
     }
 
     @Test
@@ -210,7 +211,10 @@ class TamperTest {
           new Tampers.Forger(unsigned)
               .forge(envelope, h.data(), h.slots().getFirst().fields(), Envelopes.body(envelope));
 
-      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).value())
+      assertThat(
+              Vectors.opener(unsigned)
+                  .open(Envelope.fromBytes(forged), Vectors.context(unsigned))
+                  .value())
           .isEqualTo(unsigned.hex("plaintext"));
     }
 
@@ -225,7 +229,10 @@ class TamperTest {
       byte[] forged = forger.forgeSlots(envelope, h.data(), drafts, Envelopes.body(envelope));
 
       assertThat(Envelopes.header(forged).slots()).hasSize(8);
-      assertThat(Vectors.opener(unsigned).open(forged, Vectors.context(unsigned)).value())
+      assertThat(
+              Vectors.opener(unsigned)
+                  .open(Envelope.fromBytes(forged), Vectors.context(unsigned))
+                  .value())
           .isEqualTo(unsigned.hex("plaintext"));
     }
 

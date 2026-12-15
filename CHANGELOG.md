@@ -57,6 +57,18 @@ version they introduce.
   the envelope in a new `OpenedBy(keyName, keyVersion)`; `bytes()`, `keyName()` and `keyVersion()`
   are gone. The `byte[]`-returning opens return `Opened<byte[]>`, whose array is handed over fresh
   and is not copied, so two of them are equal only if they share the array.
+- `Envelope` is a value: an immutable wrapper over attached-envelope bytes with `text()`, `bytes()`
+  and `header()`, rebuilt by `Envelope.fromText` / `Envelope.fromBytes`, which parse eagerly and
+  decode strictly. Malformed input, a detached header and a detached body are refused with
+  `RefusedException`; `null` is a `NullPointerException`. `toString` never prints the bytes and
+  equality is by content. `Envelope.toText` and the static `Envelope.header(byte[])` are gone.
+- `DetachedHeader` is the same value type for a detached header, `DetachedEnvelope(header, body)`
+  replaces `Detached`, and `DetachedSealing` carries a `DetachedHeader`. A detached body is plain
+  bytes and has no text form.
+- `Bulla` takes and returns these types where it used envelope bytes: `seal`, `open`, `rewrap`,
+  `recontext`, `reencrypt`, `resign` and `attest` use `Envelope`; `sealDetached` returns a
+  `DetachedEnvelope`; `openDetached`, `openingDetached` and `rewrapHeader` take (and
+  `rewrapHeader` returns) a `DetachedHeader`.
 
 ### Behaviour changes
 

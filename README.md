@@ -131,7 +131,7 @@ store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`), never from a 
 Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
 Context ctx = Context.of("table", "patients", "id", patientId);
-byte[] envelope = bulla.seal(patientRecord, ctx);
+Envelope envelope = bulla.seal(patientRecord, ctx);
 byte[] opened = bulla.open(envelope, ctx).value();
 ```
 
@@ -158,7 +158,7 @@ bulla:
 Inject `Bulla`, and name the record each value belongs to:
 
 ```java
-byte[] env = bulla.seal(record, Context.of("table", "patients", "id", id));
+Envelope env = bulla.seal(record, Context.of("table", "patients", "id", id));
 byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).value();
 ```
 

@@ -123,10 +123,10 @@ public final class Bulla {
    * @throws KeyUnusableException if a sealing key cannot be used
    * @throws IllegalStateException if this instance is open-only
    */
-  public byte[] seal(byte[] plaintext, Context ctx) {
+  public Envelope seal(byte[] plaintext, Context ctx) {
     Objects.requireNonNull(plaintext, "plaintext");
     Objects.requireNonNull(ctx, "ctx");
-    return engine.seal(plaintext, ctx);
+    return Envelope.fromBytes(engine.seal(plaintext, ctx));
   }
 
   /**
@@ -143,10 +143,10 @@ public final class Bulla {
    * @throws KeyUnusableException if every usable slot failed and the last one tried was unusable,
    *     with no slot failing for any other reason
    */
-  public Opened<byte[]> open(byte[] envelope, Context ctx) {
+  public Opened<byte[]> open(Envelope envelope, Context ctx) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
-    return engine.open(envelope, ctx);
+    return engine.open(envelope.bytes(), ctx);
   }
 
   /**
@@ -160,7 +160,7 @@ public final class Bulla {
    * @throws KeyUnusableException if a sealing key cannot be used
    * @throws IllegalStateException if this instance is open-only
    */
-  public Detached sealDetached(byte[] plaintext, Context ctx) {
+  public DetachedEnvelope sealDetached(byte[] plaintext, Context ctx) {
     Objects.requireNonNull(plaintext, "plaintext");
     Objects.requireNonNull(ctx, "ctx");
     return engine.sealDetached(plaintext, ctx);
@@ -236,11 +236,11 @@ public final class Bulla {
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    */
-  public Opened<byte[]> openDetached(byte[] header, byte[] body, Context ctx) {
+  public Opened<byte[]> openDetached(DetachedHeader header, byte[] body, Context ctx) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
-    return engine.openDetached(header, body, ctx);
+    return engine.openDetached(header.bytes(), body, ctx);
   }
 
   /**
@@ -299,11 +299,11 @@ public final class Bulla {
    * @throws KeyUnusableException as for {@link #open}
    * @throws UncheckedIOException if reading the start of the body fails
    */
-  public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
+  public InputStream openingDetached(DetachedHeader header, InputStream body, Context ctx) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
-    return engine.openingDetached(header, body, ctx);
+    return engine.openingDetached(header.bytes(), body, ctx);
   }
 
   /**
@@ -368,11 +368,11 @@ public final class Bulla {
    *     sealing key requires signatures (attest it first), or the result would have more than 8
    *     slots
    */
-  public byte[] rewrap(byte[] envelope, Context ctx, RewrapOption... options) {
+  public Envelope rewrap(Envelope envelope, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);
-    return engine.rewrap(envelope, ctx, options);
+    return Envelope.fromBytes(engine.rewrap(envelope.bytes(), ctx, options));
   }
 
   /**
@@ -391,11 +391,11 @@ public final class Bulla {
    * @throws IllegalStateException as for {@link #rewrap}, including on an open-only instance; if
    *     the signature must be verified over the body
    */
-  public byte[] rewrapHeader(byte[] header, Context ctx, RewrapOption... options) {
+  public DetachedHeader rewrapHeader(DetachedHeader header, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);
-    return engine.rewrapHeader(header, ctx, options);
+    return DetachedHeader.fromBytes(engine.rewrapHeader(header.bytes(), ctx, options));
   }
 
   /**
@@ -417,13 +417,13 @@ public final class Bulla {
    * @throws IllegalStateException as for {@link #rewrap}, including on an open-only instance
    * @throws UncheckedIOException if reading the body fails
    */
-  public byte[] rewrapHeader(
-      byte[] header, InputStream body, Context ctx, RewrapOption... options) {
+  public DetachedHeader rewrapHeader(
+      DetachedHeader header, InputStream body, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(header, HEADER);
     Objects.requireNonNull(body, "body");
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);
-    return engine.rewrapHeader(header, body, ctx, options);
+    return DetachedHeader.fromBytes(engine.rewrapHeader(header.bytes(), body, ctx, options));
   }
 
   /**
@@ -447,11 +447,11 @@ public final class Bulla {
    * @throws IllegalStateException if this instance is open-only; if the envelope is signed by a key
    *     of no signer identity configured here
    */
-  public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
+  public Envelope recontext(Envelope envelope, Context oldCtx, Context newCtx) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(oldCtx, "oldCtx");
     Objects.requireNonNull(newCtx, "newCtx");
-    return engine.recontext(envelope, oldCtx, newCtx);
+    return Envelope.fromBytes(engine.recontext(envelope.bytes(), oldCtx, newCtx));
   }
 
   /**
@@ -479,11 +479,11 @@ public final class Bulla {
    *     requires signatures (attest it first), or if it is signed by a key of no signer identity
    *     configured here
    */
-  public byte[] reencrypt(byte[] envelope, Context ctx, RewrapOption... options) {
+  public Envelope reencrypt(Envelope envelope, Context ctx, RewrapOption... options) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(options, OPTIONS);
-    return engine.reencrypt(envelope, ctx, options);
+    return Envelope.fromBytes(engine.reencrypt(envelope.bytes(), ctx, options));
   }
 
   /**
@@ -508,10 +508,10 @@ public final class Bulla {
    * @throws IllegalStateException if this instance is open-only; if the envelope is unsigned (use
    *     attest), or it is signed by a key of no signer identity configured here
    */
-  public byte[] resign(byte[] envelope, Context ctx) {
+  public Envelope resign(Envelope envelope, Context ctx) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
-    return engine.resign(envelope, ctx);
+    return Envelope.fromBytes(engine.resign(envelope.bytes(), ctx));
   }
 
   /**
@@ -557,11 +557,11 @@ public final class Bulla {
    * @throws IllegalStateException if this instance is open-only; if no seal signer is configured,
    *     or the audit logger does not record {@code INFO}
    */
-  public byte[] attest(byte[] envelope, Context ctx, String reason) {
+  public Envelope attest(Envelope envelope, Context ctx, String reason) {
     Objects.requireNonNull(envelope, ENVELOPE);
     Objects.requireNonNull(ctx, "ctx");
     Objects.requireNonNull(reason, "reason");
-    return engine.attest(envelope, ctx, reason);
+    return Envelope.fromBytes(engine.attest(envelope.bytes(), ctx, reason));
   }
 
   Policy policy() {

@@ -19,7 +19,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.example.pqintake.SubmissionStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -54,7 +53,7 @@ class IntakeController {
       return ResponseEntity.badRequest().build();
     }
     byte[] plaintext = text.getBytes(UTF_8);
-    long id = store.add(n -> Envelope.toText(bulla.seal(plaintext, SubmissionStore.context(n))));
+    long id = store.add(n -> bulla.seal(plaintext, SubmissionStore.context(n)).text());
     return ResponseEntity.status(HttpStatus.CREATED).body(new Receipt(id));
   }
 

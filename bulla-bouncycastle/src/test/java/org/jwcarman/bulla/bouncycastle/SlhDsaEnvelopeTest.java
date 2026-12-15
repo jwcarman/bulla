@@ -30,6 +30,8 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.DetachedHeader;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
@@ -87,7 +89,7 @@ class SlhDsaEnvelopeTest {
 
   @Test
   void an_attached_envelope_opens_and_names_its_signer() {
-    byte[] envelope = BULLA.seal(PLAINTEXT, CTX);
+    Envelope envelope = BULLA.seal(PLAINTEXT, CTX);
 
     var opened = BULLA.open(envelope, CTX);
 
@@ -202,7 +204,7 @@ class SlhDsaEnvelopeTest {
   @Test
   void a_detached_stream_opens_as_a_stream() throws IOException {
     var body = new ByteArrayOutputStream();
-    byte[] header;
+    DetachedHeader header;
     try (var sealing = BULLA.sealingDetached(body, CTX)) {
       header = sealing.header();
       sealing.body().write(PLAINTEXT);
@@ -218,7 +220,7 @@ class SlhDsaEnvelopeTest {
   @Test
   void a_streaming_open_holds_back_the_final_frame_until_the_signature_verifies()
       throws IOException {
-    byte[] envelope = BULLA.seal(PLAINTEXT, CTX);
+    byte[] envelope = BULLA.seal(PLAINTEXT, CTX).bytes();
     envelope[envelope.length - 1] ^= 1;
     var delivered = new ByteArrayOutputStream();
 
@@ -232,10 +234,10 @@ class SlhDsaEnvelopeTest {
 
   @Test
   void a_tampered_signature_fails_to_open() {
-    byte[] envelope = BULLA.seal(PLAINTEXT, CTX);
+    byte[] envelope = BULLA.seal(PLAINTEXT, CTX).bytes();
     envelope[envelope.length - 1000] ^= 1;
 
-    assertThatThrownBy(() -> BULLA.open(envelope, CTX))
+    assertThatThrownBy(() -> BULLA.open(Envelope.fromBytes(envelope), CTX))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();

@@ -16,7 +16,6 @@
 package org.jwcarman.bulla;
 
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -38,25 +37,15 @@ import java.util.Objects;
  * }
  * }</pre>
  *
- * @param header the detached header container; copied in and out
+ * @param header the detached header
  * @param body the stream to write the value to
  */
-public record DetachedSealing(byte[] header, SealingStream body) implements AutoCloseable {
+public record DetachedSealing(DetachedHeader header, SealingStream body) implements AutoCloseable {
 
-  /** Rejects nulls and copies the header. */
+  /** Rejects nulls. */
   public DetachedSealing {
-    header = Objects.requireNonNull(header, "header").clone();
+    Objects.requireNonNull(header, "header");
     Objects.requireNonNull(body, "body");
-  }
-
-  /**
-   * Returns a copy of the header.
-   *
-   * @return a new array
-   */
-  @Override
-  public byte[] header() {
-    return header.clone();
   }
 
   /**
@@ -71,24 +60,9 @@ public record DetachedSealing(byte[] header, SealingStream body) implements Auto
     body.close();
   }
 
-  /** Equal when the headers have the same content and the bodies are equal streams. */
-  @Override
-  public boolean equals(Object other) {
-    return other instanceof DetachedSealing that && sameAs(that);
-  }
-
-  private boolean sameAs(DetachedSealing that) {
-    return Arrays.equals(header, that.header) && body.equals(that.body);
-  }
-
-  @Override
-  public int hashCode() {
-    return 31 * Arrays.hashCode(header) + body.hashCode();
-  }
-
-  /** Prints the header length only. */
+  /** Prints the header only; the body stream has nothing to show. */
   @Override
   public String toString() {
-    return "DetachedSealing[header=" + header.length + " bytes]";
+    return "DetachedSealing[header=" + header + "]";
   }
 }

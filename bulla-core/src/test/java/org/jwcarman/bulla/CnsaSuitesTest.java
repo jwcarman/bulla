@@ -51,14 +51,14 @@ class CnsaSuitesTest {
   }
 
   private static void assertRoundTrip(Bulla bulla, String enc, String alg, int hashLength) {
-    byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+    byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
     Header header = Envelopes.header(envelope);
     assertThat(header.data().enc()).isEqualTo(enc);
     assertThat(header.data().commit()).hasSize(hashLength);
     assertThat(header.hdrMac()).hasSize(hashLength);
     assertThat(header.slots()).extracting(Slot::alg).containsExactly(alg);
-    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -85,10 +85,10 @@ class CnsaSuitesTest {
   @Test
   void all_sha384_signed_with_ml_dsa_87() {
     var bulla = signing().key(KEM_384).sealCipher(Ciphers.AES_256_GCM_SHA384).build();
-    byte[] envelope = bulla.seal(PLAINTEXT, CTX);
+    byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
     assertRoundTrip(bulla, Ciphers.AES_256_GCM_SHA384, KeyAlgs.ML_KEM_1024_SHA384, 48);
-    assertThat(bulla.open(envelope, CTX).writer())
+    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).writer())
         .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-87"));
   }
 
@@ -101,30 +101,30 @@ class CnsaSuitesTest {
 
   @Test
   void rewrap_from_ml_kem_sha256_to_sha384_keeps_the_body() {
-    byte[] envelope = signing().key(KEM_256).build().seal(PLAINTEXT, CTX);
+    byte[] envelope = signing().key(KEM_256).build().seal(PLAINTEXT, CTX).bytes();
     var both = signing().key(KEM_256).key(KEM_384).sealKeys("kem384").build();
 
-    byte[] rewrapped = both.rewrap(envelope, CTX);
+    byte[] rewrapped = both.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
 
     assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
     assertThat(Envelopes.header(rewrapped).slots())
         .extracting(Slot::alg)
         .containsExactly(KeyAlgs.ML_KEM_1024_SHA384);
     var only384 = signing().key(KEM_384).build();
-    assertThat(only384.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(only384.open(Envelope.fromBytes(rewrapped), CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
   void reencrypt_from_aes_sha256_to_sha384() {
-    byte[] envelope = builder().key(LOCAL_256).build().seal(PLAINTEXT, CTX);
+    byte[] envelope = builder().key(LOCAL_256).build().seal(PLAINTEXT, CTX).bytes();
     var bulla = builder().key(LOCAL_256).sealCipher(Ciphers.AES_256_GCM_SHA384).build();
 
-    byte[] moved = bulla.reencrypt(envelope, CTX);
+    byte[] moved = bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
 
-    assertThat(Envelope.header(moved).cipher()).isEqualTo(Ciphers.AES_256_GCM_SHA384);
+    assertThat(Envelopes.view(moved).cipher()).isEqualTo(Ciphers.AES_256_GCM_SHA384);
     Header header = Envelopes.header(moved);
     assertThat(header.data().commit()).hasSize(48);
     assertThat(header.hdrMac()).hasSize(48);
-    assertThat(bulla.open(moved, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(Envelope.fromBytes(moved), CTX).value()).isEqualTo(PLAINTEXT);
   }
 }

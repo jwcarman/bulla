@@ -198,10 +198,10 @@ class AzureKeyVaultKeyWrapperTest {
                       List.of(),
                       KeySettings.of(Map.of())))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
 
-      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
-      assertThat(Envelope.header(envelope).slots())
+      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
     }
@@ -685,8 +685,8 @@ class AzureKeyVaultKeyWrapperTest {
     @Test
     void seal_open_round_trip() {
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID)).build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
-      var opened = bulla.open(envelope, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("prod-azure");
@@ -704,7 +704,7 @@ class AzureKeyVaultKeyWrapperTest {
       vault.disable("kwk");
       var bulla = Bulla.builder().keyWrapper(wrapper).key(config("prod-azure", KID)).build();
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX))
+      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasMessage("key 'prod-azure' is unusable");
     }
@@ -718,10 +718,10 @@ class AzureKeyVaultKeyWrapperTest {
               .key(config("west", OTHER))
               .sealKeys("east", "west")
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       vault.fail("kwk", 503, error("ServiceUnavailable", "fake"));
 
-      var opened = bulla.open(envelope, CTX);
+      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("west");

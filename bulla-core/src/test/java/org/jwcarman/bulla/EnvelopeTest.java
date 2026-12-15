@@ -1,0 +1,163 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jwcarman.bulla.EngineFixtures.CTX;
+import static org.jwcarman.bulla.EngineFixtures.OPEN_FAILURE;
+import static org.jwcarman.bulla.EngineFixtures.builder;
+import static org.jwcarman.bulla.EngineFixtures.plaintext;
+
+import java.util.Arrays;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class EnvelopeTest {
+
+  private final Bulla bulla = builder().key(ConfigFixtures.local("a")).build();
+
+  private static void assertRefused(ThrowingCallable call) {
+    assertThatThrownBy(call)
+        .isExactlyInstanceOf(RefusedException.class)
+        .hasMessage(OPEN_FAILURE)
+        .hasNoCause();
+  }
+
+  @Nested
+  class Round_trip {
+
+    @Test
+    void text_round_trip_is_unpadded_base64url_and_opens() {
+      Envelope envelope = bulla.seal(plaintext(100), CTX);
+
+      String text = envelope.text();
+
+      assertThat(text).startsWith("bulla1.").doesNotContain("=", "+", "/");
+      assertThat(Envelope.fromText(text)).isEqualTo(envelope);
+      assertThat(bulla.open(Envelope.fromText(text), CTX).value()).isEqualTo(plaintext(100));
+    }
+
+    @Test
+    void bytes_round_trip_and_open() {
+      Envelope envelope = bulla.seal(plaintext(100), CTX);
+
+      Envelope rebuilt = Envelope.fromBytes(envelope.bytes());
+
+      assertThat(rebuilt).isEqualTo(envelope).hasSameHashCodeAs(envelope);
+      assertThat(bulla.open(rebuilt, CTX).value()).isEqualTo(plaintext(100));
+    }
+
+    @Test
+    void header_is_the_key_less_view() {
+      Envelope envelope = bulla.seal(plaintext(10), CTX);
+
+      HeaderView view = envelope.header();
+
+      assertThat(view.slots()).hasSize(1);
+      assertThat(view.slots().getFirst().kid()).isEqualTo("a-kid");
+    }
+
+    @Test
+    void different_envelopes_are_not_equal() {
+      assertThat(bulla.seal(plaintext(10), CTX)).isNotEqualTo(bulla.seal(plaintext(10), CTX));
+    }
+  }
+
+  @Nested
+  class Copying {
+
+    @Test
+    void bytes_are_copied_in_and_out() {
+      byte[] original = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] input = original.clone();
+
+      Envelope envelope = Envelope.fromBytes(input);
+      input[10] ^= 1;
+      byte[] out = envelope.bytes();
+      out[10] ^= 1;
+
+      assertThat(envelope.bytes()).isEqualTo(original);
+    }
+
+    @Test
+    void to_string_hides_the_bytes() {
+      byte[] bytes = bulla.seal(plaintext(10), CTX).bytes();
+
+      String text = Envelope.fromBytes(bytes).toString();
+
+      assertThat(text).isEqualTo("Envelope[" + bytes.length + " bytes]");
+    }
+  }
+
+  @Nested
+  class Refusals {
+
+    @Test
+    void a_detached_header_is_refused() {
+      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+
+      assertRefused(() -> Envelope.fromBytes(detached.header().bytes()));
+      assertRefused(() -> Envelope.fromText(detached.header().text()));
+    }
+
+    @Test
+    void a_detached_body_is_refused() {
+      byte[] body = bulla.sealDetached(plaintext(10), CTX).body();
+
+      assertRefused(() -> Envelope.fromBytes(body));
+    }
+
+    @Test
+    void garbage_and_truncation_are_refused() {
+      byte[] bytes = bulla.seal(plaintext(10), CTX).bytes();
+
+      assertRefused(() -> Envelope.fromBytes(new byte[0]));
+      assertRefused(() -> Envelope.fromBytes(new byte[] {1, 2, 3}));
+      assertRefused(() -> Envelope.fromBytes(Arrays.copyOf(bytes, 12)));
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(
+        strings = {
+          "bulla1.-_8=",
+          "bulla1.-_9",
+          "bulla1. -_8",
+          "bulla1.-_8\n",
+          "bulla1.+/8",
+          "bulla2.-_8",
+          "BULLA1.-_8",
+          "-_8",
+          "bulla1.!",
+          "bulla1.-_8"
+        })
+    void non_canonical_or_malformed_text_is_refused(String text) {
+      assertRefused(() -> Envelope.fromText(text));
+    }
+
+    @Test
+    void null_is_a_null_pointer_exception() {
+      assertThatThrownBy(() -> Envelope.fromText(null)).isInstanceOf(NullPointerException.class);
+      assertThatThrownBy(() -> Envelope.fromBytes(null)).isInstanceOf(NullPointerException.class);
+    }
+  }
+}

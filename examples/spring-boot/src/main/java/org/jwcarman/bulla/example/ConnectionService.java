@@ -17,6 +17,7 @@ package org.jwcarman.bulla.example;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.util.Base64;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ public class ConnectionService {
   }
 
   /** A connection's stored envelope, unopened; empty if there is no such connection. */
-  Optional<byte[]> envelope(long id) {
+  Optional<Envelope> envelope(long id) {
     return jdbc.sql("select access_token from connection where id = :id")
         .param("id", id)
         .query(String.class)
@@ -96,9 +97,22 @@ public class ConnectionService {
   }
 
   /** Stores an envelope as it is: a new connection's, or one the demo tampered with. */
-  void overwrite(long id, byte[] envelope) {
+  void overwrite(long id, Envelope envelope) {
+    store(id, envelope.text());
+  }
+
+  /**
+   * Stores bytes as the demo's tampering left them, in the text form's shape. A flipped byte in the
+   * header leaves something {@link Envelope#fromText} refuses, which is the point of the demo, so
+   * this cannot go through an {@code Envelope}.
+   */
+  void overwriteRaw(long id, byte[] bytes) {
+    store(id, "bulla1." + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+  }
+
+  private void store(long id, String text) {
     jdbc.sql("update connection set access_token = :token where id = :id")
-        .param("token", Envelope.toText(envelope))
+        .param("token", text)
         .param("id", id)
         .update();
   }
@@ -156,10 +170,10 @@ public class ConnectionService {
 
   /** Applies the fix one row's staleness report names, and opens the result to see what is left. */
   Refreshed refresh(Row row) {
-    byte[] envelope = Envelope.fromText(row.accessToken());
+    Envelope envelope = Envelope.fromText(row.accessToken());
     Context ctx = context(row.id());
     Fix fix = Fix.of(bulla.open(envelope, ctx).staleness());
-    byte[] updated =
+    Envelope updated =
         switch (fix) {
           case NONE -> envelope;
           case REWRAP -> bulla.rewrap(envelope, ctx);
@@ -180,11 +194,11 @@ public class ConnectionService {
    * with its provider meanwhile (a new token, sealed fresh) must not be overwritten with the old
    * one.
    */
-  private boolean replace(Row row, byte[] envelope) {
+  private boolean replace(Row row, Envelope envelope) {
     return jdbc.sql(
                 "update connection set access_token = :token"
                     + " where id = :id and access_token = :old")
-            .param("token", Envelope.toText(envelope))
+            .param("token", envelope.text())
             .param("id", row.id())
             .param("old", row.accessToken())
             .update()

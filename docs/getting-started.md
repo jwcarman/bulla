@@ -80,7 +80,7 @@ Inject `Bulla` and pass a [context](concepts/context.md) naming what the value b
 on seal and again on open:
 
 ```java
-byte[] env = bulla.seal(record, Context.of("table", "patients", "id", id));
+Envelope env = bulla.seal(record, Context.of("table", "patients", "id", id));
 byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).value();
 ```
 
@@ -153,7 +153,7 @@ Bulla bulla =
         .build();
 
 Context ctx = Context.of("record", recordId);
-byte[] envelope = bulla.seal(value, ctx);
+Envelope envelope = bulla.seal(value, ctx);
 byte[] opened = bulla.open(envelope, ctx).value();
 ```
 

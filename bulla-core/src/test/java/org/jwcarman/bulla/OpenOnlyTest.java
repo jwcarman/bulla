@@ -139,11 +139,11 @@ class OpenOnlyTest {
     @Test
     void no_key_needs_to_be_active() {
       var key = withState(LOCAL, KeyState.DECRYPT_ONLY);
-      byte[] envelope = builder().key(LOCAL).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(LOCAL).build().seal(PLAINTEXT, CTX).bytes();
 
       var reader = Bulla.builder().openOnly().key(key).build();
 
-      assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -315,11 +315,11 @@ class OpenOnlyTest {
     @Test
     void one_key_that_can_open_is_enough() {
       var other = ConfigFixtures.local("b");
-      byte[] envelope = builder().key(other).build().seal(PLAINTEXT, CTX);
+      byte[] envelope = builder().key(other).build().seal(PLAINTEXT, CTX).bytes();
 
       var reader = openOnlyLocal().key(other).forbidKid("a-kid").build();
 
-      assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -345,12 +345,12 @@ class OpenOnlyTest {
     @Test
     void the_default_seal_cipher_may_be_left_out_of_allow_ciphers_since_nothing_seals() {
       var sealer = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
-      byte[] chacha = sealer.seal(PLAINTEXT, CTX);
-      byte[] gcm = builder().key(LOCAL).build().seal(PLAINTEXT, CTX);
+      byte[] chacha = sealer.seal(PLAINTEXT, CTX).bytes();
+      byte[] gcm = builder().key(LOCAL).build().seal(PLAINTEXT, CTX).bytes();
 
       var reader = openOnlyLocal().allowCipher(Ciphers.CHACHA20_POLY1305).build();
 
-      assertThat(reader.open(chacha, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.open(Envelope.fromBytes(chacha), CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(reader, gcm, CTX);
     }
 
@@ -365,9 +365,9 @@ class OpenOnlyTest {
 
     @Test
     void opens_a_signed_envelope_from_a_separate_writer() {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX);
+      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
 
-      Opened<byte[]> opened = reader().open(envelope, CTX);
+      Opened<byte[]> opened = reader().open(Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", WRITER_SID, DSA_ALG));
@@ -377,7 +377,7 @@ class OpenOnlyTest {
     @Test
     void the_writer_cannot_open_what_it_sealed() {
       var writer = writer();
-      byte[] envelope = writer.seal(PLAINTEXT, CTX);
+      Envelope envelope = writer.seal(PLAINTEXT, CTX);
 
       assertThatThrownBy(() -> writer.open(envelope, CTX))
           .isExactlyInstanceOf(KeyUnusableException.class);
@@ -387,7 +387,7 @@ class OpenOnlyTest {
     void refuses_an_unsigned_envelope() {
       var unsignedWriter =
           builder().key(withSignatures(WRITER_KEY, SignaturePolicy.OPTIONAL)).build();
-      byte[] envelope = unsignedWriter.seal(PLAINTEXT, CTX);
+      byte[] envelope = unsignedWriter.seal(PLAINTEXT, CTX).bytes();
 
       assertOpenFails(reader(), envelope, CTX);
     }
@@ -406,14 +406,14 @@ class OpenOnlyTest {
     @MethodSource("forgers")
     void refuses_an_envelope_forged_with_the_public_key(Identity forger) {
       var forgery = builder().key(WRITER_KEY).signer(forger).sealSigner(WRITER).build();
-      byte[] envelope = forgery.seal(PLAINTEXT, CTX);
+      byte[] envelope = forgery.seal(PLAINTEXT, CTX).bytes();
 
       assertOpenFails(reader(), envelope, CTX);
     }
 
     @Test
     void opens_detached_envelopes() {
-      Detached detached = writer().sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = writer().sealDetached(PLAINTEXT, CTX);
 
       Opened<byte[]> opened = reader().openDetached(detached.header(), detached.body(), CTX);
 
@@ -422,7 +422,7 @@ class OpenOnlyTest {
 
     @Test
     void opens_streams() throws IOException {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX);
+      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
 
       try (InputStream in = reader().opening(new ByteArrayInputStream(envelope), CTX)) {
         assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
@@ -431,7 +431,7 @@ class OpenOnlyTest {
 
     @Test
     void opens_detached_streams() throws IOException {
-      Detached detached = writer().sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = writer().sealDetached(PLAINTEXT, CTX);
       var body = new ByteArrayInputStream(detached.body());
 
       try (InputStream in = reader().openingDetached(detached.header(), body, CTX)) {
@@ -441,7 +441,7 @@ class OpenOnlyTest {
 
     @Test
     void opens_verified() {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX);
+      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
       var source = new ByteArrayInputStream(envelope);
 
       assertThat(reader().openVerified(source, CTX, 1024).value()).isEqualTo(PLAINTEXT);
@@ -449,9 +449,9 @@ class OpenOnlyTest {
 
     @Test
     void the_header_view_works_unchanged() {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX);
+      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
 
-      assertThat(Envelope.header(envelope).slots())
+      assertThat(Envelopes.view(envelope).slots())
           .extracting(HeaderView.SlotView::kid)
           .containsExactly("intake-kid");
     }
@@ -459,7 +459,8 @@ class OpenOnlyTest {
     @Test
     void
         reports_staleness_as_unmeasured_since_there_is_no_seal_configuration_to_measure_it_against() {
-      Opened<byte[]> opened = reader().open(writer().seal(PLAINTEXT, CTX), CTX);
+      Opened<byte[]> opened =
+          reader().open(Envelope.fromBytes(writer().seal(PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(opened.staleness()).isEqualTo(new Staleness.Unmeasured());
     }
@@ -470,9 +471,9 @@ class OpenOnlyTest {
 
     static Stream<Named<Function<Bulla, Object>>> operations() {
       var writer = writer();
-      byte[] envelope = writer.seal(PLAINTEXT, CTX);
-      Detached detached = writer.sealDetached(PLAINTEXT, CTX);
-      byte[] header = detached.header();
+      Envelope envelope = writer.seal(PLAINTEXT, CTX);
+      DetachedEnvelope detached = writer.sealDetached(PLAINTEXT, CTX);
+      DetachedHeader header = detached.header();
       var body = new ByteArrayInputStream(detached.body());
       return Stream.of(
           named("seal", b -> b.seal(PLAINTEXT, CTX)),

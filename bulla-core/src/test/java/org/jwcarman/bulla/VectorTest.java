@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jwcarman.bulla.internal.header.TextForm;
 
 /**
  * Runs the committed format test vectors in {@code src/test/resources/vectors}: the format contract
@@ -114,15 +115,15 @@ class VectorTest {
     @MethodSource("reproducibleVectors")
     void reseal_to_exactly_the_same_bytes(VectorFile vector) {
       if (vector.has("header")) {
-        Detached detached = Vectors.resealDetached(vector);
-        assertThat(detached.header()).isEqualTo(vector.hex("header"));
+        DetachedEnvelope detached = Vectors.resealDetached(vector);
+        assertThat(detached.header().bytes()).isEqualTo(vector.hex("header"));
         assertThat(detached.body()).isEqualTo(vector.hex("body"));
       } else if (vector.has("header-text")) {
-        Detached detached = Vectors.resealDetached(vector);
-        assertThat(Envelope.toText(detached.header())).isEqualTo(vector.get("header-text"));
-        assertThat(Envelope.toText(detached.body())).isEqualTo(vector.get("body-text"));
+        DetachedEnvelope detached = Vectors.resealDetached(vector);
+        assertThat(TextForm.encode(detached.header().bytes())).isEqualTo(vector.get("header-text"));
+        assertThat(TextForm.encode(detached.body())).isEqualTo(vector.get("body-text"));
       } else if (vector.has("text")) {
-        assertThat(Envelope.toText(Vectors.resealAttached(vector))).isEqualTo(vector.get("text"));
+        assertThat(TextForm.encode(Vectors.resealAttached(vector))).isEqualTo(vector.get("text"));
       } else {
         assertThat(Vectors.resealAttached(vector)).isEqualTo(vector.hex("envelope"));
       }

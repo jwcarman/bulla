@@ -20,7 +20,7 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 
 /**
- * What a stored envelope's header says, read with {@link Envelope#header} and without any key: no
+ * What a stored envelope's header says, read with {@link Envelope#header()} and without any key: no
  * key material and no plaintext. Like the header it comes from, it is unauthenticated until the
  * envelope is opened, which {@code authenticated: false} says in the JSON.
  *
@@ -65,8 +65,8 @@ record EnvelopeView(
     }
   }
 
-  static EnvelopeView of(long id, byte[] envelope) {
-    HeaderView header = Envelope.header(envelope);
+  static EnvelopeView of(long id, Envelope envelope) {
+    HeaderView header = envelope.header();
     return new EnvelopeView(
         id,
         FORMAT,
@@ -79,7 +79,7 @@ record EnvelopeView(
             .signer()
             .map(signer -> new WriterView(true, signer.sid(), signer.sigAlg()))
             .orElse(WriterView.UNSIGNED),
-        envelope.length,
+        envelope.bytes().length,
         false);
   }
 }
