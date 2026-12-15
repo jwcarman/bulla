@@ -275,14 +275,13 @@ public final class Refresher<R> {
   }
 
   /** The same outcome, with its value in its stored form. */
-  private static <E> RefreshOutcome<E> as(
-      RefreshOutcome<byte[]> outcome, Function<byte[], E> stored) {
+  private static <S, E> RefreshOutcome<E> as(RefreshOutcome<S> outcome, Function<S, E> stored) {
+    // Generic in the source form: Sonar's analyzer can't build a record pattern over byte[].
     return switch (outcome) {
-      case RefreshOutcome.Current<byte[]> _ -> new RefreshOutcome.Current<>();
-      case RefreshOutcome.Replaced<byte[]> replaced ->
-          new RefreshOutcome.Replaced<>(stored.apply(replaced.replacement()), replaced.remaining());
-      case RefreshOutcome.Blocked<byte[]> blocked ->
-          new RefreshOutcome.Blocked<>(blocked.remaining());
+      case RefreshOutcome.Current<S> _ -> new RefreshOutcome.Current<>();
+      case RefreshOutcome.Replaced<S>(var replacement, var remaining) ->
+          new RefreshOutcome.Replaced<>(stored.apply(replacement), remaining);
+      case RefreshOutcome.Blocked<S>(var remaining) -> new RefreshOutcome.Blocked<>(remaining);
     };
   }
 

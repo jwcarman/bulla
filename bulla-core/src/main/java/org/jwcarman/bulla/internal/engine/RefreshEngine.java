@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -167,9 +168,9 @@ final class RefreshEngine {
       case Decision.Planned planned -> {
         planned.plan().requireHeaderOnly();
         try (Rebuilt rebuilt = rebuilt(unwrapped, planned, planned.target(candidates))) {
-          recheck(rebuilt.headerBytes(), unwrapped.provenance(), planned);
+          recheck(rebuilt.header().array(), unwrapped.provenance(), planned);
           yield new RefreshOutcome.Replaced<>(
-              Containers.detachedHeader(rebuilt.headerBytes()), planned.plan().remaining());
+              Containers.detachedHeader(rebuilt.header().array()), planned.plan().remaining());
         }
       }
     };
@@ -274,18 +275,18 @@ final class RefreshEngine {
     Unwrapped unwrapped = authenticated.unwrapped();
     try (Rebuilt rebuilt = rebuilt(unwrapped, planned, planned.target(candidates));
         BodyKeys old = engine.bodyKeys(unwrapped)) {
-      recheck(rebuilt.headerBytes(), planned.after(unwrapped.provenance()), planned);
+      recheck(rebuilt.header().array(), planned.after(unwrapped.provenance()), planned);
       // The new header and every key the body needs are built: the data key is wiped now, not
       // after the body has streamed.
       authenticated.close();
-      streams.begin(rebuilt.headerBytes(), unwrapped.header().data().dataVersion());
+      streams.begin(rebuilt.header().array(), unwrapped.header().data().dataVersion());
       if (rebuilt.signature().isPresent()) {
         BodyRewrite.resign(
             frames, streams.out(), old.params(), old.trailer(), rebuilt.signature().get(), atEnd);
       } else {
         BodyRewrite.carry(frames, streams.out(), old.params(), old.trailer(), atEnd);
       }
-      return rebuilt.headerBytes();
+      return rebuilt.header().array();
     }
   }
 
@@ -307,11 +308,13 @@ final class RefreshEngine {
     try (BodyKeys old = engine.bodyKeys(unwrapped);
         Fresh fresh =
             engine.sealWith(
-                planned.target(candidates), resigningAs(writer, planned.owner()), Fresh::new)) {
-      recheck(fresh.headerBytes(), planned.after(writer), planned);
+                planned.target(candidates),
+                resigningAs(writer, planned.owner()),
+                (header, params, trailer) -> new Fresh(ByteBuffer.wrap(header), params, trailer))) {
+      recheck(fresh.header().array(), planned.after(writer), planned);
       // Every key the body needs is built: the old data key is wiped now.
       authenticated.close();
-      streams.begin(fresh.headerBytes(), Engine.DATA_VERSION);
+      streams.begin(fresh.header().array(), Engine.DATA_VERSION);
       BodyRewrite.reencrypt(
           frames,
           streams.out(),
@@ -320,12 +323,12 @@ final class RefreshEngine {
           fresh.params(),
           fresh.trailer(),
           atEnd);
-      return fresh.headerBytes();
+      return fresh.header().array();
     }
   }
 
   /** A newly sealed header, with the keys its body is sealed under. Closing wipes them. */
-  private record Fresh(byte[] headerBytes, FrameParams params, TrailerSealer trailer)
+  private record Fresh(ByteBuffer header, FrameParams params, TrailerSealer trailer)
       implements AutoCloseable {
 
     @Override
@@ -366,7 +369,14 @@ final class RefreshEngine {
 
       /** The writer the result is signed by. */
       Provenance after(Provenance writer) {
-        return plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
+        if (!plan.reencrypt() && !plan.resign()) {
+          return writer;
+        }
+        // The owning signer identity's key is present only for a signed value; an unsigned
+        // writer stays as it is.
+        return owner
+            .<Provenance>map(key -> new Provenance.Signed(key.identity(), key.sid(), key.alg()))
+            .orElse(writer);
       }
     }
   }
@@ -426,7 +436,7 @@ final class RefreshEngine {
    * A header rebuilt without a re-encrypt, and how its body ends: with the old signature carried
    * over (empty), or with a new one, which this owns until it is handed to the body.
    */
-  private record Rebuilt(byte[] headerBytes, Optional<TrailerSealer> signature)
+  private record Rebuilt(ByteBuffer header, Optional<TrailerSealer> signature)
       implements AutoCloseable {
 
     @Override
@@ -458,7 +468,7 @@ final class RefreshEngine {
                   : header.slots();
           if (resigning.isEmpty()) {
             return new Rebuilt(
-                Engine.sealHeader(keys, data, slots, header.signature(), ctxBytes),
+                ByteBuffer.wrap(Engine.sealHeader(keys, data, slots, header.signature(), ctxBytes)),
                 Optional.empty());
           }
           Footer footer = resigning.get().sign(dek, keys.hash(), data, ctxBytes);
@@ -466,7 +476,8 @@ final class RefreshEngine {
               footer.trailer(),
               () ->
                   new Rebuilt(
-                      Engine.sealHeader(keys, data, slots, footer.section(), ctxBytes),
+                      ByteBuffer.wrap(
+                          Engine.sealHeader(keys, data, slots, footer.section(), ctxBytes)),
                       Optional.of(footer.trailer())));
         });
   }
@@ -530,16 +541,6 @@ final class RefreshEngine {
                 new IllegalStateException(
                     "a value may only be re-signed by the signer identity that owns its writer"));
     return (dek, hash, data, ctxBytes) -> engine.signWith(signer, dek, hash, data, ctxBytes);
-  }
-
-  /**
-   * The writer of a re-signed or re-encrypted value: the owning signer identity's key, which is
-   * present only for a signed value, or the writer unchanged for an unsigned one.
-   */
-  private static Provenance resignedWriter(Provenance writer, Optional<TrustedSigner> owner) {
-    return owner
-        .<Provenance>map(key -> new Provenance.Signed(key.identity(), key.sid(), key.alg()))
-        .orElse(writer);
   }
 
   private boolean sealKeysRequireSignatures() {
