@@ -115,12 +115,13 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * header is written first, then each old frame once it authenticates (copied, or decrypted and
  * sealed again), and at the end the old signature is verified and the writer rule applied before
  * the signature that ends the new body is written. A streamed refresh decides {@code Current} and
- * {@code Blocked} from the header and reads no body for them; when a fix applies, a body that does
- * not verify or a writer the rule refuses throws at the end, after output was written, which the
- * caller discards. An in-memory refresh verifies the whole body and applies the writer rule first,
- * so no backend is asked for a new key-wrapping key, and nothing is signed, for a value that fails.
- * A detached header refreshed without its body carries the signature over unread, and leaves a
- * rewrap that must verify it first undone. What a refresh can't fix is reported as remaining; a
+ * {@code Blocked} from the header, writes nothing for them, and still reads and verifies the whole
+ * body and applies the writer rule before answering, as in memory; when a fix applies, a body that
+ * does not verify or a writer the rule refuses throws at the end, after output was written, which
+ * the caller discards. An in-memory refresh verifies the whole body and applies the writer rule
+ * first, so no backend is asked for a new key-wrapping key, and nothing is signed, for a value that
+ * fails. A detached header refreshed without its body carries the signature over unread, and leaves
+ * a rewrap that must verify it first undone. What a refresh can't fix is reported as remaining; a
  * writer the rule refuses is thrown as {@link WriterNotAccepted}, once the writer is verified.
  * Endorse runs an endorse-open instead: every check of an open, every frame included, except
  * signature policy, which it replaces; it refuses a blank or multi-line reason with an {@link
@@ -516,10 +517,11 @@ public final class Engine {
    * writer rule of the kind is not applied: an endorse takes responsibility for whatever the value
    * is.
    *
-   * <p>The new header is written first, then each frame once it authenticates; the new signature is
-   * written only once the old one has verified. A failure at the end (an existing signature that
-   * does not verify) therefore throws after output was written, and the caller must discard it.
-   * Memory is bounded by the format, whatever the body's size. Neither stream is closed.
+   * <p>The new header is built first (a new signature is set up under the data key) and written
+   * before the body is proven, then each frame once it authenticates; the new signature is written
+   * only once the old one has verified. A failure at the end (an existing signature that does not
+   * verify) therefore throws after output was written, and the caller must discard it. Memory is
+   * bounded by the format, whatever the body's size. Neither stream is closed.
    *
    * <p>One audit record is logged, only on success, holding {@code label}, the new signature's sid,
    * who the value was signed by before ({@code identity/sid}, {@code unsigned} or {@code dropped
@@ -719,7 +721,7 @@ public final class Engine {
       var streams =
           new Streams(new ByteArrayInputStream(envelope, offset, length), false, out, true);
       RefreshOutcome<byte[]> outcome =
-          rewritten(authenticated, parsed, candidates, rule, options, streams);
+          rewritten(authenticated, parsed, candidates, rule, options, streams, true);
       return outcome instanceof RefreshOutcome.Replaced<byte[]>(var _, var remaining)
           ? new RefreshOutcome.Replaced<>(out.toByteArray(), remaining)
           : outcome;
@@ -733,27 +735,32 @@ public final class Engine {
    * {@code envelope} and, only for {@code Replaced}, writes the new envelope to {@code out}.
    *
    * <p>The header is read and authenticated, and the fixes planned from it, before any body byte is
-   * read: {@code Current} and {@code Blocked} read no body and write nothing, so a writer {@code
-   * rule} refuses and a body that does not verify go unnoticed for them. When a fix applies, the
-   * new header is written first, then the body streams through: each old frame is authenticated
-   * before anything derived from it is written (copied unchanged for a rewrap, a move or a re-sign;
-   * decrypted and sealed again for a re-encrypt); at the end the old signature is decrypted and
-   * verified, {@code rule} is applied, and only then is the signature that ends the new body
-   * written (the old one for a rewrap, a new one otherwise). A failure at the end, a signature that
-   * does not verify ({@link RefusedException}) or a writer {@code rule} does not accept ({@link
-   * WriterNotAccepted}), therefore throws after output was written: the caller must discard it.
-   * Memory is bounded by the format, whatever the body's size. Neither stream is closed.
+   * read. For {@code Current} and {@code Blocked} nothing is written, but the answer means what it
+   * means in memory: the rest of the body is read, every frame authenticated, the signature
+   * verified and {@code rule} applied before it is returned, so a forged body or a writer {@code
+   * rule} refuses throws even when nothing needed fixing. A check that reads no body is {@link
+   * #refreshHeader(byte[], List, WriterRule, Set)}, which applies only header fixes and checks no
+   * writer. When a fix applies, the new header is built first (which may ask the key service for
+   * new key-wrapping keys and set up a new signature) before the body is proven, and written first,
+   * then the body streams through: each old frame is authenticated before anything derived from it
+   * is written (copied unchanged for a rewrap, a move or a re-sign; decrypted and sealed again for
+   * a re-encrypt); at the end the old signature is decrypted and verified, {@code rule} is applied,
+   * and only then is the signature that ends the new body written (the old one for a rewrap, a new
+   * one otherwise). A failure at the end, a signature that does not verify ({@link
+   * RefusedException}) or a writer {@code rule} does not accept ({@link WriterNotAccepted}),
+   * therefore throws after output was written: the caller must discard it. Memory is bounded by the
+   * format, whatever the body's size. Neither stream is closed.
    *
-   * @param envelope the attached envelope; read to its end for {@code Replaced}, never closed
+   * @param envelope the attached envelope; read to its end, never closed
    * @param out where the new envelope goes, for {@code Replaced} only; never closed
    * @param candidates the contexts to try, the current one first
    * @param rule the writers the kind accepts, applied at the end of the body
    * @param options the refresh options
    * @return what the refresh did; a replacement is the new header, in its stored form
-   * @throws RefusedException for any malformed, unauthentic or refused envelope, possibly after
-   *     output was written
+   * @throws RefusedException for any malformed, unauthentic or refused envelope; after output was
+   *     written if a fix applied
    * @throws WriterNotAccepted if the envelope verified in full but {@code rule} does not accept its
-   *     writer, after output was written
+   *     writer; after output was written if a fix applied
    * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
    *     not what the plan left
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
@@ -777,7 +784,8 @@ public final class Engine {
           candidates,
           rule,
           options,
-          new Streams(envelope, false, out, true));
+          new Streams(envelope, false, out, true),
+          false);
     }
   }
 
@@ -785,13 +793,13 @@ public final class Engine {
    * As {@link #refresh(InputStream, OutputStream, List, WriterRule, Set)}, for a header stored
    * apart from its body: reads the body from {@code body} and, only for {@code Replaced}, writes
    * the new body to {@code bodyOut}, in its stored form. Every fix applies, as for a whole
-   * envelope; the body is read only once one does. A failure at the end throws after output was
-   * written, which the caller must discard.
+   * envelope, and the body is always read to its end and verified, as there. A failure at the end
+   * of a fix throws after output was written, which the caller must discard.
    *
    * @param header the stored header
    * @param body the body: its stored form, which must belong to the header, or, with {@code
-   *     rawBody}, the rest of a whole envelope whose header was just read off it; read to its end
-   *     for {@code Replaced}, never closed
+   *     rawBody}, the rest of a whole envelope whose header was just read off it; read to its end,
+   *     never closed
    * @param rawBody whether {@code body} is the raw rest of a whole envelope
    * @param bodyOut where the new body goes, for {@code Replaced} only; never closed
    * @param candidates the contexts to try, the current one first
@@ -799,9 +807,9 @@ public final class Engine {
    * @param options the refresh options
    * @return what the refresh did; a replacement is the new header, in its stored form
    * @throws RefusedException for any malformed, unauthentic or refused header, or a body that is
-   *     not the header's or does not verify, possibly after output was written
+   *     not the header's or does not verify; after output was written if a fix applied
    * @throws WriterNotAccepted if the value verified in full but {@code rule} does not accept its
-   *     writer, after output was written
+   *     writer; after output was written if a fix applied
    * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
    *     not what the plan left
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
@@ -827,7 +835,8 @@ public final class Engine {
           candidates,
           rule,
           options,
-          new Streams(body, !rawBody, bodyOut, false));
+          new Streams(body, !rawBody, bodyOut, false),
+          false);
     }
   }
 
@@ -870,7 +879,9 @@ public final class Engine {
   /**
    * Plans the refresh of an authenticated value whose body is at hand and, if a fix applies, writes
    * the new header (or a stored body's prefix) and streams the new body. Returns the new header in
-   * its stored form.
+   * its stored form. When nothing applies, the body is still read to its end and verified, and the
+   * writer rule applied, unless {@code bodyVerified} says that was already done; nothing is
+   * written.
    */
   private RefreshOutcome<byte[]> rewritten(
       Authenticated authenticated,
@@ -878,11 +889,20 @@ public final class Engine {
       List<Context> candidates,
       WriterRule rule,
       Set<RefreshOption> options,
-      Streams streams)
+      Streams streams,
+      boolean bodyVerified)
       throws IOException {
     Unwrapped unwrapped = authenticated.unwrapped();
     return switch (decide(unwrapped, authenticated.candidate(), options, false, false)) {
-      case Decision.Settled(var outcome) -> outcome;
+      case Decision.Settled(var outcome) -> {
+        // Nothing is written, but the answer means what it means in memory: the whole body is
+        // authenticated, the signature verified and the writer rule applied before it is given.
+        if (!bodyVerified) {
+          verifyFrames(streams.frames(parsed), unwrapped);
+          requireAccepted(rule, unwrapped.provenance());
+        }
+        yield outcome;
+      }
       case Decision.Planned planned -> {
         InputStream frames = streams.frames(parsed);
         Runnable atEnd = () -> requireAccepted(rule, unwrapped.provenance());
@@ -1349,14 +1369,21 @@ public final class Engine {
    * plaintext is wiped, and the caller's stream is never closed.
    */
   private void drain(InputStream frames, Unwrapped unwrapped) {
+    try {
+      verifyFrames(frames, unwrapped);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** As {@link #drain}, passing an I/O failure through as it is. */
+  private void verifyFrames(InputStream frames, Unwrapped unwrapped) throws IOException {
     byte[] chunk = new byte[DRAIN_CHUNK];
     try (InputStream opened = framing(new BorrowedStream(frames), bodyKeys(unwrapped))) {
       int read;
       do {
         read = opened.read(chunk);
       } while (read >= 0);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
     } finally {
       Arrays.fill(chunk, (byte) 0);
     }

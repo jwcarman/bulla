@@ -461,8 +461,18 @@ class StreamingRefreshTest {
   @Nested
   class Nothing_to_do {
 
+    private Engine reader() {
+      return engine(
+          List.of(A),
+          List.of(A),
+          TestCiphers.CHACHA,
+          FRAME_SIZE,
+          List.of(WRITER_VERIFIER),
+          Optional.empty());
+    }
+
     @Test
-    void a_current_value_writes_nothing_and_reads_no_body() throws IOException {
+    void a_current_value_writes_nothing_and_reads_the_whole_body() throws IOException {
       byte[] current = original.seal(PLAINTEXT, CTX, AS_WRITER);
       var source = new Counting(in(current));
       var out = new ByteArrayOutputStream();
@@ -471,31 +481,72 @@ class StreamingRefreshTest {
 
       assertThat(outcome).isEqualTo(new RefreshOutcome.Current<byte[]>());
       assertThat(out.size()).isZero();
-      assertThat(source.count()).isEqualTo(parsed(current).bodyOffset());
+      assertThat(source.count()).isEqualTo(current.length);
     }
 
     @Test
-    void a_blocked_value_writes_nothing_and_reads_no_body() throws IOException {
-      Engine reader =
-          engine(
-              List.of(A),
-              List.of(A),
-              TestCiphers.CHACHA,
-              FRAME_SIZE,
-              List.of(WRITER_VERIFIER),
-              Optional.empty());
+    void a_blocked_value_writes_nothing_and_reads_the_whole_body() throws IOException {
       byte[] writers = original.seal(PLAINTEXT, CTX, AS_WRITER);
       var source = new Counting(in(writers));
       var out = new ByteArrayOutputStream();
 
-      var outcome = reader.refresh(source, out, CANDIDATES, ANY, Set.of());
+      var outcome = reader().refresh(source, out, CANDIDATES, ANY, Set.of());
 
       assertThat(outcome)
           .isEqualTo(
               new RefreshOutcome.Blocked<byte[]>(
                   List.of(new Remaining(Reason.CIPHER, new Obstacle.OutsideIdentity()))));
       assertThat(out.size()).isZero();
-      assertThat(source.count()).isEqualTo(parsed(writers).bodyOffset());
+      assertThat(source.count()).isEqualTo(writers.length);
+    }
+
+    @Test
+    void a_forged_body_on_a_current_value_is_refused_with_nothing_written() {
+      byte[] current = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var forged = in(flip(current, current.length - 1));
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> original.refresh(forged, out, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(out.size()).isZero();
+    }
+
+    @Test
+    void a_writer_the_kind_does_not_accept_on_a_current_value_throws_with_nothing_written() {
+      byte[] current = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      var source = in(current);
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> original.refresh(source, out, CANDIDATES, SOMEONE_ELSE, Set.of()))
+          .isInstanceOfSatisfying(
+              WriterNotAccepted.class, e -> assertThat(e.provenance()).isEqualTo(SIGNED));
+      assertThat(out.size()).isZero();
+    }
+
+    @Test
+    void a_writer_the_kind_does_not_accept_on_a_blocked_value_throws_with_nothing_written() {
+      byte[] writers = original.seal(PLAINTEXT, CTX, AS_WRITER);
+      Engine reader = reader();
+      var source = in(writers);
+      var out = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() -> reader.refresh(source, out, CANDIDATES, SOMEONE_ELSE, Set.of()))
+          .isInstanceOfSatisfying(
+              WriterNotAccepted.class, e -> assertThat(e.provenance()).isEqualTo(SIGNED));
+      assertThat(out.size()).isZero();
+    }
+
+    @Test
+    void a_stored_body_that_is_not_the_headers_is_refused_even_when_current() {
+      DetachedEnvelope stored = original.sealDetached(PLAINTEXT, CTX, AS_WRITER);
+      byte[] header = stored.header().bytes();
+      var notABody = in(header);
+      var bodyOut = new ByteArrayOutputStream();
+
+      assertThatThrownBy(() ->
+              original.refreshBody(header, notABody, false, bodyOut, CANDIDATES, ANY, Set.of()))
+          .isExactlyInstanceOf(RefusedException.class);
+      assertThat(bodyOut.size()).isZero();
     }
   }
 
