@@ -80,8 +80,18 @@ record AuditLog(System.Logger logger) {
    * @throws IllegalStateException if the logger does not record {@code INFO}
    */
   void requireRecording() {
+    requireRecording("attest");
+  }
+
+  /**
+   * As {@link #requireRecording()}, naming the operation that needs the record.
+   *
+   * @throws IllegalStateException if the logger does not record {@code INFO}
+   */
+  void requireRecording(String operation) {
     if (!logger.isLoggable(Level.INFO)) {
-      throw new IllegalStateException("the audit logger " + NAME + " must allow INFO to attest");
+      throw new IllegalStateException(
+          "the audit logger " + NAME + " must allow INFO to " + operation);
     }
   }
 
@@ -95,6 +105,30 @@ record AuditLog(System.Logger logger) {
    */
   void attested(String sid, byte[] in, byte[] out, String reason) {
     log("attest sid=" + sid + digests(in, out, reason));
+  }
+
+  /**
+   * Records a vouch: {@code vouch kind=<label> sid=<sid> previous=<writer> header=<in> out=<out>
+   * reason="<reason>"}. The label is the kind's purpose or {@code raw}; the previous writer is
+   * {@code identity/sid}, {@code unsigned} or {@code dropped unread}. Never a value or a context.
+   *
+   * @param label the purpose, or {@code raw}
+   * @param sid the signer id of the new signature
+   * @param previousWriter who the value was signed by before, as described above
+   * @param in the vouched envelope's header, as stored, without its MAC
+   * @param out the new envelope's header, without its MAC
+   * @param reason the operator's reason, already checked by {@link #requireReason}
+   */
+  void vouched(
+      String label, String sid, String previousWriter, byte[] in, byte[] out, String reason) {
+    log(
+        "vouch kind="
+            + label
+            + " sid="
+            + sid
+            + " previous="
+            + previousWriter
+            + digests(in, out, reason));
   }
 
   private void log(String line) {
