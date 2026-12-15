@@ -32,10 +32,10 @@ import org.jwcarman.bulla.refresh.StaleRead;
  * Bulla#opener(RawKind)}. It is immutable and thread-safe.
  *
  * <p>An open builds the context from the reference, authenticates the header, every frame and any
- * signature, applies the kind's writer rule, computes staleness, reports a stale value to the
- * {@link StaleListener}, and only then decodes. A value that authenticates only under one of the
- * kind's previous contexts opens too, stale with {@code CONTEXT}. A refused value is never decoded
- * or reported.
+ * signature, applies the kind's writer rule, computes staleness, decodes, and only then reports a
+ * stale value to the {@link StaleListener}. A value that authenticates only under one of the kind's
+ * previous contexts opens too, stale with {@code CONTEXT}. A refused value is never decoded or
+ * reported, and a value the codec fails on is not reported.
  *
  * <pre>{@code
  * Opener<UserId, String> opener = bulla.opener(TOKEN);
@@ -100,10 +100,10 @@ public sealed class Opener<R, V> permits ByteOpener {
             () -> engine.open(envelope.bytes(), binding.candidates(ref), binding.rule()));
     byte[] plaintext = result.plaintext();
     try {
+      V value = binding.decode(plaintext);
       if (result.staleness() instanceof Staleness.Stale stale) {
         reporter.report(new StaleRead(binding.label(), stale, result.provenance()));
       }
-      V value = binding.decode(plaintext);
       return new Opened<>(value, result.provenance(), result.staleness(), result.openedBy());
     } finally {
       Arrays.fill(plaintext, (byte) 0);

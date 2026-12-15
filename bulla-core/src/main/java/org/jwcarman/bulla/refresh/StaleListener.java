@@ -19,8 +19,10 @@ import org.jwcarman.bulla.Bulla;
 
 /**
  * Hears about stale values as they are read, for metrics and alerts. A {@link Bulla} has one,
- * called with a {@link StaleRead} after every successful, accepted open of a stale value, before
- * the value is decoded. It carries no reference: sweeps find stale values by scanning storage.
+ * called with a {@link StaleRead} after every successful, accepted open of a stale value, once the
+ * value is decoded (for a streamed open, once the reader has returned and the whole envelope has
+ * verified); a value the codec fails on is not reported. It carries no reference: sweeps find stale
+ * values by scanning storage.
  *
  * <p>With none configured, Bulla logs stale reads: a count per purpose and reason, at {@code
  * WARNING} on the {@code org.jwcarman.bulla.stale} logger, at most one line a minute. {@link

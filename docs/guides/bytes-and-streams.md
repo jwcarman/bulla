@@ -133,8 +133,10 @@ The large-object case: the small header in a database row, the body in object st
 keys then rewrites only the header, and the body is never read to do it.
 
 ```java
-Header header = sealer.sealBody(documentId, objects.create(documentId), body -> Files.copy(scan, body));
-rows.saveHeader(documentId, header.text());
+try (OutputStream bodyOut = objects.create(documentId)) {
+  Header header = sealer.sealBody(documentId, bodyOut, body -> Files.copy(scan, body));
+  rows.saveHeader(documentId, header.text());
+}
 
 Header stored = Header.fromText(rows.header(documentId));
 try (InputStream bodyIn = objects.read(documentId)) {

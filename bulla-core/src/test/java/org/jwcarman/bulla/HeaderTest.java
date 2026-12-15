@@ -54,6 +54,7 @@ import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
+import org.jwcarman.bulla.internal.header.HeaderCodec;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class HeaderTest {
@@ -325,6 +326,28 @@ class HeaderTest {
       assertThatThrownBy(() -> Header.fromStream(in))
           .isInstanceOf(RefusedException.class)
           .hasMessageContaining("body");
+    }
+
+    @Test
+    void reads_a_stream_that_returns_one_byte_per_read() throws IOException {
+      Envelope env = sealed();
+      var in = new OneByteInputStream(env.bytes());
+
+      Header h = Header.fromStream(in);
+
+      assertThat(h).isEqualTo(env.header());
+      assertThat(h.followedByBody()).isTrue();
+      assertThat(in.readAllBytes()).isEqualTo(Envelopes.body(env.bytes()));
+    }
+
+    @Test
+    void refuses_a_header_over_512_kib_without_reading_it() {
+      int tooLong = HeaderCodec.MAX_HEADER_BYTES + 1;
+      byte[] oversized = Containers.attached(new byte[tooLong], new byte[0]);
+      var in = new ByteArrayInputStream(oversized);
+
+      assertThatThrownBy(() -> Header.fromStream(in)).isExactlyInstanceOf(RefusedException.class);
+      assertThat(in.available()).isEqualTo(tooLong);
     }
 
     @Test

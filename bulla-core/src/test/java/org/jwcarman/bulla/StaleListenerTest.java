@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.withState;
 
@@ -35,6 +36,7 @@ import org.jwcarman.bulla.config.Ciphers;
 import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.config.KeyState;
 import org.jwcarman.bulla.config.ValueCodec;
+import org.jwcarman.bulla.error.CodecException;
 import org.jwcarman.bulla.refresh.Obstacle;
 import org.jwcarman.bulla.refresh.RefreshLeftover;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
@@ -91,17 +93,35 @@ class StaleListenerTest {
   class A_listener {
 
     @Test
-    void is_called_once_per_stale_open_before_decoding() {
+    void is_called_once_per_stale_open_after_decoding() {
       var bulla = rotated().staleListener(StaleListenerTest.this::recordRead).build();
       var opener = bulla.opener(token);
 
       assertThat(opener.open(ACCOUNT, stale()).value()).isEqualTo(SECRET);
       assertThat(opener.open(ACCOUNT, stale()).value()).isEqualTo(SECRET);
 
-      assertThat(events).containsExactly("stale", "decode", "stale", "decode");
+      assertThat(events).containsExactly("decode", "stale", "decode", "stale");
       assertThat(reads)
           .containsOnly(new StaleRead("api-token", SLOT_SET, new Provenance.Unsigned()))
           .hasSize(2);
+    }
+
+    @Test
+    void is_not_called_when_the_codec_fails_on_a_stale_value() {
+      ValueCodec<String> failing =
+          ValueCodec.of(
+              value -> value.getBytes(UTF_8),
+              bytes -> {
+                throw new IllegalStateException("schema changed");
+              });
+      Kind<Account, String> broken =
+          Kind.of("api-token", Account.class, failing).contextUuid("id", Account::id);
+      var opener = rotated().staleListener(reads::add).build().opener(broken);
+      var envelope = stale();
+
+      assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
+          .isExactlyInstanceOf(CodecException.class);
+      assertThat(reads).isEmpty();
     }
 
     @Test

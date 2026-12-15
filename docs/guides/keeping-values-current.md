@@ -32,8 +32,9 @@ stale listener hears about every stale read.
 ## The stale listener
 
 A `Bulla` has one `StaleListener`, called with a `StaleRead(purpose, stale, provenance)` after
-every successful, accepted open of a stale value, before decoding (for a streamed open, once the
-whole envelope has verified). `purpose` is `raw` for a raw kind. It is for metrics and alerts: it carries no value,
+every successful, accepted open of a stale value, once the value is decoded (for a streamed open,
+once the reader has returned and the whole envelope has verified); a value the codec fails on is
+not reported. `purpose` is `raw` for a raw kind. It is for metrics and alerts: it carries no value,
 context or reference, and sweeps find values by scanning storage, not from it.
 
 - **With no listener configured,** Bulla logs stale reads: a count per purpose and reason, at
