@@ -117,9 +117,9 @@ class VouchTest {
   /** The audit line expected for {@code in} vouched into {@code out}. */
   private static String auditLine(
       String label, String sid, String previous, byte[] in, byte[] out) {
-    return "vouch kind="
+    return "vouch kind=\""
         + label
-        + " sid="
+        + "\" sid="
         + sid
         + " previous="
         + previous
@@ -193,6 +193,32 @@ class VouchTest {
               assertThat(entry.getMessage())
                   .isEqualTo(
                       auditLine("invoice", "writer-sid", "writer/writer-sid", sealed, vouched)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "x sid=evil previous=unsigned",
+          "say \"hi\" sid=evil",
+          "two\nlines sid=evil",
+          "cr\rlf nul\u0000 sep\u2028 bidi\u202E",
+          "back\\slash\\\" sid=evil"
+        })
+    void a_hostile_purpose_cannot_forge_a_field_or_split_the_line(String purpose) {
+      record Ref(String id) {}
+      Kind<Ref, byte[]> kind = Kind.ofBytes(purpose, Ref.class).context("id", Ref::id);
+      byte[] sealed = vouching.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
+
+      vouching.sealer(kind).vouch(new Ref("7"), env(sealed), REASON);
+
+      String line = audit.records.getFirst().getMessage();
+      assertThat(line.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0x2028))
+          .isTrue();
+      assertThat(line)
+          .startsWith("vouch kind=\"")
+          .containsOnlyOnce(" previous=writer/writer-sid header=");
+      assertThat(line.split(" sid=writer-sid ", -1)).hasSize(2);
+      assertThat(line.replaceAll("\\\\.", "").split("\"", -1)).hasSize(5);
     }
 
     @Test

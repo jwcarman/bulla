@@ -108,7 +108,7 @@ record AuditLog(System.Logger logger) {
   }
 
   /**
-   * Records a vouch: {@code vouch kind=<label> sid=<sid> previous=<writer> header=<in> out=<out>
+   * Records a vouch: {@code vouch kind="<label>" sid=<sid> previous=<writer> header=<in> out=<out>
    * reason="<reason>"}. The label is the kind's purpose or {@code raw}; the previous writer is
    * {@code identity/sid}, {@code unsigned} or {@code dropped unread}. Never a value or a context.
    *
@@ -122,13 +122,33 @@ record AuditLog(System.Logger logger) {
   void vouched(
       String label, String sid, String previousWriter, byte[] in, byte[] out, String reason) {
     log(
-        "vouch kind="
-            + label
-            + " sid="
+        "vouch kind=\""
+            + escaped(label)
+            + "\" sid="
             + sid
             + " previous="
             + previousWriter
             + digests(in, out, reason));
+  }
+
+  /**
+   * Escapes text for a double-quoted field: {@code \} and {@code "} get a backslash, and every
+   * control, format, line or paragraph separator character becomes {@code \}{@code uXXXX}, so the
+   * text can neither end its quotes nor the line.
+   */
+  private static String escaped(String text) {
+    StringBuilder out = new StringBuilder(text.length());
+    text.codePoints()
+        .forEach(codePoint -> {
+          if (codePoint == '\\' || codePoint == '"') {
+            out.append('\\').appendCodePoint(codePoint);
+          } else if (unprintable(codePoint)) {
+            out.append(String.format("\\u%04x", codePoint));
+          } else {
+            out.appendCodePoint(codePoint);
+          }
+        });
+    return out.toString();
   }
 
   private void log(String line) {
