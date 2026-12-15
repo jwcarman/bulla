@@ -20,10 +20,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
-import org.jwcarman.bulla.HeaderView.FieldView;
-import org.jwcarman.bulla.HeaderView.SignerView;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header;
+import org.jwcarman.bulla.Header.Field;
+import org.jwcarman.bulla.Header.Signer;
+import org.jwcarman.bulla.Header.Slot;
 
 /**
  * Draws a stored envelope's header field by field: what {@code Envelope.header} reads without any
@@ -55,7 +55,7 @@ final class EnvelopeDrawing {
   /** The drawing, one string per line, each indented two spaces. */
   List<String> draw(String id, String text) {
     Envelope envelope = Envelope.fromText(text);
-    HeaderView header = envelope.header();
+    Header header = envelope.header();
     List<Row> rows = rows(header, envelope.bytes(), text.length());
     int valueWidth = rows.stream().mapToInt(row -> row.value().length()).max().orElse(0);
     int badgeWidth = rows.stream().mapToInt(row -> row.badge().length()).max().orElse(0);
@@ -72,8 +72,8 @@ final class EnvelopeDrawing {
     return lines;
   }
 
-  private List<Row> rows(HeaderView header, byte[] envelope, int chars) {
-    long signature = header.signer().map(SignerView::encSigLength).orElse(0);
+  private List<Row> rows(Header header, byte[] envelope, int chars) {
+    long signature = header.signer().map(Signer::encSigLength).orElse(0);
     long headerEnd =
         PREFIX_LENGTH + Integer.BYTES + Integer.toUnsignedLong(ByteBuffer.wrap(envelope).getInt(6));
     long data = Math.max(0, envelope.length - headerEnd - signature);
@@ -86,15 +86,15 @@ final class EnvelopeDrawing {
             "cipher",
             Text.safe(header.cipher()) + ", " + Text.number(header.frameSize()) + "-byte frames",
             ""));
-    List<SlotView> slots = header.slots();
+    List<Slot> slots = header.slots();
     for (int i = 0; i < slots.size(); i++) {
-      SlotView slot = slots.get(i);
+      Slot slot = slots.get(i);
       rows.add(
           new Row(
               "slot " + (i + 1),
               Text.safe(slot.alg()) + "  kid " + Text.safe(slot.kid()),
               AlgorithmFacts.of(slot.alg()).badge()));
-      for (FieldView field : slot.fields()) {
+      for (Field field : slot.fields()) {
         rows.add(bar("", Text.safe(field.name()), field.length()));
       }
       rows.add(bar("", "wrapped key", slot.wrappedKeyLength()));

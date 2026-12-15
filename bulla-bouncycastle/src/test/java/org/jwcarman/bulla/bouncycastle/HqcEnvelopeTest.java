@@ -34,7 +34,7 @@ import org.jwcarman.bulla.BullaBuilder;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
@@ -123,7 +123,7 @@ class HqcEnvelopeTest {
     var slot = envelope.header().slots().getFirst();
 
     assertThat(slot.alg()).isEqualTo("HQC-192-20261012-SHA256");
-    assertThat(slot.fields()).containsExactly(new HeaderView.FieldView("kemct", 8978));
+    assertThat(slot.fields()).containsExactly(new Header.Field("kemct", 8978));
   }
 
   @Test
@@ -208,7 +208,7 @@ class HqcEnvelopeTest {
     Envelope rewrapped = ((Refreshed.Updated<Envelope>) refreshed).value();
 
     assertThat(rewrapped.header().slots())
-        .extracting(HeaderView.SlotView::alg)
+        .extracting(Header.Slot::alg)
         .containsExactly(HqcKeyWrapper.Hqc192.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));

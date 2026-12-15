@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.internal.header.Containers;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class EnvelopeTest {
@@ -71,10 +72,65 @@ class EnvelopeTest {
     void header_is_the_key_less_view() {
       Envelope envelope = Ops.seal(bulla, plaintext(10), CTX);
 
-      HeaderView view = envelope.header();
+      Header header = envelope.header();
 
-      assertThat(view.slots()).hasSize(1);
-      assertThat(view.slots().getFirst().kid()).isEqualTo("a-kid");
+      assertThat(header.slots()).hasSize(1);
+      assertThat(header.slots().getFirst().kid()).isEqualTo("a-kid");
+    }
+
+    @Test
+    void rebuilt_from_its_header_and_body_it_equals_itself_and_opens() {
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
+
+      Envelope rebuilt = Envelope.of(envelope.header(), envelope.body());
+
+      assertThat(rebuilt).isEqualTo(envelope);
+      assertThat(Ops.open(bulla, rebuilt, CTX).value()).isEqualTo(plaintext(100));
+    }
+
+    @Test
+    void rebuilt_from_stored_parts_it_opens() {
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
+
+      Envelope rebuilt =
+          Envelope.of(
+              Header.fromText(envelope.header().text()), Body.fromBytes(envelope.body().bytes()));
+
+      assertThat(Ops.open(bulla, rebuilt, CTX).value()).isEqualTo(plaintext(100));
+    }
+
+    @Test
+    void the_body_is_the_frames_after_the_header() {
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
+
+      assertThat(envelope.body().bytes())
+          .endsWith(Envelopes.body(envelope.bytes()))
+          .hasSize(Envelopes.body(envelope.bytes()).length + 6);
+    }
+
+    @Test
+    void a_body_of_another_data_version_is_refused() {
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
+      Header header = envelope.header();
+      Body body = Body.fromBytes(Containers.detachedBody(2, Envelopes.body(envelope.bytes())));
+
+      assertThatThrownBy(() -> Envelope.of(header, body))
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessageContaining("data version");
+    }
+
+    @Test
+    void null_parts_are_null_pointer_exceptions() {
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
+      Header header = envelope.header();
+      Body body = envelope.body();
+
+      assertThatThrownBy(() -> Envelope.of(null, body))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("header");
+      assertThatThrownBy(() -> Envelope.of(header, null))
+          .isExactlyInstanceOf(NullPointerException.class)
+          .hasMessage("body");
     }
 
     @Test

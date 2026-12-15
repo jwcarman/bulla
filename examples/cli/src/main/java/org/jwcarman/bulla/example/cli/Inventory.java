@@ -23,9 +23,9 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.jwcarman.bulla.HeaderView;
-import org.jwcarman.bulla.HeaderView.SignerView;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header;
+import org.jwcarman.bulla.Header.Signer;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
@@ -66,11 +66,11 @@ record Inventory(
     return new Inventory(
         stored.size(),
         stored.size() - headers.size(),
-        count(headers, header -> header.slots().stream().map(SlotView::alg)),
+        count(headers, header -> header.slots().stream().map(Slot::alg)),
         count(headers, header -> Stream.of(header.cipher())),
-        count(headers, header -> header.signer().map(SignerView::sigAlg).stream()),
-        count(headers, header -> header.slots().stream().map(SlotView::kid)),
-        count(headers, header -> header.signer().map(SignerView::sid).stream()));
+        count(headers, header -> header.signer().map(Signer::sigAlg).stream()),
+        count(headers, header -> header.slots().stream().map(Slot::kid)),
+        count(headers, header -> header.signer().map(Signer::sid).stream()));
   }
 
   /** The records whose headers could be read, and so are counted. */
@@ -111,9 +111,9 @@ record Inventory(
 
   /** For each name, how many headers name it at least once. */
   private static Map<String, Integer> count(
-      List<HeaderView> headers, Function<HeaderView, Stream<String>> names) {
+      List<Header> headers, Function<Header, Stream<String>> names) {
     Map<String, Integer> counts = new TreeMap<>();
-    for (HeaderView header : headers) {
+    for (Header header : headers) {
       names
           .apply(header)
           .collect(Collectors.toSet())

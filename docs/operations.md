@@ -12,7 +12,7 @@ Refresher<R> refresher    = bulla.refresher(kind);      // refresh, refreshHeade
 Refresher<R> onReader     = bulla.readerRefresher(kind);
 StreamSealer<R> streams   = bulla.streamSealer(byteKind); // sealing, sealDetached, sealingDetached
 StreamOpener<R> reading   = bulla.streamOpener(byteKind); // opening, openingDetached, openDetached, openVerified
-HeaderView h              = envelope.header();          // no keys; unauthenticated view
+Header h                  = envelope.header();          // no keys; unauthenticated view
 ```
 
 !!! note "Open-only services"
@@ -208,11 +208,11 @@ gives the names and byte lengths (never the values) of each slot's fields, the w
 length and the encrypted signature's length, as unauthenticated as the rest.
 
 ```java
-HeaderView h = env.header();                   // from text: Envelope.fromText(text).header()
+Header h = env.header();                   // from text: Envelope.fromText(text).header()
 h.cipher();                                    // "AES-256-GCM-SHA256"
-h.slots();                                     // [SlotView[alg=AWS-KMS-AES-256-GCM-SHA256, kid=arn:…, keyVersion=Optional.empty,
-                                               //   fields=[FieldView[name=…, length=…]], wrappedKeyLength=48], …]
-h.signer();                                    // Optional[SignerView[sid=api-svc-2026, sigAlg=ML-DSA-65, encSigLength=3327]]
+h.slots();                                     // [Slot[alg=AWS-KMS-AES-256-GCM-SHA256, kid=arn:…, keyVersion=Optional.empty,
+                                               //   fields=[Field[name=…, length=…]], wrappedKeyLength=48], …]
+h.signer();                                    // Optional[Signer[sid=api-svc-2026, sigAlg=ML-DSA-65, encSigLength=3327]]
 
 boolean stillOnOldKey = h.slots().stream().anyMatch(s -> s.kid().equals("local-2025"));
 ```
@@ -221,8 +221,8 @@ Typical uses: find the envelopes that still have a slot for a key you want to re
 ones that use a cipher you want to move away from, or the ones signed by a signer you are
 rotating, then refresh them.
 
-!!! danger "The view is unauthenticated"
-    The header MAC needs the data key, so nothing in this view is checked. Anyone who can
+!!! danger "The header is unauthenticated"
+    The header MAC needs the data key, so nothing in it is checked. Anyone who can
     edit stored envelopes can make it say anything: add or hide slots, name another signer,
     claim another cipher. **Never make a security decision from it** (whether to trust, open,
     skip or delete a record). Use it only to choose what to process; `refresh`, `vouch`

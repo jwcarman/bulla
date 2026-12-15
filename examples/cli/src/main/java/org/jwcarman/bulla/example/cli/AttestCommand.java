@@ -25,7 +25,7 @@ import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
@@ -84,7 +84,7 @@ final class AttestCommand {
         ws.records()
             .find(words[0])
             .orElseThrow(() -> new UsageException("no record " + Text.safe(words[0])));
-    var signer = stored.header().flatMap(HeaderView::signer);
+    var signer = stored.header().flatMap(Header::signer);
     if (signer.isPresent()) {
       throw new UsageException(
           stored.id()

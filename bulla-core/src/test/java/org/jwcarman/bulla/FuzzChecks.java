@@ -72,7 +72,8 @@ final class FuzzChecks {
    * {@link Envelope#header}, opening and {@link Envelope#fromText}.
    */
   static void decodeArbitraryBytes(byte[] input) {
-    allowGenericFailure(() -> Envelopes.view(input));
+    allowGenericFailure(() -> Envelope.fromBytes(input).header());
+    allowGenericFailure(() -> DetachedHeader.fromBytes(input).header());
     parseEnvelope(input)
         .ifPresent(envelope ->
             allowGenericFailure(() -> Ops.open(ATTACHED.bulla, envelope, ATTACHED.ctx)));

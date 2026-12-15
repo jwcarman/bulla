@@ -30,7 +30,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 
 /**
  * Stored envelopes, one small text file per record ({@code record-0001.bulla}) holding the
@@ -63,7 +63,7 @@ final class RecordStore {
      * The envelope's header, read without a key: unauthenticated, for inventory only. Empty if the
      * stored text is not a well-formed envelope.
      */
-    Optional<HeaderView> header() {
+    Optional<Header> header() {
       try {
         return Optional.of(envelope().header());
       } catch (BullaException _) {

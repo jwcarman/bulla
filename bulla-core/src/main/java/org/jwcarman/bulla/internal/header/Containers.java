@@ -96,6 +96,17 @@ public final class Containers {
    * @throws UncheckedIOException if the stream itself fails
    */
   public static Parsed parseHeaderPrefix(InputStream in) {
+    return parseHeaderPrefix(in, true);
+  }
+
+  /**
+   * As {@link #parseHeaderPrefix(InputStream)}, but with {@code requireEnd} false a stored header
+   * is not checked for trailing bytes, so no byte past the header is read.
+   *
+   * @throws RefusedException on a malformed or truncated prefix or header
+   * @throws UncheckedIOException if the stream itself fails
+   */
+  public static Parsed parseHeaderPrefix(InputStream in, boolean requireEnd) {
     byte[] prefix = readExactly(in, PREFIX_LENGTH);
     ByteReader reader = new ByteReader(prefix);
     int form = readPrefix(reader);
@@ -107,7 +118,7 @@ public final class Containers {
       throw new RefusedException();
     }
     byte[] headerBytes = readExactly(in, (int) length);
-    if (form == FORM_DETACHED_HEADER && readByte(in) != -1) {
+    if (requireEnd && form == FORM_DETACHED_HEADER && readByte(in) != -1) {
       throw new RefusedException();
     }
     return withHeader(form, headerBytes, PREFIX_LENGTH + LENGTH_FIELD + (int) length);

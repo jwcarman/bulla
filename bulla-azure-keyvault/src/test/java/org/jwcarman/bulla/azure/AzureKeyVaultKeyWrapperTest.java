@@ -45,7 +45,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
+import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
@@ -204,7 +204,7 @@ class AzureKeyVaultKeyWrapperTest {
       assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots())
-          .extracting(HeaderView.SlotView::alg)
+          .extracting(Header.Slot::alg)
           .containsExactly(ALG_384);
     }
   }

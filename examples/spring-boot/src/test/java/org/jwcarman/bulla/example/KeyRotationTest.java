@@ -30,8 +30,8 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
-import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Header;
+import org.jwcarman.bulla.Header.Slot;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.jwcarman.bulla.example.ConnectionService.Row;
 import org.jwcarman.bulla.example.ConnectionService.Swept;
@@ -65,14 +65,14 @@ class KeyRotationTest {
     return Base64.getEncoder().encodeToString(bytes);
   }
 
-  private static List<HeaderView> headers(ConfigurableApplicationContext app) {
+  private static List<Header> headers(ConfigurableApplicationContext app) {
     return Apps.storedTokens(app).stream().map(text -> Envelope.fromText(text).header()).toList();
   }
 
   /** The kid of every slot, row by row. */
   private static List<List<String>> kids(ConfigurableApplicationContext app) {
     return headers(app).stream()
-        .map(header -> header.slots().stream().map(SlotView::kid).toList())
+        .map(header -> header.slots().stream().map(Slot::kid).toList())
         .toList();
   }
 
@@ -131,7 +131,7 @@ class KeyRotationTest {
 
           assertThat(headers(after))
               .singleElement()
-              .returns("ChaCha20-Poly1305-SHA256", HeaderView::cipher);
+              .returns("ChaCha20-Poly1305-SHA256", Header::cipher);
           assertThat(kids(after)).containsExactly(NEXT);
           assertThat(rotated.accessToken(github)).contains(GITHUB_TOKEN);
           assertThat(rotated.refreshStale()).isEqualTo(unchanged(1));

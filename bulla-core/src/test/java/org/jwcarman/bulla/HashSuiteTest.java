@@ -128,10 +128,10 @@ class HashSuiteTest {
     void the_key_less_view_reads_the_48_byte_fields() {
       byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
-      HeaderView view = Envelopes.view(envelope);
+      var header = Envelope.fromBytes(envelope).header();
 
-      assertThat(view.cipher()).isEqualTo(SHA_384);
-      assertThat(view.slots()).hasSize(1);
+      assertThat(header.cipher()).isEqualTo(SHA_384);
+      assertThat(header.slots()).hasSize(1);
     }
   }
 

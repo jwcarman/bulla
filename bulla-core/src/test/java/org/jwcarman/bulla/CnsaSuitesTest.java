@@ -121,7 +121,7 @@ class CnsaSuitesTest {
 
     byte[] moved = Ops.refreshed(bulla, envelope, CTX);
 
-    assertThat(Envelopes.view(moved).cipher()).isEqualTo(Ciphers.AES_256_GCM_SHA384);
+    assertThat(Envelope.fromBytes(moved).header().cipher()).isEqualTo(Ciphers.AES_256_GCM_SHA384);
     Header header = Envelopes.header(moved);
     assertThat(header.data().commit()).hasSize(48);
     assertThat(header.hdrMac()).hasSize(48);
