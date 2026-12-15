@@ -172,9 +172,9 @@ public final class BullaBuilder {
    * and at least one key must not be forbidden. Every other check is unchanged.
    *
    * <p>On the instance built, every operation that produces an envelope (seal in each form, rewrap,
-   * re-context, reencrypt, resign and attest) throws {@link IllegalStateException}, and {@link
-   * Opened#staleness()} does too, since staleness is measured against seal configuration. Every
-   * open works as usual.
+   * re-context, reencrypt, resign and attest) throws {@link IllegalStateException}. Every open
+   * works as usual, and what it opens reports {@link Staleness.Unmeasured}, since staleness is
+   * measured against seal configuration.
    *
    * @return this builder
    */

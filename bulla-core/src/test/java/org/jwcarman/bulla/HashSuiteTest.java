@@ -142,7 +142,7 @@ class HashSuiteTest {
     void seal_and_open() {
       var bulla = sealer();
 
-      assertThat(bulla.open(bulla.seal(PLAINTEXT, CTX), CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(bulla.seal(PLAINTEXT, CTX), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -164,7 +164,7 @@ class HashSuiteTest {
       var bulla = sealer();
       Detached detached = bulla.sealDetached(PLAINTEXT, CTX);
 
-      assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).bytes())
+      assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
   }
@@ -178,9 +178,9 @@ class HashSuiteTest {
     void signed_and_verified() {
       byte[] envelope = signing.seal(PLAINTEXT, CTX);
 
-      Opened opened = signing.open(envelope, CTX);
+      Opened<byte[]> opened = signing.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
@@ -217,7 +217,7 @@ class HashSuiteTest {
       byte[] moved = signing.recontext(resigned, CTX, OTHER_CTX);
 
       assertThat(Envelopes.header(moved).data().enc()).isEqualTo(SHA_384);
-      assertThat(signing.open(moved, OTHER_CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(signing.open(moved, OTHER_CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -344,7 +344,7 @@ class HashSuiteTest {
       byte[] rewrapped = bulla.rewrap(envelope, CTX);
 
       assertThat(Envelopes.header(rewrapped).data().enc()).isEqualTo(SHA_384);
-      assertThat(sha384().key(B).build().open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(sha384().key(B).build().open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -358,7 +358,7 @@ class HashSuiteTest {
       assertThat(header.data().enc()).isEqualTo(Ciphers.AES_256_GCM);
       assertThat(header.data().commit()).hasSize(32);
       assertThat(header.hdrMac()).hasSize(32);
-      assertThat(builder().key(A).build().open(moved, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(builder().key(A).build().open(moved, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -370,7 +370,7 @@ class HashSuiteTest {
       Header header = Envelopes.header(moved);
       assertThat(header.data().enc()).isEqualTo(SHA_384);
       assertThat(header.data().commit()).hasSize(48);
-      assertThat(sealer().open(moved, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(sealer().open(moved, CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 }

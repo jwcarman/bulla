@@ -104,9 +104,9 @@ class VectorTest {
                       signer.keys().getFirst().alg()))
               .orElseGet(Writer.Unsigned::new);
 
-      Opened opened = Vectors.open(vector);
+      Opened<byte[]> opened = Vectors.open(vector);
 
-      assertThat(opened.bytes()).isEqualTo(vector.hex("plaintext"));
+      assertThat(opened.value()).isEqualTo(vector.hex("plaintext"));
       assertThat(opened.writer()).isEqualTo(writer);
     }
 

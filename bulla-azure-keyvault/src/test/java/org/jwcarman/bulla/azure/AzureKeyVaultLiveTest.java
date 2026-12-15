@@ -118,7 +118,7 @@ class AzureKeyVaultLiveTest {
     var bulla = Bulla.builder().key(key).build();
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
-    assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test

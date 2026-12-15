@@ -49,6 +49,14 @@ version they introduce.
 - The startup summary, the `bulla` actuator endpoint and the CBOM list every identity key with its
   identity: `ConfigurationSummary.Signer` gains `identity` and `section` (in place of `name`) and
   the roles `sign` and `earlier`; a CBOM signer's `bom-ref` is `signer:<sid>`.
+- `Staleness` is a sealed interface: `Current()`, `Stale(reasons)` (a non-empty set of `Reason`)
+  and `Unmeasured()`, which an open-only service reports in place of the old throwing accessor.
+  `Staleness.Fix` and `stale()` are gone: `Staleness` says what is wrong, and callers decide what to
+  do from the reasons. `Reason` gains `CONTEXT` (nothing reports it yet).
+- `Opened` is generic, `Opened<V>(value, writer, staleness, openedBy)`, with the key that opened
+  the envelope in a new `OpenedBy(keyName, keyVersion)`; `bytes()`, `keyName()` and `keyVersion()`
+  are gone. The `byte[]`-returning opens return `Opened<byte[]>`, whose array is handed over fresh
+  and is not copied, so two of them are equal only if they share the array.
 
 ### Behaviour changes
 

@@ -289,7 +289,7 @@ class MissingAlgorithmTest {
                 .allowCipher(Ciphers.AES_256_GCM_SHA384)
                 .build();
 
-        assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).bytes())
+        assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).value())
             .isEqualTo(plaintext(10));
       }
     }
@@ -486,7 +486,7 @@ class MissingAlgorithmTest {
         byte[] more = plaintext(1);
         assertConfigurationError(() -> bulla.seal(more, CTX), CIPHER + " " + CHACHA + MISSING);
       }
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(100));
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(100));
     }
 
     private static Bulla opener(String setup) {
@@ -641,7 +641,7 @@ class MissingAlgorithmTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX);
 
       try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
-        assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(10));
+        assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(10));
       }
     }
 

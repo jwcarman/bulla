@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView;
 import org.jwcarman.bulla.HeaderView.SlotView;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.example.ConnectionService.Listed;
 import org.jwcarman.bulla.example.ConnectionService.Refreshed;
 import org.jwcarman.bulla.example.ConnectionService.Row;

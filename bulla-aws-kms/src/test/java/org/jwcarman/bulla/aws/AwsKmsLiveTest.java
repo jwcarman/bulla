@@ -107,7 +107,7 @@ class AwsKmsLiveTest {
     var bulla = bulla(key);
     var envelope = bulla.seal(PLAINTEXT, CTX);
 
-    assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -119,7 +119,7 @@ class AwsKmsLiveTest {
     var envelope = writer.seal(PLAINTEXT, CTX);
     var reader = bulla(config("replica", replica, List.of(primary)));
 
-    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -128,7 +128,7 @@ class AwsKmsLiveTest {
     var envelope = bulla.seal(PLAINTEXT, CTX);
     var opened = bulla.open(envelope, CTX);
 
-    assertThat(opened.keyVersion())
+    assertThat(opened.openedBy().keyVersion())
         .hasValueSatisfying(id -> assertThat(id).matches("[a-f0-9]{64}"));
   }
 
@@ -181,7 +181,7 @@ class AwsKmsLiveTest {
             KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey, arn)
                 .withSignatures(SignaturePolicy.OPTIONAL));
 
-    assertThat(reader.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -233,6 +233,6 @@ class AwsKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(envelope, big).bytes()).isEqualTo(PLAINTEXT);
+    assertThat(reader.open(envelope, big).value()).isEqualTo(PLAINTEXT);
   }
 }

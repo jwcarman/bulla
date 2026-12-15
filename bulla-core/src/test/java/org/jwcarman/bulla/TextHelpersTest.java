@@ -45,7 +45,7 @@ class TextHelpersTest {
 
       assertThat(text).startsWith("bulla1.").doesNotContain("=", "+", "/");
       assertThat(Envelope.fromText(text)).isEqualTo(envelope);
-      assertThat(bulla.open(Envelope.fromText(text), CTX).bytes()).isEqualTo(plaintext(100));
+      assertThat(bulla.open(Envelope.fromText(text), CTX).value()).isEqualTo(plaintext(100));
     }
 
     @Test
@@ -55,7 +55,7 @@ class TextHelpersTest {
       byte[] header = Envelope.fromText(Envelope.toText(detached.header()));
       byte[] body = Envelope.fromText(Envelope.toText(detached.body()));
 
-      assertThat(bulla.openDetached(header, body, CTX).bytes()).isEqualTo(plaintext(10));
+      assertThat(bulla.openDetached(header, body, CTX).value()).isEqualTo(plaintext(10));
     }
 
     @Test

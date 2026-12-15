@@ -65,7 +65,7 @@ class CipherAllowlistTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX);
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(cipher);
-      assertThat(builder().key(LOCAL).build().open(envelope, CTX).bytes()).isEqualTo(plaintext(10));
+      assertThat(builder().key(LOCAL).build().open(envelope, CTX).value()).isEqualTo(plaintext(10));
     }
 
     @Test
@@ -103,7 +103,7 @@ class CipherAllowlistTest {
               .sealCipher(Ciphers.AES_256_GCM_SHA384)
               .build();
 
-      assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).bytes()).isEqualTo(plaintext(10));
+      assertThat(bulla.open(bulla.seal(plaintext(10), CTX), CTX).value()).isEqualTo(plaintext(10));
     }
 
     @Test
@@ -181,7 +181,7 @@ class CipherAllowlistTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX);
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(TOY);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(10));
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(10));
       assertOpenFails(bulla, sealedWith(Ciphers.AES_256_GCM), CTX);
     }
   }

@@ -59,8 +59,8 @@ class ReaderController {
   }
 
   private Read open(long id, String text) {
-    Opened opened = bulla.open(Envelope.fromText(text), SubmissionStore.context(id));
-    return new Read(id, new String(opened.bytes(), UTF_8), opened.writer());
+    Opened<byte[]> opened = bulla.open(Envelope.fromText(text), SubmissionStore.context(id));
+    return new Read(id, new String(opened.value(), UTF_8), opened.writer());
   }
 
   @ExceptionHandler(RefusedException.class)

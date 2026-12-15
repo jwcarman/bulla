@@ -440,7 +440,7 @@ class OpenBaoKeyWrapperTest {
               .build();
       var envelope = bulla.seal(PLAINTEXT, CTX);
 
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
       // A 48-byte SHA-384 bind hash is 64 base64 characters.
       assertThat(bao.requests().get(1).body())
           .matches("\\{\"bits\":256,\"associated_data\":\"[A-Za-z0-9+/]{64}\"}");
@@ -1101,9 +1101,9 @@ class OpenBaoKeyWrapperTest {
       var envelope = bulla.seal(PLAINTEXT, CTX);
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo(NAME);
-      assertThat(opened.keyVersion()).contains("1");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo(NAME);
+      assertThat(opened.openedBy().keyVersion()).contains("1");
     }
 
     @Test
@@ -1113,8 +1113,8 @@ class OpenBaoKeyWrapperTest {
       bao.seal();
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("local");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("local");
     }
 
     @Test

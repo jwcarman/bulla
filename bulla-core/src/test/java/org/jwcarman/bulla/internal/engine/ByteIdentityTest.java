@@ -180,7 +180,7 @@ class ByteIdentityTest {
 
     var opened = bulla.open(envelope, CTX);
 
-    assertThat(opened.bytes()).isEqualTo(plaintext());
+    assertThat(opened.value()).isEqualTo(plaintext());
     assertThat(opened.writer())
         .isEqualTo(
             signing.equals("signed")

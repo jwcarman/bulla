@@ -295,7 +295,7 @@ class VaultProfileTest {
         assertThat(Envelope.header(envelope).slots())
             .extracting(SlotView::kid)
             .containsExactly("vault-kem-2026");
-        assertThat(new String(opened.bytes(), UTF_8)).isEqualTo(TOKEN);
+        assertThat(new String(opened.value(), UTF_8)).isEqualTo(TOKEN);
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
       }
     }
@@ -334,7 +334,7 @@ class VaultProfileTest {
 
       for (Bulla bulla : List.of(local, kem)) {
         var opened = bulla.open(envelope, ctx);
-        assertThat(new String(opened.bytes(), UTF_8)).isEqualTo(TOKEN);
+        assertThat(new String(opened.value(), UTF_8)).isEqualTo(TOKEN);
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", SID, "ML-DSA-65"));
       }
     }

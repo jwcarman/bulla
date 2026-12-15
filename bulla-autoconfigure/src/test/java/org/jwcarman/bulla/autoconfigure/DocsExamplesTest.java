@@ -219,7 +219,7 @@ class DocsExamplesTest {
           start("drop-in.yml", Map.of("BULLA_LOCAL_KEY", TestKeys.localSecret()), App.class)) {
         var bulla = context.getBean(Bulla.class);
         byte[] env = bulla.seal(RECORD, CTX);
-        assertThat(bulla.open(env, CTX).bytes()).isEqualTo(RECORD);
+        assertThat(bulla.open(env, CTX).value()).isEqualTo(RECORD);
       }
     }
 
@@ -238,8 +238,8 @@ class DocsExamplesTest {
         var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
         var key = KeyConfig.local("main", "main-2026", secret);
         var elsewhere = Bulla.builder().key(key).build();
-        assertThat(opened.bytes()).isEqualTo(RECORD);
-        assertThat(elsewhere.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);
+        assertThat(opened.value()).isEqualTo(RECORD);
+        assertThat(elsewhere.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
       }
     }
 
@@ -301,7 +301,7 @@ class DocsExamplesTest {
       try (var context = start("signing.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
         var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
-        assertThat(opened.bytes()).isEqualTo(RECORD);
+        assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(opened.writer())
             .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
       }
@@ -339,7 +339,7 @@ class DocsExamplesTest {
         var bulla = context.getBean(Bulla.class);
         var opened = bulla.open(env, CTX);
         var refusal = catchThrowable(() -> bulla.seal(RECORD, CTX));
-        assertThat(opened.bytes()).isEqualTo(RECORD);
+        assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(opened.writer())
             .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
         assertThat(refusal)
@@ -368,8 +368,8 @@ class DocsExamplesTest {
       try (var context = start("ml-kem-one-key.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
         var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
-        assertThat(opened.bytes()).isEqualTo(RECORD);
-        assertThat(opened.keyName()).isEqualTo("main");
+        assertThat(opened.value()).isEqualTo(RECORD);
+        assertThat(opened.openedBy().keyName()).isEqualTo("main");
         assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
       }
     }
@@ -493,7 +493,7 @@ class DocsExamplesTest {
       var opened = bulla.open(envelope, CTX);
 
       assertThat(Envelope.header(envelope).slots()).hasSize(2);
-      assertThat(opened.bytes()).isEqualTo(RECORD);
+      assertThat(opened.value()).isEqualTo(RECORD);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
     }
 

@@ -188,9 +188,9 @@ because it serves plaintext tokens, tampering and the actuator endpoint without 
 authentication. To reach it from another machine anyway, override that deliberately:
 `./mvnw -pl examples/spring-boot spring-boot:run -Dspring-boot.run.arguments=--server.address=0.0.0.0`.
 
-`POST /maintenance/refresh` opens each token and applies the fix `Opened.staleness()` names:
-`bulla.rewrap` for `Fix.REWRAP`, `bulla.reencrypt` for `Fix.REENCRYPT` and `bulla.resign` for
-`Fix.RESIGN`. It then opens the result again, because one fix can leave another to do (a
+`POST /maintenance/refresh` opens each token and applies the fix its
+`Staleness` reasons call for: `bulla.reencrypt` for `CIPHER`, `bulla.rewrap` for `SLOT_SET` or
+`DECRYPT_ONLY_KEY`, and `bulla.resign` for `SIGNER`. It then opens the result again, because one fix can leave another to do (a
 rewrap keeps the old signature, for example); such rows are counted in `stillStale`, and the
 next refresh takes them further. It stores a result only if the row still holds the token it
 read, so a token that was replaced meanwhile is not overwritten; it counts that row in

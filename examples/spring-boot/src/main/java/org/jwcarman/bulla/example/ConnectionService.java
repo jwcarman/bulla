@@ -26,7 +26,7 @@ import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.Staleness.Fix;
+import org.jwcarman.bulla.Staleness;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -75,14 +75,14 @@ public class ConnectionService {
 
   /** Opens a connection's token; empty if there is no such connection. */
   public Optional<String> accessToken(long id) {
-    return open(id, id).map(opened -> new String(opened.bytes(), UTF_8));
+    return open(id, id).map(opened -> new String(opened.value(), UTF_8));
   }
 
   /**
    * Opens connection {@code id}'s token under connection {@code contextId}'s context: only the
    * demo's "open as another record" passes two different ids, to show that it fails.
    */
-  Optional<Opened> open(long id, long contextId) {
+  Optional<Opened<byte[]>> open(long id, long contextId) {
     return envelope(id).map(envelope -> bulla.open(envelope, context(contextId)));
   }
 
@@ -120,7 +120,7 @@ public class ConnectionService {
   private String status(Stored row) {
     try {
       var opened = bulla.open(Envelope.fromText(row.accessToken()), context(row.id()));
-      return opened.staleness().stale() ? "stale" : "current";
+      return opened.staleness() instanceof Staleness.Stale ? "stale" : "current";
     } catch (RefusedException _) {
       return "unreadable";
     }
@@ -158,7 +158,7 @@ public class ConnectionService {
   Refreshed refresh(Row row) {
     byte[] envelope = Envelope.fromText(row.accessToken());
     Context ctx = context(row.id());
-    Fix fix = bulla.open(envelope, ctx).staleness().fix();
+    Fix fix = Fix.of(bulla.open(envelope, ctx).staleness());
     byte[] updated =
         switch (fix) {
           case NONE -> envelope;
@@ -172,7 +172,7 @@ public class ConnectionService {
     if (!replace(row, updated)) {
       return CHANGED_MEANWHILE;
     }
-    return new Refreshed(fix, bulla.open(updated, ctx).staleness().stale());
+    return new Refreshed(fix, bulla.open(updated, ctx).staleness() instanceof Staleness.Stale);
   }
 
   /**

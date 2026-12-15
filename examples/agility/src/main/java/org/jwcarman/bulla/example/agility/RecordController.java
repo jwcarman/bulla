@@ -27,6 +27,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.HeaderView.SlotView;
+import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.autoconfigure.BullaProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -95,7 +96,10 @@ class RecordController {
             store.read(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
     var opened = bulla.open(envelope, RecordStore.context(id));
     return new RecordView(
-        id, new String(opened.bytes(), UTF_8), keys(envelope), opened.staleness().stale());
+        id,
+        new String(opened.value(), UTF_8),
+        keys(envelope),
+        opened.staleness() instanceof Staleness.Stale);
   }
 
   @GetMapping("/records")
@@ -111,7 +115,8 @@ class RecordController {
   private RecordSummary summary(String id, String text) {
     try {
       var envelope = Envelope.fromText(text);
-      var stale = bulla.open(envelope, RecordStore.context(id)).staleness().stale();
+      var stale =
+          bulla.open(envelope, RecordStore.context(id)).staleness() instanceof Staleness.Stale;
       return new RecordSummary(id, keys(envelope), stale, null);
     } catch (BullaException e) {
       return RecordSummary.unopenable(id, e.getMessage());

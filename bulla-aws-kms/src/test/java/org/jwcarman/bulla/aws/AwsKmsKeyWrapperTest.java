@@ -250,7 +250,7 @@ class AwsKmsKeyWrapperTest {
               .build();
       var envelope = bulla.seal(PLAINTEXT, CTX);
 
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(Envelope.header(envelope).slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
@@ -841,9 +841,9 @@ class AwsKmsKeyWrapperTest {
       var envelope = bulla.seal(PLAINTEXT, CTX);
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("prod-aws");
-      assertThat(opened.keyVersion()).contains(FakeKmsClient.keyMaterialId(EAST));
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("prod-aws");
+      assertThat(opened.openedBy().keyVersion()).contains(FakeKmsClient.keyMaterialId(EAST));
     }
 
     @Test
@@ -854,8 +854,8 @@ class AwsKmsKeyWrapperTest {
       kms.fail(EAST, AwsErrorsTest.coded("ThrottlingException", 400));
       var opened = bulla.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("single");
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("single");
     }
 
     @Test
@@ -877,7 +877,7 @@ class AwsKmsKeyWrapperTest {
       var reader = bulla(_ -> kms, config("prod-aws-west", WEST, List.of(EAST)));
       var opened = reader.open(envelope, CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(kms.decryptRequests())
           .singleElement()
           .satisfies(r -> assertThat(r.keyId()).isEqualTo(WEST));

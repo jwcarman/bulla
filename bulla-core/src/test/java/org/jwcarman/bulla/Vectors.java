@@ -90,7 +90,7 @@ final class Vectors {
   }
 
   /** Opens the vector's envelope, whichever form it is in. */
-  static Opened open(VectorFile v) {
+  static Opened<byte[]> open(VectorFile v) {
     Bulla bulla = opener(v);
     Context ctx = context(v);
     if (v.has("text")) {

@@ -364,7 +364,7 @@ class HostileSpiTest {
     void a_correct_add_on_wrapper_round_trips() {
       var bulla = wrapped(new HostileWrapper());
 
-      assertThat(bulla.open(bulla.seal(new byte[] {7}, CTX), CTX).bytes()).containsExactly(7);
+      assertThat(bulla.open(bulla.seal(new byte[] {7}, CTX), CTX).value()).containsExactly(7);
     }
 
     @ParameterizedTest

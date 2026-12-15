@@ -140,7 +140,7 @@ class SlotHashSuiteTest {
       byte[] envelope = bulla.seal(PLAINTEXT, CTX);
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(32);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -153,7 +153,7 @@ class SlotHashSuiteTest {
       byte[] envelope = bulla.seal(PLAINTEXT, CTX);
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(48);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -166,7 +166,7 @@ class SlotHashSuiteTest {
       byte[] envelope = bulla.seal(PLAINTEXT, CTX);
 
       assertThat(Envelopes.header(envelope).data().commit()).hasSize(48);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 
@@ -200,7 +200,7 @@ class SlotHashSuiteTest {
       assertThat(Envelopes.header(changed).slots())
           .extracting(Slot::alg)
           .containsExactly(Sha384KeyWrapper.ALG);
-      assertThat(SIGNING.open(changed, ctx).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(SIGNING.open(changed, ctx).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -216,7 +216,7 @@ class SlotHashSuiteTest {
     void a_detached_open() {
       Detached detached = SEALER.sealDetached(PLAINTEXT, CTX);
 
-      assertThat(SEALER.openDetached(detached.header(), detached.body(), CTX).bytes())
+      assertThat(SEALER.openDetached(detached.header(), detached.body(), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
   }
@@ -236,7 +236,7 @@ class SlotHashSuiteTest {
           .extracting(Slot::alg)
           .containsExactly(Sha384KeyWrapper.ALG);
       var only384 = with384(new Sha384KeyWrapper()).key(SLOT_384).build();
-      assertThat(only384.open(rewrapped, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(only384.open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 

@@ -55,7 +55,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.jwcarman.bulla.Staleness.Fix;
 import org.jwcarman.bulla.Staleness.Reason;
 import org.jwcarman.bulla.internal.crypto.JcaHash;
 import org.jwcarman.bulla.internal.crypto.Sha256;
@@ -80,7 +79,7 @@ class ResignAttestTest {
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
   private static final Identity OTHER =
       ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
-  private static final Staleness CURRENT = new Staleness(false, Fix.NONE, Set.of());
+  private static final Staleness CURRENT = new Staleness.Current();
 
   private final Logger auditLogger = Logger.getLogger(AUDIT_LOGGER);
   private final AuditRecords audit = new AuditRecords();
@@ -241,13 +240,12 @@ class ResignAttestTest {
 
       byte[] resigned = rotated.resign(envelope, CTX);
 
-      assertThat(before.fix()).isEqualTo(Fix.RESIGN);
-      assertThat(before.reasons()).containsExactly(Reason.SIGNER);
+      assertThat(before).isEqualTo(new Staleness.Stale(Set.of(Reason.SIGNER)));
       assertOnlySignatureChanged(envelope, resigned);
       assertThat(signature(resigned).sid()).isEqualTo("other-sid");
       assertThat(signatureVerifies(resigned, A, CTX, DSA_65_OTHER.getPublic())).isTrue();
-      Opened opened = rotated.open(resigned, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = rotated.open(resigned, CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "other-sid", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(CURRENT);
       assertThat(audit.records).isEmpty();
@@ -263,7 +261,7 @@ class ResignAttestTest {
       assertThat(signature(once).sigSalt())
           .isNotEqualTo(signature(twice).sigSalt())
           .isNotEqualTo(signature(envelope).sigSalt());
-      assertThat(bulla.open(twice, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(twice, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -337,7 +335,7 @@ class ResignAttestTest {
       byte[] resigned = bulla.resign(envelope, CTX);
 
       assertThat(signature(resigned).sid()).isEqualTo("writer-sid");
-      assertThat(bulla.open(resigned, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(resigned, CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -398,8 +396,8 @@ class ResignAttestTest {
 
       assertOnlySignatureChanged(unsigned, attested);
       assertThat(signatureVerifies(attested, A, CTX, DSA_65.getPublic())).isTrue();
-      Opened opened = attester.open(attested, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = attester.open(attested, CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(audit.records)
           .singleElement()
@@ -627,8 +625,8 @@ class ResignAttestTest {
 
       assertThat(kids(moved)).containsExactly("a-kid", "k-kid");
       assertThat(Envelopes.frames(moved)).isEqualTo(Envelopes.body(unsigned));
-      Opened opened = kemReader.open(moved, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = kemReader.open(moved, CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(audit.records).hasSize(1);
     }
@@ -688,8 +686,8 @@ class ResignAttestTest {
       byte[] attested = trusting.attest(envelope, CTX, REASON);
 
       assertOnlySignatureChanged(envelope, attested);
-      Opened opened = trusting.open(attested, CTX);
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
+      Opened<byte[]> opened = trusting.open(attested, CTX);
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
       assertThat(audit.records).hasSize(1);
     }
@@ -698,8 +696,8 @@ class ResignAttestTest {
     void an_unknown_signers_envelope_is_attested_unchecked() {
       byte[] attested = forgetting.attest(forged, CTX, REASON);
 
-      Opened opened = forgetting.open(attested, CTX);
-      assertThat(opened.bytes()).isEqualTo(flipped(PLAINTEXT));
+      Opened<byte[]> opened = forgetting.open(attested, CTX);
+      assertThat(opened.value()).isEqualTo(flipped(PLAINTEXT));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("other", "other-sid", "ML-DSA-65"));
     }
 
@@ -722,7 +720,7 @@ class ResignAttestTest {
 
       byte[] attested = bulla.attest(smallForged, CTX, REASON);
 
-      assertThat(bulla.open(attested, CTX).bytes()).isEqualTo(flipped(PLAINTEXT));
+      assertThat(bulla.open(attested, CTX).value()).isEqualTo(flipped(PLAINTEXT));
     }
 
     @Test
@@ -805,9 +803,9 @@ class ResignAttestTest {
 
     @Test
     void stale_handling_on_open_never_attests_or_signs() {
-      Opened opened = strict.open(unsigned, CTX);
+      Opened<byte[]> opened = strict.open(unsigned, CTX);
 
-      assertThat(opened.staleness().fix()).isEqualTo(Fix.REWRAP);
+      assertThat(opened.staleness()).isInstanceOf(Staleness.Stale.class);
       assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
       assertThat(audit.records).isEmpty();
     }

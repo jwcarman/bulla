@@ -132,7 +132,7 @@ Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey
 
 Context ctx = Context.of("table", "patients", "id", patientId);
 byte[] envelope = bulla.seal(patientRecord, ctx);
-byte[] opened = bulla.open(envelope, ctx).bytes();
+byte[] opened = bulla.open(envelope, ctx).value();
 ```
 
 The envelope opens only under the same context: copied into another patient's row, it
@@ -159,7 +159,7 @@ Inject `Bulla`, and name the record each value belongs to:
 
 ```java
 byte[] env = bulla.seal(record, Context.of("table", "patients", "id", id));
-byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).bytes();
+byte[] rec = bulla.open(env, Context.of("table", "patients", "id", id)).value();
 ```
 
 See [Spring Boot](docs/spring-boot.md) for AWS KMS, OpenBao, signing and policy examples.

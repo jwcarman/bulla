@@ -18,7 +18,7 @@ It shows:
   token is sealed under `Context.of("connection", id)` and stored in
   [text form](operations.md#text-form). A token copied onto another row doesn't open.
 - **Rotation driven by staleness.** A maintenance endpoint opens each token and applies the
-  fix `Opened.staleness()` names (rewrap, reencrypt or resign), storing the result only if
+  fix its `Staleness` reasons call for (rewrap, reencrypt or resign), storing the result only if
   the row hasn't changed meanwhile. The README walks through adding a key, making the old
   one `decrypt-only`, changing the cipher, and retiring the old key once nothing is stale.
 - **A real key service.** The `openbao` profile seals with a key in

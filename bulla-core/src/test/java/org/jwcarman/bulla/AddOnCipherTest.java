@@ -87,7 +87,7 @@ class AddOnCipherTest {
         assertThat(nonces.get(i)).isEqualTo(expected);
       }
       assertThat(toy.keyLengths()).containsOnly(48);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(plaintext(140_000));
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(plaintext(140_000));
     }
 
     @Test
@@ -103,7 +103,7 @@ class AddOnCipherTest {
       byte[] envelope = bulla.seal(new byte[0], CTX);
 
       assertThat(Envelopes.body(envelope)).hasSize(32);
-      assertThat(bulla.open(envelope, CTX).bytes()).isEmpty();
+      assertThat(bulla.open(envelope, CTX).value()).isEmpty();
     }
 
     @Test
@@ -138,7 +138,7 @@ class AddOnCipherTest {
               .build();
 
       assertOpenFails(registeredOnly, envelope, CTX);
-      assertThat(allowed.open(envelope, CTX).bytes()).isEqualTo(plaintext(100));
+      assertThat(allowed.open(envelope, CTX).value()).isEqualTo(plaintext(100));
     }
 
     @Test

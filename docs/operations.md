@@ -7,7 +7,7 @@ what protects an envelope without any key, to plan them.
 
 ```java
 byte[]  env    = bulla.seal(bytes, ctx);
-Opened  opened = bulla.open(env, ctx);             // fully verified before returning
+Opened<byte[]> opened = bulla.open(env, ctx);             // fully verified before returning
 byte[]  moved  = bulla.rewrap(env, ctx);            // onto the current key; data untouched
 byte[]  moved2 = bulla.recontext(env, oldCtx, newCtx); // new context; re-sign if signed
 byte[]  fresh  = bulla.reencrypt(env, ctx);         // stale cipher; new DEK and KWK
@@ -29,7 +29,7 @@ HeaderView h   = Envelope.header(env);              // no keys; unauthenticated 
     produces one. `seal` (with `sealing`, `sealDetached` and `sealingDetached`) and every
     operation in the table above throw
     `IllegalStateException("this Bulla instance is open-only")` before anything is read or
-    any key service is called, and so does `Opened.staleness()`. Every open and
+    any key service is called. What an open returns reports `Staleness.Unmeasured`. Every open and
     `Envelope.header` work as usual.
 
 !!! note "Detached envelopes"
@@ -44,7 +44,7 @@ commitment, signature policy and every frame) before it returns anything.
 
 ```java
 byte[] envelope = bulla.seal(bytes, ctx);
-Opened opened   = bulla.open(envelope, ctx);
+Opened<byte[]> opened = bulla.open(envelope, ctx);
 ```
 
 ### Streaming
@@ -78,7 +78,7 @@ try (InputStream in = bulla.opening(Files.newInputStream(path), ctx)) {
   in.transferTo(sink);                                          // see caveat
 }
 
-Opened all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
+Opened<byte[]> all = bulla.openVerified(source, ctx, maxBytes);         // buffer, verify, return
 ```
 
 `sealing` makes every key service call before it returns, and writes nothing to the target
@@ -109,7 +109,7 @@ another envelope fails the key commitment, and a body with another `dataVersion`
 
 ```java
 Detached detached = bulla.sealDetached(bytes, ctx);
-Opened opened     = bulla.openDetached(detached.header(), detached.body(), ctx);
+Opened<byte[]> opened = bulla.openDetached(detached.header(), detached.body(), ctx);
 
 try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
   value.transferTo(sealing.body());                             // the header is ready already
@@ -234,7 +234,7 @@ is an `IllegalStateException`, raised before the body is decrypted.
 
 Re-signs an envelope with the signing key of the identity that wrote it, for **planned**
 signer or signature-algorithm rotation: the envelope reported stale for its signer
-(`Fix.RESIGN`), because an earlier key of one of this service's signer identities signed it.
+(`Reason.SIGNER`), because an earlier key of one of this service's signer identities signed it.
 A value never moves to another identity.
 
 ```java

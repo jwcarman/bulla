@@ -36,10 +36,12 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.OpenedBy;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
+import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -269,7 +271,7 @@ public final class Engine {
    *     was unavailable
    * @throws KeyUnusableException if no slot failed generically and the last slot tried was unusable
    */
-  public Opened open(byte[] envelope, Context ctx) {
+  public Opened<byte[]> open(byte[] envelope, Context ctx) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     return opened(parsed, Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length), ctx);
@@ -287,7 +289,7 @@ public final class Engine {
    * @throws KeyServiceUnavailableException as for {@link #open}
    * @throws KeyUnusableException as for {@link #open}
    */
-  public Opened openDetached(byte[] header, byte[] body, Context ctx) {
+  public Opened<byte[]> openDetached(byte[] header, byte[] body, Context ctx) {
     Parsed parsedHeader = Containers.parse(header);
     require(parsedHeader, Form.DETACHED_HEADER);
     Parsed parsedBody = Containers.parse(body);
@@ -370,7 +372,7 @@ public final class Engine {
    * @throws IllegalStateException if the plaintext would exceed {@code maxBytes}
    * @throws UncheckedIOException if reading fails
    */
-  public Opened openVerified(InputStream source, Context ctx, long maxBytes) {
+  public Opened<byte[]> openVerified(InputStream source, Context ctx, long maxBytes) {
     Parsed parsed = Containers.parseHeaderPrefix(source);
     require(parsed, Form.ATTACHED);
     return opened(
@@ -1090,29 +1092,25 @@ public final class Engine {
         encKey -> new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad));
   }
 
-  private Opened opened(Parsed parsed, byte[] body, Context ctx) {
+  private Opened<byte[]> opened(Parsed parsed, byte[] body, Context ctx) {
     return opened(parsed, ctx, Long.MAX_VALUE, _ -> body);
   }
 
   /** Authenticates the header, then opens the body {@code bodyFor} gives under its keys. */
-  private Opened opened(
+  private Opened<byte[]> opened(
       Parsed parsed, Context ctx, long maxBytes, Function<BodyKeys, byte[]> bodyFor) {
     try (Unwrapped unwrapped = authenticate(parsed, ctx);
         BodyKeys keys = bodyKeys(unwrapped)) {
       byte[] plaintext =
           FrameOpener.openAll(keys.params(), bodyFor.apply(keys), maxBytes, keys.trailer());
-      try {
-        return new Opened(
-            plaintext,
-            unwrapped.writer(),
-            unwrapped.openedWith().name(),
-            unwrapped.keyVersion(),
-            policy.openOnly()
-                ? null
-                : StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()));
-      } finally {
-        Arrays.fill(plaintext, (byte) 0);
-      }
+      // The array is handed over to the caller, who owns it: it is never zeroed here.
+      return new Opened<>(
+          plaintext,
+          unwrapped.writer(),
+          policy.openOnly()
+              ? new Staleness.Unmeasured()
+              : StaleCheck.check(policy, unwrapped.header(), unwrapped.writer()),
+          new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion()));
     }
   }
 

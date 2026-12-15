@@ -440,7 +440,7 @@ class OpenBaoAutoConfigurationTest {
           .run(context -> {
             assertThat(context).hasNotFailed();
             var bulla = context.getBean(Bulla.class);
-            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);
+            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
           });
     }
 
@@ -495,7 +495,7 @@ class OpenBaoAutoConfigurationTest {
             var bulla = context.getBean(Bulla.class);
             var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
 
-            assertThat(opened.bytes()).isEqualTo(RECORD);
+            assertThat(opened.value()).isEqualTo(RECORD);
             assertThat(opened.writer())
                 .isEqualTo(new Writer.Signed("api", "api-2026", "ML-DSA-65"));
             assertThat(tokens).isNotEmpty().containsOnly(PROPERTY_TOKEN);
@@ -515,7 +515,7 @@ class OpenBaoAutoConfigurationTest {
             assertThat(context).hasSingleBean(OpenBaoKeyWrapper.ChaCha20Poly1305Sha256.class);
             var bulla = context.getBean(Bulla.class);
 
-            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).bytes()).isEqualTo(RECORD);
+            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
             assertThat(tokens).isNotEmpty().containsOnly("s.user-bean-token");
           });
     }

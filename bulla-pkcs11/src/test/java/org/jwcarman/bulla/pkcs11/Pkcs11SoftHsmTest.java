@@ -93,9 +93,9 @@ class Pkcs11SoftHsmTest {
 
       var opened = bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
 
-      assertThat(opened.bytes()).isEqualTo(PLAINTEXT);
-      assertThat(opened.keyName()).isEqualTo("hsm");
-      assertThat(opened.keyVersion()).isEmpty();
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("hsm");
+      assertThat(opened.openedBy().keyVersion()).isEmpty();
     }
 
     @Test
@@ -114,7 +114,7 @@ class Pkcs11SoftHsmTest {
 
       var envelope = bulla.seal(PLAINTEXT, CTX);
 
-      assertThat(bulla.open(envelope, CTX).bytes()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(Envelope.header(envelope).slots().getFirst().alg()).isEqualTo(SoftHsm.ALG_384);
     }
 
@@ -173,7 +173,7 @@ class Pkcs11SoftHsmTest {
       assertThat(Envelope.header(after).slots())
           .singleElement()
           .satisfies(slot -> assertThat(slot.alg()).isEqualTo(SoftHsm.ALG));
-      assertThat(bulla(hsm.config("hsm")).open(after, CTX).bytes()).isEqualTo(plaintext);
+      assertThat(bulla(hsm.config("hsm")).open(after, CTX).value()).isEqualTo(plaintext);
     }
 
     @Test
@@ -218,7 +218,7 @@ class Pkcs11SoftHsmTest {
           IntStream.range(0, 64).mapToObj(i -> bulla.seal(new byte[] {(byte) i}, CTX)).toList();
       List<Callable<byte[]>> opens = new ArrayList<>();
       for (int round = 0; round < 4; round++) {
-        envelopes.forEach(envelope -> opens.add(() -> bulla.open(envelope, CTX).bytes()));
+        envelopes.forEach(envelope -> opens.add(() -> bulla.open(envelope, CTX).value()));
       }
 
       List<Future<byte[]>> results;

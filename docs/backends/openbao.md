@@ -248,7 +248,7 @@ POST {address}/v1/{mount}/decrypt/{key}
 and the returned plaintext must again be exactly 32 bytes, or the open fails generically. A
 slot whose `ciphertext` is not `vault:v<N>:` followed by base64 is refused before any call.
 
-The key version Bulla reports (`Opened.keyVersion()`) is the `<N>` of the ciphertext's
+The key version Bulla reports (`Opened.openedBy().keyVersion()`) is the `<N>` of the ciphertext's
 prefix: the Transit key version that wrapped it. Rotating the Transit key never makes data
 stale on its own; rewrap to move envelopes onto the newest version.
 
