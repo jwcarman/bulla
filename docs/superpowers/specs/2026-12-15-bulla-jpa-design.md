@@ -149,10 +149,21 @@ bulk jobs and projections (`select c.ssn`) need to open values themselves. The m
 
 ### Adopting existing plaintext data
 
-There is no mode that accepts plaintext on read: anyone with database write access could then plant
-values. A table with existing plaintext is migrated once, by a job that reads the raw column with a
-native query, seals each value with the kind from the API above, and writes the envelope back, before
-the field is annotated (or with the application stopped). The docs give the recipe.
+An existing plaintext field is never converted in place: putting `@Sealed` on a field whose column
+already holds plaintext is unsupported, and such rows fail to load. There is no mode that accepts
+plaintext on read, since anyone with database write access could then plant values.
+
+Instead, an application moves to a new sealed field the way it does any schema change, as a gradual
+migration:
+
+1. Add a new column and a new `@Sealed` field next to the old plaintext one.
+2. Write both fields while the old one is still read.
+3. Backfill: load each entity and copy the old field into the new one; the module seals it on save.
+   No raw SQL or direct Bulla calls are needed.
+4. Switch reads to the sealed field.
+5. Remove the old field, and drop its column in a later migration.
+
+The docs give this recipe, with a Liquibase/Flyway example.
 
 ### Envers and other listeners
 
