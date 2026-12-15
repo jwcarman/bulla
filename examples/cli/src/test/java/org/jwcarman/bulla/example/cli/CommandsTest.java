@@ -198,8 +198,8 @@ class CommandsTest {
               "write first", "sign ML-DSA-65", "use " + KEM_768, "write \"second\" \\ !", "read");
 
       assertThat(out)
-          .contains("record-0001  unsigned  -> first")
-          .contains("record-0002  signed by writer-65-")
+          .contains("record-0001  opened with " + LOCAL + ", unsigned  -> first")
+          .contains("record-0002  opened with " + KEM_768 + ", signed by writer-65-")
           .contains("-> \"second\" \\\\ !")
           .contains("2 records opened");
     }
@@ -213,7 +213,7 @@ class CommandsTest {
       String out = driver.run("read");
 
       assertThat(out)
-          .contains("record-0001  unsigned")
+          .contains("record-0001  opened")
           .contains("record-0002  does not open: envelope could not be opened")
           .contains("1 record opened, 1 did not");
     }
@@ -424,7 +424,7 @@ class CommandsTest {
               "refresh");
 
       assertThat(out).contains("record-0001  rewrapped (slot set)");
-      assertThat(driver.run("read")).contains("signed by writer-65-");
+      assertThat(driver.run("read")).contains("opened with " + LOCAL + ", signed by writer-65-");
     }
 
     @Test

@@ -37,6 +37,7 @@ import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.OpenedBy;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOption;
 import org.jwcarman.bulla.Refreshed;
@@ -310,7 +311,9 @@ public final class Engine {
    * candidates}, accepting only the writers {@code rule} accepts. The slot is unwrapped once and
    * the header MAC checked under each candidate in order, skipping one equal to an earlier one; a
    * value that authenticates only under a later candidate is stale with {@code CONTEXT}. A writer
-   * {@code rule} refuses is refused before any slot is tried, as an unknown signer is.
+   * {@code rule} refuses is not refused from the header: it is checked once everything has
+   * authenticated, so the writer named is the verified one, and is then signalled with {@link
+   * WriterNotAccepted}, which {@code Binding} turns into a {@code RejectedWriterException}.
    *
    * @param envelope the envelope bytes
    * @param candidates the contexts to try, the current one first
@@ -352,10 +355,11 @@ public final class Engine {
    * Reads and authenticates an attached envelope's header from {@code source}, then returns a
    * stream of its plaintext, released frame by frame; nothing is returned unless the header
    * authenticates, and truncation and trailing bytes surface from the last read. Candidate contexts
-   * and the writer rule work exactly as {@link #open(byte[], List, WriterRule)} does them: a writer
-   * the rule refuses is refused from the header before any slot is tried, the slot is unwrapped
-   * once, and the header MAC is checked under each candidate in order, skipping one equal to an
-   * earlier one.
+   * work as {@link #open(byte[], List, WriterRule)} does them: the slot is unwrapped once, and the
+   * header MAC is checked under each candidate in order, skipping one equal to an earlier one. The
+   * writer rule does not: the signature is only verified at the end of the stream, so a writer the
+   * rule refuses is refused generically from the header, before any slot is tried, and is never
+   * named.
    *
    * @param source the envelope; closed when the returned stream is closed, or at once if this
    *     throws
@@ -411,8 +415,9 @@ public final class Engine {
     try (Authenticated authenticated = authenticate(parsed, candidates, rule)) {
       Unwrapped unwrapped = authenticated.unwrapped();
       Staleness staleness = staleness(unwrapped, authenticated.candidate());
+      var openedBy = new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion());
       return new StreamOpening(
-          framing(source, bodyKeys(unwrapped)), unwrapped.provenance(), staleness);
+          framing(source, bodyKeys(unwrapped)), unwrapped.provenance(), staleness, openedBy);
     }
   }
 
@@ -1285,7 +1290,10 @@ public final class Engine {
         }
         var result =
             new OpenResult(
-                plaintext, unwrapped.provenance(), staleness(unwrapped, authenticated.candidate()));
+                plaintext,
+                unwrapped.provenance(),
+                staleness(unwrapped, authenticated.candidate()),
+                new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion()));
         handedOver = true;
         return result;
       } finally {

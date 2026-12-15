@@ -37,7 +37,7 @@ import java.util.Objects;
  * <pre>{@code
  * try (OpeningStream in = opener.opening(ref, Files.newInputStream(path))) {
  *   in.transferTo(sink);
- *   if (in.result() instanceof StreamResult.Finished(var provenance, var staleness)) {
+ *   if (in.result() instanceof StreamResult.Finished(var provenance, var staleness, var openedBy)) {
  *     ...
  *   }
  * }

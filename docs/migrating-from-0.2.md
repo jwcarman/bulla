@@ -22,7 +22,7 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 | `opening`, `openingDetached` | `streamOpener(kind).opening(...)`, `openingDetached(...)`, returning `OpeningStream` with `result()` |
 | `openDetached(header, body, ctx)`, `openVerified` | `streamOpener(kind).openDetached(ref, detached)`, `openVerified(ref, in, max)` |
 | `Envelope` utility class (`toText`, `fromText`, `header`) | `Envelope` and `DetachedHeader` value types; detached bodies have no text form |
-| `Opened(bytes, writer, keyName, keyVersion, staleness)` | `Opened<V>(value, provenance, staleness)`; `bytes()` is `value()`; `writer()` is `provenance()`; the key version of a slot is `Slot.keyVersion()` on `Envelope.header()` |
+| `Opened(bytes, writer, keyName, keyVersion, staleness)` | `Opened<V>(value, provenance, staleness, openedBy)`; `bytes()` is `value()`; `writer()` is `provenance()`; key name and version are `openedBy()` |
 | `Staleness(stale, fix, reasons)`, `stale()`, `Fix` | `Current()` / `Stale(reasons)` / `Unmeasured()`; no `Fix` |
 | `Opened.staleness()` throwing on open-only | `Unmeasured()` |
 | `rewrap`, `reencrypt`, `resign` | `bulla.refresher(kind).refresh(ref, env)` (`readerRefresher` on a reader) |

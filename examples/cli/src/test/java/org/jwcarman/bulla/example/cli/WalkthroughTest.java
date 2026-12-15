@@ -77,8 +77,8 @@ class WalkthroughTest {
   @Test
   void keeps_reading_old_records_after_each_change() {
     assertThat(screen)
-        .contains("record-0001  unsigned")
-        .contains("record-0002  signed by writer-65-");
+        .contains("record-0001  opened with LOCAL-HKDF-SHA256, unsigned")
+        .contains("record-0002  opened with ML-KEM-768-SHA256, signed by writer-65-");
   }
 
   @Test

@@ -17,6 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.io.InputStream;
 import java.util.Objects;
+import org.jwcarman.bulla.OpenedBy;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Staleness;
 
@@ -28,13 +29,16 @@ import org.jwcarman.bulla.Staleness;
  * @param plaintext the plaintext, released frame by frame; it owns the frame keys and the source
  * @param provenance the writer, verified once the stream has reached its end
  * @param staleness how the value differs from current policy, {@code CONTEXT} included
+ * @param openedBy the key, and key version, that opened it
  */
-public record StreamOpening(InputStream plaintext, Provenance provenance, Staleness staleness) {
+public record StreamOpening(
+    InputStream plaintext, Provenance provenance, Staleness staleness, OpenedBy openedBy) {
 
   /** Rejects nulls. */
   public StreamOpening {
     Objects.requireNonNull(plaintext, "plaintext");
     Objects.requireNonNull(provenance, "provenance");
     Objects.requireNonNull(staleness, "staleness");
+    Objects.requireNonNull(openedBy, "openedBy");
   }
 }

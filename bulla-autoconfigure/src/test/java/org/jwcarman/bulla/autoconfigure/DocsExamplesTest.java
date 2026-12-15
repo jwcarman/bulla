@@ -389,6 +389,7 @@ class DocsExamplesTest {
         var bulla = context.getBean(Bulla.class);
         var opened = bulla.opener(Kind.raw()).open(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         assertThat(opened.value()).isEqualTo(RECORD);
+        assertThat(opened.openedBy().keyName()).isEqualTo("main");
         assertThat(opened.provenance())
             .isEqualTo(new Provenance.Signed("app", "app-2026", "ML-DSA-65"));
       }

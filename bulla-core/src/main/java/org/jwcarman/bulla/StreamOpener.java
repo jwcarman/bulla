@@ -100,7 +100,8 @@ public final class StreamOpener<R> {
    *
    * @param ref what the value belongs to
    * @param detached the header and body
-   * @return the value, a fresh array the caller owns, with its provenance and staleness
+   * @return the value, a fresh array the caller owns, with its provenance, staleness and the key
+   *     that opened it
    * @throws RefusedException as for {@link #openingDetached}
    * @throws RejectedWriterException if the envelope authenticated in full but its writer is one the
    *     kind does not accept
@@ -129,7 +130,8 @@ public final class StreamOpener<R> {
    * @param ref what the value belongs to
    * @param source the envelope
    * @param maxBytes the largest value to accept; values beyond the largest array are capped there
-   * @return the value, a fresh array the caller owns, with its provenance and staleness
+   * @return the value, a fresh array the caller owns, with its provenance, staleness and the key
+   *     that opened it
    * @throws RefusedException as for {@link #opening}, and for any bad frame, truncation, trailing
    *     bytes or bad signature
    * @throws RejectedWriterException if the envelope authenticated in full but its writer is one the
@@ -158,7 +160,8 @@ public final class StreamOpener<R> {
   }
 
   private OpeningStream stream(StreamOpening opening) {
-    var finished = new StreamResult.Finished(opening.provenance(), opening.staleness());
+    var finished =
+        new StreamResult.Finished(opening.provenance(), opening.staleness(), opening.openedBy());
     return new OpeningStream(
         opening.plaintext(), finished, () -> report(finished.staleness(), finished.provenance()));
   }
@@ -166,7 +169,8 @@ public final class StreamOpener<R> {
   /** Reports a stale value, then hands its plaintext over to the caller. */
   private Opened<byte[]> opened(OpenResult result) {
     report(result.staleness(), result.provenance());
-    return new Opened<>(result.plaintext(), result.provenance(), result.staleness());
+    return new Opened<>(
+        result.plaintext(), result.provenance(), result.staleness(), result.openedBy());
   }
 
   private void report(Staleness staleness, Provenance provenance) {

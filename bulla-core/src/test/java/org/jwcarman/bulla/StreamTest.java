@@ -37,6 +37,7 @@ import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -472,7 +473,10 @@ class StreamTest {
 
         assertThat(in.result())
             .isEqualTo(
-                new StreamResult.Finished(new Provenance.Unsigned(), new Staleness.Current()));
+                new StreamResult.Finished(
+                    new Provenance.Unsigned(),
+                    new Staleness.Current(),
+                    new OpenedBy("a", Optional.empty())));
       }
     }
 
@@ -865,6 +869,7 @@ class StreamTest {
       Opened<byte[]> opened = bulla.streamOpener(BLOB).openDetached(ACCOUNT, detached);
 
       assertThat(opened.value()).isEqualTo(plaintext(size));
+      assertThat(opened.openedBy().keyName()).isEqualTo("a");
     }
 
     @Test
@@ -1376,10 +1381,13 @@ class StreamTest {
     void a_finished_result_refuses_nulls() {
       var writer = new Provenance.Unsigned();
       var current = new Staleness.Current();
+      var openedBy = new OpenedBy("a", Optional.empty());
 
-      assertThatThrownBy(() -> new StreamResult.Finished(null, current))
+      assertThatThrownBy(() -> new StreamResult.Finished(null, current, openedBy))
           .isExactlyInstanceOf(NullPointerException.class);
-      assertThatThrownBy(() -> new StreamResult.Finished(writer, null))
+      assertThatThrownBy(() -> new StreamResult.Finished(writer, null, openedBy))
+          .isExactlyInstanceOf(NullPointerException.class);
+      assertThatThrownBy(() -> new StreamResult.Finished(writer, current, null))
           .isExactlyInstanceOf(NullPointerException.class);
     }
   }

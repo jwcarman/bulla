@@ -125,9 +125,9 @@ goes.
   and `Unmeasured()`, which an open-only service reports in place of the old throwing accessor.
   `Staleness.Fix` and `stale()` are gone: `Staleness` says what is wrong, and `refresh` decides
   what to do. `Reason` gains `CONTEXT`.
-- `Opened` is generic, `Opened<V>(value, provenance, staleness)`; `bytes()`, `keyName()` and
-  `keyVersion()` are gone (a slot's key version is `Slot.keyVersion()` on `Envelope.header()`).
-  An `Opened<byte[]>`'s array is handed over fresh and is not copied, so two of them are
+- `Opened` is generic, `Opened<V>(value, provenance, staleness, openedBy)`, with the key that
+  opened the envelope in a new `OpenedBy(keyName, keyVersion)`; `bytes()`, `keyName()` and
+  `keyVersion()` are gone. An `Opened<byte[]>`'s array is handed over fresh and is not copied, so two of them are
   equal only if they share the array.
 - `Envelope` is a value: an immutable wrapper over attached-envelope bytes with `text()`, `bytes()`
   and `header()`, rebuilt by `Envelope.fromText` / `Envelope.fromBytes`, which parse eagerly and
@@ -138,7 +138,7 @@ goes.
   replaces `Detached`, and `DetachedSealing` carries a `DetachedHeader`. A detached body is plain
   bytes and has no text form.
 - An opening stream is an `OpeningStream`, whose `result()` is `StreamResult.Unfinished()` until
-  it has been read to its end and `StreamResult.Finished(provenance, staleness)` after.
+  it has been read to its end and `StreamResult.Finished(provenance, staleness, openedBy)` after.
 - On an open-only service, creating a sealer, stream sealer or refresher fails with a
   `ConfigurationException`, where 0.2's operations threw `IllegalStateException` on use.
 - `attest` is now `Sealer.vouch(ref, envelope, reason)`: it signs as the sealer's identity, and its

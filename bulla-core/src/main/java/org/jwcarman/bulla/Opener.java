@@ -79,7 +79,7 @@ public final class Opener<R, V> {
         reporter.report(new StaleRead(binding.label(), stale, result.provenance()));
       }
       V value = binding.decode(plaintext);
-      return new Opened<>(value, result.provenance(), result.staleness());
+      return new Opened<>(value, result.provenance(), result.staleness(), result.openedBy());
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }

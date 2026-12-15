@@ -608,6 +608,7 @@ class GcpKmsKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("prod-gcp");
     }
 
     @Test
@@ -625,6 +626,7 @@ class GcpKmsKeyWrapperTest {
       var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.openedBy().keyName()).isEqualTo("europe");
     }
   }
 }

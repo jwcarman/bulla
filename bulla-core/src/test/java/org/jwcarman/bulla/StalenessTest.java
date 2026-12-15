@@ -77,6 +77,7 @@ class StalenessTest {
       Opened<byte[]> opened =
           Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, PLAINTEXT, CTX).bytes()), CTX);
 
+      assertThat(opened.openedBy().keyVersion()).contains("7");
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -163,6 +164,7 @@ class StalenessTest {
       Opened<byte[]> opened =
           Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, PLAINTEXT, CTX).bytes()), CTX);
 
+      assertThat(opened.openedBy().keyName()).isEqualTo("a");
       assertThat(opened.staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.DECRYPT_ONLY_KEY, Reason.SLOT_SET)));
     }

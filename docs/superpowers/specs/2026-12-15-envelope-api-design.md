@@ -12,7 +12,7 @@ Revision 7 was built and works, but it doesn't read well. Its vocabulary leaked 
 mechanics ("attached", "detached", "detached header", "detached envelope"), it had two families
 of objects for one job (`Sealer`/`Opener` beside `StreamSealer`/`StreamOpener`, `SealingStream`,
 `OpeningStream`), and its results took many shapes (`Refreshed` with five arms, `StreamResult`,
-`Writer`, `OpenedBy`). A person, or a coding agent, had to learn the format to use the library.
+`Writer`). A person, or a coding agent, had to learn the format to use the library.
 
 The goal of this revision is an API that is **super intuitive and rigidly consistent**: one verb
 per operation, the same in every size; one rule for when a result is a record, a sealed type or
@@ -139,7 +139,8 @@ String ssn    = opener.open(ref, Envelope.fromText(column)).value();
 `open` always returns `Opened<V>`; there is no second method for the details.
 
 ```java
-record Opened<V>(V value, Provenance provenance, Staleness staleness) {}
+record Opened<V>(V value, Provenance provenance, Staleness staleness, OpenedBy openedBy) {}
+record OpenedBy(String keyName, Optional<String> keyVersion) {}
 
 sealed interface Provenance {
   record Signed(String identity, String sid, String alg) implements Provenance {}
@@ -148,14 +149,15 @@ sealed interface Provenance {
 ```
 
 - Nothing extra is computed: provenance comes from the signature check every open already does
-  to enforce the kind's writer rule, and staleness is already measured for the stale listener.
-  The only cost is one small record.
+  to enforce the kind's writer rule, staleness is already measured for the stale listener, and
+  the opening key is known from the unwrap. The only cost is one small record.
 - `String s = opener.open(ref, env)` doesn't compile, so the agent or person adds `.value()`.
 - `Provenance` replaces revision 7's `Writer`. The case is `Signed`, not `Signature`, so it
   doesn't clash with the signature inside the body.
-- `OpenedBy` leaves `Opened` (my call): which of this service's keys opened a value is rarely
-  needed, and stale reads already report key problems. If a use appears it comes back as an
-  accessor, not a fourth component everyone sees.
+- `openedBy()` names the configured key that opened the value and, for backends with versions,
+  the version the backend reported. It is always present and authenticated: it comes from the
+  key that actually unwrapped the data key, never from the header's slots, which are only a
+  claim. It is how an operator confirms a rotation moved reads onto the new key.
 - A value written by a writer the kind doesn't accept throws `RejectedWriterException` (below).
 
 ### Refresh
@@ -381,7 +383,7 @@ All `AutoCloseable`.
 | `StreamSealer`, `StreamOpener`, `SealingStream`, `OpeningStream`, `StreamResult` | the streamed overloads on `Sealer`, `Opener` and `Refresher` |
 | `bulla.streamSealer(kind)`, `bulla.streamOpener(kind)` | removed; `bulla.sealer`/`opener` cover both sizes |
 | `opener.open` returning `V` and `openDetailed` returning `Opened<V>` | `open` returning `Opened<V>` |
-| `Opened(value, writer, staleness, openedBy)` | `Opened(value, provenance, staleness)` |
+| `Opened(value, writer, staleness, openedBy)` | `Opened(value, provenance, staleness, openedBy)` |
 | `Writer` (`Signed`, `Unsigned`) | `Provenance` (`Signed`, `Unsigned`) |
 | `Refreshed<E>` with `Unchanged`, `Updated`, `Partial`, `Blocked`, `Rejected` | `RefreshOutcome` with `Current`, `Replaced`, `Blocked`, plus `RejectedWriterException` |
 | `refreshHeader` returning `Refreshed<DetachedHeader>` | `refreshHeader` returning `RefreshOutcome<Header>`, and `refreshBody` |

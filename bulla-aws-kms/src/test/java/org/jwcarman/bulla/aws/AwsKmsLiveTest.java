@@ -130,6 +130,9 @@ class AwsKmsLiveTest {
     var bulla = bulla(config("live", env("BULLA_AWS_KEY_ARN"), List.of()));
     var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
     var opened = bulla.opener(Kind.raw()).open(CTX, envelope);
+
+    assertThat(opened.openedBy().keyVersion())
+        .hasValueSatisfying(id -> assertThat(id).matches("[a-f0-9]{64}"));
   }
 
   /**

@@ -19,7 +19,7 @@ import java.util.Objects;
 
 /**
  * What an {@link OpeningStream} has established so far: nothing until it has been read to its end
- * and verified, then who wrote the value and whether it is stale.
+ * and verified, then who wrote the value, whether it is stale and which key opened it.
  */
 public sealed interface StreamResult {
 
@@ -36,13 +36,16 @@ public sealed interface StreamResult {
    * @param provenance the signer whose signature over the value verified, or {@link
    *     Provenance.Unsigned}
    * @param staleness whether, and why, the value differs from current policy
+   * @param openedBy the configured key that opened it
    */
-  record Finished(Provenance provenance, Staleness staleness) implements StreamResult {
+  record Finished(Provenance provenance, Staleness staleness, OpenedBy openedBy)
+      implements StreamResult {
 
     /** Rejects nulls. */
     public Finished {
       Objects.requireNonNull(provenance, "provenance");
       Objects.requireNonNull(staleness, "staleness");
+      Objects.requireNonNull(openedBy, "openedBy");
     }
   }
 }

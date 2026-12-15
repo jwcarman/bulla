@@ -19,8 +19,9 @@ import java.util.Objects;
 
 /**
  * A fully verified envelope: its value, who wrote it (the trusted signer whose signature over the
- * header and the body verified, if any) and whether it is stale. Every component was authenticated;
- * none is read from unauthenticated header text.
+ * header and the body verified, if any), whether it is stale and which configured key opened it.
+ * Every component was authenticated or reported by the backend that opened it; none is read from
+ * unauthenticated header text.
  *
  * <pre>{@code
  * Opened<String> opened = opener.open(ref, envelope);
@@ -39,20 +40,28 @@ import java.util.Objects;
  * @param provenance the signer whose signature over this content verified, or {@link
  *     Provenance.Unsigned}
  * @param staleness whether, and why, the envelope differs from current policy
+ * @param openedBy the configured key that opened it
  * @param <V> the type of the value
  */
-public record Opened<V>(V value, Provenance provenance, Staleness staleness) {
+public record Opened<V>(V value, Provenance provenance, Staleness staleness, OpenedBy openedBy) {
 
   /** Rejects nulls. */
   public Opened {
     Objects.requireNonNull(value, "value");
     Objects.requireNonNull(provenance, "provenance");
     Objects.requireNonNull(staleness, "staleness");
+    Objects.requireNonNull(openedBy, "openedBy");
   }
 
   /** Never prints the value. */
   @Override
   public String toString() {
-    return "Opened[provenance=" + provenance + ", staleness=" + staleness + "]";
+    return "Opened[provenance="
+        + provenance
+        + ", staleness="
+        + staleness
+        + ", openedBy="
+        + openedBy
+        + "]";
   }
 }
