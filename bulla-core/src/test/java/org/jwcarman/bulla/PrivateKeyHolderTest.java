@@ -90,16 +90,16 @@ class PrivateKeyHolderTest {
 
   @Test
   void a_held_signer_and_a_writer_only_key_seal_what_a_held_key_opens() {
-    var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+    var envelope = Ops.seal(sealer().build(), PLAINTEXT, CTX).bytes();
 
-    var opened = reader(heldKem()).build().open(Envelope.fromBytes(envelope), CTX);
+    var opened = Ops.open(reader(heldKem()).build(), Envelope.fromBytes(envelope), CTX);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
   void a_keys_holder_is_resolved_once_at_startup_and_not_again_on_open() {
-    var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+    var envelope = Ops.seal(sealer().build(), PLAINTEXT, CTX).bytes();
     var counting = new CountingHolder(holder);
     var reader =
         Bulla.builder()
@@ -111,8 +111,8 @@ class PrivateKeyHolderTest {
             .build();
     var lookups = counting.lookups.get();
 
-    reader.open(Envelope.fromBytes(envelope), CTX);
-    reader.open(Envelope.fromBytes(envelope), CTX);
+    Ops.open(reader, Envelope.fromBytes(envelope), CTX);
+    Ops.open(reader, Envelope.fromBytes(envelope), CTX);
 
     assertThat(lookups).isEqualTo(1);
     assertThat(counting.lookups).hasValue(1);
@@ -155,7 +155,7 @@ class PrivateKeyHolderTest {
             .privateKeyHolder(holder)
             .build();
 
-    bulla.configurationSummary();
+    bulla.summary();
 
     assertThat(wrapper.validated().getFirst().privateKeyHolder()).containsSame(holder);
     assertThat(described.getFirst().privateKeyHolder()).containsSame(holder);
@@ -187,7 +187,7 @@ class PrivateKeyHolderTest {
 
   @Test
   void a_local_private_key_opens_what_a_held_signer_signed() {
-    var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+    var envelope = Ops.seal(sealer().build(), PLAINTEXT, CTX).bytes();
     var local =
         KeyConfig.mlKem(
             "kem",
@@ -196,7 +196,7 @@ class PrivateKeyHolderTest {
             b64(rawPublic(KEM)),
             b64(KEM.getPrivate().getEncoded()));
 
-    assertThat(reader(local).build().open(Envelope.fromBytes(envelope), CTX).value())
+    assertThat(Ops.open(reader(local).build(), Envelope.fromBytes(envelope), CTX).value())
         .isEqualTo(PLAINTEXT);
   }
 
@@ -313,7 +313,7 @@ class PrivateKeyHolderTest {
     var failure = new KeyServiceUnavailableException("writer", new IllegalStateException("down"));
     holder.fail(failure);
 
-    assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes()).isSameAs(failure);
+    assertThatThrownBy(() -> Ops.seal(bulla, PLAINTEXT, CTX).bytes()).isSameAs(failure);
   }
 
   @Test

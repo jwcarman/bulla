@@ -48,28 +48,28 @@ class EnvelopeTest {
 
     @Test
     void text_round_trip_is_unpadded_base64url_and_opens() {
-      Envelope envelope = bulla.seal(plaintext(100), CTX);
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
 
       String text = envelope.text();
 
       assertThat(text).startsWith("bulla1.").doesNotContain("=", "+", "/");
       assertThat(Envelope.fromText(text)).isEqualTo(envelope);
-      assertThat(bulla.open(Envelope.fromText(text), CTX).value()).isEqualTo(plaintext(100));
+      assertThat(Ops.open(bulla, Envelope.fromText(text), CTX).value()).isEqualTo(plaintext(100));
     }
 
     @Test
     void bytes_round_trip_and_open() {
-      Envelope envelope = bulla.seal(plaintext(100), CTX);
+      Envelope envelope = Ops.seal(bulla, plaintext(100), CTX);
 
       Envelope rebuilt = Envelope.fromBytes(envelope.bytes());
 
       assertThat(rebuilt).isEqualTo(envelope).hasSameHashCodeAs(envelope);
-      assertThat(bulla.open(rebuilt, CTX).value()).isEqualTo(plaintext(100));
+      assertThat(Ops.open(bulla, rebuilt, CTX).value()).isEqualTo(plaintext(100));
     }
 
     @Test
     void header_is_the_key_less_view() {
-      Envelope envelope = bulla.seal(plaintext(10), CTX);
+      Envelope envelope = Ops.seal(bulla, plaintext(10), CTX);
 
       HeaderView view = envelope.header();
 
@@ -79,7 +79,8 @@ class EnvelopeTest {
 
     @Test
     void different_envelopes_are_not_equal() {
-      assertThat(bulla.seal(plaintext(10), CTX)).isNotEqualTo(bulla.seal(plaintext(10), CTX));
+      assertThat(Ops.seal(bulla, plaintext(10), CTX))
+          .isNotEqualTo(Ops.seal(bulla, plaintext(10), CTX));
     }
   }
 
@@ -88,7 +89,7 @@ class EnvelopeTest {
 
     @Test
     void bytes_are_copied_in_and_out() {
-      byte[] original = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] original = Ops.seal(bulla, plaintext(10), CTX).bytes();
       byte[] input = original.clone();
 
       Envelope envelope = Envelope.fromBytes(input);
@@ -101,7 +102,7 @@ class EnvelopeTest {
 
     @Test
     void to_string_hides_the_bytes() {
-      byte[] bytes = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] bytes = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       String text = Envelope.fromBytes(bytes).toString();
 
@@ -114,7 +115,7 @@ class EnvelopeTest {
 
     @Test
     void a_detached_header_is_refused() {
-      DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
+      DetachedEnvelope detached = Ops.sealDetached(bulla, plaintext(10), CTX);
 
       assertRefused(() -> Envelope.fromBytes(detached.header().bytes()));
       assertRefused(() -> Envelope.fromText(detached.header().text()));
@@ -122,14 +123,14 @@ class EnvelopeTest {
 
     @Test
     void a_detached_body_is_refused() {
-      byte[] body = bulla.sealDetached(plaintext(10), CTX).body();
+      byte[] body = Ops.sealDetached(bulla, plaintext(10), CTX).body();
 
       assertRefused(() -> Envelope.fromBytes(body));
     }
 
     @Test
     void garbage_and_truncation_are_refused() {
-      byte[] bytes = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] bytes = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       assertRefused(() -> Envelope.fromBytes(new byte[0]));
       assertRefused(() -> Envelope.fromBytes(new byte[] {1, 2, 3}));

@@ -20,21 +20,22 @@ import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.Hex;
 
 /**
- * The audit record of every attest (spec section 9): one {@code INFO} line on the {@code
+ * The audit record of every vouch (spec "Vouch"): one {@code INFO} line on the {@code
  * org.jwcarman.bulla.audit} logger.
  *
  * <pre>
- * attest sid=&lt;sid&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
+ * vouch kind="&lt;label&gt;" sid=&lt;sid&gt; previous=&lt;writer&gt; header=&lt;in&gt; out=&lt;out&gt; reason="&lt;reason&gt;"
  * </pre>
  *
- * <p>{@code header} and {@code out} are the hex SHA-256 of the attested envelope's header and of
- * the new envelope's header, each as stored and without its MAC. The record names the signer that
- * vouched, the envelope it vouched for and the envelope it produced, never the context or the
- * content. The reason is the last field, in double quotes with {@code \} and {@code "} escaped, and
- * may not hold a line or paragraph separator, a control or a format character, so every field
- * before it is Bulla's own and the record stays one line.
+ * <p>{@code header} and {@code out} are the hex SHA-256 of the vouched envelope's header and of the
+ * new envelope's header, each as stored and without its MAC. The record names the kind, the signer
+ * that vouched, who signed the value before, the envelope it vouched for and the envelope it
+ * produced, never the context or the content. The label and the reason are in double quotes with
+ * {@code \} and {@code "} escaped; the reason is the last field, and may not hold a line or
+ * paragraph separator, a control or a format character, so every field before it is Bulla's own and
+ * the record stays one line.
  *
- * <p>Attest bypasses signature policy, and this record is what accounts for that, so it refuses to
+ * <p>Vouch bypasses signature policy, and this record is what accounts for that, so it refuses to
  * run when it would not be written ({@link #requireRecording}).
  *
  * @param logger where the records go
@@ -50,8 +51,8 @@ record AuditLog(System.Logger logger) {
   }
 
   /**
-   * Checks an attest reason before anything else happens: it is required, and one line of plain
-   * text, so it can be neither omitted nor made to look like another record.
+   * Checks a vouch reason before anything else happens: it is required, and one line of plain text,
+   * so it can be neither omitted nor made to look like another record.
    *
    * @throws IllegalArgumentException if the reason is blank, or holds a control, format, line
    *     separator or paragraph separator character
@@ -80,31 +81,9 @@ record AuditLog(System.Logger logger) {
    * @throws IllegalStateException if the logger does not record {@code INFO}
    */
   void requireRecording() {
-    requireRecording("attest");
-  }
-
-  /**
-   * As {@link #requireRecording()}, naming the operation that needs the record.
-   *
-   * @throws IllegalStateException if the logger does not record {@code INFO}
-   */
-  void requireRecording(String operation) {
     if (!logger.isLoggable(Level.INFO)) {
-      throw new IllegalStateException(
-          "the audit logger " + NAME + " must allow INFO to " + operation);
+      throw new IllegalStateException("the audit logger " + NAME + " must allow INFO to vouch");
     }
-  }
-
-  /**
-   * Records an attest.
-   *
-   * @param sid the signer id of the new signature
-   * @param in the attested envelope's header, as stored, without its MAC
-   * @param out the new envelope's header, without its MAC
-   * @param reason the operator's reason, already checked by {@link #requireReason}
-   */
-  void attested(String sid, byte[] in, byte[] out, String reason) {
-    log("attest sid=" + sid + digests(in, out, reason));
   }
 
   /**

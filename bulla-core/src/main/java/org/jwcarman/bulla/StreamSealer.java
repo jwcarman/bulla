@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import java.io.OutputStream;
 import java.util.Objects;
 import org.jwcarman.bulla.internal.engine.Engine;
+import org.jwcarman.bulla.internal.engine.Handoff;
 import org.jwcarman.bulla.internal.engine.SignAs;
 
 /**
@@ -68,7 +69,7 @@ public final class StreamSealer<R> {
   public SealingStream sealing(R ref, OutputStream target) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(target, "target");
-    Context context = StreamCalls.closingOnFailure(target, () -> binding.context().apply(ref));
+    Context context = Handoff.closingOnFailure(target, () -> binding.context().apply(ref));
     return engine.sealing(target, context, signAs);
   }
 
@@ -105,7 +106,7 @@ public final class StreamSealer<R> {
   public DetachedSealing sealingDetached(R ref, OutputStream bodyTarget) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(bodyTarget, "bodyTarget");
-    Context context = StreamCalls.closingOnFailure(bodyTarget, () -> binding.context().apply(ref));
+    Context context = Handoff.closingOnFailure(bodyTarget, () -> binding.context().apply(ref));
     return engine.sealingDetached(bodyTarget, context, signAs);
   }
 

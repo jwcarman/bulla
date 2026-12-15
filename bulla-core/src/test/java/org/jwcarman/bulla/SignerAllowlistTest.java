@@ -44,8 +44,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * Spec invariant 6: a signed envelope naming a signer that is not configured here, is forbidden, or
  * whose configured scheme is not the header's {@code sigAlg} is refused before any backend call, on
- * every path that verifies signer policy. Attest replaces such signatures, so it still reach the
- * backend.
+ * every path that verifies signer policy. Vouching replaces such signatures, so it still reaches
+ * the backend.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SignerAllowlistTest {
@@ -59,8 +59,8 @@ class SignerAllowlistTest {
           .signer(writer())
           .sealSigner("writer")
           .build();
-  private static final Envelope ATTACHED = SEALER.seal(PLAINTEXT, CTX);
-  private static final DetachedEnvelope DETACHED = SEALER.sealDetached(PLAINTEXT, CTX);
+  private static final Envelope ATTACHED = Ops.seal(SEALER, PLAINTEXT, CTX);
+  private static final DetachedEnvelope DETACHED = Ops.sealDetached(SEALER, PLAINTEXT, CTX);
 
   /** A reader configuration that must refuse the writer's signature, and its own backend. */
   private record Reader(String name, UnaryOperator<BullaBuilder> signers) {
@@ -102,26 +102,38 @@ class SignerAllowlistTest {
 
   private static final List<Route> ROUTES =
       List.of(
-          new Route("open", b -> b.open(ATTACHED, CTX)),
-          new Route("openDetached", b -> b.openDetached(DETACHED.header(), DETACHED.body(), CTX)),
+          new Route("open", b -> Ops.open(b, ATTACHED, CTX)),
           new Route(
-              "opening", b -> readAll(b.opening(new ByteArrayInputStream(ATTACHED.bytes()), CTX))),
+              "openDetached", b -> Ops.openDetached(b, DETACHED.header(), DETACHED.body(), CTX)),
+          new Route(
+              "opening",
+              b -> readAll(Ops.opening(b, new ByteArrayInputStream(ATTACHED.bytes()), CTX))),
           new Route(
               "openingDetached",
               b ->
                   readAll(
-                      b.openingDetached(
-                          DETACHED.header(), new ByteArrayInputStream(DETACHED.body()), CTX))),
+                      Ops.openingDetached(
+                          b, DETACHED.header(), new ByteArrayInputStream(DETACHED.body()), CTX))),
           new Route(
               "openVerified",
-              b -> b.openVerified(new ByteArrayInputStream(ATTACHED.bytes()), CTX, Long.MAX_VALUE)),
-          new Route("rewrap", b -> b.rewrap(ATTACHED, CTX)),
+              b ->
+                  Ops.openVerified(
+                      b, new ByteArrayInputStream(ATTACHED.bytes()), CTX, Long.MAX_VALUE)),
+          new Route("refresh", b -> b.refresher(Kind.raw()).refresh(CTX, ATTACHED)),
           new Route(
-              "rewrap with body check", b -> b.rewrap(ATTACHED, CTX, RewrapOption.VERIFY_BODY)),
-          new Route("rewrapHeader", b -> b.rewrapHeader(DETACHED.header(), CTX)),
-          new Route("recontext", b -> b.recontext(ATTACHED, CTX, OTHER_CTX)),
-          new Route("reencrypt", b -> b.reencrypt(ATTACHED, CTX)),
-          new Route("resign", b -> b.resign(ATTACHED, CTX)));
+              "refresh, always rewrapping",
+              b -> b.refresher(Kind.raw()).refresh(CTX, ATTACHED, RefreshOption.ALWAYS_REWRAP)),
+          new Route(
+              "refreshHeader", b -> b.refresher(Kind.raw()).refreshHeader(CTX, DETACHED.header())),
+          new Route(
+              "refreshHeader with its body",
+              b ->
+                  b.refresher(Kind.raw())
+                      .refreshHeader(
+                          CTX, DETACHED.header(), new ByteArrayInputStream(DETACHED.body()))),
+          new Route(
+              "refresh off a previous context",
+              b -> b.refresher(Kind.raw().previously(_ -> CTX)).refresh(OTHER_CTX, ATTACHED)));
 
   private static byte[] readAll(InputStream in) throws IOException {
     try (in) {
@@ -159,7 +171,7 @@ class SignerAllowlistTest {
       var backend = new ScriptedKeyWrapper();
       Bulla bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).build();
 
-      assertThat(bulla.open(ATTACHED, CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(bulla, ATTACHED, CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s");
     }
 
@@ -167,10 +179,10 @@ class SignerAllowlistTest {
     void an_unsigned_envelope_reaches_the_backend() {
       var backend = new ScriptedKeyWrapper();
       byte[] unsigned =
-          builder().key(SCRIPTED).keyWrapper(backend).build().seal(PLAINTEXT, CTX).bytes();
+          Ops.seal(builder().key(SCRIPTED).keyWrapper(backend).build(), PLAINTEXT, CTX).bytes();
       Bulla bulla = builder().key(SCRIPTED).keyWrapper(backend).signer(writer()).build();
 
-      assertThat(bulla.open(Envelope.fromBytes(unsigned), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(bulla, Envelope.fromBytes(unsigned), CTX).value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s");
     }
   }

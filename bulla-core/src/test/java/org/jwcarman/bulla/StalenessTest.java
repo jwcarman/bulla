@@ -52,7 +52,8 @@ class StalenessTest {
   }
 
   private static Staleness staleness(Bulla sealer, Bulla opener) {
-    return opener.open(Envelope.fromBytes(sealer.seal(PLAINTEXT, CTX).bytes()), CTX).staleness();
+    return Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, PLAINTEXT, CTX).bytes()), CTX)
+        .staleness();
   }
 
   @Nested
@@ -74,7 +75,7 @@ class StalenessTest {
           builder().key(key).keyWrapper(new ScriptedKeyWrapper().versions("1", "7")).build();
 
       Opened<byte[]> opened =
-          opener.open(Envelope.fromBytes(sealer.seal(PLAINTEXT, CTX).bytes()), CTX);
+          Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(opened.openedBy().keyVersion()).contains("7");
       assertThat(opened.staleness()).isEqualTo(CURRENT);
@@ -161,7 +162,7 @@ class StalenessTest {
       var opener = builder().key(withState(A, KeyState.DECRYPT_ONLY)).key(B).sealKeys("b").build();
 
       Opened<byte[]> opened =
-          opener.open(Envelope.fromBytes(sealer.seal(PLAINTEXT, CTX).bytes()), CTX);
+          Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(opened.openedBy().keyName()).isEqualTo("a");
       assertThat(opened.staleness())
@@ -182,7 +183,8 @@ class StalenessTest {
       var sealer = builder().key(A).signer(writer()).sealSigner("writer").build();
       var opener = builder().key(A).signer(rotatedWriter()).sealSigner("writer").build();
 
-      var opened = opener.open(Envelope.fromBytes(sealer.seal(PLAINTEXT, CTX).bytes()), CTX);
+      var opened =
+          Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(opened.staleness()).isEqualTo(new Staleness.Stale(Set.of(Reason.SIGNER)));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));

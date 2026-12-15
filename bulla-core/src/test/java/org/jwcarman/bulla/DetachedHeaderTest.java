@@ -45,7 +45,7 @@ class DetachedHeaderTest {
 
     @Test
     void text_and_bytes_round_trip_and_open() {
-      DetachedEnvelope sealed = bulla.sealDetached(plaintext(40), CTX);
+      DetachedEnvelope sealed = Ops.sealDetached(bulla, plaintext(40), CTX);
       DetachedHeader header = sealed.header();
 
       assertThat(header.text()).startsWith("bulla1.").doesNotContain("=", "+", "/");
@@ -54,15 +54,14 @@ class DetachedHeaderTest {
           .isEqualTo(header)
           .hasSameHashCodeAs(header);
       assertThat(
-              bulla
-                  .openDetached(DetachedHeader.fromText(header.text()), sealed.body(), CTX)
+              Ops.openDetached(bulla, DetachedHeader.fromText(header.text()), sealed.body(), CTX)
                   .value())
           .isEqualTo(plaintext(40));
     }
 
     @Test
     void header_is_the_key_less_view() {
-      DetachedHeader header = bulla.sealDetached(plaintext(10), CTX).header();
+      DetachedHeader header = Ops.sealDetached(bulla, plaintext(10), CTX).header();
 
       assertThat(header.header().slots().getFirst().kid()).isEqualTo("a-kid");
     }
@@ -73,7 +72,7 @@ class DetachedHeaderTest {
 
     @Test
     void bytes_are_copied_in_and_out() {
-      byte[] original = bulla.sealDetached(plaintext(10), CTX).header().bytes();
+      byte[] original = Ops.sealDetached(bulla, plaintext(10), CTX).header().bytes();
       byte[] input = original.clone();
 
       DetachedHeader header = DetachedHeader.fromBytes(input);
@@ -86,7 +85,7 @@ class DetachedHeaderTest {
 
     @Test
     void to_string_hides_the_bytes() {
-      byte[] bytes = bulla.sealDetached(plaintext(10), CTX).header().bytes();
+      byte[] bytes = Ops.sealDetached(bulla, plaintext(10), CTX).header().bytes();
 
       assertThat(DetachedHeader.fromBytes(bytes))
           .hasToString("DetachedHeader[" + bytes.length + " bytes]");
@@ -98,7 +97,7 @@ class DetachedHeaderTest {
 
     @Test
     void an_attached_envelope_is_refused() {
-      Envelope envelope = bulla.seal(plaintext(10), CTX);
+      Envelope envelope = Ops.seal(bulla, plaintext(10), CTX);
 
       assertRefused(() -> DetachedHeader.fromBytes(envelope.bytes()));
       assertRefused(() -> DetachedHeader.fromText(envelope.text()));
@@ -106,7 +105,7 @@ class DetachedHeaderTest {
 
     @Test
     void a_detached_body_is_refused() {
-      byte[] body = bulla.sealDetached(plaintext(10), CTX).body();
+      byte[] body = Ops.sealDetached(bulla, plaintext(10), CTX).body();
 
       assertRefused(() -> DetachedHeader.fromBytes(body));
     }

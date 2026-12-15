@@ -89,7 +89,7 @@ class HashSuiteTest {
 
     @Test
     void commit_and_header_mac_are_48_bytes() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
       Header header = Envelopes.header(envelope);
       assertThat(header.data().enc()).isEqualTo(SHA_384);
@@ -99,7 +99,7 @@ class HashSuiteTest {
 
     @Test
     void commit_is_hkdf_sha384_of_the_data_key() throws GeneralSecurityException {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
       byte[] dek = Envelopes.dek(envelope, A);
 
       byte[] enc = new ByteWriter().str8(SHA_384).toByteArray();
@@ -109,7 +109,7 @@ class HashSuiteTest {
 
     @Test
     void header_mac_is_hmac_sha384_under_an_hkdf_sha384_key() throws GeneralSecurityException {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
       byte[] dek = Envelopes.dek(envelope, A);
       var parsed = Containers.parse(envelope);
       byte[] headerBytes = parsed.headerBytes();
@@ -126,7 +126,7 @@ class HashSuiteTest {
 
     @Test
     void the_key_less_view_reads_the_48_byte_fields() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
       HeaderView view = Envelopes.view(envelope);
 
@@ -142,7 +142,9 @@ class HashSuiteTest {
     void seal_and_open() {
       var bulla = sealer();
 
-      assertThat(bulla.open(Envelope.fromBytes(bulla.seal(PLAINTEXT, CTX).bytes()), CTX).value())
+      assertThat(
+              Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, PLAINTEXT, CTX).bytes()), CTX)
+                  .value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -150,12 +152,12 @@ class HashSuiteTest {
     void streaming() throws IOException {
       var bulla = sealer();
       var sink = new ByteArrayOutputStream();
-      try (SealingStream out = bulla.sealing(sink, CTX)) {
+      try (SealingStream out = Ops.sealing(bulla, sink, CTX)) {
         out.write(PLAINTEXT);
         out.finish();
       }
 
-      try (InputStream in = bulla.opening(new ByteArrayInputStream(sink.toByteArray()), CTX)) {
+      try (InputStream in = Ops.opening(bulla, new ByteArrayInputStream(sink.toByteArray()), CTX)) {
         assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
       }
     }
@@ -163,9 +165,9 @@ class HashSuiteTest {
     @Test
     void detached() {
       var bulla = sealer();
-      DetachedEnvelope detached = bulla.sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = Ops.sealDetached(bulla, PLAINTEXT, CTX);
 
-      assertThat(bulla.openDetached(detached.header(), detached.body(), CTX).value())
+      assertThat(Ops.openDetached(bulla, detached.header(), detached.body(), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
   }
@@ -177,9 +179,9 @@ class HashSuiteTest {
 
     @Test
     void signed_and_verified() {
-      byte[] envelope = signing.seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(signing, PLAINTEXT, CTX).bytes();
 
-      Opened<byte[]> opened = signing.open(Envelope.fromBytes(envelope), CTX);
+      Opened<byte[]> opened = Ops.open(signing, Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
@@ -187,7 +189,7 @@ class HashSuiteTest {
 
     @Test
     void the_signature_covers_a_sha384_body_hash() throws GeneralSecurityException {
-      byte[] envelope = signing.seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(signing, PLAINTEXT, CTX).bytes();
       Header header = Envelopes.header(envelope);
       var present = (SignatureSection.Present) header.signature();
       byte[] bodyHash =
@@ -211,23 +213,25 @@ class HashSuiteTest {
     }
 
     @Test
-    void resign_and_recontext_keep_the_suite() {
-      byte[] envelope = signing.seal(PLAINTEXT, CTX).bytes();
+    void a_rewrap_and_a_move_keep_the_suite() {
+      byte[] envelope = Ops.seal(signing, PLAINTEXT, CTX).bytes();
 
-      byte[] resigned = signing.resign(Envelope.fromBytes(envelope), CTX).bytes();
-      byte[] moved = signing.recontext(Envelope.fromBytes(resigned), CTX, OTHER_CTX).bytes();
+      byte[] rewrapped = Ops.refreshed(signing, envelope, CTX, RefreshOption.ALWAYS_REWRAP);
+      byte[] moved = Ops.moved(signing, rewrapped, CTX, OTHER_CTX);
 
       assertThat(Envelopes.header(moved).data().enc()).isEqualTo(SHA_384);
-      assertThat(signing.open(Envelope.fromBytes(moved), OTHER_CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(signing, Envelope.fromBytes(moved), OTHER_CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
-    void attest_keeps_the_suite() {
-      byte[] unsigned = sealer().seal(PLAINTEXT, CTX).bytes();
+    void vouching_keeps_the_suite() {
+      byte[] unsigned = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
-      byte[] attested = signing.attest(Envelope.fromBytes(unsigned), CTX, "migration").bytes();
+      byte[] vouched = Ops.vouched(signing, unsigned, CTX, "migration");
 
-      assertThat(signing.open(Envelope.fromBytes(attested), CTX).writer())
+      assertThat(Envelopes.header(vouched).data().enc()).isEqualTo(SHA_384);
+      assertThat(Ops.open(signing, Envelope.fromBytes(vouched), CTX).writer())
           .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
   }
@@ -239,7 +243,7 @@ class HashSuiteTest {
 
     @Test
     void a_flipped_commit_fails() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
       int commitAt = Envelopes.noncePrefixOffset(envelope) + 7 + 1 + 47;
 
       assertOpenFails(bulla, Envelopes.flip(envelope, commitAt), CTX);
@@ -247,7 +251,7 @@ class HashSuiteTest {
 
     @Test
     void a_flipped_header_mac_fails() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
       int macAt = Containers.parse(envelope).bodyOffset() - 48;
 
       assertOpenFails(bulla, Envelopes.flip(envelope, macAt), CTX);
@@ -255,42 +259,42 @@ class HashSuiteTest {
 
     @Test
     void swapping_a_sha384_enc_for_a_sha256_one_fails() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
       assertOpenFails(bulla, swapped(envelope, Ciphers.AES_256_GCM, 32), CTX);
     }
 
     @Test
     void swapping_a_sha256_enc_for_a_sha384_one_fails() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
 
       assertOpenFails(bulla, swapped(envelope, SHA_384, 48), CTX);
     }
 
     @Test
     void sha256_length_fields_under_the_sha384_suite_are_refused() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
       assertOpenFails(bulla, resized(envelope, 32, 32), CTX);
     }
 
     @Test
     void sha384_length_fields_under_a_sha256_suite_are_refused() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
 
       assertOpenFails(bulla, resized(envelope, 48, 48), CTX);
     }
 
     @Test
     void a_commit_alone_of_the_wrong_length_is_refused() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
       assertOpenFails(bulla, resized(envelope, 32, 48), CTX);
     }
 
     @Test
     void a_header_mac_alone_of_the_wrong_length_is_refused() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
       assertOpenFails(bulla, resized(envelope, 48, 32), CTX);
     }
@@ -339,41 +343,41 @@ class HashSuiteTest {
 
     @Test
     void rewrap_keeps_the_suite() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
       var bulla = sha384().key(A).key(B).sealKeys("b").build();
 
-      byte[] rewrapped = bulla.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
+      byte[] rewrapped = Ops.refreshed(bulla, envelope, CTX);
 
       assertThat(Envelopes.header(rewrapped).data().enc()).isEqualTo(SHA_384);
-      assertThat(sha384().key(B).build().open(Envelope.fromBytes(rewrapped), CTX).value())
+      assertThat(Ops.open(sha384().key(B).build(), Envelope.fromBytes(rewrapped), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void reencrypt_from_sha384_to_sha256() {
-      byte[] envelope = sealer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).build();
 
-      byte[] moved = bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
+      byte[] moved = Ops.refreshed(bulla, envelope, CTX);
 
       Header header = Envelopes.header(moved);
       assertThat(header.data().enc()).isEqualTo(Ciphers.AES_256_GCM);
       assertThat(header.data().commit()).hasSize(32);
       assertThat(header.hdrMac()).hasSize(32);
-      assertThat(builder().key(A).build().open(Envelope.fromBytes(moved), CTX).value())
+      assertThat(Ops.open(builder().key(A).build(), Envelope.fromBytes(moved), CTX).value())
           .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void reencrypt_from_sha256_to_sha384() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
 
-      byte[] moved = sealer().reencrypt(Envelope.fromBytes(envelope), CTX).bytes();
+      byte[] moved = Ops.refreshed(sealer(), envelope, CTX);
 
       Header header = Envelopes.header(moved);
       assertThat(header.data().enc()).isEqualTo(SHA_384);
       assertThat(header.data().commit()).hasSize(48);
-      assertThat(sealer().open(Envelope.fromBytes(moved), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(sealer(), Envelope.fromBytes(moved), CTX).value()).isEqualTo(PLAINTEXT);
     }
   }
 }

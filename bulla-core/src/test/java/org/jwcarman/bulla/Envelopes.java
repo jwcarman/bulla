@@ -16,6 +16,9 @@
 package org.jwcarman.bulla;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.PublicKey;
+import java.security.Signature;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -34,6 +37,8 @@ import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.internal.keylayer.HeaderMac;
 import org.jwcarman.bulla.internal.keylayer.SlotCrypto;
+import org.jwcarman.bulla.internal.sig.BodyHash;
+import org.jwcarman.bulla.internal.sig.SigInput;
 import org.jwcarman.bulla.internal.sig.SignatureBox;
 import org.jwcarman.bulla.internal.wrappers.LocalHkdfKeyWrapper;
 import org.jwcarman.bulla.spi.Fields;
@@ -135,6 +140,33 @@ final class Envelopes {
     byte[] plain = sigPlain(envelope, key);
     int length = (plain[0] & 0xFF) << 8 | plain[1] & 0xFF;
     return Arrays.copyOfRange(plain, 2, 2 + length);
+  }
+
+  /**
+   * Checks the signature in a LOCAL envelope's header directly: decrypted under the data key
+   * recovered through {@code key}, it verifies with {@code publicKey} over exactly the spec's
+   * {@code sigInput} for the test deployment, data section, context and frames.
+   */
+  static boolean signatureVerifies(byte[] envelope, KeyConfig key, Context ctx, PublicKey publicKey)
+      throws GeneralSecurityException {
+    Header h = header(envelope);
+    var present = (SignatureSection.Present) h.signature();
+    byte[] frames = frames(envelope);
+    BodyHash bodyHash = new BodyHash(JcaHash.SHA_256);
+    bodyHash.update(frames, 0, frames.length);
+    byte[] input =
+        new SigInput(
+                EngineFixtures.DEPLOYMENT,
+                present.sigAlg(),
+                present.sid(),
+                h.data(),
+                ctx.encoded(),
+                JcaHash.SHA_256)
+            .withBodyHash(bodyHash.digest());
+    var verifier = Signature.getInstance("ML-DSA");
+    verifier.initVerify(publicKey);
+    verifier.update(input);
+    return verifier.verify(signature(envelope, key));
   }
 
   /**

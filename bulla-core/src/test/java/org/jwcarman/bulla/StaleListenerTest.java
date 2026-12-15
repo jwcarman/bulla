@@ -200,7 +200,7 @@ class StaleListenerTest {
   class The_startup_summary {
 
     private String staleReads(Bulla bulla) {
-      return bulla.configurationSummary().header().staleReads();
+      return bulla.summary().header().staleReads();
     }
 
     @Test
@@ -231,7 +231,7 @@ class StaleListenerTest {
 
     @Test
     void is_a_line_of_the_logged_summary() {
-      assertThat(StartupSummary.text(rotated().build().configurationSummary()))
+      assertThat(StartupSummary.text(rotated().build().summary()))
           .contains("\n  stale reads: logged");
     }
   }

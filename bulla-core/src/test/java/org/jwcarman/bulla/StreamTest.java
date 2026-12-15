@@ -27,10 +27,14 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
+import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +43,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -978,6 +983,380 @@ class StreamTest {
       }
 
       assertThat(reads).containsExactly(new StaleRead("blob", SLOT_SET, new Writer.Unsigned()));
+    }
+  }
+
+  /** Framing mechanics, through the raw kind: how frames are written, read and checked. */
+  @Nested
+  class Frames {
+
+    private static final int FULL = FRAME_SIZE + TAG;
+
+    private final StreamSealer<Context> sealer = bulla.streamSealer(Kind.raw());
+    private final StreamOpener<Context> opener = bulla.streamOpener(Kind.raw());
+
+    private static int bodyStart(byte[] envelope) {
+      return Containers.parse(envelope).bodyOffset();
+    }
+
+    @Test
+    void single_byte_writes_give_an_envelope_that_opens() throws IOException {
+      byte[] value = plaintext(FRAME_SIZE + 3);
+
+      byte[] envelope = streamed(sealer, RAW_CTX, value, 1);
+
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), RAW_CTX).value()).isEqualTo(value);
+    }
+
+    @Test
+    void the_streamed_envelope_is_an_attached_container() throws IOException {
+      byte[] envelope = streamed(sealer, RAW_CTX, plaintext(10), 10);
+
+      assertThat(Arrays.copyOf(envelope, 6)).containsExactly(0x89, 0x42, 0x55, 0x4C, 1, 0);
+    }
+
+    @Test
+    void a_flushing_wrapper_closed_after_finish_does_not_fail() throws IOException {
+      var sink = new ByteArrayOutputStream();
+      byte[] value = plaintext(FRAME_SIZE + 3);
+      try (SealingStream out = sealer.sealing(RAW_CTX, sink);
+          var wrapper = new BufferedOutputStream(out)) {
+        wrapper.write(value);
+        wrapper.flush();
+        out.finish();
+      }
+
+      assertThat(Ops.open(bulla, Envelope.fromBytes(sink.toByteArray()), RAW_CTX).value())
+          .isEqualTo(value);
+    }
+
+    @Test
+    void a_stream_that_is_never_written_still_seals_an_empty_value() throws IOException {
+      var sink = new ByteArrayOutputStream();
+
+      sealer.sealing(RAW_CTX, sink).finish();
+
+      assertThat(Ops.open(bulla, Envelope.fromBytes(sink.toByteArray()), RAW_CTX).value())
+          .isEmpty();
+    }
+
+    @Test
+    void the_source_is_closed_when_the_input_is_not_an_envelope() {
+      var source = new OneByteInputStream(new byte[] {1, 2, 3});
+
+      assertRefused(() -> opener.opening(RAW_CTX, source));
+      assertThat(source.closed()).isTrue();
+    }
+
+    @Test
+    void opening_reads_no_body_byte_before_the_first_read() throws IOException {
+      byte[] envelope = Ops.seal(bulla, plaintext(10), RAW_CTX).bytes();
+      var source = new OneByteInputStream(envelope);
+
+      try (var _ = opener.opening(RAW_CTX, source)) {
+        assertThat(source.remaining()).isEqualTo(10 + TAG);
+      }
+    }
+
+    @Test
+    void a_tampered_frame_fails_on_read_and_keeps_failing() throws IOException {
+      byte[] sealed = Ops.seal(bulla, plaintext(10), RAW_CTX).bytes();
+      var source = new ByteArrayInputStream(Envelopes.flip(sealed, bodyStart(sealed) + 3));
+
+      try (OpeningStream in = opener.opening(RAW_CTX, source)) {
+        assertRefused(in::read);
+        assertRefused(in::read);
+      }
+    }
+
+    @Test
+    void reordered_frames_fail_on_the_first_read() throws IOException {
+      byte[] envelope = Ops.seal(bulla, plaintext(3 * FRAME_SIZE), RAW_CTX).bytes();
+      int body = bodyStart(envelope);
+      byte[] swapped = envelope.clone();
+      System.arraycopy(envelope, body + FULL, swapped, body, FULL);
+      System.arraycopy(envelope, body, swapped, body + FULL, FULL);
+
+      try (OpeningStream in = opener.opening(RAW_CTX, new ByteArrayInputStream(swapped))) {
+        assertRefused(in::read);
+      }
+    }
+
+    @Test
+    void a_duplicated_frame_fails_after_the_genuine_one() throws IOException {
+      byte[] envelope = Ops.seal(bulla, plaintext(2 * FRAME_SIZE), RAW_CTX).bytes();
+      int body = bodyStart(envelope);
+      byte[] duplicated = Arrays.copyOf(envelope, envelope.length + FULL);
+      System.arraycopy(envelope, body, duplicated, body + FULL, envelope.length - body);
+
+      try (OpeningStream in = opener.opening(RAW_CTX, new ByteArrayInputStream(duplicated))) {
+        assertThat(in.readNBytes(FRAME_SIZE)).isEqualTo(plaintext(FRAME_SIZE));
+        assertRefused(in::read);
+      }
+    }
+
+    static Stream<Named<UnaryOperator<byte[]>>> otherForms() {
+      return Stream.of(
+          named(
+              "detached header",
+              envelope -> Containers.detachedHeader(Containers.parse(envelope).headerBytes())),
+          named("detached body", envelope -> Containers.detachedBody(1, Envelopes.body(envelope))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("otherForms")
+    void only_the_attached_form_opens(UnaryOperator<byte[]> convert) {
+      byte[] other = convert.apply(Ops.seal(bulla, plaintext(10), RAW_CTX).bytes());
+      var source = new ByteArrayInputStream(other);
+
+      assertRefused(() -> opener.opening(RAW_CTX, source));
+    }
+  }
+
+  /** The edges of reading a whole envelope from a stream before returning it. */
+  @Nested
+  class Open_verified_edges {
+
+    private final StreamOpener<Context> opener = bulla.streamOpener(Kind.raw());
+
+    @Test
+    void a_huge_maximum_is_accepted() {
+      var source = new ByteArrayInputStream(Ops.seal(bulla, plaintext(10), RAW_CTX).bytes());
+
+      assertThat(opener.openVerified(RAW_CTX, source, Long.MAX_VALUE).value())
+          .isEqualTo(plaintext(10));
+    }
+
+    @Test
+    void a_truncated_envelope_returns_nothing() {
+      byte[] envelope = Ops.seal(bulla, plaintext(2 * FRAME_SIZE), RAW_CTX).bytes();
+      var source =
+          new ByteArrayInputStream(Arrays.copyOf(envelope, envelope.length - FRAME_SIZE - TAG));
+
+      assertRefused(() -> opener.openVerified(RAW_CTX, source, Long.MAX_VALUE));
+    }
+
+    @Test
+    void trailing_data_is_refused() {
+      byte[] envelope = Ops.seal(bulla, plaintext(10), RAW_CTX).bytes();
+      var source = new ByteArrayInputStream(Arrays.copyOf(envelope, envelope.length + 1));
+
+      assertRefused(() -> opener.openVerified(RAW_CTX, source, Long.MAX_VALUE));
+    }
+
+    @Test
+    void a_detached_header_is_refused() {
+      byte[] header = Ops.sealDetached(bulla, plaintext(10), RAW_CTX).header().bytes();
+      var source = new ByteArrayInputStream(header);
+
+      assertRefused(() -> opener.openVerified(RAW_CTX, source, 100));
+    }
+
+    @Test
+    void reading_stops_once_the_body_is_certainly_too_long() {
+      byte[] envelope = Ops.seal(bulla, plaintext(3 * FRAME_SIZE), RAW_CTX).bytes();
+      var source = new OneByteInputStream(envelope);
+      int max = 10;
+
+      assertThatThrownBy(() -> opener.openVerified(RAW_CTX, source, max))
+          .isExactlyInstanceOf(IllegalStateException.class);
+      int pulled = envelope.length - source.remaining();
+      assertThat(pulled).isEqualTo(Containers.parse(envelope).bodyOffset() + max + TAG + 1);
+    }
+
+    @Test
+    void the_source_is_left_open() {
+      var source = new OneByteInputStream(Ops.seal(bulla, plaintext(10), RAW_CTX).bytes());
+
+      opener.openVerified(RAW_CTX, source, 100);
+
+      assertThat(source.closed()).isFalse();
+    }
+
+    @Test
+    void a_body_read_failure_surfaces_as_an_unchecked_io_exception() {
+      byte[] envelope = Ops.seal(bulla, plaintext(10), RAW_CTX).bytes();
+      byte[] header = Arrays.copyOf(envelope, Containers.parse(envelope).bodyOffset());
+      InputStream failing =
+          new InputStream() {
+            @Override
+            public int read() throws IOException {
+              throw new IOException("disk on fire");
+            }
+          };
+      var source = new SequenceInputStream(new ByteArrayInputStream(header), failing);
+
+      assertThatThrownBy(() -> opener.openVerified(RAW_CTX, source, 100))
+          .isExactlyInstanceOf(UncheckedIOException.class)
+          .hasRootCauseMessage("disk on fire");
+    }
+  }
+
+  /** The detached container forms, through the raw kind. */
+  @Nested
+  class Detached_forms {
+
+    private static final int BODY_PREFIX = 6;
+
+    private final StreamSealer<Context> sealer = bulla.streamSealer(Kind.raw());
+    private final StreamOpener<Context> opener = bulla.streamOpener(Kind.raw());
+
+    private static byte[] withDataVersion(byte[] body, int dataVersion) {
+      byte[] copy = body.clone();
+      copy[4] = (byte) dataVersion;
+      return copy;
+    }
+
+    @Test
+    void header_and_body_are_the_detached_container_forms() {
+      DetachedEnvelope detached = sealer.sealDetached(RAW_CTX, plaintext(10));
+
+      assertThat(Arrays.copyOf(detached.header().bytes(), 6))
+          .containsExactly(0x89, 0x42, 0x55, 0x4C, 1, 1);
+      assertThat(detached.body())
+          .hasSize(BODY_PREFIX + 10 + TAG)
+          .startsWith(0x89, 0x42, 0x55, 0x4C, 1, 2);
+    }
+
+    @Test
+    void an_attached_envelope_split_by_hand_opens_detached() {
+      byte[] envelope = Ops.seal(bulla, plaintext(10), RAW_CTX).bytes();
+      byte[] header = Containers.detachedHeader(Containers.parse(envelope).headerBytes());
+      byte[] body = Containers.detachedBody(1, Envelopes.body(envelope));
+
+      assertThat(Ops.openDetached(bulla, DetachedHeader.fromBytes(header), body, RAW_CTX).value())
+          .isEqualTo(plaintext(10));
+    }
+
+    @ParameterizedTest(name = "dataVersion {0}")
+    @ValueSource(ints = {0, 2, 255})
+    void a_body_with_another_data_version_is_refused(int dataVersion) {
+      DetachedEnvelope detached = sealer.sealDetached(RAW_CTX, plaintext(10));
+      var other =
+          new DetachedEnvelope(detached.header(), withDataVersion(detached.body(), dataVersion));
+
+      assertRefused(() -> opener.openDetached(RAW_CTX, other));
+    }
+
+    static Stream<Named<Swap>> swaps() {
+      return Stream.of(
+          named("header as the body", Swap.HEADER_AS_BODY),
+          named("attached envelope as the body", Swap.ATTACHED_AS_BODY));
+    }
+
+    @ParameterizedTest
+    @MethodSource("swaps")
+    void the_body_must_be_a_detached_body(Swap swap) {
+      byte[] attached = Ops.seal(bulla, plaintext(10), RAW_CTX).bytes();
+      DetachedEnvelope detached = sealer.sealDetached(RAW_CTX, plaintext(10));
+      byte[] body = swap.body(attached, detached);
+      var swapped = new DetachedEnvelope(detached.header(), body);
+      DetachedHeader header = detached.header();
+      var source = new ByteArrayInputStream(body);
+
+      assertRefused(() -> opener.openDetached(RAW_CTX, swapped));
+      assertRefused(() -> opener.openingDetached(RAW_CTX, header, source));
+    }
+
+    @ParameterizedTest(name = "{0} bytes")
+    @ValueSource(ints = {0, 1, FRAME_SIZE, 2 * FRAME_SIZE + 1})
+    void opening_detached_with_one_byte_reads(int size) throws IOException {
+      DetachedEnvelope detached = sealer.sealDetached(RAW_CTX, plaintext(size));
+
+      try (OpeningStream in =
+          opener.openingDetached(
+              RAW_CTX, detached.header(), new OneByteInputStream(detached.body()))) {
+        assertThat(in.readAllBytes()).isEqualTo(plaintext(size));
+      }
+    }
+
+    @Test
+    void a_truncated_body_throws_at_end() throws IOException {
+      DetachedEnvelope detached = sealer.sealDetached(RAW_CTX, plaintext(2 * FRAME_SIZE));
+      byte[] body = detached.body();
+      var truncated = new ByteArrayInputStream(Arrays.copyOf(body, body.length - FRAME_SIZE - TAG));
+
+      try (OpeningStream in = opener.openingDetached(RAW_CTX, detached.header(), truncated)) {
+        assertRefused(in::readAllBytes);
+      }
+    }
+
+    @Test
+    void closing_the_body_stream_closes_the_target() throws IOException {
+      var target = new ClosableSink();
+
+      sealer.sealingDetached(RAW_CTX, target).body().close();
+
+      assertThat(target.closed()).isTrue();
+    }
+
+    @Test
+    void the_body_target_is_closed_when_a_key_service_fails_on_seal() {
+      var failing =
+          builder()
+              .key(SCRIPTED)
+              .keyWrapper(new ScriptedKeyWrapper().unavailableOnSeal())
+              .build()
+              .streamSealer(Kind.raw());
+      var target = new ClosableSink();
+
+      assertThatThrownBy(() -> failing.sealingDetached(RAW_CTX, target))
+          .isExactlyInstanceOf(KeyServiceUnavailableException.class);
+      assertThat(target.closed()).isTrue();
+    }
+  }
+
+  /** What replaces a detached envelope's body: the wrong container form. */
+  enum Swap {
+    HEADER_AS_BODY,
+    ATTACHED_AS_BODY;
+
+    byte[] body(byte[] attached, DetachedEnvelope detached) {
+      return switch (this) {
+        case HEADER_AS_BODY -> detached.header().bytes();
+        case ATTACHED_AS_BODY -> attached;
+      };
+    }
+  }
+
+  @Nested
+  class Detached_sealing_values {
+
+    private final DetachedHeader header = Ops.sealDetached(bulla, plaintext(10), RAW_CTX).header();
+    private final SealingStream body = Ops.sealing(bulla, new ByteArrayOutputStream(), RAW_CTX);
+
+    @Test
+    void it_carries_the_header_and_the_body_stream() {
+      var sealing = new DetachedSealing(header, body);
+
+      assertThat(sealing.header()).isSameAs(header);
+      assertThat(sealing.body()).isSameAs(body);
+    }
+
+    @Test
+    void equality_compares_header_content_and_body_identity() {
+      var sealing = new DetachedSealing(header, body);
+      var otherBody = Ops.sealing(bulla, new ByteArrayOutputStream(), RAW_CTX);
+
+      assertThat(sealing)
+          .isEqualTo(new DetachedSealing(DetachedHeader.fromBytes(header.bytes()), body))
+          .hasSameHashCodeAs(new DetachedSealing(DetachedHeader.fromBytes(header.bytes()), body))
+          .isNotEqualTo(new DetachedSealing(header, otherBody))
+          .isNotEqualTo("DetachedSealing");
+    }
+
+    @Test
+    void to_string_prints_the_header_length_only() {
+      assertThat(new DetachedSealing(header, body))
+          .hasToString("DetachedSealing[header=" + header + "]");
+    }
+
+    @Test
+    void nulls_are_refused() {
+      assertThatThrownBy(() -> new DetachedSealing(null, body))
+          .isInstanceOf(NullPointerException.class);
+      assertThatThrownBy(() -> new DetachedSealing(header, null))
+          .isInstanceOf(NullPointerException.class);
     }
   }
 

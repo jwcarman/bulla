@@ -30,7 +30,7 @@ import java.util.Objects;
  * closed keeps the key in memory until it is garbage collected.
  *
  * <pre>{@code
- * try (DetachedSealing sealing = bulla.sealingDetached(objectStoreOut, ctx)) {
+ * try (DetachedSealing sealing = files.sealingDetached(ref, objectStoreOut)) {
  *   value.transferTo(sealing.body());
  *   sealing.body().finish();
  *   headers.save(id, sealing.header());

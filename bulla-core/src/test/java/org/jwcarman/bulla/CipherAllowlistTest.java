@@ -38,12 +38,8 @@ class CipherAllowlistTest {
   private static final KeyConfig LOCAL = ConfigFixtures.local("a");
 
   private static byte[] sealedWith(String cipher) {
-    return builder()
-        .key(LOCAL)
-        .allowCipher(cipher)
-        .sealCipher(cipher)
-        .build()
-        .seal(plaintext(10), CTX)
+    return Ops.seal(
+            builder().key(LOCAL).allowCipher(cipher).sealCipher(cipher).build(), plaintext(10), CTX)
         .bytes();
   }
 
@@ -63,23 +59,25 @@ class CipherAllowlistTest {
     void every_built_in_seals_and_opens(String cipher) {
       var bulla = builder().key(LOCAL).sealCipher(cipher).build();
 
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(cipher);
-      assertThat(builder().key(LOCAL).build().open(Envelope.fromBytes(envelope), CTX).value())
+      assertThat(Ops.open(builder().key(LOCAL).build(), Envelope.fromBytes(envelope), CTX).value())
           .isEqualTo(plaintext(10));
     }
 
     @Test
     void an_add_on_cipher_does_not_open() {
       byte[] envelope =
-          builder()
-              .key(LOCAL)
-              .dataCipher(ToyCipher.wide(TOY))
-              .allowCipher(TOY)
-              .sealCipher(TOY)
-              .build()
-              .seal(plaintext(10), CTX)
+          Ops.seal(
+                  builder()
+                      .key(LOCAL)
+                      .dataCipher(ToyCipher.wide(TOY))
+                      .allowCipher(TOY)
+                      .sealCipher(TOY)
+                      .build(),
+                  plaintext(10),
+                  CTX)
               .bytes();
       var bulla = builder().key(LOCAL).dataCipher(ToyCipher.wide(TOY)).build();
 
@@ -107,18 +105,21 @@ class CipherAllowlistTest {
               .build();
 
       assertThat(
-              bulla.open(Envelope.fromBytes(bulla.seal(plaintext(10), CTX).bytes()), CTX).value())
+              Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, plaintext(10), CTX).bytes()), CTX)
+                  .value())
           .isEqualTo(plaintext(10));
     }
 
     @Test
     void another_built_in_is_refused_on_open_before_any_backend_call() {
       byte[] envelope =
-          builder()
-              .key(ScriptedKeyWrapper.key("s"))
-              .keyWrapper(new ScriptedKeyWrapper())
-              .build()
-              .seal(plaintext(5), CTX)
+          Ops.seal(
+                  builder()
+                      .key(ScriptedKeyWrapper.key("s"))
+                      .keyWrapper(new ScriptedKeyWrapper())
+                      .build(),
+                  plaintext(5),
+                  CTX)
               .bytes();
       var scripted = new ScriptedKeyWrapper();
       var opener =
@@ -184,10 +185,11 @@ class CipherAllowlistTest {
       var toy = ToyCipher.wide(TOY);
       var bulla = builder().key(LOCAL).dataCipher(toy).allowCipher(TOY).sealCipher(TOY).build();
 
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       assertThat(Envelopes.header(envelope).data().enc()).isEqualTo(TOY);
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(plaintext(10));
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).value())
+          .isEqualTo(plaintext(10));
       assertOpenFails(bulla, sealedWith(Ciphers.AES_256_GCM), CTX);
     }
   }

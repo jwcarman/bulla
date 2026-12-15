@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.internal.engine.Engine;
 import org.jwcarman.bulla.internal.engine.SeededEngines;
+import org.jwcarman.bulla.internal.engine.SignAs;
 import org.jwcarman.bulla.internal.header.TextForm;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -95,28 +96,31 @@ final class Vectors {
     Bulla bulla = opener(v);
     Context ctx = context(v);
     if (v.has("text")) {
-      return bulla.open(Envelope.fromText(v.get("text")), ctx);
+      return Ops.open(bulla, Envelope.fromText(v.get("text")), ctx);
     }
     if (v.has("header-text")) {
-      return bulla.openDetached(
-          DetachedHeader.fromText(v.get("header-text")), TextForm.decode(v.get("body-text")), ctx);
+      return Ops.openDetached(
+          bulla,
+          DetachedHeader.fromText(v.get("header-text")),
+          TextForm.decode(v.get("body-text")),
+          ctx);
     }
     if (v.has("header")) {
-      return bulla.openDetached(DetachedHeader.fromBytes(v.hex("header")), v.hex("body"), ctx);
+      return Ops.openDetached(bulla, DetachedHeader.fromBytes(v.hex("header")), v.hex("body"), ctx);
     }
-    return bulla.open(Envelope.fromBytes(v.hex("envelope")), ctx);
+    return Ops.open(bulla, Envelope.fromBytes(v.hex("envelope")), ctx);
   }
 
   /** Re-seals a reproducible vector as an attached envelope. */
   static byte[] resealAttached(VectorFile v) {
     Reseal reseal = new Reseal(v);
-    return reseal.check(reseal.engine.seal(v.hex("plaintext"), context(v)));
+    return reseal.check(reseal.engine.seal(v.hex("plaintext"), context(v), reseal.signAs));
   }
 
   /** Re-seals a reproducible vector as a detached header and body. */
   static DetachedEnvelope resealDetached(VectorFile v) {
     Reseal reseal = new Reseal(v);
-    return reseal.check(reseal.engine.sealDetached(v.hex("plaintext"), context(v)));
+    return reseal.check(reseal.engine.sealDetached(v.hex("plaintext"), context(v), reseal.signAs));
   }
 
   /**
@@ -232,6 +236,7 @@ final class Vectors {
     private final ScriptedEntropy wrapperEntropy;
     private final ScriptedEntropy signingEntropy;
     private final Engine engine;
+    private final SignAs signAs;
 
     Reseal(VectorFile v) {
       if (!v.reproducible()) {
@@ -258,6 +263,7 @@ final class Vectors {
         String field = isLocal(sealKeys.get(slot - 1).alg()) ? "salt." : "kem-m.";
         wrapperValues.add(v.hex(field + slot));
       }
+      signAs = signer.<SignAs>map(s -> new SignAs.Identity(s.name())).orElse(new SignAs.None());
       engineEntropy = new ScriptedEntropy(engineValues);
       wrapperEntropy = new ScriptedEntropy(wrapperValues);
       signingEntropy = new ScriptedEntropy(signingValues);

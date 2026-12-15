@@ -290,7 +290,9 @@ class MissingAlgorithmTest {
                 .build();
 
         assertThat(
-                bulla.open(Envelope.fromBytes(bulla.seal(plaintext(10), CTX).bytes()), CTX).value())
+                Ops.open(
+                        bulla, Envelope.fromBytes(Ops.seal(bulla, plaintext(10), CTX).bytes()), CTX)
+                    .value())
             .isEqualTo(plaintext(10));
       }
     }
@@ -480,17 +482,18 @@ class MissingAlgorithmTest {
     @Test
     void a_built_in_cipher_gone_after_startup_is_a_configuration_error_not_tampering() {
       var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
-      byte[] envelope = bulla.seal(plaintext(100), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(100), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
         Envelope envelopeEnv = Envelope.fromBytes(envelope);
         assertConfigurationError(
-            () -> bulla.open(envelopeEnv, CTX), CIPHER + " " + CHACHA + MISSING);
+            () -> Ops.open(bulla, envelopeEnv, CTX), CIPHER + " " + CHACHA + MISSING);
         byte[] more = plaintext(1);
         assertConfigurationError(
-            () -> bulla.seal(more, CTX).bytes(), CIPHER + " " + CHACHA + MISSING);
+            () -> Ops.seal(bulla, more, CTX).bytes(), CIPHER + " " + CHACHA + MISSING);
       }
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(plaintext(100));
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).value())
+          .isEqualTo(plaintext(100));
     }
 
     private static Bulla opener(String setup) {
@@ -520,19 +523,19 @@ class MissingAlgorithmTest {
     void an_algorithm_gone_after_startup_is_a_configuration_error_on_open(
         String setup, String type, String algorithm) {
       var bulla = opener(setup);
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide(type, algorithm)) {
         Envelope envelopeEnv = Envelope.fromBytes(envelope);
         assertConfigurationError(
-            () -> bulla.open(envelopeEnv, CTX), type + " " + algorithm + MISSING);
+            () -> Ops.open(bulla, envelopeEnv, CTX), type + " " + algorithm + MISSING);
       }
     }
 
     @Test
     void a_real_tag_mismatch_is_still_the_generic_failure() {
       var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
-      byte[] envelope = bulla.seal(plaintext(100), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(100), CTX).bytes();
       envelope[envelope.length - 1] ^= 1;
 
       assertOpenFails(bulla, envelope, CTX);
@@ -548,22 +551,23 @@ class MissingAlgorithmTest {
               .allowCipher(VANISHING)
               .sealCipher(VANISHING)
               .build();
-      byte[] envelope = bulla.seal(plaintext(100), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(100), CTX).bytes();
 
       cipher.available = false;
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), PRIMITIVE_MISSING);
+      assertConfigurationError(() -> Ops.open(bulla, envelopeEnv, CTX), PRIMITIVE_MISSING);
     }
 
     @Test
     void a_key_alg_gone_after_startup_is_a_configuration_error() {
       var bulla = builder().key(KEM).build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
         Envelope envelopeEnv = Envelope.fromBytes(envelope);
-        assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), "KEM " + ML_KEM_768 + MISSING);
+        assertConfigurationError(
+            () -> Ops.open(bulla, envelopeEnv, CTX), "KEM " + ML_KEM_768 + MISSING);
       }
     }
 
@@ -577,7 +581,7 @@ class MissingAlgorithmTest {
               .allowCipher(VANISHING)
               .sealCipher(VANISHING)
               .build();
-      byte[] envelope = bulla.seal(plaintext(100), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(100), CTX).bytes();
 
       cipher.failsOnUse = true;
 
@@ -588,19 +592,19 @@ class MissingAlgorithmTest {
     void an_add_on_key_alg_gone_after_startup_is_a_configuration_error() {
       var wrapper = new VanishingWrapper();
       var bulla = builder().keyWrapper(wrapper).key(vanishingKey("v")).build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       wrapper.available = false;
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), PRIMITIVE_MISSING);
+      assertConfigurationError(() -> Ops.open(bulla, envelopeEnv, CTX), PRIMITIVE_MISSING);
     }
 
     @Test
     void an_add_on_key_wrapper_error_its_check_does_not_confirm_is_the_generic_failure() {
       var wrapper = new VanishingWrapper();
       var bulla = builder().keyWrapper(wrapper).key(vanishingKey("v")).build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       wrapper.failsOnUse = true;
 
@@ -610,7 +614,7 @@ class MissingAlgorithmTest {
     @Test
     void a_generic_slot_failure_wins_over_a_missing_key_alg() {
       var bulla = builder().key(KEM).key(LOCAL).sealKeys("k", "a").build();
-      byte[] sealed = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] sealed = Ops.seal(bulla, plaintext(10), CTX).bytes();
       byte[] envelope =
           Envelopes.withSlots(
               sealed,
@@ -629,11 +633,11 @@ class MissingAlgorithmTest {
     void a_cipher_gone_mid_stream_poisons_the_stream_with_the_configuration_error()
         throws IOException {
       var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
-      byte[] envelope = bulla.seal(plaintext(10_000), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10_000), CTX).bytes();
       byte[] buffer = new byte[100];
 
       try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA);
-          var stream = bulla.opening(new ByteArrayInputStream(envelope), CTX)) {
+          var stream = Ops.opening(bulla, new ByteArrayInputStream(envelope), CTX)) {
         var first = catchThrowable(() -> stream.read(buffer));
         var second = catchThrowable(() -> stream.read(buffer));
 
@@ -647,22 +651,23 @@ class MissingAlgorithmTest {
     @Test
     void another_slot_still_opens_when_one_key_alg_is_gone() {
       var bulla = builder().key(KEM).key(LOCAL).sealKeys("k", "a").build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
-        assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(plaintext(10));
+        assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).value())
+            .isEqualTo(plaintext(10));
       }
     }
 
     @Test
     void a_signature_scheme_gone_after_startup_is_a_configuration_error() {
       var bulla = builder().key(LOCAL).signer(writer()).sealSigner("writer").build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide(SIGNATURE, ML_DSA_65)) {
         Envelope envelopeEnv = Envelope.fromBytes(envelope);
         assertConfigurationError(
-            () -> bulla.open(envelopeEnv, CTX), "Signature " + ML_DSA_65 + MISSING);
+            () -> Ops.open(bulla, envelopeEnv, CTX), "Signature " + ML_DSA_65 + MISSING);
       }
     }
 
@@ -676,7 +681,7 @@ class MissingAlgorithmTest {
               .signer(toySigner())
               .sealSigner("toy")
               .build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       scheme.failsOnUse = true;
 
@@ -684,7 +689,7 @@ class MissingAlgorithmTest {
     }
 
     @Test
-    void attesting_a_trusted_signers_envelope_whose_scheme_is_gone_is_a_configuration_error() {
+    void vouching_for_a_trusted_signers_envelope_whose_scheme_is_gone_is_a_configuration_error() {
       var scheme = new VanishingScheme();
       var bulla =
           builder()
@@ -693,13 +698,14 @@ class MissingAlgorithmTest {
               .signer(toySigner())
               .sealSigner("toy")
               .build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
+      Sealer<Context, byte[]> sealer = bulla.sealer(Kind.raw());
       scheme.available = false;
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
       assertConfigurationError(
-          () -> bulla.attest(envelopeEnv, CTX, "restored from backup").bytes(), PRIMITIVE_MISSING);
+          () -> sealer.vouch(CTX, envelopeEnv, "restored from backup"), PRIMITIVE_MISSING);
     }
 
     @Test
@@ -712,12 +718,12 @@ class MissingAlgorithmTest {
               .signer(toySigner())
               .sealSigner("toy")
               .build();
-      byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
       scheme.available = false;
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), PRIMITIVE_MISSING);
+      assertConfigurationError(() -> Ops.open(bulla, envelopeEnv, CTX), PRIMITIVE_MISSING);
     }
   }
 }

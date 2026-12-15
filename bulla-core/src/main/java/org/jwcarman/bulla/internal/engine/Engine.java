@@ -25,9 +25,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jwcarman.bulla.BullaException;
@@ -39,12 +37,10 @@ import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.OpenedBy;
 import org.jwcarman.bulla.RefreshOption;
 import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.RewrapOption;
 import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Staleness;
@@ -111,20 +107,18 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * no secret but the frame key and, for a signed envelope, the signature box key, which it owns and
  * wipes on close. It releases the final frame only after the signature over every frame verifies.
  *
- * <p>Rewrap, re-context, reencrypt and resign authenticate exactly as open does before they change
- * anything: no backend is asked for a new key-wrapping key, and nothing is signed, until the header
- * MAC, commitment and signature policy have passed. Re-signing (resign, the re-context of a signed
- * envelope) and reencrypt also verify the existing signature over the body first; rewrap carries it
- * over unread unless asked to verify the body, or unless the opening key requires signatures and a
- * sealing key does not. Attest runs an attest-open instead: every check of an open, every frame
- * included, except signature policy, which it replaces. Their own refusals (an operator error, not
- * an open failure) are {@link IllegalStateException}s, raised only after authentication when they
- * depend on the envelope. Attest also refuses a blank or multi-line reason with an {@link
- * IllegalArgumentException}, before anything is parsed or any backend is called.
+ * <p>A refresh authenticates exactly as open does before it changes anything: no backend is asked
+ * for a new key-wrapping key, and nothing is signed, until the header MAC, commitment and signature
+ * policy have passed, and an attached body (or a detached one, when given) is verified, signature
+ * included. A detached header refreshed without its body carries the signature over unread, and
+ * leaves a rewrap that must verify it first undone. What a refresh can't fix is reported, never
+ * thrown. Vouch runs an vouch-open instead: every check of an open, every frame included, except
+ * signature policy, which it replaces; it refuses a blank or multi-line reason with an {@link
+ * IllegalArgumentException} before anything is parsed or any backend is called.
  *
  * <p>Under an open-only policy every operation that produces an envelope (seal in each form,
- * rewrap, re-context, reencrypt, resign and attest) refuses with an {@link IllegalStateException}
- * before anything else happens, and an opened envelope has no staleness.
+ * refresh and vouch) refuses with an {@link IllegalStateException} before anything else happens,
+ * and an opened envelope has no staleness.
  *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
  * Data keys and derived keys are wiped when no longer needed.
@@ -169,21 +163,7 @@ public final class Engine {
   }
 
   /**
-   * Seals a value under the current policy.
-   *
-   * @param plaintext the value
-   * @param ctx the context to bind
-   * @return the attached envelope
-   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
-   * @throws KeyUnusableException if a sealing key is unusable
-   */
-  public byte[] seal(byte[] plaintext, Context ctx) {
-    return sealAttached(plaintext, ctx, this::sign);
-  }
-
-  /**
-   * Seals a value under the current policy, signed as {@code signAs} says rather than by the seal
-   * signer.
+   * Seals a value under the current policy, signed as {@code signAs} says.
    *
    * @param plaintext the value
    * @param ctx the context to bind
@@ -235,21 +215,7 @@ public final class Engine {
   }
 
   /**
-   * Seals a value into a detached header and body.
-   *
-   * @param plaintext the value
-   * @param ctx the context to bind
-   * @return the detached header and body
-   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
-   * @throws KeyUnusableException if a sealing key is unusable
-   */
-  public DetachedEnvelope sealDetached(byte[] plaintext, Context ctx) {
-    return sealDetached(plaintext, ctx, this::sign);
-  }
-
-  /**
-   * As {@link #sealDetached(byte[], Context)}, signed as {@code signAs} says rather than by the
-   * seal signer.
+   * Seals a value into a detached header and body, signed as {@code signAs} says.
    *
    * @param plaintext the value
    * @param ctx the context to bind
@@ -278,24 +244,10 @@ public final class Engine {
   }
 
   /**
-   * Starts sealing an attached envelope to {@code target}. The header is built now (every backend
-   * call happens here) and written just before the first frame; the returned stream owns the frame
-   * key and wipes it on finish or close, and only finish completes the envelope.
-   *
-   * @param target where the envelope goes; closed when the returned stream is closed, or at once if
-   *     this throws
-   * @param ctx the context to bind
-   * @return the stream to write the value to
-   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
-   * @throws KeyUnusableException if a sealing key is unusable
-   */
-  public SealingStream sealing(OutputStream target, Context ctx) {
-    return sealing(target, ctx, () -> this::sign);
-  }
-
-  /**
-   * As {@link #sealing(OutputStream, Context)}, signed as {@code signAs} says rather than by the
-   * seal signer.
+   * Starts sealing an attached envelope to {@code target}, signed as {@code signAs} says. The
+   * header is built now (every backend call happens here) and written just before the first frame;
+   * the returned stream owns the frame key and wipes it on finish or close, and only finish
+   * completes the envelope.
    *
    * @param target where the envelope goes; closed when the returned stream is closed, or at once if
    *     this throws
@@ -321,23 +273,8 @@ public final class Engine {
   }
 
   /**
-   * Starts sealing a detached envelope: the header is returned at once, the body is streamed to
-   * {@code bodyTarget}.
-   *
-   * @param bodyTarget where the detached body goes; closed when the body stream is closed, or at
-   *     once if this throws
-   * @param ctx the context to bind
-   * @return the header and the stream to write the value to
-   * @throws KeyServiceUnavailableException if a sealing key's backend is unavailable
-   * @throws KeyUnusableException if a sealing key is unusable
-   */
-  public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx) {
-    return sealingDetached(bodyTarget, ctx, () -> this::sign);
-  }
-
-  /**
-   * As {@link #sealingDetached(OutputStream, Context)}, signed as {@code signAs} says rather than
-   * by the seal signer.
+   * Starts sealing a detached envelope, signed as {@code signAs} says: the header is returned at
+   * once, the body is streamed to {@code bodyTarget}.
    *
    * @param bodyTarget where the detached body goes; closed when the body stream is closed, or at
    *     once if this throws
@@ -370,21 +307,6 @@ public final class Engine {
   }
 
   /**
-   * Opens and fully verifies an attached envelope.
-   *
-   * @param envelope the envelope bytes
-   * @param ctx the context it was sealed with
-   * @return the verified result
-   * @throws RefusedException for any malformed, unauthentic or refused envelope
-   * @throws KeyServiceUnavailableException if no slot failed generically and the last slot tried
-   *     was unavailable
-   * @throws KeyUnusableException if no slot failed generically and the last slot tried was unusable
-   */
-  public Opened<byte[]> open(byte[] envelope, Context ctx) {
-    return asOpened(open(envelope, List.of(ctx), ANY_TRUSTED));
-  }
-
-  /**
    * Opens and fully verifies an attached envelope that may have been sealed under any of {@code
    * candidates}, accepting only the writers {@code rule} accepts. The slot is unwrapped once and
    * the header MAC checked under each candidate in order, skipping one equal to an earlier one; a
@@ -397,30 +319,15 @@ public final class Engine {
    * @return the verified result, whose plaintext the caller owns
    * @throws RefusedException for any malformed, unauthentic or refused envelope, or one that
    *     authenticates under no candidate
-   * @throws KeyServiceUnavailableException as for {@link #open(byte[], Context)}
-   * @throws KeyUnusableException as for {@link #open(byte[], Context)}
+   * @throws KeyServiceUnavailableException if no slot failed generically and the last slot tried
+   *     was unavailable
+   * @throws KeyUnusableException if no slot failed generically and the last slot tried was unusable
    */
   public OpenResult open(byte[] envelope, List<Context> candidates, WriterRule rule) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
     return opened(parsed, candidates, rule, Long.MAX_VALUE, _ -> body);
-  }
-
-  /**
-   * Opens and fully verifies a detached envelope. Both parts are checked structurally, including
-   * that the body's {@code dataVersion} is the header's, before any backend call.
-   *
-   * @param header the detached header
-   * @param body the detached body
-   * @param ctx the context it was sealed with
-   * @return the verified result
-   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope
-   * @throws KeyServiceUnavailableException as for {@link #open}
-   * @throws KeyUnusableException as for {@link #open}
-   */
-  public Opened<byte[]> openDetached(byte[] header, byte[] body, Context ctx) {
-    return asOpened(openDetached(header, body, List.of(ctx), ANY_TRUSTED));
   }
 
   /**
@@ -444,25 +351,12 @@ public final class Engine {
 
   /**
    * Reads and authenticates an attached envelope's header from {@code source}, then returns a
-   * stream of its plaintext, released frame by frame. Nothing is returned unless the header
-   * authenticates; truncation and trailing bytes surface from the last read.
-   *
-   * @param source the envelope; closed when the returned stream is closed, or at once if this
-   *     throws
-   * @param ctx the context it was sealed with
-   * @return the plaintext stream, which owns the frame key and wipes it on close
-   * @throws RefusedException for any malformed, unauthentic or refused header
-   * @throws UncheckedIOException if reading the header fails
-   */
-  public InputStream opening(InputStream source, Context ctx) {
-    return opening(source, List.of(ctx), ANY_TRUSTED).plaintext();
-  }
-
-  /**
-   * As {@link #opening(InputStream, Context)}, under candidate contexts and a writer rule exactly
-   * as {@link #open(byte[], List, WriterRule)} does: a writer the rule refuses is refused from the
-   * header before any slot is tried, the slot is unwrapped once, and the header MAC is checked
-   * under each candidate in order, skipping one equal to an earlier one.
+   * stream of its plaintext, released frame by frame; nothing is returned unless the header
+   * authenticates, and truncation and trailing bytes surface from the last read. Candidate contexts
+   * and the writer rule work exactly as {@link #open(byte[], List, WriterRule)} does them: a writer
+   * the rule refuses is refused from the header before any slot is tried, the slot is unwrapped
+   * once, and the header MAC is checked under each candidate in order, skipping one equal to an
+   * earlier one.
    *
    * @param source the envelope; closed when the returned stream is closed, or at once if this
    *     throws
@@ -482,21 +376,6 @@ public final class Engine {
           require(parsed, Form.ATTACHED);
           return streamOpening(source, parsed, candidates, rule);
         });
-  }
-
-  /**
-   * As {@link #opening}, for a detached header and a streamed detached body.
-   *
-   * @param header the detached header
-   * @param body the detached body; closed when the returned stream is closed, or at once if this
-   *     throws
-   * @param ctx the context it was sealed with
-   * @return the plaintext stream, which owns the frame key and wipes it on close
-   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope
-   * @throws UncheckedIOException if reading the body's prefix fails
-   */
-  public InputStream openingDetached(byte[] header, InputStream body, Context ctx) {
-    return openingDetached(header, body, List.of(ctx), ANY_TRUSTED).plaintext();
   }
 
   /**
@@ -557,25 +436,9 @@ public final class Engine {
 
   /**
    * Reads a whole attached envelope from {@code source}, verifies all of it and only then returns
-   * the result, as {@link #open} does. {@code source} is read up to the end of the envelope, or
-   * less: reading stops as soon as the body is certainly too long or a read fails. It is never
-   * closed.
-   *
-   * @param source the envelope
-   * @param ctx the context it was sealed with
-   * @param maxBytes the largest plaintext accepted, never more than the largest array
-   * @return the verified result
-   * @throws RefusedException for any malformed, unauthentic or refused envelope
-   * @throws IllegalStateException if the plaintext would exceed {@code maxBytes}
-   * @throws UncheckedIOException if reading fails
-   */
-  public Opened<byte[]> openVerified(InputStream source, Context ctx, long maxBytes) {
-    return asOpened(openVerified(source, List.of(ctx), ANY_TRUSTED, maxBytes));
-  }
-
-  /**
-   * As {@link #openVerified(InputStream, Context, long)}, under candidate contexts and a writer
-   * rule as {@link #open(byte[], List, WriterRule)} does.
+   * the result, under candidate contexts and a writer rule as {@link #open(byte[], List,
+   * WriterRule)} does. {@code source} is read up to the end of the envelope, or less: reading stops
+   * as soon as the body is certainly too long or a read fails. It is never closed.
    *
    * @param source the envelope
    * @param candidates the contexts to try, the current one first
@@ -596,176 +459,6 @@ public final class Engine {
             readBody(
                 source,
                 FrameOpener.maxBodyLength(keys.params(), maxBytes, keys.trailer().length())));
-  }
-
-  /**
-   * Rewraps an attached envelope onto the current sealing keys (spec section 10). The header is
-   * authenticated as on open, and with {@link RewrapOption#VERIFY_BODY} every frame too, before any
-   * backend is asked for a new key-wrapping key. The new key section is a fresh slot for each
-   * sealing key, in order, then the foreign slots (keys not configured here) unchanged and in
-   * header order, unless {@link RewrapOption#DROP_FOREIGN}; slots for other configured keys,
-   * decrypt-only and forbidden keys are dropped. The data key, data section, signature section and
-   * body are kept byte for byte; only the header MAC is recomputed, under the same context.
-   *
-   * @param envelope the attached envelope
-   * @param ctx the context it was sealed with
-   * @param options the options
-   * @return the rewrapped envelope
-   * @throws RefusedException for any malformed, unauthentic or refused envelope
-   * @throws IllegalStateException if an unsigned envelope would go onto a key that requires
-   *     signatures, or the result would have more than eight slots
-   */
-  public byte[] rewrap(byte[] envelope, Context ctx, RewrapOption... options) {
-    policy.requireSealing();
-    Parsed parsed = Containers.parse(envelope);
-    require(parsed, Form.ATTACHED);
-    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-    byte[] header =
-        rewrapped(parsed, ctx, Choices.of(options), unwrapped -> verifyBody(unwrapped, body));
-    return Containers.attached(header, body);
-  }
-
-  /**
-   * As {@link #rewrap}, for a detached header; the body is not read, so an envelope whose signature
-   * must be verified is refused.
-   *
-   * @param header the detached header
-   * @param ctx the context it was sealed with
-   * @param options the options, without {@link RewrapOption#VERIFY_BODY}
-   * @return the rewrapped detached header
-   * @throws IllegalArgumentException if {@link RewrapOption#VERIFY_BODY} is given
-   */
-  public byte[] rewrapHeader(byte[] header, Context ctx, RewrapOption... options) {
-    Choices choices = Choices.of(options);
-    if (choices.verifyBody()) {
-      throw new IllegalArgumentException(
-          "VERIFY_BODY needs the body; pass it to rewrapHeader with the body");
-    }
-    return rewrapDetached(
-        header,
-        ctx,
-        choices,
-        (_, _) -> {
-          throw new IllegalStateException(
-              "the envelope's key requires signatures and a sealing key does not, so its signature"
-                  + " must be verified over the body first; pass the body to rewrapHeader");
-        });
-  }
-
-  /**
-   * As {@link #rewrap}, for a detached header. With {@link RewrapOption#VERIFY_BODY} the body is
-   * checked to belong to the header and every frame is authenticated as it streams past, before
-   * anything is rewrapped; otherwise it is never read. It is never closed.
-   *
-   * @param header the detached header
-   * @param body the detached body
-   * @param ctx the context it was sealed with
-   * @param options the options
-   * @return the rewrapped detached header
-   * @throws UncheckedIOException if reading the body fails
-   */
-  public byte[] rewrapHeader(
-      byte[] header, InputStream body, Context ctx, RewrapOption... options) {
-    return rewrapDetached(
-        header,
-        ctx,
-        Choices.of(options),
-        (parsed, unwrapped) -> verifyBody(parsed, body, unwrapped));
-  }
-
-  private byte[] rewrapDetached(
-      byte[] header, Context ctx, Choices choices, BiConsumer<Parsed, Unwrapped> bodyCheck) {
-    policy.requireSealing();
-    Parsed parsed = Containers.parse(header);
-    require(parsed, Form.DETACHED_HEADER);
-    return Containers.detachedHeader(
-        rewrapped(parsed, ctx, choices, unwrapped -> bodyCheck.accept(parsed, unwrapped)));
-  }
-
-  /**
-   * Re-contexts an attached envelope (spec sections 9 and 10): authenticates the header under
-   * {@code oldCtx}, then reseals it under {@code newCtx}. Every slot, the data section and the body
-   * are kept byte for byte, so no backend is called. A signed envelope is re-signed over {@code
-   * newCtx} by the signing key of the signer identity that owns its writer's sid, with a fresh
-   * salt; an unsigned one stays unsigned.
-   *
-   * @param envelope the attached envelope
-   * @param oldCtx the context it was sealed with
-   * @param newCtx the context to bind
-   * @return the re-contexted envelope
-   * @throws RefusedException for any malformed, unauthentic or refused envelope
-   * @throws IllegalStateException if the envelope is signed by a key of no signer identity here
-   */
-  public byte[] recontext(byte[] envelope, Context oldCtx, Context newCtx) {
-    policy.requireSealing();
-    return resealed(envelope, oldCtx, newCtx, signature -> resigning(signature, "re-contexted"));
-  }
-
-  /**
-   * Re-signs an attached envelope with the signing key of the signer identity that owns its
-   * writer's sid (spec section 9), for planned key or algorithm rotation. The header is
-   * authenticated exactly as on open, so the existing signature must verify under a trusted,
-   * non-forbidden signer, over the body as it stands: every frame is read and the old signature
-   * checked before anything is replaced. Every slot, the data section and the frames are kept byte
-   * for byte, so no backend is called; the new signature, under a fresh salt, covers the same data
-   * section, context and a hash of the frames, and the header MAC is recomputed.
-   *
-   * @param envelope the attached envelope
-   * @param ctx the context it was sealed with
-   * @return the re-signed envelope
-   * @throws RefusedException for any malformed, unauthentic or refused envelope, including one
-   *     whose signature does not verify under a trusted, non-forbidden signer
-   * @throws IllegalStateException if the envelope is unsigned, or signed by a key of no signer
-   *     identity here
-   */
-  public byte[] resign(byte[] envelope, Context ctx) {
-    policy.requireSealing();
-    return resealed(
-        envelope,
-        ctx,
-        ctx,
-        signature -> {
-          if (signature instanceof SignatureSection.Absent) {
-            throw new IllegalStateException("an unsigned envelope cannot be re-signed; use attest");
-          }
-          return resigning(signature, "re-signed");
-        });
-  }
-
-  /**
-   * Authenticates an attached envelope under {@code authCtx}, then reseals its header under {@code
-   * newCtx} with every slot and the data section unchanged and the signature section that {@code
-   * signingFor} decides, which may refuse. A signed envelope's whole body is verified first, its
-   * signature over the frames included; then the frames are kept as they are and only the signature
-   * after them is replaced.
-   */
-  private byte[] resealed(
-      byte[] envelope,
-      Context authCtx,
-      Context newCtx,
-      Function<SignatureSection, Signing> signingFor) {
-    Parsed parsed = Containers.parse(envelope);
-    require(parsed, Form.ATTACHED);
-    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-    byte[] ctxBytes = newCtx.encoded();
-    try (Unwrapped unwrapped = authenticate(parsed, authCtx)) {
-      Header header = unwrapped.header();
-      Signing signing = signingFor.apply(header.signature());
-      if (unwrapped.signature().isPresent()) {
-        verifyBody(unwrapped, body);
-      }
-      byte[] frames = framesOf(header, body);
-      return withDataKey(
-          unwrapped,
-          (dek, keys) ->
-              sealed(
-                  keys,
-                  header.data(),
-                  header.slots(),
-                  signing.sign(dek, keys.hash(), header.data(), ctxBytes),
-                  ctxBytes,
-                  frames));
-    }
   }
 
   /**
@@ -802,54 +495,21 @@ public final class Engine {
   }
 
   /**
-   * Attests an attached envelope (spec section 9): signs it with the current seal signer, asserting
-   * a provenance the operator established out of band. It runs an attest-open first: every check of
-   * an open (cipher, slot unwrap, header MAC under {@code ctx}, commitment, every frame) except
-   * signature policy, the thing being replaced. An existing signature is checked before it is
-   * replaced when its signer is configured here and neither the signer nor its algorithm is
-   * forbidden: it must name that signer's configured scheme and length and verify over the body as
-   * it stands, so a body a reader swapped in under a trusted writer's header is refused, not
-   * re-signed. A signature from a retired signer, one that is unknown here or forbidden, is dropped
-   * unread: that is the recovery path after a signer is compromised, and it means the operator
-   * vouches for such an envelope unchecked. An unsigned envelope is signed as it is. Every slot,
-   * the data section and the frames are kept byte for byte; the new signature has a fresh salt and
-   * the header MAC is recomputed. One audit record is logged, only on success.
+   * Vouches for an attached envelope (spec "Vouch"): signs it as the signer identity {@code
+   * identity}, asserting a provenance the operator established out of band. It runs an vouch-open
+   * first, under the first of {@code candidates} the header MAC verifies under (the context it is
+   * then sealed under again, so a value found under a previous context stays under it): every check
+   * of an open (cipher, slot unwrap, header MAC, commitment, every frame) except signature policy,
+   * the thing being replaced. An existing signature is checked before it is replaced when its
+   * signer is configured here and neither the signer nor its algorithm is forbidden: it must name
+   * that signer's configured scheme and length and verify over the body as it stands, so a body a
+   * reader swapped in under a trusted writer's header is refused, not re-signed. A signature from a
+   * retired signer, one that is unknown here or forbidden, is dropped unread. Every slot, the data
+   * section and the frames are kept byte for byte; the new signature has a fresh salt and the
+   * header MAC is recomputed. The writer rule of the kind is not applied: vouching endorses
+   * whatever the value is.
    *
-   * @param envelope the attached envelope
-   * @param ctx the context it was sealed with
-   * @param reason why its provenance is trusted, recorded in the audit log
-   * @return the attested envelope
-   * @throws RefusedException for any malformed or unauthentic envelope, a wrong context, or a
-   *     signature from a trusted, non-forbidden signer that is not of its configured scheme or does
-   *     not verify over the body
-   * @throws IllegalArgumentException if the reason is blank or not a single line
-   * @throws IllegalStateException if no seal signer is configured, or the audit logger does not
-   *     record {@code INFO}
-   */
-  public byte[] attest(byte[] envelope, Context ctx, String reason) {
-    policy.requireSealing();
-    AuditLog.requireReason(reason);
-    audit.requireRecording();
-    TrustedSigner signer =
-        policy
-            .sealSigner()
-            .orElseThrow(() ->
-                new IllegalStateException("an envelope cannot be attested without a seal signer"));
-    byte[] attested = attested(envelope, List.of(ctx), signer);
-    audit.attested(
-        signer.sid(),
-        beforeMac(Containers.parse(envelope)),
-        beforeMac(Containers.parse(attested)),
-        reason);
-    return attested;
-  }
-
-  /**
-   * Vouches for an attached envelope: the attest of {@link #attest}, under the first of {@code
-   * candidates} the header MAC verifies under (the context it is then sealed under again, so a
-   * value found under a previous context stays under it), signed as the signer identity {@code
-   * identity}. The writer rule of the kind is not applied: vouching endorses whatever the value is.
-   * One audit record is logged, only on success, holding {@code label}, the new signature's sid,
+   * <p>One audit record is logged, only on success, holding {@code label}, the new signature's sid,
    * who the value was signed by before ({@code identity/sid}, {@code unsigned} or {@code dropped
    * unread}), digests before and after, and the reason.
    *
@@ -859,7 +519,9 @@ public final class Engine {
    * @param label the kind's purpose, or {@code raw}, for the audit record
    * @param reason why the value is vouched for, recorded in the audit log
    * @return the vouched envelope
-   * @throws RefusedException as for {@link #attest}, if it authenticates under no candidate
+   * @throws RefusedException for any malformed or unauthentic envelope, one that authenticates
+   *     under no candidate, or a signature from a trusted, non-forbidden signer that is not of its
+   *     configured scheme or does not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line
    * @throws IllegalStateException if this engine is open-only, {@code identity} is no signer
    *     identity here, or the audit logger does not record {@code INFO}
@@ -868,14 +530,14 @@ public final class Engine {
       byte[] envelope, List<Context> candidates, String identity, String label, String reason) {
     policy.requireSealing();
     AuditLog.requireReason(reason);
-    audit.requireRecording("vouch");
+    audit.requireRecording();
     TrustedSigner signer =
         policy
             .signingKeyOf(identity)
             .orElseThrow(() ->
                 new IllegalStateException(
                     "'" + identity + "' is not a signer identity of this service"));
-    byte[] vouched = attested(envelope, candidates, signer);
+    byte[] vouched = vouchedEnvelope(envelope, candidates, signer);
     Header before = Containers.parse(envelope).header();
     audit.vouched(
         label,
@@ -900,12 +562,12 @@ public final class Engine {
   }
 
   /**
-   * Attest-opens an attached envelope (checking an existing signature from a trusted, non-forbidden
-   * signer over the body, and dropping any other unread), then builds the attested envelope: the
+   * Vouch-opens an attached envelope (checking an existing signature from a trusted, non-forbidden
+   * signer over the body, and dropping any other unread), then builds the vouched envelope: the
    * same slots, data section and frames, a new signature by {@code signer} and a new MAC, all under
    * the same data key and context.
    */
-  private byte[] attested(byte[] envelope, List<Context> candidates, TrustedSigner signer) {
+  private byte[] vouchedEnvelope(byte[] envelope, List<Context> candidates, TrustedSigner signer) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     Header header = parsed.header();
@@ -918,7 +580,7 @@ public final class Engine {
           DataSection data = header.data();
           Optional<PendingSignature> vouched =
               vouchedSignature(header, ctxBytes, cipher.suiteHash());
-          verifyAttested(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
+          verifyVouched(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
           return withDataKey(
               cipher,
               selection,
@@ -931,50 +593,6 @@ public final class Engine {
                       ctxBytes,
                       frames));
         });
-  }
-
-  /**
-   * Re-encrypts an attached envelope under the current policy (spec sections 9 and 10): a full,
-   * verified open, then a seal of the same plaintext with a new data key and nonce prefix, the
-   * current cipher, frame size and sealing keys. A signed envelope is re-signed by its writer's
-   * signer identity; an unsigned one stays unsigned. Every refusal happens before the body is
-   * decrypted.
-   *
-   * @param envelope the attached envelope
-   * @param ctx the context it was sealed with
-   * @param options the options; the body is always verified
-   * @return the re-encrypted envelope
-   * @throws RefusedException for any malformed, unauthentic or refused envelope
-   * @throws IllegalStateException if foreign slots would be lost without {@link
-   *     RewrapOption#DROP_FOREIGN}, an unsigned envelope would go onto a key that requires
-   *     signatures, or a signed envelope's writer is no signer identity here
-   */
-  public byte[] reencrypt(byte[] envelope, Context ctx, RewrapOption... options) {
-    policy.requireSealing();
-    boolean dropForeign = Choices.of(options).dropForeign();
-    Parsed parsed = Containers.parse(envelope);
-    require(parsed, Form.ATTACHED);
-    byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-    Signing signing;
-    byte[] plaintext;
-    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      Header header = unwrapped.header();
-      if (!dropForeign && !foreignSlots(header).isEmpty()) {
-        throw new IllegalStateException(
-            "the envelope has slots for keys not configured here, which a new data key would lose;"
-                + " pass RewrapOption.DROP_FOREIGN to drop them");
-      }
-      requireSignedOnto(header.signature(), "reencrypted");
-      signing = resigning(header.signature(), "reencrypted");
-      try (BodyKeys keys = bodyKeys(unwrapped)) {
-        plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
-      }
-    }
-    try {
-      return sealAttached(plaintext, ctx, signing);
-    } finally {
-      Arrays.fill(plaintext, (byte) 0);
-    }
   }
 
   /**
@@ -1052,14 +670,34 @@ public final class Engine {
    * #mustVerifyBody}) is {@code BodyRequired}. An unsigned value's move changes only the header
    * MAC, so it applies.
    *
-   * <p>With the body, it is checked to belong to the header and every frame and the signature after
-   * them are verified as it streams past, before anything else; then {@code rule} is applied as for
-   * attached envelopes, and every rewrap applies. The body is read to its end and never closed.
+   * <p>{@link #refreshHeader(byte[], InputStream, List, WriterRule, Set)} reads the body too.
    *
    * @param header the detached header
-   * @param body the detached body, or empty to refresh the header alone
    * @param candidates the contexts to try, the current one first
    * @param rule the writers the kind accepts, applied only with the body
+   * @param options the refresh options
+   * @return what the refresh did, the value a detached header
+   * @throws RefusedException for any malformed, unauthentic or refused header
+   * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
+   *     not what the plan left
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
+   */
+  public Refreshed<byte[]> refreshHeader(
+      byte[] header, List<Context> candidates, WriterRule rule, Set<RefreshOption> options) {
+    return refreshDetached(header, new Body.HeaderOnly(), candidates, rule, options);
+  }
+
+  /**
+   * As {@link #refreshHeader(byte[], List, WriterRule, Set)}, reading the body: it is checked to
+   * belong to the header and every frame and the signature after them are verified as it streams
+   * past, before anything else; then {@code rule} is applied as for attached envelopes, and every
+   * rewrap applies. The body is read to its end and never closed.
+   *
+   * @param header the detached header
+   * @param body the detached body
+   * @param candidates the contexts to try, the current one first
+   * @param rule the writers the kind accepts
    * @param options the refresh options
    * @return what the refresh did, the value a detached header
    * @throws RefusedException for any malformed, unauthentic or refused header, or a body that does
@@ -1072,7 +710,16 @@ public final class Engine {
    */
   public Refreshed<byte[]> refreshHeader(
       byte[] header,
-      Optional<InputStream> body,
+      InputStream body,
+      List<Context> candidates,
+      WriterRule rule,
+      Set<RefreshOption> options) {
+    return refreshDetached(header, new Body.WithBody(body), candidates, rule, options);
+  }
+
+  private Refreshed<byte[]> refreshDetached(
+      byte[] header,
+      Body.Detached body,
       List<Context> candidates,
       WriterRule rule,
       Set<RefreshOption> options) {
@@ -1081,19 +728,14 @@ public final class Engine {
     require(parsed, Form.DETACHED_HEADER);
     try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      if (body.isPresent()) {
-        verifyBody(parsed, body.get(), unwrapped);
+      if (body instanceof Body.WithBody(InputStream stream)) {
+        verifyBody(parsed, stream, unwrapped);
         if (!accepts(rule, unwrapped.writer())) {
           return new Refreshed.Rejected<>(unwrapped.writer());
         }
       }
       return refreshed(
-          new Opening(
-              unwrapped,
-              new Body.Detached(body.isPresent()),
-              candidates,
-              authenticated.candidate()),
-          options);
+          new Opening(unwrapped, body, candidates, authenticated.candidate()), options);
     }
   }
 
@@ -1122,8 +764,17 @@ public final class Engine {
     /** An attached envelope's verified body and its plaintext, for a re-encrypt. */
     record Attached(byte[] bytes, byte[] plaintext) implements Body {}
 
-    /** A detached header's body: verified (and read past) or never passed. */
-    record Detached(boolean verified) implements Body {}
+    /** A detached header, refreshed with or without its body; the body is never rewritten. */
+    sealed interface Detached extends Body {}
+
+    /** A detached header refreshed alone: its body was never passed, so nothing verified it. */
+    record HeaderOnly() implements Detached {}
+
+    /**
+     * A detached header refreshed with its body, which is verified (and read past) before anything
+     * else.
+     */
+    record WithBody(InputStream stream) implements Detached {}
   }
 
   private Refreshed<byte[]> refreshed(Opening opening, Set<RefreshOption> options) {
@@ -1144,7 +795,7 @@ public final class Engine {
             ? List.of()
             : foreignSlots(unwrapped.header());
     boolean detached = opening.body() instanceof Body.Detached;
-    boolean bodyMissing = opening.body() instanceof Body.Detached(boolean verified) && !verified;
+    boolean bodyMissing = opening.body() instanceof Body.HeaderOnly;
     RefreshPlan plan =
         RefreshPlan.of(
             new RefreshPlan.Facts(
@@ -1283,34 +934,6 @@ public final class Engine {
   }
 
   /**
-   * Authenticates, applies the rewrap refusals, then builds the new header: fresh slots for the
-   * sealing keys, then the kept foreign slots, the signature section unchanged, a new MAC.
-   */
-  private byte[] rewrapped(
-      Parsed parsed, Context ctx, Choices choices, Consumer<Unwrapped> bodyCheck) {
-    byte[] ctxBytes = ctx.encoded();
-    try (Unwrapped unwrapped = authenticate(parsed, ctx)) {
-      if (choices.verifyBody() || mustVerifyBody(unwrapped)) {
-        bodyCheck.accept(unwrapped);
-      }
-      Header header = unwrapped.header();
-      List<Slot> kept = choices.dropForeign() ? List.of() : foreignSlots(header);
-      requireSignedOnto(header.signature(), "rewrapped");
-      requireRoom(policy.sealKeys().size() + kept.size());
-      DataSection data = header.data();
-      return withDataKey(
-          unwrapped,
-          (dek, keys) ->
-              sealHeader(
-                  keys,
-                  data,
-                  wrapSlots(policy.sealKeys(), kept, dek, data),
-                  header.signature(),
-                  ctxBytes));
-    }
-  }
-
-  /**
    * Whether a rewrap must verify the signature over the body before it wraps: the envelope is
    * signed, the key that opened it requires signatures, and a sealing key does not. Anyone who can
    * make a slot for the opening key (any holder of an ML-KEM public key) can fake a signature; once
@@ -1322,18 +945,6 @@ public final class Engine {
         && policy.signaturesFor(unwrapped.openedWith()) == SignaturePolicy.REQUIRED
         && policy.sealKeys().stream()
             .anyMatch(key -> policy.signaturesFor(key) == SignaturePolicy.OPTIONAL);
-  }
-
-  /** Refuses a rebuilt key section of more than eight slots, with a hint at the way out. */
-  private static void requireRoom(int slotCount) {
-    if (slotCount > MAX_SLOTS) {
-      throw new IllegalStateException(
-          "the rewrapped envelope would have "
-              + slotCount
-              + " slots, more than "
-              + MAX_SLOTS
-              + "; drop the slots for keys not configured here with RewrapOption.DROP_FOREIGN");
-    }
   }
 
   /** A fresh slot for each of {@code keys}, in order, each with a new KWK, then {@code kept}. */
@@ -1375,55 +986,10 @@ public final class Engine {
   }
 
   /**
-   * Refuses to put an unsigned envelope onto a sealing key that requires signatures: it would not
-   * open, and signing it here would launder it (spec section 9).
-   */
-  private void requireSignedOnto(SignatureSection signature, String operation) {
-    if (signature instanceof SignatureSection.Absent && sealKeysRequireSignatures()) {
-      throw new IllegalStateException(
-          "unsigned envelope cannot be "
-              + operation
-              + " onto a key that requires signatures; attest it first");
-    }
-  }
-
-  /**
-   * How an operation that changes signed content signs it again: an unsigned envelope stays
-   * unsigned; a signed one, whose signature has verified, is signed by the signing key of the
-   * signer identity that owns its writer's sid. Re-signing never crosses identities.
-   */
-  private Signing resigning(SignatureSection signature, String operation) {
-    if (!(signature instanceof SignatureSection.Present present)) {
-      return (_, _, _, _) -> Footer.unsigned();
-    }
-    TrustedSigner signer =
-        policy
-            .identityOf(present.sid())
-            .flatMap(policy::signingKeyOf)
-            .orElseThrow(() ->
-                new IllegalStateException(
-                    "a signed envelope cannot be "
-                        + operation
-                        + " here: its writer is not a signer identity of this service"));
-    return (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
-  }
-
-  /**
-   * Opens every frame of an attached body in memory and verifies the signature after them, if any,
-   * wiping the plaintext.
-   */
-  private void verifyBody(Unwrapped unwrapped, byte[] body) {
-    try (BodyKeys keys = bodyKeys(unwrapped)) {
-      Arrays.fill(
-          FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer()), (byte) 0);
-    }
-  }
-
-  /**
    * Opens every frame of {@code body}, wiping the plaintext. A body that ends with a signature to
    * check ({@code vouched}) is verified through it; otherwise {@code body} is the frames alone.
    */
-  private void verifyAttested(
+  private void verifyVouched(
       CheckedCipher cipher,
       Selection selection,
       DataSection data,
@@ -1451,16 +1017,6 @@ public final class Engine {
       throw new UncheckedIOException(e);
     } finally {
       Arrays.fill(chunk, (byte) 0);
-    }
-  }
-
-  /** The rewrap options, read once. */
-  private record Choices(boolean dropForeign, boolean verifyBody) {
-
-    static Choices of(RewrapOption... options) {
-      List<RewrapOption> chosen = List.of(options);
-      return new Choices(
-          chosen.contains(RewrapOption.DROP_FOREIGN), chosen.contains(RewrapOption.VERIFY_BODY));
     }
   }
 
@@ -1499,22 +1055,6 @@ public final class Engine {
         trailer.close();
       }
     }
-  }
-
-  /**
-   * Authenticates a parsed header: cipher enablement, slot selection and unwrap, header MAC,
-   * commitment, then the signer allowlist and signature policy. The body is not read: a signature
-   * covers the body, so the result carries it as pending, for whatever reads the body to verify
-   * through {@link #bodyKeys}.
-   *
-   * <p>A signature naming a signer that is not configured here, is forbidden, whose configured
-   * scheme is not the header's {@code sigAlg}, or whose {@code encSigLength} is not that scheme's
-   * is refused before any slot is tried, so no backend is called for it (spec invariant 6). The
-   * check after the MAC stays authoritative. Attest goes through {@link #unlock} directly:
-   * replacing such a signature is its purpose.
-   */
-  private Unwrapped authenticate(Parsed parsed, Context ctx) {
-    return authenticate(parsed, List.of(ctx), ANY_TRUSTED).unwrapped();
   }
 
   /**
@@ -1705,10 +1245,6 @@ public final class Engine {
         encKey -> new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad));
   }
 
-  private static Opened<byte[]> asOpened(OpenResult result) {
-    return new Opened<>(result.plaintext(), result.writer(), result.staleness(), result.openedBy());
-  }
-
   /** Authenticates the header, then opens the body {@code bodyFor} gives under its keys. */
   private OpenResult opened(
       Parsed parsed,
@@ -1796,13 +1332,6 @@ public final class Engine {
     byte[] bytes = new byte[length];
     entropy.nextBytes(bytes);
     return bytes;
-  }
-
-  private Footer sign(byte[] dek, JcaHash hash, DataSection data, byte[] ctxBytes) {
-    return policy
-        .sealSigner()
-        .map(signer -> signWith(signer, dek, hash, data, ctxBytes))
-        .orElseGet(Footer::unsigned);
   }
 
   /**
@@ -1969,7 +1498,7 @@ public final class Engine {
   }
 
   /**
-   * The signature an attest checks before it replaces it: one that names a trusted, non-forbidden
+   * The signature a vouch checks before it replaces it: one that names a trusted, non-forbidden
    * signer, checked exactly as {@link #pendingSignature} would, so one whose header {@code sigAlg}
    * or {@code encSigLength} is not that signer's configured scheme is refused. A signature from any
    * other signer, unknown or forbidden, is a retired signer's: it is dropped unread, and the
