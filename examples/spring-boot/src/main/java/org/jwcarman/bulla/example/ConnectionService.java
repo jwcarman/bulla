@@ -15,18 +15,18 @@
  */
 package org.jwcarman.bulla.example;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.util.Base64;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.jwcarman.bulla.Bulla;
-import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.Refresher;
 import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.Staleness;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -41,22 +41,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ConnectionService {
 
-  private static final Refreshed UNCHANGED = new Refreshed(Fix.NONE, false);
-
-  /** Replaced meanwhile: not refreshed here, so the next pass must look at it again. */
-  private static final Refreshed CHANGED_MEANWHILE = new Refreshed(Fix.NONE, true);
+  /**
+   * What an access token is: a string, referred to by its connection's id, and bound to that id.
+   * The purpose is part of the context too, so a value of another kind never opens as a token.
+   * There is no {@code writtenBy}: this application is the only writer, and it signs as its
+   * profile's default signer, if the profile has one.
+   */
+  static final Kind<Long, String> ACCESS_TOKEN =
+      Kind.ofString("connection.access-token", Long.class)
+          .contextLong("connection", Long::longValue);
 
   private final JdbcClient jdbc;
-  private final Bulla bulla;
+  private final Sealer<Long, String> sealer;
+  private final Opener<Long, String> opener;
+  private final Refresher<Long> refresher;
 
   ConnectionService(JdbcClient jdbc, Bulla bulla) {
     this.jdbc = jdbc;
-    this.bulla = bulla;
-  }
-
-  /** Binds a token to the connection row it belongs to. */
-  private static Context context(long id) {
-    return Context.of("connection", String.valueOf(id));
+    this.sealer = bulla.sealer(ACCESS_TOKEN);
+    this.opener = bulla.opener(ACCESS_TOKEN);
+    this.refresher = bulla.refresher(ACCESS_TOKEN);
   }
 
   /**
@@ -70,21 +74,21 @@ public class ConnectionService {
         .param("provider", provider)
         .update(keys, "id");
     long id = keys.getKeyAs(Long.class);
-    overwrite(id, bulla.seal(accessToken.getBytes(UTF_8), context(id)));
+    overwrite(id, sealer.seal(id, accessToken));
     return id;
   }
 
   /** Opens a connection's token; empty if there is no such connection. */
   public Optional<String> accessToken(long id) {
-    return open(id, id).map(opened -> new String(opened.value(), UTF_8));
+    return envelope(id).map(envelope -> opener.open(id, envelope));
   }
 
   /**
-   * Opens connection {@code id}'s token under connection {@code contextId}'s context: only the
-   * demo's "open as another record" passes two different ids, to show that it fails.
+   * Opens connection {@code id}'s token as connection {@code otherId}'s: only the demo's "open as
+   * another record" passes two different ids, to show that it fails.
    */
-  Optional<Opened<byte[]>> open(long id, long contextId) {
-    return envelope(id).map(envelope -> bulla.open(envelope, context(contextId)));
+  Optional<Opened<String>> open(long id, long otherId) {
+    return envelope(id).map(envelope -> opener.openDetailed(otherId, envelope));
   }
 
   /**
@@ -137,7 +141,7 @@ public class ConnectionService {
 
   private String status(Stored row) {
     try {
-      var opened = bulla.open(Envelope.fromText(row.accessToken()), context(row.id()));
+      var opened = opener.openDetailed(row.id(), Envelope.fromText(row.accessToken()));
       return opened.staleness() instanceof Staleness.Stale ? "stale" : "current";
     } catch (RefusedException _) {
       return "unreadable";
@@ -145,52 +149,45 @@ public class ConnectionService {
   }
 
   /**
-   * Brings every stale token up to date with the fix its staleness report names. Run it after a
-   * configuration change (a new key, a decrypt-only key, a new cipher or signer) until it reports
-   * nothing changed and nothing still stale; only then is an old key no longer needed.
+   * Brings every stale token up to date: one refresh per row applies every fix this service can (a
+   * rewrap onto new keys, a re-encrypt under a new cipher, a re-sign with the signer's new key) in
+   * one write. Run it after a configuration change until it reports nothing updated and nothing
+   * left; only then is an old key no longer needed.
    *
-   * <p>A token that can't be opened, or whose fix Bulla refuses, fails the whole pass here so that
-   * the demo fails loudly. A real job would log and skip that row, count it as still stale, and
-   * keep going.
+   * <p>A token that doesn't open is counted as refused and left alone, and the pass goes on. A key
+   * service that can't be reached fails the pass, which is safe to run again.
    */
   public RefreshReport refreshStale() {
-    var rows = jdbc.sql("select id, access_token from connection").query(Row.class).list();
-    Map<Fix, Integer> applied = new EnumMap<>(Fix.class);
-    int stillStale = 0;
+    var rows =
+        jdbc.sql("select id, access_token from connection order by id").query(Row.class).list();
+    var report = new RefreshReport.Tally();
     for (Row row : rows) {
-      Refreshed refreshed = refresh(row);
-      applied.merge(refreshed.fix(), 1, Integer::sum);
-      if (refreshed.stillStale()) {
-        stillStale++;
-      }
+      report.add(row.id(), refresh(row));
     }
-    return new RefreshReport(
-        rows.size(),
-        applied.getOrDefault(Fix.REWRAP, 0),
-        applied.getOrDefault(Fix.REENCRYPT, 0),
-        applied.getOrDefault(Fix.RESIGN, 0),
-        stillStale);
+    return report.report();
   }
 
-  /** Applies the fix one row's staleness report names, and opens the result to see what is left. */
-  Refreshed refresh(Row row) {
-    Envelope envelope = Envelope.fromText(row.accessToken());
-    Context ctx = context(row.id());
-    Fix fix = Fix.of(bulla.open(envelope, ctx).staleness());
-    Envelope updated =
-        switch (fix) {
-          case NONE -> envelope;
-          case REWRAP -> bulla.rewrap(envelope, ctx);
-          case REENCRYPT -> bulla.reencrypt(envelope, ctx);
-          case RESIGN -> bulla.resign(envelope, ctx);
+  /**
+   * Refreshes one row, and writes back what refreshing produced if the row still holds what was
+   * read.
+   */
+  Swept refresh(Row row) {
+    Refreshed<Envelope> refreshed;
+    try {
+      refreshed = refresher.refresh(row.id(), Envelope.fromText(row.accessToken()));
+    } catch (RefusedException _) {
+      return new Swept.Refused();
+    }
+    var written =
+        switch (refreshed) {
+          case Refreshed.Updated<Envelope>(var fresh) -> replace(row, fresh);
+          case Refreshed.Partial<Envelope>(var fresh, _) -> replace(row, fresh);
+          case Refreshed.Unchanged<Envelope> _,
+              Refreshed.Blocked<Envelope> _,
+              Refreshed.Rejected<Envelope> _ ->
+              true;
         };
-    if (fix == Fix.NONE) {
-      return UNCHANGED;
-    }
-    if (!replace(row, updated)) {
-      return CHANGED_MEANWHILE;
-    }
-    return new Refreshed(fix, bulla.open(updated, ctx).staleness() instanceof Staleness.Stale);
+    return written ? new Swept.Done(refreshed) : new Swept.ChangedMeanwhile();
   }
 
   /**
@@ -225,6 +222,16 @@ public class ConnectionService {
   /** A connection row as read for the list. */
   record Stored(long id, String provider, String accessToken) {}
 
-  /** What refreshing one row did. */
-  record Refreshed(Fix fix, boolean stillStale) {}
+  /** What a refresh pass did with one row. */
+  sealed interface Swept {
+
+    /** Refreshed; anything refreshing produced was written back. */
+    record Done(Refreshed<Envelope> outcome) implements Swept {}
+
+    /** Replaced meanwhile: not written, so the next pass must look at it again. */
+    record ChangedMeanwhile() implements Swept {}
+
+    /** The token doesn't open: tampered with, or under a key this service can't use. */
+    record Refused() implements Swept {}
+  }
 }

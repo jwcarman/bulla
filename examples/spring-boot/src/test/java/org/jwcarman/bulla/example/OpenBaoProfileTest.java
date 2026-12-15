@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -118,7 +119,7 @@ class OpenBaoProfileTest {
             .single();
 
     assertThat(token).isEqualTo(new OpenedToken(TOKEN, WriterView.UNSIGNED));
-    assertThat(report).isEqualTo(new RefreshReport(1, 0, 0, 0, 0));
+    assertThat(report).isEqualTo(new RefreshReport(1, 1, 0, 0, 0, 0, 0, 0, List.of()));
     assertThat(Envelope.fromText(stored).header().slots())
         .extracting(SlotView::alg, SlotView::kid)
         .containsExactly(tuple("OPENBAO-AES-256-GCM-SHA256", "bao-example-2026"));

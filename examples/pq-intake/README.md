@@ -48,8 +48,21 @@ envelope sealed to its ML-KEM key. Bulla refuses an unsigned envelope, an envelo
 any other signer, an envelope signed under the intake's `sid` with a different key, and a
 signed envelope whose body was changed: the signature covers every encrypted byte. That
 is why Bulla makes `signatures: required` the default for ML-KEM keys; `reader.yml` writes it
-out anyway. Each submission is also bound to its own id (`Context.of("submission", id)`), so
-an envelope copied onto another id doesn't open either.
+out anyway. Each submission is also bound to its own id, so an envelope copied onto another id
+doesn't open either.
+
+Both applications build from one kind, declared once in `SubmissionStore`:
+
+```java
+public static final Kind<Long, String> SUBMISSION =
+    Kind.ofString("pq-intake.submission", Long.class)
+        .contextLong("submission", Long::longValue)
+        .writtenBy("intake");
+```
+
+The intake seals with `bulla.sealer(SUBMISSION)`, which signs as its `intake` identity; the reader
+opens with `bulla.opener(SUBMISSION)`, which accepts only values the `intake` identity signed, and
+refuses an unsigned one before it tries any key.
 
 ## Who holds what
 
@@ -136,7 +149,7 @@ key. The fingerprints differ every run:
 
 ```
 Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
-  stale reads: logged
+  stale reads: reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener
   key 'submissions': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
   signer 'intake': sids 'intake-2026'; signs with 'intake-2026'
   sid 'intake-2026' of 'intake': role seal, alg ML-DSA-65, public-key sha256:03cfbe19…95d9
@@ -187,12 +200,12 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8081/submissions/1
 # 404
 
 curl -s localhost:8081/actuator/bulla
-# {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536,"staleReads":"logged"},
+# {"header":{"deployment":"pq-intake","mode":"sealing","cipher":"AES-256-GCM-SHA256","frameSize":65536,"staleReads":"reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener"},
 #  "keys":[{"name":"submissions","role":"seal","alg":"ML-KEM-768-SHA256","signatures":"required",
 #  "description":"kid submissions-2026, public-key sha256:…, writer-only"}],...}
 ```
 
-`PqIntakeTest` goes further and asks the intake's own `Bulla` to open what it wrote:
+`PqIntakeTest` goes further and opens what it wrote with an opener from the intake's own `Bulla`:
 `KeyUnusableException: key 'submissions' is unusable`.
 
 **7. The reader opens it,** and names the signer it verified:

@@ -15,12 +15,11 @@
  */
 package org.jwcarman.bulla.example.pqintake.reader;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import java.io.IOException;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.Opener;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.pqintake.SubmissionStore;
@@ -38,11 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class ReaderController {
 
-  private final Bulla bulla;
+  private final Opener<Long, String> opener;
   private final SubmissionStore store;
 
   ReaderController(Bulla bulla, SubmissionStore store) {
-    this.bulla = bulla;
+    this.opener = bulla.opener(SubmissionStore.SUBMISSION);
     this.store = store;
   }
 
@@ -59,8 +58,8 @@ class ReaderController {
   }
 
   private Read open(long id, String text) {
-    Opened<byte[]> opened = bulla.open(Envelope.fromText(text), SubmissionStore.context(id));
-    return new Read(id, new String(opened.value(), UTF_8), opened.writer());
+    Opened<String> opened = opener.openDetailed(id, Envelope.fromText(text));
+    return new Read(id, opened.value(), opened.writer());
   }
 
   @ExceptionHandler(RefusedException.class)

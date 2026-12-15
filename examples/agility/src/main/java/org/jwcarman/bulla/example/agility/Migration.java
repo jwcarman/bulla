@@ -15,82 +15,117 @@
  */
 package org.jwcarman.bulla.example.agility;
 
-import static org.jwcarman.bulla.RewrapOption.DROP_FOREIGN;
-import static org.jwcarman.bulla.RewrapOption.VERIFY_BODY;
+import static org.jwcarman.bulla.RefreshOption.DROP_FOREIGN_SLOTS;
 
 import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.util.List;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.Remaining;
 import org.springframework.stereotype.Component;
 
 /**
- * Moves every stale record onto the current sealing keys. Stale is Bulla's own measure: in the
- * moving stage, a record with a slot for the decrypt-only OpenBao key. Each one is rewrapped: its
- * slots are rebuilt for the sealing keys and the data key, body and signature are kept byte for
- * byte, so no data is re-encrypted. A single-user example: records written during a run are not a
- * concern.
+ * Moves every stale record onto the current sealing keys with a {@link Refresher}. Stale is Bulla's
+ * own measure: in the moving stage, a record with a slot for the decrypt-only OpenBao key. Each one
+ * is rewrapped: its slots are rebuilt for the sealing keys and the data key, body and signature are
+ * kept byte for byte, so no data is re-encrypted. A single-user example: records written during a
+ * run are not a concern.
  */
 @Component
 class Migration {
 
   private static final Logger LOG = System.getLogger(Migration.class.getName());
 
-  private final Bulla bulla;
+  private final Refresher<String> refresher;
   private final RecordStore store;
 
   Migration(Bulla bulla, RecordStore store) {
-    this.bulla = bulla;
+    this.refresher = bulla.refresher(RecordStore.RECORD);
     this.store = store;
   }
 
   /**
    * What a run did.
    *
-   * @param moved the stale records rewrapped
+   * @param moved the stale records refreshed and written back
    * @param current the records that were not stale and were left alone
-   * @param failed the records that could not be opened or rewrapped, left as they were
+   * @param failed the records that could not be opened or refreshed, left as they were
    */
   record Report(int moved, int current, int failed) {}
 
+  /** What one record's refresh came to. */
+  private enum Outcome {
+    MOVED,
+    CURRENT,
+    FAILED
+  }
+
   /**
-   * Walks every record, rewrapping the stale ones. Safe to run again: it moves only what is stale.
+   * Walks every record, refreshing the stale ones. Safe to run again: it moves only what is stale.
    */
   Report run() throws IOException {
     int moved = 0;
     int current = 0;
     int failed = 0;
     for (var id : store.ids()) {
-      try {
-        if (migrate(id)) {
-          moved++;
-        } else {
-          current++;
-        }
-      } catch (BullaException e) {
-        LOG.log(
-            Level.WARNING, "Record {0} was not migrated: {1}", id, e.getClass().getSimpleName());
-        failed++;
+      switch (migrate(id)) {
+        case MOVED -> moved++;
+        case CURRENT -> current++;
+        case FAILED -> failed++;
       }
     }
     return new Report(moved, current, failed);
   }
 
   /**
-   * Rewraps one record if it is stale. {@code VERIFY_BODY} proves the whole record opens before it
-   * moves; {@code DROP_FOREIGN} leaves no slot for a key this service doesn't know, so after a run
-   * nothing needs the old key.
+   * Refreshes one record. Refreshing proves the whole record opens before anything moves; {@code
+   * DROP_FOREIGN_SLOTS} leaves no slot for a key this service doesn't know, so after a run nothing
+   * needs the old key. A record that doesn't open at all is refused, and left as it is.
    */
-  private boolean migrate(String id) throws IOException {
-    var ctx = RecordStore.context(id);
-    var envelope = Envelope.fromText(store.read(id).orElseThrow());
-    if (!(bulla.open(envelope, ctx).staleness() instanceof Staleness.Stale)) {
-      return false;
+  private Outcome migrate(String id) throws IOException {
+    try {
+      var envelope = Envelope.fromText(store.read(id).orElseThrow());
+      return switch (refresher.refresh(id, envelope, DROP_FOREIGN_SLOTS)) {
+        case Refreshed.Unchanged<Envelope>() -> Outcome.CURRENT;
+        case Refreshed.Updated<Envelope>(var fresh) -> {
+          store.replace(id, fresh.text());
+          yield Outcome.MOVED;
+        }
+        case Refreshed.Partial<Envelope>(var fresh, var left) -> {
+          store.replace(id, fresh.text());
+          warn(id, left);
+          yield Outcome.MOVED;
+        }
+        case Refreshed.Blocked<Envelope>(var left) -> {
+          warn(id, left);
+          yield Outcome.FAILED;
+        }
+        case Refreshed.Rejected<Envelope>(var writer) -> {
+          LOG.log(
+              Level.WARNING, "Record {0} has a writer this kind does not accept: {1}", id, writer);
+          yield Outcome.FAILED;
+        }
+      };
+    } catch (BullaException e) {
+      LOG.log(Level.WARNING, "Record {0} was not migrated: {1}", id, e.getClass().getSimpleName());
+      return Outcome.FAILED;
     }
-    store.replace(id, bulla.rewrap(envelope, ctx, VERIFY_BODY, DROP_FOREIGN).text());
-    return true;
+  }
+
+  /** Logs what this service could not fix in a record, and what stood in the way. */
+  private static void warn(String id, List<Remaining> left) {
+    for (Remaining remaining : left) {
+      LOG.log(
+          Level.WARNING,
+          "Record {0} is still stale ({1}): {2}",
+          id,
+          remaining.reason(),
+          remaining.obstacle().getClass().getSimpleName());
+    }
   }
 }

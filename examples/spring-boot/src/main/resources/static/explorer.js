@@ -149,10 +149,11 @@ async function store(event) {
 async function refresh() {
   const { ok, data } = await call('POST', API.refresh);
   if (ok) {
-    say('ok', `Refreshed: ${data.rewrapped} rewrapped, ${data.reencrypted} re-encrypted, `
-      + `${data.resigned} re-signed; ${data.stillStale} still stale.`);
+    say('ok', `Refreshed ${data.checked}: ${data.updated} updated, ${data.unchanged} unchanged, `
+      + `${data.partial + data.blocked} with reasons left, ${data.rejected} rejected, `
+      + `${data.refused} unreadable.`);
   } else {
-    say('bad', 'The refresh failed: a record that does not open stops it (see the README).');
+    say('bad', 'The refresh failed: a key service may be out of reach (see the README).');
   }
   await loadRecords();
   if (state.selected !== null) {
@@ -328,7 +329,8 @@ async function openAs() {
     say('ok', `Opened: ${data.accessToken}`);
   } else {
     say('bad', `Refused: ${data ? data.error : 'the request failed'}.`,
-      `Record #${id} is sealed under context connection=${id}; opened as record #${otherId} `
+      `Record #${id} is sealed under context purpose=connection.access-token, connection=${id}; `
+      + `opened as record #${otherId} `
       + 'the context differs, so authentication fails. Context binding means a copied envelope '
       + 'never opens on another row.');
   }

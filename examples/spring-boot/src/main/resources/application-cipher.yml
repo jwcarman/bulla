@@ -14,8 +14,8 @@
 # limitations under the License.
 #
 # Step 4 of the key rotation walkthrough in README.md, used together with the rotated profile:
-# a new data cipher. Envelopes under the old cipher are reported stale with Fix.REENCRYPT, which
-# a rewrap can't fix.
+# a new data cipher. Envelopes under the old cipher are reported stale with CIPHER, which a rewrap
+# can't fix: the refresh re-encrypts them.
 bulla:
   seal:
     cipher: ChaCha20-Poly1305-SHA256

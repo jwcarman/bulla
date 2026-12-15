@@ -42,8 +42,9 @@ import org.springframework.web.server.ResponseStatusException;
 class DemoController {
 
   static final String CONTEXT_BINDING =
-      "each envelope is sealed under its own record's context, connection=<id>; under any other"
-          + " context it fails to authenticate, so it never opens as another record";
+      "each envelope is sealed under its own record's context, purpose=connection.access-token"
+          + " and connection=<id>; under any other context it fails to authenticate, so it never"
+          + " opens as another record";
 
   /**
    * One flipped byte.

@@ -25,7 +25,7 @@ import java.util.Optional;
 import java.util.function.LongFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Kind;
 
 /**
  * The store the intake writes and the reader reads: a directory with one file per submission,
@@ -46,12 +46,15 @@ public final class SubmissionStore {
   }
 
   /**
-   * The context every submission is sealed and opened under: its own id. An envelope moved to
-   * another id doesn't open there.
+   * What a submission is, shared by the intake and the reader: text, referred to by its id, and
+   * sealed under a context naming that id, so an envelope moved to another id doesn't open there.
+   * It is written by the {@code intake} identity: the intake signs as it, and the reader opens
+   * nothing anyone else signed, and nothing unsigned.
    */
-  public static Context context(long id) {
-    return Context.of("submission", Long.toString(id));
-  }
+  public static final Kind<Long, String> SUBMISSION =
+      Kind.ofString("pq-intake.submission", Long.class)
+          .contextLong("submission", Long::longValue)
+          .writtenBy("intake");
 
   /**
    * Stores a new submission: picks its id, asks {@code seal} for the envelope (in text form) bound
