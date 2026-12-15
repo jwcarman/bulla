@@ -624,7 +624,7 @@ class StreamingRefreshTest {
           catchThrowable(() -> ontoOptional.refresh(forged, out, CANDIDATES, ANY, Set.of()));
 
       assertThat(thrown).isExactlyInstanceOf(RefusedException.class);
-      assertThat(kidsWritten(out.toByteArray())).doesNotContain("b-kid");
+      assertThat(out.toByteArray()).isEmpty();
     }
 
     @Test
