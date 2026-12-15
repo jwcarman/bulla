@@ -161,7 +161,7 @@ class EndorseTest {
 
     private final byte[] unsigned = sealRaw(builder().key(A).build(), CTX);
     private final Bulla endorsing = signedBy(writer(), "writer");
-    private final Sealer<Context, byte[]> sealer = endorsing.sealer(Kind.raw());
+    private final ByteSealer<Context> sealer = endorsing.sealer(Kind.raw());
 
     @Test
     void signs_an_unsigned_value_and_logs_without_context() throws GeneralSecurityException {
@@ -187,7 +187,7 @@ class EndorseTest {
     @Test
     void records_the_purpose_of_a_kind_instead_of_raw() {
       record Ref(String id) {}
-      Kind<Ref, byte[]> kind = Kind.ofBytes("invoice", Ref.class).context("id", Ref::id);
+      ByteKind<Ref> kind = Kind.ofBytes("invoice", Ref.class).context("id", Ref::id);
       byte[] sealed = endorsing.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
 
       byte[] endorsed = endorsing.sealer(kind).endorse(new Ref("7"), env(sealed), REASON).bytes();
@@ -211,7 +211,7 @@ class EndorseTest {
     void a_printable_but_hostile_purpose_cannot_forge_a_field(String purpose) {
       // Unprintable purposes (spaces, line breaks, controls) are refused when the kind is built.
       record Ref(String id) {}
-      Kind<Ref, byte[]> kind = Kind.ofBytes(purpose, Ref.class).context("id", Ref::id);
+      ByteKind<Ref> kind = Kind.ofBytes(purpose, Ref.class).context("id", Ref::id);
       byte[] sealed = endorsing.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
 
       endorsing.sealer(kind).endorse(new Ref("7"), env(sealed), REASON);
@@ -365,7 +365,7 @@ class EndorseTest {
       assertThat(bulla.opener(Kind.raw()).open(OTHER_CTX, env(endorsed)).value())
           .isEqualTo(PLAINTEXT);
       Envelope endorsedEnv = env(endorsed);
-      Opener<Context, byte[]> current = bulla.opener(Kind.raw());
+      ByteOpener<Context> current = bulla.opener(Kind.raw());
       assertGeneric(() -> current.open(CTX, endorsedEnv));
     }
 
@@ -503,7 +503,7 @@ class EndorseTest {
 
     private final Bulla bulla =
         builder().key(A).signer(writer()).signer(OTHER).sealSigner("writer").build();
-    private final Kind<Ref, byte[]> byOther =
+    private final ByteKind<Ref> byOther =
         Kind.ofBytes("by-other", Ref.class).context("id", Ref::id).writtenBy("other");
 
     @Test
@@ -574,7 +574,7 @@ class EndorseTest {
   class The_reason_and_the_audit_log {
 
     private final Bulla bulla = signedBy(writer(), "writer");
-    private final Sealer<Context, byte[]> sealer = bulla.sealer(Kind.raw());
+    private final ByteSealer<Context> sealer = bulla.sealer(Kind.raw());
     private final Envelope unsigned = env(sealRaw(builder().key(A).build(), CTX));
 
     @ParameterizedTest

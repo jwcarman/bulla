@@ -19,10 +19,10 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Reads a value's plaintext from a streamed open: the lambda of {@link Opener#open(Object,
- * InputStream, BodyReader)} and {@link Opener#openBody(Object, Header, InputStream, BodyReader)}.
- * Each frame is authenticated before this sees it. Return what you computed, or the byte count:
- * {@code body -> body.transferTo(out)} gives an {@code Opened<Long>}.
+ * Reads a value's plaintext from a streamed open: the lambda of {@link ByteOpener#open(Object,
+ * InputStream, BodyReader)} and {@link ByteOpener#openBody(Object, Header, InputStream,
+ * BodyReader)}. Each frame is authenticated before this sees it. Return what you computed, or the
+ * byte count: {@code body -> body.transferTo(out)} gives an {@code Opened<Long>}.
  *
  * <pre>{@code
  * Opened<Report> opened = opener.open(ref, in, body -> Report.parse(body));

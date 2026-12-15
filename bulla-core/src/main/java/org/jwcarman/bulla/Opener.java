@@ -15,8 +15,6 @@
  */
 package org.jwcarman.bulla;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Objects;
 import org.jwcarman.bulla.internal.engine.Engine;
@@ -38,18 +36,13 @@ import org.jwcarman.bulla.internal.engine.OpenResult;
  * String token = opened.value();
  * }</pre>
  *
- * <p>Values too large for memory stream through the same verb, for a byte kind ({@link RawKind}, or
- * a kind whose codec is {@link ValueCodec#bytes()}): {@link #open(Object, InputStream, BodyReader)}
- * reads a whole envelope, {@link #openBody(Object, Header, InputStream, BodyReader)} a body stored
- * apart from its header. Each frame is authenticated before the reader sees it, and nothing is
- * returned until the whole body, its end and its signature have verified, whatever the reader read.
- * The signature, which says who wrote the value, can only be checked at the end: if a streamed open
- * throws after the reader ran, discard whatever the reader produced.
+ * <p>Values too large for memory stream: a {@link ByteOpener}, the opener of a {@link ByteKind} or
+ * a {@link RawKind}, adds a streamed {@code open} and {@code openBody}.
  *
  * @param <R> the reference type
  * @param <V> the value type
  */
-public final class Opener<R, V> {
+public sealed class Opener<R, V> permits ByteOpener {
 
   private final Binding<R, V> binding;
   private final Engine engine;
@@ -93,113 +86,6 @@ public final class Opener<R, V> {
     } finally {
       Arrays.fill(plaintext, (byte) 0);
     }
-  }
-
-  /**
-   * Opens a whole envelope read from {@code in}, handing its plaintext to {@code reader} as it
-   * streams past; what {@code reader} returns becomes {@link Opened#value()}. Return what you
-   * computed, or the byte count: {@code body -> body.transferTo(out)} gives an {@code
-   * Opened<Long>}.
-   *
-   * <p>The header is authenticated before {@code reader} is called, and each frame before {@code
-   * reader} sees it. When {@code reader} returns, read to the end or not, Bulla reads and discards
-   * the rest, then verifies the end of the body and the signature, and only then reports a stale
-   * value to the {@link StaleListener} and returns: if this returns, the whole envelope checked
-   * out. The signature can only be checked at the end, so if this throws after {@code reader} ran,
-   * discard what {@code reader} wrote or computed. A writer the kind doesn't accept is checked from
-   * the header first and never reaches {@code reader}: the body is verified to its end, then {@link
-   * RejectedWriterException} names it. If {@code reader} throws, its exception propagates and
-   * nothing is reported. {@code in} is read to the end of the envelope and never closed; bytes
-   * after the envelope are refused.
-   *
-   * <pre>{@code
-   * try (InputStream in = Files.newInputStream(source);
-   *     OutputStream out = Files.newOutputStream(target)) {
-   *   Opened<Long> opened = opener.open(ref, in, body -> body.transferTo(out));
-   * }
-   * }</pre>
-   *
-   * @param ref what the value belongs to
-   * @param in the whole envelope; never closed
-   * @param reader reads the plaintext
-   * @param <T> what {@code reader} computes
-   * @return what {@code reader} returned, who wrote it and whether it is stale
-   * @throws IllegalStateException if the kind's codec isn't {@link ValueCodec#bytes()}, before
-   *     anything is read: stream with a {@link RawKind} or a kind built with {@link
-   *     ValueCodec#bytes()}
-   * @throws RefusedException for any malformed, unauthentic, truncated or refused envelope, bytes
-   *     after its end, or a wrong reference; it carries no detail
-   * @throws RejectedWriterException if the envelope authenticated in full but its writer is one the
-   *     kind does not accept; {@code reader} was not called
-   * @throws NullPointerException if {@code reader} returns {@code null}
-   * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   * @throws IOException if reading {@code in} fails, or {@code reader} throws it; passed through as
-   *     it is
-   */
-  public <T> Opened<T> open(R ref, InputStream in, BodyReader<T> reader) throws IOException {
-    Objects.requireNonNull(ref, "ref");
-    Objects.requireNonNull(in, "in");
-    Objects.requireNonNull(reader, "reader");
-    binding.requireBytes();
-    return reported(
-        binding.streaming(() -> engine.open(in, binding.candidates(ref), binding.rule(), reader)));
-  }
-
-  /**
-   * Opens a value whose header is stored apart from its body, reading the body from {@code bodyIn};
-   * otherwise as {@link #open(Object, InputStream, BodyReader)}. {@code bodyIn} holds the stored
-   * body ({@link Body#bytes()}, or what {@link Sealer#sealBody} wrote), which must belong to the
-   * header; or, when {@code header} was read off a whole envelope by {@link
-   * Header#fromStream(InputStream)}, the rest of that same stream.
-   *
-   * <pre>{@code
-   * Header header = Header.fromStream(in);  // a claim: decide whether to go on
-   * Opened<Long> opened = opener.openBody(ref, header, in, body -> body.transferTo(out));
-   * }</pre>
-   *
-   * @param ref what the value belongs to
-   * @param header the header
-   * @param bodyIn the body; never closed
-   * @param reader reads the plaintext
-   * @param <T> what {@code reader} computes
-   * @return what {@code reader} returned, who wrote it and whether it is stale
-   * @throws IllegalStateException as for {@link #open(Object, InputStream, BodyReader)}
-   * @throws RefusedException as for {@link #open(Object, InputStream, BodyReader)}, and for a body
-   *     that does not belong to the header
-   * @throws RejectedWriterException as for {@link #open(Object, InputStream, BodyReader)}
-   * @throws NullPointerException if {@code reader} returns {@code null}
-   * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   * @throws IOException if reading {@code bodyIn} fails, or {@code reader} throws it; passed
-   *     through as it is
-   */
-  public <T> Opened<T> openBody(R ref, Header header, InputStream bodyIn, BodyReader<T> reader)
-      throws IOException {
-    Objects.requireNonNull(ref, "ref");
-    Objects.requireNonNull(header, "header");
-    Objects.requireNonNull(bodyIn, "bodyIn");
-    Objects.requireNonNull(reader, "reader");
-    binding.requireBytes();
-    return reported(
-        binding.streaming(() ->
-            engine.openBody(
-                header.bytes(),
-                bodyIn,
-                header.followedByBody(),
-                binding.candidates(ref),
-                binding.rule(),
-                reader)));
-  }
-
-  /** Reports a stale value, then returns it as it is. */
-  private <T> Opened<T> reported(Opened<T> opened) {
-    if (opened.staleness() instanceof Staleness.Stale stale) {
-      reporter.report(new StaleRead(binding.label(), stale, opened.provenance()));
-    }
-    return opened;
   }
 
   /** Names the kind; never anything else. */

@@ -91,11 +91,13 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
   a writer the kind doesn't accept is known from the header, so the reader is never called and
   nothing is handed out before `RejectedWriterException`; a streamed refresh checks the whole
   envelope before it answers `Current` or `Blocked`, and writes only for `Replaced`;
-  `refreshBody` and `sealBody` always write the body in its stored form (`Body.bytes()`). Streamed `seal` and `open` need a byte kind (`RawKind`, or a kind whose
-  codec is `ValueCodec.bytes()`) and throw `IllegalStateException` naming `ValueCodec.bytes()`
-  otherwise, before a byte moves. Streamed methods declare plain `IOException` and pass I/O
-  failures through untouched. A failure at the end (a bad signature, `RejectedWriterException`)
-  can come after output was written: discard it.
+  `refreshBody` and `sealBody` always write the body in its stored form (`Body.bytes()`).
+  Streamed `seal` and `open` are on `ByteSealer<R>` and `ByteOpener<R>` (a `Sealer<R, byte[]>`
+  and an `Opener<R, byte[]>` that also stream), which `bulla.sealer` and `bulla.opener` return for
+  a `ByteKind<R>` (what `Kind.ofBytes` returns) or a `RawKind`, so streaming a value kind doesn't
+  compile. Streamed methods declare plain `IOException` and pass I/O failures through untouched.
+  A failure at the end (a bad signature, `RejectedWriterException`) can come after output was
+  written: discard it.
 - **`Bulla.forTests()`**: an instance for unit tests with no configuration, with one fresh random
   local key per call, so nothing it seals opens anywhere else or after a restart. Every call logs a
   `WARNING` saying so and naming the production setup.

@@ -50,10 +50,13 @@ import java.util.function.ToLongFunction;
  * reuses a lambda instance is not something to rely on, so declare kinds as constants: a kind
  * rebuilt inside a method may be refused as a duplicate purpose on its second use.
  *
+ * <p>{@link #ofBytes(String, Class)} returns a {@link ByteKind}, the one kind whose values stream:
+ * its sealer and opener are a {@link ByteSealer} and a {@link ByteOpener}.
+ *
  * @param <R> the reference: the identity of what a value belongs to
  * @param <V> the value type
  */
-public final class Kind<R, V> {
+public sealed class Kind<R, V> permits ByteKind {
 
   /** The most bytes a purpose may take in UTF-8. */
   public static final int MAX_PURPOSE_BYTES = 128;
@@ -84,8 +87,16 @@ public final class Kind<R, V> {
     this.previous = previous;
   }
 
+  /** A copy of {@code kind}, for {@link ByteKind}. */
+  Kind(Kind<R, V> kind) {
+    this(
+        kind.purpose, kind.referenceType, kind.codec, kind.writerRule, kind.entries, kind.previous);
+  }
+
   /**
-   * A kind with the codec given.
+   * A kind with the codec given. A {@code byte[]} kind built this way, even with {@link
+   * ValueCodec#bytes()}, is a value kind and does not stream; use {@link #ofBytes(String, Class)}
+   * for that.
    *
    * @param purpose names the kind of value; printable, at most {@value #MAX_PURPOSE_BYTES} bytes in
    *     UTF-8, and not {@code raw}
@@ -123,8 +134,16 @@ public final class Kind<R, V> {
   }
 
   /**
-   * A kind of {@code byte[]} values ({@link ValueCodec#bytes()}). Only byte kinds stream, so a
-   * value too large to hold in memory is declared this way from the start.
+   * A kind of {@code byte[]} values ({@link ValueCodec#bytes()}), which stream: its sealer is a
+   * {@link ByteSealer} and its opener a {@link ByteOpener}. A value too large to hold in memory is
+   * declared this way from the start. It resolves the same context, and so seals the same
+   * envelopes, as {@code Kind.of(purpose, referenceType, ValueCodec.bytes())} with the same
+   * declarations.
+   *
+   * <pre>{@code
+   * static final ByteKind<UUID> SCANS = Kind.ofBytes("acme.document-scan", UUID.class)
+   *     .contextUuid("scan_id", id -> id);
+   * }</pre>
    *
    * @param purpose names the kind of value; printable, at most {@value #MAX_PURPOSE_BYTES} bytes in
    *     UTF-8, and not {@code raw}
@@ -135,8 +154,8 @@ public final class Kind<R, V> {
    *     ValueCodec)} says
    * @see #of(String, Class, ValueCodec)
    */
-  public static <R> Kind<R, byte[]> ofBytes(String purpose, Class<R> referenceType) {
-    return of(purpose, referenceType, ValueCodec.bytes());
+  public static <R> ByteKind<R> ofBytes(String purpose, Class<R> referenceType) {
+    return new ByteKind<>(of(purpose, referenceType, ValueCodec.bytes()));
   }
 
   /**

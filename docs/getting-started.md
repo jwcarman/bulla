@@ -155,8 +155,8 @@ stale listener for you.
 [Keeping values current](guides/keeping-values-current.md) shows the whole sweep, and
 [Your own data](guides/own-data.md) the rest of what a kind can say.
 
-Values of any size work: the same verbs take streams for a byte kind, without holding the
-whole value in memory. See [Bytes and streams](guides/bytes-and-streams.md).
+Values of any size work: the same verbs take streams for a byte kind (`Kind.ofBytes`, whose
+`ByteSealer` and `ByteOpener` stream), without holding the whole value in memory. See [Bytes and streams](guides/bytes-and-streams.md).
 
 ## 5. Test without configuration
 

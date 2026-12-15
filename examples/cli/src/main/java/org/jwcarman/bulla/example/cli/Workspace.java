@@ -31,6 +31,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
+import org.jwcarman.bulla.ByteOpener;
+import org.jwcarman.bulla.ByteSealer;
 import org.jwcarman.bulla.Ciphers;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
@@ -38,10 +40,8 @@ import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Kind;
-import org.jwcarman.bulla.Opener;
 import org.jwcarman.bulla.RawKind;
 import org.jwcarman.bulla.Refresher;
-import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.StaleListener;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 
@@ -219,12 +219,12 @@ final class Workspace {
   }
 
   /** Seals records and endorses them, as the current setup's signer, if any. */
-  Sealer<Context, byte[]> sealer() {
+  ByteSealer<Context> sealer() {
     return bulla.sealer(RAW);
   }
 
   /** Opens records, from any writer this setup trusts. */
-  Opener<Context, byte[]> opener() {
+  ByteOpener<Context> opener() {
     return bulla.opener(RAW);
   }
 

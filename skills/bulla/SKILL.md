@@ -37,15 +37,16 @@ Unit tests: `Bulla.forTests()` needs no configuration. Each call has a fresh ran
 value it seals opens only in that same instance; never use it outside tests (it logs a warning
 on every call). Seal and open with the same instance.
 
-The test kit has no signer, so it can't exercise `endorse` or seal a `.writtenBy(...)` kind:
-Bulla has no signing test kit. For those tests, build an instance with `Bulla.builder()`, a
-`deployment`, a local key and a signer identity (`.signer(Identity.of(name,
-IdentityKey.signing(sid, alg, publicKey, privateKey)))`); the docs page on ML-KEM keys shows how
-to generate ML-DSA key bytes with the JDK.
-
 ```java
 Bulla bulla = Bulla.forTests();
 ```
+
+The test kit has no signer, so it can't exercise `endorse` or seal a `.writtenBy(...)` kind:
+Bulla has no signing test kit. For those tests, build an instance with `Bulla.builder()`, a
+`deployment`, a local key and a signer identity (`.signer(Identity.of(name,
+IdentityKey.signing(sid, alg, publicKey, privateKey)))`);
+[Generating keys](https://jwcarman.github.io/bulla/backends/ml-kem/#generating-keys) shows how
+to generate ML-DSA key bytes with the JDK.
 
 ## Kinds
 
@@ -61,7 +62,7 @@ static final Kind<PatientRef, String> DIAGNOSIS =
         .contextUuid("patient", PatientRef::patientId)
         .unsigned();                  // or .writtenBy("acme.billing") when others read it
 
-static final Kind<UUID, byte[]> SCAN =
+static final ByteKind<UUID> SCAN =                    // Kind.ofBytes returns a ByteKind: it streams
     Kind.ofBytes("acme.document-scan", UUID.class)
         .contextUuid("document", id -> id)
         .unsigned();
@@ -116,11 +117,13 @@ Header endorsedHeader = referrals.endorse(ref, in, out, "checked against the pap
 ```
 
 The arguments choose the size. Streams mean streamed, for values too large for memory; the
-streamed forms return the `Header` where the in-memory form returns an `Envelope`:
+streamed forms return the `Header` where the in-memory form returns an `Envelope`. Streamed
+`seal` and `open` are on `ByteSealer` and `ByteOpener`, which a `ByteKind` (or `Kind.raw()`)
+gets; streamed `refresh` and `endorse` work on every kind:
 
 ```java
-Sealer<UUID, byte[]> scans = bulla.sealer(SCAN);
-Opener<UUID, byte[]> scanOpener = bulla.opener(SCAN);
+ByteSealer<UUID> scans = bulla.sealer(SCAN);         // a Sealer<UUID, byte[]> that also streams
+ByteOpener<UUID> scanOpener = bulla.opener(SCAN);    // an Opener<UUID, byte[]> that also streams
 Refresher<UUID> scanRefresher = bulla.refresher(SCAN);
 
 Header sealedHeader = scans.seal(id, out, body -> Files.copy(source, body));         // BodyWriter
@@ -226,6 +229,7 @@ Every exception message names its fix. Read it and do what it says.
    overloads; don't `readAllBytes()` a large stream into `Envelope.fromBytes`, and don't wrap a
    large value in a `byte[]` to call the in-memory `seal`. (The one exception is an
    `Obstacle.NeedsInMemoryRefresh`, above.)
-5. **Streaming with a non-byte kind.** Streamed `seal` and `open` need `Kind.ofBytes(...)`,
-   `Kind.raw()` or a kind with `ValueCodec.bytes()`; any other kind throws
-   `IllegalStateException`. Declare a value that may be large as a byte kind from the start.
+5. **Streaming a value kind.** Streamed `seal` and `open` are on `ByteSealer` and `ByteOpener`
+   only, which `Kind.ofBytes(...)` (a `ByteKind`) and `Kind.raw()` get; on any other kind's
+   sealer or opener the call doesn't compile. Declare a value that may be large with
+   `Kind.ofBytes` from the start, and keep it typed `ByteKind`, not `Kind<R, byte[]>`.

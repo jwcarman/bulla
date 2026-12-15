@@ -167,8 +167,8 @@ changed before 0.3:
 | `Refreshed.Rejected(writer)` | `RejectedWriterException`, with `provenance()` |
 | `Obstacle.NeedsReseal`, `Obstacle.BodyRequired` | `Obstacle.NeedsBody`; and the new `Obstacle.NeedsInMemoryRefresh` |
 | `Sealer.vouch` | `Sealer.endorse`; with no signing key in the settings, `ConfigurationException` |
-| `bulla.streamSealer(kind)`, `StreamSealer`, `SealingStream`, `finish()` | `sealer.seal(ref, out, body -> ...)`, `sealer.sealBody(ref, bodyOut, body -> ...)` |
-| `bulla.streamOpener(kind)`, `StreamOpener`, `OpeningStream`, `StreamResult` | `opener.open(ref, in, body -> ...)`, `opener.openBody(ref, header, bodyIn, body -> ...)` |
+| `bulla.streamSealer(kind)`, `StreamSealer`, `SealingStream`, `finish()` | `sealer.seal(ref, out, body -> ...)`, `sealer.sealBody(ref, bodyOut, body -> ...)`, on the `ByteSealer` of a `ByteKind` (`Kind.ofBytes`) or `Kind.raw()` |
+| `bulla.streamOpener(kind)`, `StreamOpener`, `OpeningStream`, `StreamResult` | `opener.open(ref, in, body -> ...)`, `opener.openBody(ref, header, bodyIn, body -> ...)`, on a `ByteOpener` |
 | `DetachedHeader`, `DetachedEnvelope`, `DetachedSealing` | `Header`, `Body`, `Envelope.of(header, body)` |
 | `Envelope.header()` returning `HeaderView` | `Envelope.header()` returning `Header` |
 | `refreshHeader(ref, header, options)` returning `Refreshed<DetachedHeader>` | `refreshHeader(ref, header, options)` returning `RefreshOutcome<Header>`, still without reading the body |

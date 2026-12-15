@@ -710,7 +710,7 @@ class MissingAlgorithmTest {
               .build();
       byte[] envelope = Ops.seal(bulla, plaintext(10), CTX).bytes();
 
-      Sealer<Context, byte[]> sealer = bulla.sealer(Kind.raw());
+      ByteSealer<Context> sealer = bulla.sealer(Kind.raw());
       scheme.available = false;
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);

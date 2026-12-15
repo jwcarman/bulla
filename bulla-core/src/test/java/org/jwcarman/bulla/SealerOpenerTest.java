@@ -71,7 +71,7 @@ class SealerOpenerTest {
           .context("tenant", Account::tenant);
   private static final Kind<Account, Point> POINT =
       Kind.of("point", Account.class, POINT_CODEC).contextUuid("id", Account::id);
-  private static final Kind<Account, byte[]> BLOB =
+  private static final ByteKind<Account> BLOB =
       Kind.ofBytes("blob", Account.class).contextUuid("id", Account::id);
 
   /** The context {@link #TOKEN} builds for {@link #ACCOUNT}. */

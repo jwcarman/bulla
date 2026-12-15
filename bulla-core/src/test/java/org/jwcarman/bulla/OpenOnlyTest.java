@@ -457,7 +457,7 @@ class OpenOnlyTest {
   class Everything_that_produces_an_envelope {
 
     static Stream<Arguments> creators() {
-      Kind<String, byte[]> files = Kind.ofBytes("files", String.class);
+      ByteKind<String> files = Kind.ofBytes("files", String.class);
       return Stream.of(
           Arguments.of(
               named("sealer", (Function<Bulla, Object>) b -> b.sealer(Kind.raw())), "a sealer"),

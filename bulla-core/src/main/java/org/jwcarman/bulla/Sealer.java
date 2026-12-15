@@ -34,16 +34,16 @@ import org.jwcarman.bulla.internal.engine.SignAs;
  * Envelope envelope = sealer.seal(userId, token);
  * }</pre>
  *
- * <p>Values too large for memory stream through the same verbs, for a byte kind ({@link RawKind},
- * or a kind whose codec is {@link ValueCodec#bytes()}): {@link #seal(Object, OutputStream,
- * BodyWriter)} writes a whole envelope, {@link #sealBody(Object, OutputStream, BodyWriter)} a body
- * to store apart from its header. A streamed method never closes the caller's streams, and if it
- * throws, what it wrote is incomplete and must be discarded.
+ * <p>Values too large for memory stream: a {@link ByteSealer}, the sealer of a {@link ByteKind} or
+ * a {@link RawKind}, adds a streamed {@code seal} and {@code sealBody}. {@link #endorse(Object,
+ * InputStream, OutputStream, String)} streams on every sealer, since it never calls the codec. A
+ * streamed method never closes the caller's streams, and if it throws, what it wrote is incomplete
+ * and must be discarded.
  *
  * @param <R> the reference type
  * @param <V> the value type
  */
-public final class Sealer<R, V> {
+public sealed class Sealer<R, V> permits ByteSealer {
 
   private final Binding<R, V> binding;
   private final Engine engine;
@@ -79,75 +79,6 @@ public final class Sealer<R, V> {
     } finally {
       Arrays.fill(encoded, (byte) 0);
     }
-  }
-
-  /**
-   * Seals a value as {@code writer} writes it, streaming the whole envelope to {@code out}. Every
-   * key service call happens first; nothing reaches {@code out} until the first frame is sealed,
-   * and the envelope is finished (its final frame, then the signature) only once {@code writer}
-   * returns. If {@code writer} throws, its exception propagates and the envelope is never finished:
-   * what reached {@code out} never opens, and must be discarded. {@code out} is flushed, never
-   * closed.
-   *
-   * <pre>{@code
-   * try (OutputStream out = Files.newOutputStream(target)) {
-   *   Header header = sealer.seal(ref, out, body -> Files.copy(source, body));
-   * }
-   * }</pre>
-   *
-   * @param ref what the value belongs to; the same reference opens it
-   * @param out where the envelope goes; never closed
-   * @param writer writes the value's bytes
-   * @return the envelope's header, as {@link Envelope#header()} would return it
-   * @throws IllegalStateException if the kind's codec isn't {@link ValueCodec#bytes()}, before
-   *     anything is written: stream with a {@link RawKind} or a kind built with {@link
-   *     ValueCodec#bytes()}
-   * @throws IllegalArgumentException if a context function returns {@code null} or a blank string,
-   *     or the context is too large
-   * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
-   * @throws KeyUnusableException if a sealing key cannot be used
-   * @throws IOException if {@code writer} or writing to {@code out} fails; passed through as it is
-   */
-  public Header seal(R ref, OutputStream out, BodyWriter writer) throws IOException {
-    Objects.requireNonNull(ref, "ref");
-    Objects.requireNonNull(out, "out");
-    Objects.requireNonNull(writer, "writer");
-    binding.requireBytes();
-    Context context = binding.context().apply(ref);
-    return Header.fromBytes(engine.seal(context, out, signAs, writer));
-  }
-
-  /**
-   * Seals a value as {@code writer} writes it, streaming only its body to {@code bodyOut}, and
-   * returns the header to store apart: the large-object case, header in a database row, body in
-   * object storage. Otherwise as {@link #seal(Object, OutputStream, BodyWriter)}. The body written
-   * is what {@link Body#bytes()} gives, so {@code Envelope.of(header, Body.fromBytes(bodyBytes))}
-   * is the envelope {@code seal} would have written; {@link Opener#openBody} opens the two as they
-   * are.
-   *
-   * <pre>{@code
-   * Header header = sealer.sealBody(ref, blobs.create(id), body -> Files.copy(source, body));
-   * rows.insert(id, header.text());
-   * }</pre>
-   *
-   * @param ref what the value belongs to; the same reference opens it
-   * @param bodyOut where the body goes, in its stored form; never closed
-   * @param writer writes the value's bytes
-   * @return the header, to store apart from the body
-   * @throws IllegalStateException as for {@link #seal(Object, OutputStream, BodyWriter)}
-   * @throws IllegalArgumentException as for {@link #seal(Object, OutputStream, BodyWriter)}
-   * @throws KeyServiceUnavailableException if a sealing key's service is unavailable (retryable)
-   * @throws KeyUnusableException if a sealing key cannot be used
-   * @throws IOException if {@code writer} or writing to {@code bodyOut} fails; passed through as it
-   *     is
-   */
-  public Header sealBody(R ref, OutputStream bodyOut, BodyWriter writer) throws IOException {
-    Objects.requireNonNull(ref, "ref");
-    Objects.requireNonNull(bodyOut, "bodyOut");
-    Objects.requireNonNull(writer, "writer");
-    binding.requireBytes();
-    Context context = binding.context().apply(ref);
-    return Header.fromBytes(engine.sealBody(context, bodyOut, signAs, writer));
   }
 
   /**
