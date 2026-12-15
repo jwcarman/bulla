@@ -279,9 +279,10 @@ public final class Refresher<R> {
       RefreshOutcome<byte[]> outcome, Function<byte[], E> stored) {
     return switch (outcome) {
       case RefreshOutcome.Current<byte[]> _ -> new RefreshOutcome.Current<>();
-      case RefreshOutcome.Replaced<byte[]>(var replacement, var remaining) ->
-          new RefreshOutcome.Replaced<>(stored.apply(replacement), remaining);
-      case RefreshOutcome.Blocked<byte[]>(var remaining) -> new RefreshOutcome.Blocked<>(remaining);
+      case RefreshOutcome.Replaced<byte[]> replaced ->
+          new RefreshOutcome.Replaced<>(stored.apply(replaced.replacement()), replaced.remaining());
+      case RefreshOutcome.Blocked<byte[]> blocked ->
+          new RefreshOutcome.Blocked<>(blocked.remaining());
     };
   }
 
