@@ -85,8 +85,8 @@ final class RefreshEngine {
             new Streams(new ByteArrayInputStream(envelope, offset, length), false, out, true);
         RefreshOutcome<byte[]> outcome =
             rewritten(authenticated, parsed, candidates, rule, options, streams, true);
-        return outcome instanceof RefreshOutcome.Replaced<byte[]>(_, var remaining)
-            ? new RefreshOutcome.Replaced<>(out.toByteArray(), remaining)
+        return outcome instanceof RefreshOutcome.Replaced<byte[]> replaced
+            ? new RefreshOutcome.Replaced<>(out.toByteArray(), replaced.remaining())
             : outcome;
       }
     });
