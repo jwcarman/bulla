@@ -84,9 +84,18 @@ class ByteKindTest {
 
     @Test
     void every_builder_returns_a_byte_kind() {
+      Kind<Scan, byte[]> declared =
+          Kind.ofBytes("scans", Scan.class)
+              .context("region", "us")
+              .context("tenant", TENANT)
+              .contextUuid("id", ID)
+              .contextLong("version", VERSION)
+              .contextInt("shard", SHARD)
+              .writtenBy("writer")
+              .previously(PREVIOUS);
       ByteKind<Scan> unsigned = Kind.ofBytes("unsigned-scans", Scan.class).unsigned();
 
-      assertThat(BYTES).isInstanceOf(ByteKind.class);
+      assertThat(declared).isInstanceOf(ByteKind.class);
       assertThat(unsigned.writerRule()).isInstanceOf(WriterRule.Unsigned.class);
     }
 
@@ -109,7 +118,7 @@ class ByteKindTest {
     void it_never_equals_a_kind_with_another_codec() {
       Kind<Scan, String> notes = Kind.ofString("simple-scans", Scan.class).contextUuid("id", ID);
 
-      assertThat(SIMPLE).isNotEqualTo(notes);
+      assertThat(notes).isNotEqualTo(SIMPLE);
     }
 
     @Test

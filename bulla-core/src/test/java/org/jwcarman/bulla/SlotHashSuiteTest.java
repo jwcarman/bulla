@@ -23,7 +23,6 @@ import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.plaintext;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -229,7 +228,7 @@ class SlotHashSuiteTest {
     }
 
     @Test
-    void a_streaming_open() throws IOException {
+    void a_streaming_open() {
       byte[] envelope = Ops.seal(SEALER, PLAINTEXT, CTX).bytes();
 
       assertThat(Ops.openStreamed(SEALER, new ByteArrayInputStream(envelope), CTX).value())

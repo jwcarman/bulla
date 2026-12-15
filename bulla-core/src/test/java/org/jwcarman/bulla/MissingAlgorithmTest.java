@@ -28,7 +28,6 @@ import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -640,8 +639,7 @@ class MissingAlgorithmTest {
     }
 
     @Test
-    void a_cipher_gone_mid_stream_poisons_the_stream_with_the_configuration_error()
-        throws IOException {
+    void a_cipher_gone_mid_stream_poisons_the_stream_with_the_configuration_error() {
       var bulla = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
       byte[] envelope = Ops.seal(bulla, plaintext(10_000), CTX).bytes();
       byte[] buffer = new byte[100];

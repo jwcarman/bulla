@@ -56,6 +56,7 @@ import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Form;
 import org.jwcarman.bulla.internal.header.Parsed;
 import org.jwcarman.bulla.internal.header.SignatureSection;
+import org.jwcarman.bulla.internal.header.Slot;
 import org.jwcarman.bulla.refresh.Obstacle;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
 import org.jwcarman.bulla.refresh.Remaining;
@@ -610,7 +611,7 @@ class StreamingRefreshTest {
         return List.of();
       }
       return Containers.parseHeaderPrefix(in(written), false).header().slots().stream()
-          .map(slot -> slot.kid())
+          .map(Slot::kid)
           .toList();
     }
 
@@ -718,7 +719,8 @@ class StreamingRefreshTest {
       assertThatThrownBy(() -> reencrypting.refresh(badSignature, out, CANDIDATES, ANY, Set.of()))
           .isExactlyInstanceOf(RefusedException.class);
       assertThat(out.size()).isPositive();
-      assertThatThrownBy(() -> reencrypting.open(out.toByteArray(), CANDIDATES, ANY))
+      byte[] written = out.toByteArray();
+      assertThatThrownBy(() -> reencrypting.open(written, CANDIDATES, ANY))
           .isInstanceOf(RefusedException.class);
     }
 
@@ -796,7 +798,7 @@ class StreamingRefreshTest {
         assertThat(streamed.staleness()).isEqualTo(fromMemory.staleness());
         assertThat(parsed(out.toByteArray()).header().slots())
             .extracting("kid")
-            .isEqualTo(parsed(inMemory).header().slots().stream().map(s -> s.kid()).toList());
+            .isEqualTo(parsed(inMemory).header().slots().stream().map(Slot::kid).toList());
       }
     }
   }

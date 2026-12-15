@@ -748,7 +748,7 @@ public final class Engine {
           new Streams(new ByteArrayInputStream(envelope, offset, length), false, out, true);
       RefreshOutcome<byte[]> outcome =
           rewritten(authenticated, parsed, candidates, rule, options, streams, true);
-      return outcome instanceof RefreshOutcome.Replaced<byte[]>(var _, var remaining)
+      return outcome instanceof RefreshOutcome.Replaced<byte[]>(_, var remaining)
           ? new RefreshOutcome.Replaced<>(out.toByteArray(), remaining)
           : outcome;
     } catch (IOException e) {

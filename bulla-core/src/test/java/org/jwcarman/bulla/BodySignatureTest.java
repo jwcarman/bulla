@@ -689,7 +689,7 @@ class BodySignatureTest {
     }
 
     @Test
-    void a_signing_failure_on_finish_leaves_bytes_that_never_open() throws IOException {
+    void a_signing_failure_on_finish_leaves_bytes_that_never_open() {
       var fail = new AtomicBoolean();
       var bulla =
           builder()
@@ -774,7 +774,7 @@ class BodySignatureTest {
     }
 
     @Test
-    void sealing_streamed_writes_the_trailer_after_the_final_frame() throws IOException {
+    void sealing_streamed_writes_the_trailer_after_the_final_frame() {
       var bulla = signed(BodyForgery.CHACHA);
       byte[] envelope = Ops.sealStreamed(bulla, plaintext(THREE_FRAMES), CTX);
 

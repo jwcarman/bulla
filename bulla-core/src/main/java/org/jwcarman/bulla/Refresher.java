@@ -286,7 +286,7 @@ public final class Refresher<R> {
   /** Reports what the outcome left unfixed, if anything, and returns it as it is. */
   private <E> RefreshOutcome<E> reported(RefreshOutcome<E> outcome) {
     switch (outcome) {
-      case RefreshOutcome.Replaced<E>(var _, var remaining) when !remaining.isEmpty() ->
+      case RefreshOutcome.Replaced<E>(_, var remaining) when !remaining.isEmpty() ->
           reporter.report(new RefreshLeftover(binding.label(), remaining));
       case RefreshOutcome.Blocked<E>(var remaining) ->
           reporter.report(new RefreshLeftover(binding.label(), remaining));

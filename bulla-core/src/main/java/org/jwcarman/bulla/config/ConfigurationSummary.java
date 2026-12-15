@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Objects;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaBuilder;
-import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.refresh.StaleListener;
 import org.jwcarman.bulla.spi.KeyRef;
 import org.jwcarman.bulla.spi.KeyWrapper;
