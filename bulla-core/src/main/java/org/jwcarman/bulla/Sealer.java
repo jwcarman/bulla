@@ -68,40 +68,59 @@ public final class Sealer<R, V> {
   }
 
   /**
-   * Vouches for a value: signs it as this sealer's identity whoever wrote it, and returns the new
+   * Endorses a value: signs it as this sealer's identity whoever wrote it, and returns the new
    * envelope under the context it was found under (the kind's, or a previous one). An existing
    * signature from a trusted, non-forbidden signer is checked over the body first; one from an
-   * unknown or forbidden signer is dropped unread, so vouching endorses the content, including a
-   * forgery signed by a compromised key, a value from a writer the kind does not accept, or an
+   * unknown or forbidden signer is dropped unread, so endorsing vouches for the content, including
+   * a forgery signed by a compromised key, a value from a writer the kind does not accept, or an
    * unsigned value. The kind's writer rule is not applied, and the opening key's signature policy
-   * is bypassed. Nothing calls this automatically: a sweep must never vouch for {@code Rejected} or
-   * {@code UnsignedValue} results without a person deciding to.
+   * is bypassed. Nothing calls this automatically: a sweep must never endorse a value that threw
+   * {@link RejectedWriterException} or came back {@link Obstacle.UnsignedValue} without a person
+   * deciding to.
    *
    * <p>One audit record is logged on the {@code org.jwcarman.bulla.audit} logger at {@code INFO}:
-   * the purpose (or {@code raw}), the vouching sid, the previous writer, digests before and after,
+   * the purpose (or {@code raw}), the endorsing sid, the previous writer, digests before and after,
    * and the reason; never a value or a context.
+   *
+   * <pre>{@code
+   * Envelope endorsed = sealer.endorse(ref, stored, "checked against the partner's export");
+   * }</pre>
    *
    * @param ref what the value belongs to
    * @param envelope the stored value
    * @param reason why the value is trusted; one non-blank line
-   * @return the vouched envelope
-   * @throws IllegalStateException if this sealer does not sign (an {@code unsigned} kind, or no
-   *     default signer for a kind without {@code writtenBy}), or the audit logger does not record
-   *     {@code INFO}
+   * @return the endorsed envelope
    * @throws IllegalArgumentException if the reason is blank or not a single line
+   * @throws IllegalStateException if the kind is {@code unsigned}, so there is no identity to
+   *     endorse as
+   * @throws ConfigurationException if the settings give this sealer no signing key (set {@code
+   *     bulla.seal.signer}, or name the kind's writer with {@code writtenBy(...)}), or the audit
+   *     logger {@code org.jwcarman.bulla.audit} does not record {@code INFO}
    * @throws RefusedException if the value does not authenticate under the kind's context or a
    *     previous one, or its existing signature from a trusted signer does not verify
+   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
+   * @throws KeyUnusableException if a key cannot be used
    */
-  public Envelope vouch(R ref, Envelope envelope, String reason) {
+  public Envelope endorse(R ref, Envelope envelope, String reason) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(envelope, "envelope");
     Objects.requireNonNull(reason, "reason");
-    if (!(signAs instanceof SignAs.Identity(var signer))) {
+    if (binding.rule() instanceof WriterRule.Unsigned) {
       throw new IllegalStateException(
-          "kind '" + binding.label() + "': this sealer does not sign, so it cannot vouch");
+          "kind '"
+              + binding.label()
+              + "' is unsigned, so there is no identity to endorse as; endorse a kind that names"
+              + " its writer with writtenBy(...)");
+    }
+    if (!(signAs instanceof SignAs.Identity(var signer))) {
+      throw new ConfigurationException(
+          "kind '"
+              + binding.label()
+              + "': this sealer has no signing key to endorse with; set bulla.seal.signer, or name"
+              + " the kind's writer with writtenBy(...)");
     }
     return Envelope.fromBytes(
-        engine.vouch(envelope.bytes(), binding.candidates(ref), signer, binding.label(), reason));
+        engine.endorse(envelope.bytes(), binding.candidates(ref), signer, binding.label(), reason));
   }
 
   /** Names the kind; never anything else. */

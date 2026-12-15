@@ -282,7 +282,7 @@ class BodySignatureTest {
     void a_signature_re_boxed_into_a_sibling_under_the_same_data_key_is_refused() {
       Context next = Context.of("table", "patients", "id", "43");
       byte[] sibling =
-          Ops.updated(
+          Ops.replaced(
                   bulla
                       .refresher(Kind.raw().previously(_ -> CTX))
                       .refresh(next, Envelope.fromBytes(envelope)))
@@ -408,7 +408,7 @@ class BodySignatureTest {
       byte[] envelope = Ops.seal(writer, plaintext(ONE_FRAME), CTX).bytes();
 
       Envelope forwarded =
-          Ops.updated(forwarder.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)));
+          Ops.replaced(forwarder.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)));
 
       Opened<byte[]> opened = Ops.open(otherReader, forwarded, CTX);
 
@@ -421,7 +421,7 @@ class BodySignatureTest {
     void any_body_change_while_forwarding_is_refused() {
       byte[] envelope = Ops.seal(writer, plaintext(ONE_FRAME), CTX).bytes();
       byte[] forwarded =
-          Ops.updated(forwarder.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
+          Ops.replaced(forwarder.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
               .bytes();
 
       byte[] forged = BodyForgery.reBody(forwarded, CTX, OTHER_KEY, other(ONE_FRAME));
@@ -435,7 +435,7 @@ class BodySignatureTest {
       Context tenantB = Context.of("tenant", "b", "id", "42");
       byte[] envelope = Ops.seal(writer, plaintext(ONE_FRAME), tenantA).bytes();
       byte[] forwarded =
-          Ops.updated(
+          Ops.replaced(
                   forwarder.refresher(Kind.raw()).refresh(tenantA, Envelope.fromBytes(envelope)))
               .bytes();
       var present = Envelopes.header(forwarded).signature();
@@ -461,7 +461,7 @@ class BodySignatureTest {
     @Test
     void the_signature_still_verifies_afterwards() {
       byte[] rewrapped =
-          Ops.updated(rewrapper.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
+          Ops.replaced(rewrapper.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
               .bytes();
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
@@ -485,7 +485,7 @@ class BodySignatureTest {
       byte[] body = Containers.detachedBody(1, Envelopes.body(forged));
 
       DetachedHeader rewrapped =
-          Ops.updated(rewrapper.refresher(Kind.raw()).refreshHeader(CTX, header));
+          Ops.replaced(rewrapper.refresher(Kind.raw()).refreshHeader(CTX, header));
 
       assertGeneric(() -> Ops.openDetached(otherReader, rewrapped, body, CTX));
     }
@@ -500,7 +500,7 @@ class BodySignatureTest {
       var honest = new ByteArrayInputStream(detached.body());
       var tampered = new ByteArrayInputStream(body);
 
-      assertThat(Ops.updated(refresher.refreshHeader(CTX, header, honest)).bytes()).isNotEmpty();
+      assertThat(Ops.replaced(refresher.refreshHeader(CTX, header, honest)).bytes()).isNotEmpty();
       assertGeneric(() -> refresher.refreshHeader(CTX, header, tampered));
     }
   }
@@ -808,10 +808,10 @@ class BodySignatureTest {
       Envelope genuine = Envelope.fromBytes(envelope);
 
       Envelope rewrapped =
-          Ops.updated(
+          Ops.replaced(
               bulla.refresher(Kind.raw()).refresh(CTX, genuine, RefreshOption.ALWAYS_REWRAP));
       Envelope moved =
-          Ops.updated(bulla.refresher(Kind.raw().previously(_ -> CTX)).refresh(next, genuine));
+          Ops.replaced(bulla.refresher(Kind.raw().previously(_ -> CTX)).refresh(next, genuine));
 
       assertThat(Ops.open(bulla, rewrapped, CTX).value()).isEqualTo(plaintext(THREE_FRAMES));
       assertThat(Ops.open(bulla, moved, next).value()).isEqualTo(plaintext(THREE_FRAMES));

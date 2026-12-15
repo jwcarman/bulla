@@ -376,7 +376,7 @@ class CommandsTest {
     }
 
     @Test
-    void leaves_an_unsigned_record_for_attest_rather_than_vouch_for_it() {
+    void leaves_an_unsigned_record_for_attest_rather_than_endorse_it() {
       String out = driver.run("write one", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
       assertThat(out)
@@ -384,7 +384,7 @@ class CommandsTest {
               "record-0001  still stale (slot set): unsigned, and its new key requires signatures:"
                   + " attest it first")
           .contains("0 updated, 0 partly updated, 1 blocked")
-          .contains("1 record is still stale: Bulla never vouches");
+          .contains("1 record is still stale: Bulla never endorses");
     }
 
     @Test
@@ -392,7 +392,7 @@ class CommandsTest {
       String out =
           driver.run("write one", "write two", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
-      assertThat(out).contains("2 records are still stale: Bulla never vouches");
+      assertThat(out).contains("2 records are still stale: Bulla never endorses");
     }
 
     @Test
@@ -474,13 +474,9 @@ class CommandsTest {
 
     @Test
     void explains_every_obstacle_even_those_this_cli_never_meets() {
-      // Detached headers and more than eight slots never occur here; each still has its words.
-      assertThat(RefreshCommand.explain(new Obstacle.NeedsReseal()))
-          .contains("opened and sealed again");
-      assertThat(RefreshCommand.advice(new Obstacle.NeedsReseal()))
-          .isEqualTo("open and seal them again");
-      assertThat(RefreshCommand.explain(new Obstacle.BodyRequired())).contains("needs its body");
-      assertThat(RefreshCommand.advice(new Obstacle.BodyRequired())).contains("with their bodies");
+      // Header-only refreshes and more than eight slots never occur here; each still has its words.
+      assertThat(RefreshCommand.explain(new Obstacle.NeedsBody())).contains("needs the body");
+      assertThat(RefreshCommand.advice(new Obstacle.NeedsBody())).contains("with their bodies");
       assertThat(RefreshCommand.explain(new Obstacle.SlotLimit()))
           .contains("more than eight slots");
       assertThat(RefreshCommand.advice(new Obstacle.SlotLimit())).contains("too many");
@@ -540,7 +536,7 @@ class CommandsTest {
           .contains("record-0001 is signed by writer-65-")
           .contains("(" + DemoKeys.WRITER + ", ML-DSA-65)")
           .containsPattern(
-              "vouch kind=\"raw\" sid=writer-65-[0-9a-f]{6} previous=unsigned"
+              "endorse kind=\"raw\" sid=writer-65-[0-9a-f]{6} previous=unsigned"
                   + " header=[0-9a-f]{64} out=[0-9a-f]{64}")
           .contains("reason=\"checked against the source\"");
       assertThat(driver.run("refresh")).contains("record-0001  rewrapped (slot set)");
@@ -558,20 +554,19 @@ class CommandsTest {
 
       assertThat(out)
           .containsPattern("record-0001 is already signed by writer-65-[0-9a-f]{6}")
-          .contains("nothing to vouch for");
+          .contains("nothing to endorse");
     }
 
     @Test
     void says_in_help_that_it_is_for_unsigned_records_and_is_audited() {
       assertThat(driver.run("help"))
-          .contains(
-              "attest <record> <why>   vouch for an unsigned record, on your word and audited");
+          .contains("attest <record> <why>   endorse an unsigned record, on your word and audited");
     }
 
     @Test
     void is_refused_without_a_signer() {
       assertThat(driver.run("write one", "attest record-0001 because"))
-          .contains("refused by Bulla: kind 'raw': this sealer does not sign");
+          .contains("refused by Bulla: kind 'raw': this sealer has no signing key to endorse with");
     }
 
     @Test

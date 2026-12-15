@@ -31,11 +31,11 @@ import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
  * {@code attest <record> <reason>}: signs an unsigned record with the current signer, on your word,
- * through {@code Sealer.vouch}.
+ * through {@code Sealer.endorse}.
  *
  * <p>An ML-KEM key requires signatures, because anyone holding its public key could seal an
  * envelope to it. So a record written before signing was turned on cannot simply be moved onto one:
- * {@code refresh} refuses, and Bulla never vouches for a record's origin by itself. Someone has to,
+ * {@code refresh} refuses, and Bulla never endorses a record's origin by itself. Someone has to,
  * deliberately and with a reason, which goes to Bulla's audit log. This command shows that audit
  * record. Then {@code refresh} can move the record.
  */
@@ -90,29 +90,29 @@ final class AttestCommand {
           stored.id()
               + " is already signed by "
               + Text.safe(signer.get().sid())
-              + "; there is nothing to vouch for (refresh re-signs it if its signer changed)");
+              + "; there is nothing to endorse (refresh re-signs it if its signer changed)");
     }
     var collector = new Collector();
     Logger.getLogger(Workspace.AUDIT_LOGGER).addHandler(collector);
     Context ctx = Workspace.context(stored.id());
     Envelope attested;
     try {
-      attested = ws.sealer().vouch(ctx, stored.envelope(), words[1]);
+      attested = ws.sealer().endorse(ctx, stored.envelope(), words[1]);
     } finally {
       Logger.getLogger(Workspace.AUDIT_LOGGER).removeHandler(collector);
       collector.flush();
       collector.close();
     }
     ws.records().put(stored.id(), attested);
-    String vouchedBy =
+    String endorsedBy =
         switch (ws.opener().open(ctx, attested).provenance()) {
           case Provenance.Signed(String identity, String sid, String alg) ->
               sid + " (" + identity + ", " + alg + ")";
           case Provenance.Unsigned() ->
-              throw new IllegalStateException("a vouched record is signed");
+              throw new IllegalStateException("an endorsed record is signed");
         };
     out.println(
-        paint.green("  " + stored.id() + " is signed by " + vouchedBy)
+        paint.green("  " + stored.id() + " is signed by " + endorsedBy)
             + ", on your word. Bulla's audit log:");
     collector.lines.forEach(line -> out.println(paint.faint("  " + Text.safe(line))));
   }

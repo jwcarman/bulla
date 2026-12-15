@@ -18,20 +18,20 @@ package org.jwcarman.bulla.example;
 import java.util.ArrayList;
 import java.util.List;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.example.ConnectionService.Swept;
 
 /**
- * What a refresh pass did, one count per {@link Refreshed} outcome.
+ * What a refresh pass did, one count per {@link RefreshOutcome} outcome.
  *
  * @param checked the connections looked at
  * @param unchanged the ones that were current, and left alone
  * @param updated the ones refreshed and now current
  * @param partial the ones refreshed as far as this service can, with reasons left
  * @param blocked the ones stale with nothing this service could fix
- * @param rejected the ones written by a writer the kind doesn't accept: never refreshed or vouched
+ * @param rejected the ones written by a writer the kind doesn't accept: never refreshed or endorsed
  *     for automatically, for a person to look at
  * @param refused the ones that don't open at all
  * @param changedMeanwhile the ones replaced while the pass ran: not written, for the next pass
@@ -87,23 +87,26 @@ public record RefreshReport(
       switch (swept) {
         case Swept.Done(var outcome) -> add(id, outcome);
         case Swept.ChangedMeanwhile() -> changedMeanwhile++;
+        case Swept.Rejected() -> rejected++;
         case Swept.Refused() -> refused++;
       }
     }
 
-    private void add(long id, Refreshed<Envelope> outcome) {
+    private void add(long id, RefreshOutcome<Envelope> outcome) {
       switch (outcome) {
-        case Refreshed.Unchanged<Envelope>() -> unchanged++;
-        case Refreshed.Updated<Envelope> _ -> updated++;
-        case Refreshed.Partial<Envelope>(_, var left) -> {
-          partial++;
-          left.forEach(each -> remaining.add(Left.of(id, each)));
+        case RefreshOutcome.Current<Envelope>() -> unchanged++;
+        case RefreshOutcome.Replaced<Envelope>(_, var left) -> {
+          if (left.isEmpty()) {
+            updated++;
+          } else {
+            partial++;
+            left.forEach(each -> remaining.add(Left.of(id, each)));
+          }
         }
-        case Refreshed.Blocked<Envelope>(var left) -> {
+        case RefreshOutcome.Blocked<Envelope>(var left) -> {
           blocked++;
           left.forEach(each -> remaining.add(Left.of(id, each)));
         }
-        case Refreshed.Rejected<Envelope> _ -> rejected++;
       }
     }
 

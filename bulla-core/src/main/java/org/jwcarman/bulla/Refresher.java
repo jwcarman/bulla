@@ -28,8 +28,8 @@ import org.jwcarman.bulla.internal.engine.Engine;
  * one with {@link Bulla#refresher(Kind)} or, on a reader meant to refresh, {@link
  * Bulla#readerRefresher(Kind)}. It is immutable and thread-safe.
  *
- * <p>A refresh never calls the kind's codec, so a sweep survives codec or schema problems, and
- * never reports to the {@link StaleListener}.
+ * <p>A refresh never calls the kind's codec, so a sweep survives codec or schema problems. It
+ * reports to the {@link StaleListener} only what it left unfixed, as a {@link RefreshLeftover}.
  *
  * @param <R> the reference type
  */
@@ -37,10 +37,12 @@ public final class Refresher<R> {
 
   private final Binding<R, ?> binding;
   private final Engine engine;
+  private final StaleReporter reporter;
 
-  Refresher(Binding<R, ?> binding, Engine engine) {
+  Refresher(Binding<R, ?> binding, Engine engine, StaleReporter reporter) {
     this.binding = binding;
     this.engine = engine;
+    this.reporter = reporter;
   }
 
   /**
@@ -49,34 +51,45 @@ public final class Refresher<R> {
    * <p>It authenticates the value under the kind's context or a previous one, accepting any trusted
    * writer and unsigned values the opening key's signature policy allows, and verifies the whole
    * body and its signature. Only then does it apply the kind's writer rule: a writer the kind
-   * doesn't accept is {@link Refreshed.Rejected}, with nothing applied. It then applies every fix
-   * this service can: a move off a previous context, a rewrap onto the current sealing keys, a
-   * re-encrypt under the current cipher, a re-sign. A signed value is only ever re-signed by the
-   * signer identity that owns its writer's key; an unsigned value stays unsigned. A rewrap keeps
-   * slots for keys not configured here unless {@link RefreshOption#DROP_FOREIGN_SLOTS} is given,
-   * and drops slots for every other configured key and every forbidden one.
+   * doesn't accept throws {@link RejectedWriterException}, with nothing applied. It then applies
+   * every fix this service can: a move off a previous context, a rewrap onto the current sealing
+   * keys, a re-encrypt under the current cipher, a re-sign. A signed value is only ever re-signed
+   * by the signer identity that owns its writer's key; an unsigned value stays unsigned. A rewrap
+   * keeps slots for keys not configured here unless {@link RefreshOption#DROP_FOREIGN_SLOTS} is
+   * given, and drops slots for every other configured key and every forbidden one.
    *
-   * <p>The caller owns the write back and its concurrency: write {@code Updated} and {@code
-   * Partial} values back only if the stored value hasn't changed meanwhile.
+   * <p>The caller owns the write back and its concurrency: write a {@link RefreshOutcome.Replaced}
+   * replacement back only if the stored value hasn't changed meanwhile. A {@code Replaced} with
+   * reasons remaining, and every {@link RefreshOutcome.Blocked}, is also reported to the {@link
+   * StaleListener} as a {@link RefreshLeftover}.
+   *
+   * <pre>{@code
+   * if (refresher.refresh(ref, stored) instanceof RefreshOutcome.Replaced(var fresh, var left)) {
+   *   store.replaceIfUnchanged(ref, stored, fresh);
+   * }
+   * }</pre>
    *
    * @param ref what the value belongs to
    * @param envelope the envelope
    * @param options {@link RefreshOption}s, as wanted
-   * @return what was done: {@code Unchanged}, {@code Updated}, {@code Partial}, {@code Blocked} or
-   *     {@code Rejected}
+   * @return what was done: {@code Current}, {@code Replaced} or {@code Blocked}
+   * @throws RejectedWriterException if the value authenticated in full but its writer is not one
+   *     the kind accepts; nothing was applied
    * @throws RefusedException for any malformed or unauthentic envelope, or a wrong reference; it
    *     carries no detail
    * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public Refreshed<Envelope> refresh(R ref, Envelope envelope, RefreshOption... options) {
+  public RefreshOutcome<Envelope> refresh(R ref, Envelope envelope, RefreshOption... options) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(envelope, "envelope");
     Set<RefreshOption> chosen = chosen(options);
-    return as(
-        engine.refresh(envelope.bytes(), binding.candidates(ref), binding.rule(), chosen),
-        Envelope::fromBytes);
+    return reported(
+        as(
+            binding.opening(() ->
+                engine.refresh(envelope.bytes(), binding.candidates(ref), binding.rule(), chosen)),
+            Envelope::fromBytes));
   }
 
   /**
@@ -84,50 +97,52 @@ public final class Refresher<R> {
    * apply: a rewrap onto the current sealing keys, carrying the signature over unchanged and
    * unverified (every reader still checks it on open), and moving an unsigned value off a previous
    * context. Without the body the writer can't be verified, so the kind's writer rule isn't checked
-   * and the result is never {@link Refreshed.Rejected}, not even for an unsigned value on a {@code
+   * and it never throws {@link RejectedWriterException}, not even for an unsigned value on a {@code
    * writtenBy} kind (openers still refuse it).
    *
    * <p>A rewrap that must verify the signature over the body first (a signed value opened by a key
    * that requires signatures, moving onto a sealing key that doesn't) remains with {@link
-   * Obstacle.BodyRequired}: pass the body to resolve it. A fix that changes the body (a cipher
-   * change, a re-sign, moving a signed value) remains with {@link Obstacle.NeedsReseal}: open and
-   * seal the value again. A signed value under a previous context is rewrapped under that context.
+   * Obstacle.NeedsBody}: pass the body to resolve it. A fix that changes the body (a cipher change,
+   * a re-sign, moving a signed value) remains with {@link Obstacle.NeedsBody} too: open and seal
+   * the value again. A signed value under a previous context is rewrapped under that context.
    *
    * @param ref what the value belongs to
    * @param header the detached header
    * @param options {@link RefreshOption}s, as wanted
-   * @return what was done: {@code Unchanged}, {@code Updated}, {@code Partial} or {@code Blocked}
+   * @return what was done: {@code Current}, {@code Replaced} or {@code Blocked}
    * @throws RefusedException for any malformed or unauthentic header, or a wrong reference; it
    *     carries no detail
    * @throws IllegalArgumentException if a context function returns {@code null} or a blank string
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public Refreshed<DetachedHeader> refreshHeader(
+  public RefreshOutcome<DetachedHeader> refreshHeader(
       R ref, DetachedHeader header, RefreshOption... options) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
     Set<RefreshOption> chosen = chosen(options);
-    return as(
-        engine.refreshHeader(header.bytes(), binding.candidates(ref), binding.rule(), chosen),
-        DetachedHeader::fromBytes);
+    return reported(
+        as(
+            engine.refreshHeader(header.bytes(), binding.candidates(ref), binding.rule(), chosen),
+            DetachedHeader::fromBytes));
   }
 
   /**
    * Refreshes a detached header, reading its body, in one pass. The body is checked to belong to
    * the header and read to its end, every frame and the signature verified, before anything else;
-   * it is never closed. Then, as for {@link #refresh}, a writer the kind doesn't accept is {@link
-   * Refreshed.Rejected}, and every rewrap applies. A fix that changes the body (a cipher change, a
-   * re-sign, moving a signed value) still remains with {@link Obstacle.NeedsReseal}, since a header
-   * refresh never writes a new body: open and seal the value again. A signed value under a previous
-   * context is rewrapped under that context.
+   * it is never closed. Then, as for {@link #refresh}, a writer the kind doesn't accept throws
+   * {@link RejectedWriterException}, and every rewrap applies. A fix that changes the body (a
+   * cipher change, a re-sign, moving a signed value) still remains with {@link Obstacle.NeedsBody},
+   * since a header refresh never writes a new body: open and seal the value again. A signed value
+   * under a previous context is rewrapped under that context.
    *
    * @param ref what the value belongs to
    * @param header the detached header
    * @param body the detached body; read but not closed
    * @param options {@link RefreshOption}s, as wanted
-   * @return what was done: {@code Unchanged}, {@code Updated}, {@code Partial}, {@code Blocked} or
-   *     {@code Rejected}
+   * @return what was done: {@code Current}, {@code Replaced} or {@code Blocked}
+   * @throws RejectedWriterException if the body verified but the writer is not one the kind
+   *     accepts; nothing was applied
    * @throws RefusedException for any malformed or unauthentic header, a body that isn't the
    *     header's or doesn't verify, or a wrong reference; it carries no detail
    * @throws UncheckedIOException if reading the body fails
@@ -135,15 +150,18 @@ public final class Refresher<R> {
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public Refreshed<DetachedHeader> refreshHeader(
+  public RefreshOutcome<DetachedHeader> refreshHeader(
       R ref, DetachedHeader header, InputStream body, RefreshOption... options) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
     Objects.requireNonNull(body, "body");
     Set<RefreshOption> chosen = chosen(options);
-    return as(
-        engine.refreshHeader(header.bytes(), body, binding.candidates(ref), binding.rule(), chosen),
-        DetachedHeader::fromBytes);
+    return reported(
+        as(
+            binding.opening(() ->
+                engine.refreshHeader(
+                    header.bytes(), body, binding.candidates(ref), binding.rule(), chosen)),
+            DetachedHeader::fromBytes));
   }
 
   private static Set<RefreshOption> chosen(RefreshOption... options) {
@@ -156,15 +174,26 @@ public final class Refresher<R> {
   }
 
   /** The same outcome, with its value in its stored form. */
-  private static <E> Refreshed<E> as(Refreshed<byte[]> refreshed, Function<byte[], E> stored) {
-    return switch (refreshed) {
-      case Refreshed.Unchanged<byte[]> _ -> new Refreshed.Unchanged<>();
-      case Refreshed.Updated<byte[]>(var value) -> new Refreshed.Updated<>(stored.apply(value));
-      case Refreshed.Partial<byte[]>(var value, var remaining) ->
-          new Refreshed.Partial<>(stored.apply(value), remaining);
-      case Refreshed.Blocked<byte[]>(var remaining) -> new Refreshed.Blocked<>(remaining);
-      case Refreshed.Rejected<byte[]>(var provenance) -> new Refreshed.Rejected<>(provenance);
+  private static <E> RefreshOutcome<E> as(
+      RefreshOutcome<byte[]> outcome, Function<byte[], E> stored) {
+    return switch (outcome) {
+      case RefreshOutcome.Current<byte[]> _ -> new RefreshOutcome.Current<>();
+      case RefreshOutcome.Replaced<byte[]>(var replacement, var remaining) ->
+          new RefreshOutcome.Replaced<>(stored.apply(replacement), remaining);
+      case RefreshOutcome.Blocked<byte[]>(var remaining) -> new RefreshOutcome.Blocked<>(remaining);
     };
+  }
+
+  /** Reports what the outcome left unfixed, if anything, and returns it as it is. */
+  private <E> RefreshOutcome<E> reported(RefreshOutcome<E> outcome) {
+    switch (outcome) {
+      case RefreshOutcome.Replaced<E>(var _, var remaining) when !remaining.isEmpty() ->
+          reporter.report(new RefreshLeftover(binding.label(), remaining));
+      case RefreshOutcome.Blocked<E>(var remaining) ->
+          reporter.report(new RefreshLeftover(binding.label(), remaining));
+      case RefreshOutcome.Replaced<E> _, RefreshOutcome.Current<E> _ -> {}
+    }
+    return outcome;
   }
 
   /** Names the kind; never anything else. */

@@ -23,9 +23,10 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Opener;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.Refresher;
 import org.jwcarman.bulla.RefusedException;
+import org.jwcarman.bulla.RejectedWriterException;
 import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.Staleness;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -172,22 +173,18 @@ public class ConnectionService {
    * read.
    */
   Swept refresh(Row row) {
-    Refreshed<Envelope> refreshed;
+    RefreshOutcome<Envelope> outcome;
     try {
-      refreshed = refresher.refresh(row.id(), Envelope.fromText(row.accessToken()));
+      outcome = refresher.refresh(row.id(), Envelope.fromText(row.accessToken()));
+    } catch (RejectedWriterException _) {
+      return new Swept.Rejected();
     } catch (RefusedException _) {
       return new Swept.Refused();
     }
-    var written =
-        switch (refreshed) {
-          case Refreshed.Updated<Envelope>(var fresh) -> replace(row, fresh);
-          case Refreshed.Partial<Envelope>(var fresh, _) -> replace(row, fresh);
-          case Refreshed.Unchanged<Envelope> _,
-              Refreshed.Blocked<Envelope> _,
-              Refreshed.Rejected<Envelope> _ ->
-              true;
-        };
-    return written ? new Swept.Done(refreshed) : new Swept.ChangedMeanwhile();
+    boolean written =
+        !(outcome instanceof RefreshOutcome.Replaced<Envelope>(var fresh, var _))
+            || replace(row, fresh);
+    return written ? new Swept.Done(outcome) : new Swept.ChangedMeanwhile();
   }
 
   /**
@@ -226,10 +223,13 @@ public class ConnectionService {
   sealed interface Swept {
 
     /** Refreshed; anything refreshing produced was written back. */
-    record Done(Refreshed<Envelope> outcome) implements Swept {}
+    record Done(RefreshOutcome<Envelope> outcome) implements Swept {}
 
     /** Replaced meanwhile: not written, so the next pass must look at it again. */
     record ChangedMeanwhile() implements Swept {}
+
+    /** The token opens, but its writer is one this kind doesn't accept; a person decides. */
+    record Rejected() implements Swept {}
 
     /** The token doesn't open: tampered with, or under a key this service can't use. */
     record Refused() implements Swept {}

@@ -47,7 +47,7 @@ final class FuzzChecks {
   private static final Fixture DETACHED = Fixture.load("aes256gcm-mlkem768-signed-detached.vec");
 
   /**
-   * Vouching refuses unless the audit logger records INFO. Held here because {@link Logger} keeps
+   * Endorsing refuses unless the audit logger records INFO. Held here because {@link Logger} keeps
    * only weak references to its loggers, which would drop the level.
    */
   private static final Logger AUDIT = auditAtInfo();
@@ -175,7 +175,7 @@ final class FuzzChecks {
    */
   static void reachEveryEntryPoint(byte[] input) {
     if (!AUDIT.isLoggable(Level.INFO)) {
-      throw new IllegalStateException("the audit logger must record INFO to vouch");
+      throw new IllegalStateException("the audit logger must record INFO to endorse");
     }
     reachDetachedOpens(input);
     reachAttachedOperations(input);
@@ -210,7 +210,7 @@ final class FuzzChecks {
                   ctx, envelope, RefreshOption.DROP_FOREIGN_SLOTS, RefreshOption.ALWAYS_REWRAP));
           allowGenericFailure(
               () -> bulla.refresher(Kind.raw().previously(_ -> ctx)).refresh(OTHER_CTX, envelope));
-          allowGenericFailure(() -> bulla.sealer(Kind.raw()).vouch(ctx, envelope, REASON));
+          allowGenericFailure(() -> bulla.sealer(Kind.raw()).endorse(ctx, envelope, REASON));
         });
   }
 

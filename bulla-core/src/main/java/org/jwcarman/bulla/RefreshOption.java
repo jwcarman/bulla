@@ -31,7 +31,7 @@ public enum RefreshOption {
    * Treats every value as stale with {@link Staleness.Reason#SLOT_SET}, so even a current value is
    * rewrapped: a fresh slot for each current sealing key, wrapped with that key's current version.
    * For backends whose key versions staleness deliberately ignores, such as OpenBao. A refresh with
-   * it never reports {@link Refreshed.Unchanged}.
+   * it never reports {@link RefreshOutcome.Current}.
    */
   ALWAYS_REWRAP
 }

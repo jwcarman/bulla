@@ -19,6 +19,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.jwcarman.bulla.EngineFixtures.builder;
+import static org.jwcarman.bulla.EngineFixtures.withState;
 
 import java.util.List;
 import java.util.Set;
@@ -42,6 +43,7 @@ class StaleListenerTest {
   private static final Account ACCOUNT = new Account(ID);
   private static final KeyConfig A = ConfigFixtures.local("a");
   private static final KeyConfig B = ConfigFixtures.local("b");
+  private static final KeyConfig X = ConfigFixtures.local("x");
   private static final Context RAW_CTX = Context.of("table", "accounts", "id", "42");
   private static final Staleness.Stale SLOT_SET = new Staleness.Stale(Set.of(Reason.SLOT_SET));
 
@@ -193,6 +195,156 @@ class StaleListenerTest {
     @Test
     void ignore_is_one_shared_instance() {
       assertThat(StaleListener.ignore()).isSameAs(StaleListener.ignore());
+    }
+  }
+
+  @Nested
+  class Refresh_leftovers {
+
+    private final List<RefreshLeftover> heard = new CopyOnWriteArrayList<>();
+
+    private final StaleListener listener =
+        new StaleListener() {
+          @Override
+          public void staleRead(StaleRead read) {
+            reads.add(read);
+          }
+
+          @Override
+          public void refreshLeftover(RefreshLeftover leftover) {
+            heard.add(leftover);
+          }
+        };
+
+    private final Remaining cipherForeign =
+        new Remaining(Reason.CIPHER, new Obstacle.ForeignSlots());
+
+    /** A value with a slot for key {@code x}, which no refresher here has, under ChaCha20. */
+    private Envelope withForeignSlots() {
+      return Ops.seal(
+          builder().key(A).key(X).sealKeys("a", "x").sealCipher(Ciphers.CHACHA20_POLY1305).build(),
+          new byte[] {1},
+          RAW_CTX);
+    }
+
+    @Test
+    void a_partial_refresh_reports_its_leftovers_to_the_listener() {
+      var refresher =
+          builder()
+              .key(withState(A, KeyState.DECRYPT_ONLY))
+              .key(B)
+              .sealKeys("b")
+              .staleListener(listener)
+              .build()
+              .refresher(Kind.raw());
+      Envelope stored = withForeignSlots();
+
+      var outcome = refresher.refresh(RAW_CTX, stored);
+
+      assertThat(outcome).isInstanceOf(RefreshOutcome.Replaced.class);
+      assertThat(heard)
+          .singleElement()
+          .satisfies(leftover -> {
+            assertThat(leftover.purpose()).isEqualTo("raw");
+            assertThat(leftover.remaining()).containsExactly(cipherForeign);
+          });
+      assertThat(reads).isEmpty();
+    }
+
+    @Test
+    void a_blocked_refresh_reports_its_leftovers_to_the_listener() {
+      var refresher = builder().key(A).staleListener(listener).build().refresher(Kind.raw());
+      Envelope stored = withForeignSlots();
+
+      var outcome = refresher.refresh(RAW_CTX, stored);
+
+      assertThat(outcome).isEqualTo(new RefreshOutcome.Blocked<>(List.of(cipherForeign)));
+      assertThat(heard).containsExactly(new RefreshLeftover("raw", List.of(cipherForeign)));
+    }
+
+    @Test
+    void a_complete_replacement_reports_nothing() {
+      var refresher = rotated().staleListener(listener).build().refresher(Kind.raw());
+      Envelope stored = Ops.seal(sealing, new byte[] {1}, RAW_CTX);
+
+      var outcome = refresher.refresh(RAW_CTX, stored);
+
+      assertThat(outcome).isInstanceOf(RefreshOutcome.Replaced.class);
+      assertThat(heard).isEmpty();
+    }
+
+    @Test
+    void a_current_value_reports_nothing() {
+      var bulla = rotated().staleListener(listener).build();
+      var refresher = bulla.refresher(Kind.raw());
+      Envelope stored = Ops.seal(bulla, new byte[] {1}, RAW_CTX);
+
+      var outcome = refresher.refresh(RAW_CTX, stored);
+
+      assertThat(outcome).isEqualTo(new RefreshOutcome.Current<>());
+      assertThat(heard).isEmpty();
+    }
+
+    @Test
+    void a_listener_that_throws_is_logged_without_its_message_and_the_outcome_is_returned() {
+      var refresher =
+          builder()
+              .key(A)
+              .staleListener(
+                  new StaleListener() {
+                    @Override
+                    public void staleRead(StaleRead read) {
+                      reads.add(read);
+                    }
+
+                    @Override
+                    public void refreshLeftover(RefreshLeftover leftover) {
+                      throw new IllegalStateException("listener broke on " + SECRET);
+                    }
+                  })
+              .build()
+              .refresher(Kind.raw());
+      Envelope stored = withForeignSlots();
+
+      try (var log = LogCapture.of(STALE_LOGGER)) {
+        var outcome = refresher.refresh(RAW_CTX, stored);
+
+        assertThat(outcome).isInstanceOf(RefreshOutcome.Blocked.class);
+        assertThat(log.records())
+            .singleElement()
+            .satisfies(logRecord -> {
+              assertThat(logRecord.getLevel()).isEqualTo(Level.WARNING);
+              assertThat(logRecord.getMessage()).contains("'raw'").doesNotContain(SECRET);
+              assertThat(logRecord.getThrown()).isNull();
+            });
+      }
+    }
+
+    @Test
+    void an_existing_lambda_listener_still_compiles_and_hears_stale_reads() {
+      StaleListener lambda = reads::add;
+
+      lambda.refreshLeftover(new RefreshLeftover("raw", List.of(cipherForeign)));
+
+      assertThat(reads).isEmpty();
+    }
+
+    @Test
+    void are_logged_by_default_with_purpose_reason_and_obstacle_and_no_value() {
+      var refresher = builder().key(A).build().refresher(Kind.raw());
+      Envelope stored = withForeignSlots();
+
+      try (var log = LogCapture.of(STALE_LOGGER)) {
+        refresher.refresh(RAW_CTX, stored);
+
+        assertThat(log.messages(Level.WARNING))
+            .singleElement()
+            .asString()
+            .contains("'raw'")
+            .contains("CIPHER/ForeignSlots=1")
+            .doesNotContain("table")
+            .doesNotContain("accounts");
+      }
     }
   }
 

@@ -34,9 +34,9 @@ import org.jwcarman.bulla.Staleness.Reason;
  * DECRYPT_ONLY_KEY}, a re-sign for {@code SIGNER}; a blocked {@code CIPHER} stays.
  *
  * <p>For a detached header only fixes confined to the header apply: a rewrap (blocked by {@code
- * BodyRequired} when it must verify a body that wasn't passed) and the move of an unsigned value.
+ * NeedsBody} when it must verify a body that wasn't passed) and the move of an unsigned value.
  * Everything that changes the body (a re-encrypt, a re-sign, the move of a signed value) is {@code
- * NeedsReseal}.
+ * NeedsBody} too.
  *
  * @param reencrypt whether to re-encrypt, which fixes everything
  * @param rewrap whether to rewrap the slots onto the current sealing keys
@@ -73,8 +73,7 @@ record RefreshPlan(
 
   private static final Obstacle OUTSIDE_IDENTITY = new Obstacle.OutsideIdentity();
   private static final Obstacle UNSIGNED_VALUE = new Obstacle.UnsignedValue();
-  private static final Obstacle NEEDS_RESEAL = new Obstacle.NeedsReseal();
-  private static final Obstacle BODY_REQUIRED = new Obstacle.BodyRequired();
+  private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
   private static final Obstacle FOREIGN_SLOTS = new Obstacle.ForeignSlots();
   private static final Obstacle SLOT_LIMIT = new Obstacle.SlotLimit();
 
@@ -134,7 +133,7 @@ record RefreshPlan(
       return Optional.of(UNSIGNED_VALUE);
     }
     if (facts.detached()) {
-      return Optional.of(NEEDS_RESEAL);
+      return Optional.of(NEEDS_BODY);
     }
     if (facts.foreignKept()) {
       return Optional.of(FOREIGN_SLOTS);
@@ -147,7 +146,7 @@ record RefreshPlan(
       return Optional.of(UNSIGNED_VALUE);
     }
     if (facts.bodyRequired()) {
-      return Optional.of(BODY_REQUIRED);
+      return Optional.of(NEEDS_BODY);
     }
     if (facts.overSlotLimit()) {
       return Optional.of(SLOT_LIMIT);
@@ -164,7 +163,7 @@ record RefreshPlan(
       throw new IllegalStateException(
           "a value stale with SIGNER must be signed by a signer identity of this service");
     }
-    return facts.detached() ? Optional.of(NEEDS_RESEAL) : Optional.empty();
+    return facts.detached() ? Optional.of(NEEDS_BODY) : Optional.empty();
   }
 
   /**
@@ -178,6 +177,6 @@ record RefreshPlan(
     if (!facts.ownedHere()) {
       return Optional.of(OUTSIDE_IDENTITY);
     }
-    return facts.detached() ? Optional.of(NEEDS_RESEAL) : Optional.empty();
+    return facts.detached() ? Optional.of(NEEDS_BODY) : Optional.empty();
   }
 }

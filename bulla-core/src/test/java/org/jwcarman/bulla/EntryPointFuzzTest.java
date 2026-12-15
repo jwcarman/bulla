@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Fuzzes the other public methods that parse untrusted envelopes: the detached and streaming opens,
- * refresh, refreshHeader with and without its body, and vouch. In the normal build Jazzer replays
+ * refresh, refreshHeader with and without its body, and endorse. In the normal build Jazzer replays
  * the committed inputs (regression mode); with {@code JAZZER_FUZZ=1} (the {@code fuzz} profile) it
  * fuzzes for real. Each input reaches every entry point, so the longer {@code maxDuration} gives
  * each of them about a minute.

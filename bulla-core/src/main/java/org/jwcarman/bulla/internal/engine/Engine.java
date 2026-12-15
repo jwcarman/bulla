@@ -40,7 +40,7 @@ import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.OpenedBy;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOption;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
@@ -112,12 +112,12 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * policy have passed, and an attached body (or a detached one, when given) is verified, signature
  * included. A detached header refreshed without its body carries the signature over unread, and
  * leaves a rewrap that must verify it first undone. What a refresh can't fix is reported, never
- * thrown. Vouch runs a vouch-open instead: every check of an open, every frame included, except
- * signature policy, which it replaces; it refuses a blank or multi-line reason with an {@link
- * IllegalArgumentException} before anything is parsed or any backend is called.
+ * thrown. Endorse runs an endorse-open instead: every check of an open, every frame included,
+ * except signature policy, which it replaces; it refuses a blank or multi-line reason with an
+ * {@link IllegalArgumentException} before anything is parsed or any backend is called.
  *
  * <p>Under an open-only policy every operation that produces an envelope (seal in each form,
- * refresh and vouch) refuses with an {@link IllegalStateException} before anything else happens,
+ * refresh and endorse) refuses with an {@link IllegalStateException} before anything else happens,
  * and an opened envelope has no staleness.
  *
  * <p>Stateless apart from immutable configuration, so one instance serves any number of threads.
@@ -498,8 +498,8 @@ public final class Engine {
   }
 
   /**
-   * Vouches for an attached envelope (spec "Vouch"): signs it as the signer identity {@code
-   * identity}, asserting a provenance the operator established out of band. It runs a vouch-open
+   * Endorses for an attached envelope (spec "Endorse"): signs it as the signer identity {@code
+   * identity}, asserting a provenance the operator established out of band. It runs an endorse-open
    * first, under the first of {@code candidates} the header MAC verifies under (the context it is
    * then sealed under again, so a value found under a previous context stays under it): every check
    * of an open (cipher, slot unwrap, header MAC, commitment, every frame) except signature policy,
@@ -509,7 +509,7 @@ public final class Engine {
    * reader swapped in under a trusted writer's header is refused, not re-signed. A signature from a
    * retired signer, one that is unknown here or forbidden, is dropped unread. Every slot, the data
    * section and the frames are kept byte for byte; the new signature has a fresh salt and the
-   * header MAC is recomputed. The writer rule of the kind is not applied: vouching endorses
+   * header MAC is recomputed. The writer rule of the kind is not applied: endorsing endorses
    * whatever the value is.
    *
    * <p>One audit record is logged, only on success, holding {@code label}, the new signature's sid,
@@ -520,16 +520,17 @@ public final class Engine {
    * @param candidates the contexts it may have been sealed under, in order
    * @param identity the signer identity of this service to sign as
    * @param label the kind's purpose, or {@code raw}, for the audit record
-   * @param reason why the value is vouched for, recorded in the audit log
-   * @return the vouched envelope
+   * @param reason why the value is endorsed for, recorded in the audit log
+   * @return the endorsed envelope
    * @throws RefusedException for any malformed or unauthentic envelope, one that authenticates
    *     under no candidate, or a signature from a trusted, non-forbidden signer that is not of its
    *     configured scheme or does not verify over the body
    * @throws IllegalArgumentException if the reason is blank or not a single line
-   * @throws IllegalStateException if this engine is open-only, {@code identity} is no signer
-   *     identity here, or the audit logger does not record {@code INFO}
+   * @throws ConfigurationException if the audit logger does not record {@code INFO}
+   * @throws IllegalStateException if this engine is open-only, or {@code identity} is no signer
+   *     identity here
    */
-  public byte[] vouch(
+  public byte[] endorse(
       byte[] envelope, List<Context> candidates, String identity, String label, String reason) {
     policy.requireSealing();
     AuditLog.requireReason(reason);
@@ -540,19 +541,19 @@ public final class Engine {
             .orElseThrow(() ->
                 new IllegalStateException(
                     "'" + identity + "' is not a signer identity of this service"));
-    byte[] vouched = vouchedEnvelope(envelope, candidates, signer);
+    byte[] endorsed = endorsedEnvelope(envelope, candidates, signer);
     Header before = Containers.parse(envelope).header();
-    audit.vouched(
+    audit.endorsed(
         label,
         signer.sid(),
         previousWriter(before.signature()),
         beforeMac(Containers.parse(envelope)),
-        beforeMac(Containers.parse(vouched)),
+        beforeMac(Containers.parse(endorsed)),
         reason);
-    return vouched;
+    return endorsed;
   }
 
-  /** Who a vouched value was signed by: a trusted signer's {@code identity/sid}, or nobody. */
+  /** Who an endorsed value was signed by: a trusted signer's {@code identity/sid}, or nobody. */
   private String previousWriter(SignatureSection signature) {
     return switch (signature) {
       case SignatureSection.Absent _ -> "unsigned";
@@ -565,12 +566,12 @@ public final class Engine {
   }
 
   /**
-   * Vouch-opens an attached envelope (checking an existing signature from a trusted, non-forbidden
-   * signer over the body, and dropping any other unread), then builds the vouched envelope: the
-   * same slots, data section and frames, a new signature by {@code signer} and a new MAC, all under
-   * the same data key and context.
+   * Endorse-opens an attached envelope (checking an existing signature from a trusted,
+   * non-forbidden signer over the body, and dropping any other unread), then builds the endorsed
+   * envelope: the same slots, data section and frames, a new signature by {@code signer} and a new
+   * MAC, all under the same data key and context.
    */
-  private byte[] vouchedEnvelope(byte[] envelope, List<Context> candidates, TrustedSigner signer) {
+  private byte[] endorsedEnvelope(byte[] envelope, List<Context> candidates, TrustedSigner signer) {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     Header header = parsed.header();
@@ -581,9 +582,9 @@ public final class Engine {
         candidates,
         (cipher, selection, ctxBytes, _) -> {
           DataSection data = header.data();
-          Optional<PendingSignature> vouched =
-              vouchedSignature(header, ctxBytes, cipher.suiteHash());
-          verifyVouched(cipher, selection, data, vouched, vouched.isPresent() ? body : frames);
+          Optional<PendingSignature> endorsed =
+              endorsedSignature(header, ctxBytes, cipher.suiteHash());
+          verifyEndorsed(cipher, selection, data, endorsed, endorsed.isPresent() ? body : frames);
           return withDataKey(
               cipher,
               selection,
@@ -606,10 +607,10 @@ public final class Engine {
    *   <li>authenticates under the first of {@code candidates} the header MAC verifies under,
    *       accepting any trusted writer, and unsigned values per the opening key's signature policy;
    *       then opens every frame and verifies the signature over them;
-   *   <li>only then applies {@code rule}: a writer it doesn't accept is {@code Rejected}, and
-   *       nothing is applied;
+   *   <li>only then applies {@code rule}: a writer it doesn't accept throws {@link
+   *       WriterNotAccepted}, and nothing is applied;
    *   <li>takes the stale reasons ({@code CONTEXT} when a previous candidate matched, {@code
-   *       SLOT_SET} with {@link RefreshOption#ALWAYS_REWRAP}); none is {@code Unchanged};
+   *       SLOT_SET} with {@link RefreshOption#ALWAYS_REWRAP}); none is {@code Current};
    *   <li>plans the fixes ({@link RefreshPlan}) and builds one result: a re-encrypt of the
    *       plaintext already opened, under the first candidate; or one new header, with rewrapped
    *       slots if the rewrap applies, the first candidate's context if the move applies, and a new
@@ -632,7 +633,7 @@ public final class Engine {
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public Refreshed<byte[]> refresh(
+  public RefreshOutcome<byte[]> refresh(
       byte[] envelope, List<Context> candidates, WriterRule rule, Set<RefreshOption> options) {
     policy.requireSealing();
     Parsed parsed = Containers.parse(envelope);
@@ -646,7 +647,7 @@ public final class Engine {
       }
       try {
         if (!accepts(rule, unwrapped.provenance())) {
-          return new Refreshed.Rejected<>(unwrapped.provenance());
+          throw new WriterNotAccepted(unwrapped.provenance());
         }
         return refreshed(
             new Opening(
@@ -664,14 +665,14 @@ public final class Engine {
   /**
    * As {@link #refresh}, for a detached header (spec "Refreshing a detached header"). The result is
    * always a detached header, and the body is never rewritten, so a fix that changes the body (a
-   * re-encrypt, a re-sign, the move of a signed value) is {@code NeedsReseal}; a signed value under
-   * a previous context is rewrapped under that context.
+   * re-encrypt, a re-sign, the move of a signed value) is {@code NeedsBody}; a signed value under a
+   * previous context is rewrapped under that context.
    *
    * <p>Without the body, the signature can't be verified, so {@code rule} isn't checked and nothing
-   * is ever {@code Rejected}: a rewrap carries the signature section over unchanged and unverified,
-   * for every reader to check on open, and a rewrap that must verify the body first ({@link
-   * #mustVerifyBody}) is {@code BodyRequired}. An unsigned value's move changes only the header
-   * MAC, so it applies.
+   * is ever refused for its writer: a rewrap carries the signature section over unchanged and
+   * unverified, for every reader to check on open, and a rewrap that must verify the body first
+   * ({@link #mustVerifyBody}) is {@code NeedsBody}. An unsigned value's move changes only the
+   * header MAC, so it applies.
    *
    * <p>{@link #refreshHeader(byte[], InputStream, List, WriterRule, Set)} reads the body too.
    *
@@ -686,7 +687,7 @@ public final class Engine {
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public Refreshed<byte[]> refreshHeader(
+  public RefreshOutcome<byte[]> refreshHeader(
       byte[] header, List<Context> candidates, WriterRule rule, Set<RefreshOption> options) {
     return refreshDetached(header, new Body.HeaderOnly(), candidates, rule, options);
   }
@@ -711,7 +712,7 @@ public final class Engine {
    * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
    * @throws KeyUnusableException if a key cannot be used
    */
-  public Refreshed<byte[]> refreshHeader(
+  public RefreshOutcome<byte[]> refreshHeader(
       byte[] header,
       InputStream body,
       List<Context> candidates,
@@ -720,7 +721,7 @@ public final class Engine {
     return refreshDetached(header, new Body.WithBody(body), candidates, rule, options);
   }
 
-  private Refreshed<byte[]> refreshDetached(
+  private RefreshOutcome<byte[]> refreshDetached(
       byte[] header,
       Body.Detached body,
       List<Context> candidates,
@@ -734,7 +735,7 @@ public final class Engine {
       if (body instanceof Body.WithBody(InputStream stream)) {
         verifyBody(parsed, stream, unwrapped);
         if (!accepts(rule, unwrapped.provenance())) {
-          return new Refreshed.Rejected<>(unwrapped.provenance());
+          throw new WriterNotAccepted(unwrapped.provenance());
         }
       }
       return refreshed(
@@ -800,7 +801,7 @@ public final class Engine {
     record WithBody(InputStream stream) implements Detached {}
   }
 
-  private Refreshed<byte[]> refreshed(Opening opening, Set<RefreshOption> options) {
+  private RefreshOutcome<byte[]> refreshed(Opening opening, Set<RefreshOption> options) {
     Unwrapped unwrapped = opening.unwrapped();
     Set<Reason> reasons = reasons(staleness(unwrapped, opening.matched()));
     boolean alwaysRewrap = options.contains(RefreshOption.ALWAYS_REWRAP);
@@ -808,7 +809,7 @@ public final class Engine {
       reasons.add(Reason.SLOT_SET);
     }
     if (reasons.isEmpty()) {
-      return new Refreshed.Unchanged<>();
+      return new RefreshOutcome.Current<>();
     }
     Provenance writer = unwrapped.provenance();
     Optional<TrustedSigner> owner = owningSigner(writer);
@@ -831,7 +832,7 @@ public final class Engine {
                 detached,
                 bodyMissing && mustVerifyBody(unwrapped)));
     if (!plan.applies()) {
-      return new Refreshed.Blocked<>(plan.remaining());
+      return new RefreshOutcome.Blocked<>(plan.remaining());
     }
     byte[] result =
         plan.reencrypt()
@@ -840,9 +841,7 @@ public final class Engine {
             : rebuilt(opening, plan, kept, owner);
     Provenance after = plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
     recheck(result, after, plan, opening, alwaysRewrap);
-    return plan.remaining().isEmpty()
-        ? new Refreshed.Updated<>(result)
-        : new Refreshed.Partial<>(result, plan.remaining());
+    return new RefreshOutcome.Replaced<>(result, plan.remaining());
   }
 
   private static Set<Reason> reasons(Staleness staleness) {
@@ -1010,15 +1009,15 @@ public final class Engine {
 
   /**
    * Opens every frame of {@code body}, wiping the plaintext. A body that ends with a signature to
-   * check ({@code vouched}) is verified through it; otherwise {@code body} is the frames alone.
+   * check ({@code endorsed}) is verified through it; otherwise {@code body} is the frames alone.
    */
-  private void verifyVouched(
+  private void verifyEndorsed(
       CheckedCipher cipher,
       Selection selection,
       DataSection data,
-      Optional<PendingSignature> vouched,
+      Optional<PendingSignature> endorsed,
       byte[] body) {
-    try (BodyKeys keys = bodyKeys(cipher, selection, data, vouched)) {
+    try (BodyKeys keys = bodyKeys(cipher, selection, data, endorsed)) {
       Arrays.fill(
           FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer()), (byte) 0);
     }
@@ -1525,13 +1524,13 @@ public final class Engine {
   }
 
   /**
-   * The signature a vouch checks before it replaces it: one that names a trusted, non-forbidden
+   * The signature an endorse checks before it replaces it: one that names a trusted, non-forbidden
    * signer, checked exactly as {@link #pendingSignature} would, so one whose header {@code sigAlg}
    * or {@code encSigLength} is not that signer's configured scheme is refused. A signature from any
    * other signer, unknown or forbidden, is a retired signer's: it is dropped unread, and the
-   * operator vouches for the envelope.
+   * operator endorses for the envelope.
    */
-  private Optional<PendingSignature> vouchedSignature(Header header, byte[] ctx, JcaHash hash) {
+  private Optional<PendingSignature> endorsedSignature(Header header, byte[] ctx, JcaHash hash) {
     return switch (header.signature()) {
       case SignatureSection.Absent _ -> Optional.empty();
       case SignatureSection.Present present ->

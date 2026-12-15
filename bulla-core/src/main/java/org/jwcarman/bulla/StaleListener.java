@@ -23,7 +23,8 @@ package org.jwcarman.bulla;
  * <p>With none configured, Bulla logs stale reads: a count per purpose and reason, at {@code
  * WARNING} on the {@code org.jwcarman.bulla.stale} logger, at most one line a minute. {@link
  * #ignore()} turns reporting off. A listener that throws is logged, naming the purpose, and the
- * open still succeeds. An open-only {@code Bulla} measures nothing, so it never calls one.
+ * open (or refresh) still succeeds; refresh leftovers are logged the same way, counted by purpose,
+ * reason and obstacle. An open-only {@code Bulla} measures nothing, so it never calls one.
  *
  * <p>A listener is called from the thread that opens, so it must be thread-safe and quick.
  */
@@ -36,6 +37,22 @@ public interface StaleListener {
    * @param read what was read and why it is stale
    */
   void staleRead(StaleRead read);
+
+  /**
+   * Hears about the reasons one refresh left unfixed: after every refresh that replaced a value but
+   * couldn't fix everything, and every refresh that was blocked. It carries a purpose and the
+   * reasons with their obstacles, never a value or a reference. The default does nothing, so
+   * existing listeners keep compiling.
+   *
+   * <pre>{@code
+   * public void refreshLeftover(RefreshLeftover leftover) {
+   *   metrics.count(leftover.purpose(), leftover.remaining().size());
+   * }
+   * }</pre>
+   *
+   * @param leftover the purpose and what remains
+   */
+  default void refreshLeftover(RefreshLeftover leftover) {}
 
   /**
    * A listener that does nothing, to turn reporting off explicitly.

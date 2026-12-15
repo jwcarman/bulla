@@ -24,8 +24,9 @@ import java.util.List;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.RejectedWriterException;
 import org.jwcarman.bulla.Remaining;
 import org.springframework.stereotype.Component;
 
@@ -91,27 +92,25 @@ class Migration {
     try {
       var envelope = Envelope.fromText(store.read(id).orElseThrow());
       return switch (refresher.refresh(id, envelope, DROP_FOREIGN_SLOTS)) {
-        case Refreshed.Unchanged<Envelope>() -> Outcome.CURRENT;
-        case Refreshed.Updated<Envelope>(var fresh) -> {
+        case RefreshOutcome.Current<Envelope>() -> Outcome.CURRENT;
+        case RefreshOutcome.Replaced<Envelope>(var fresh, var left) -> {
           // Real sweeps compare-and-set the write: see spring-boot's ConnectionService.replace.
           store.replace(id, fresh.text());
-          yield Outcome.MOVED;
-        }
-        case Refreshed.Partial<Envelope>(var fresh, var left) -> {
-          store.replace(id, fresh.text());
           warn(id, left);
           yield Outcome.MOVED;
         }
-        case Refreshed.Blocked<Envelope>(var left) -> {
+        case RefreshOutcome.Blocked<Envelope>(var left) -> {
           warn(id, left);
-          yield Outcome.FAILED;
-        }
-        case Refreshed.Rejected<Envelope>(var writer) -> {
-          LOG.log(
-              Level.WARNING, "Record {0} has a writer this kind does not accept: {1}", id, writer);
           yield Outcome.FAILED;
         }
       };
+    } catch (RejectedWriterException e) {
+      LOG.log(
+          Level.WARNING,
+          "Record {0} has a writer this kind does not accept: {1}",
+          id,
+          e.provenance());
+      return Outcome.FAILED;
     } catch (BullaException e) {
       LOG.log(Level.WARNING, "Record {0} was not migrated: {1}", id, e.getClass().getSimpleName());
       return Outcome.FAILED;
