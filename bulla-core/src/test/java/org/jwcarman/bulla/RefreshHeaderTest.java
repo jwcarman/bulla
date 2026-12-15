@@ -66,11 +66,10 @@ class RefreshHeaderTest {
   private static final Provenance PARTNER =
       new Provenance.Signed("partner", "partner-sid", "ML-DSA-65");
   private static final Obstacle OUTSIDE = new Obstacle.OutsideIdentity();
-  private static final Obstacle RESEAL = new Obstacle.NeedsReseal();
-  private static final Obstacle BODY = new Obstacle.BodyRequired();
+  private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
 
   /** Refreshes a header without its body or with it, so a test can run both ways. */
-  private static Refreshed<DetachedHeader> refresh(
+  private static RefreshOutcome<DetachedHeader> refresh(
       Refresher<Context> refresher,
       Context ref,
       DetachedEnvelope detached,
@@ -98,22 +97,25 @@ class RefreshHeaderTest {
     return new Remaining(reason, obstacle);
   }
 
-  private static <E> Refreshed.Blocked<E> blocked(Remaining... remaining) {
-    return new Refreshed.Blocked<>(List.of(remaining));
+  private static <E> RefreshOutcome.Blocked<E> blocked(Remaining... remaining) {
+    return new RefreshOutcome.Blocked<>(List.of(remaining));
   }
 
-  private static DetachedHeader updated(Refreshed<DetachedHeader> refreshed) {
-    if (refreshed instanceof Refreshed.Updated<DetachedHeader> updated) {
-      return updated.value();
+  private static DetachedHeader updated(RefreshOutcome<DetachedHeader> refreshed) {
+    if (refreshed instanceof RefreshOutcome.Replaced<DetachedHeader>(var value, var remaining)
+        && remaining.isEmpty()) {
+      return value;
     }
-    throw new AssertionError("expected Updated but was " + refreshed);
+    throw new AssertionError("expected a complete replacement but was " + refreshed);
   }
 
-  private static Refreshed.Partial<DetachedHeader> partial(Refreshed<DetachedHeader> refreshed) {
-    if (refreshed instanceof Refreshed.Partial<DetachedHeader> partial) {
+  private static RefreshOutcome.Replaced<DetachedHeader> partial(
+      RefreshOutcome<DetachedHeader> refreshed) {
+    if (refreshed instanceof RefreshOutcome.Replaced<DetachedHeader> partial
+        && !partial.remaining().isEmpty()) {
       return partial;
     }
-    throw new AssertionError("expected Partial but was " + refreshed);
+    throw new AssertionError("expected a partial replacement but was " + refreshed);
   }
 
   private static void assertGeneric(ThrowingCallable call) {
@@ -237,8 +239,8 @@ class RefreshHeaderTest {
       var current = Ops.sealDetached(bulla, PLAINTEXT, CTX);
       var refresher = raw(bulla);
 
-      assertThat(refresh(refresher, CTX, current, false)).isEqualTo(new Refreshed.Unchanged<>());
-      assertThat(refresh(refresher, CTX, current, true)).isEqualTo(new Refreshed.Unchanged<>());
+      assertThat(refresh(refresher, CTX, current, false)).isEqualTo(new RefreshOutcome.Current<>());
+      assertThat(refresh(refresher, CTX, current, true)).isEqualTo(new RefreshOutcome.Current<>());
     }
   }
 
@@ -274,7 +276,7 @@ class RefreshHeaderTest {
     @Test
     void blocks_a_rewrap_that_must_verify_the_body_when_it_is_not_passed() {
       assertThat(raw(service).refreshHeader(CTX, genuine.header()))
-          .isEqualTo(blocked(remaining(Reason.SLOT_SET, BODY)));
+          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_BODY)));
     }
 
     @Test
@@ -296,7 +298,7 @@ class RefreshHeaderTest {
     @Test
     void a_forged_signature_is_never_rewrapped_without_the_body() {
       assertThat(raw(service).refreshHeader(CTX, forged().header()))
-          .isEqualTo(blocked(remaining(Reason.SLOT_SET, BODY)));
+          .isEqualTo(blocked(remaining(Reason.SLOT_SET, NEEDS_BODY)));
     }
 
     @Test
@@ -328,7 +330,7 @@ class RefreshHeaderTest {
 
       for (boolean withBody : List.of(false, true)) {
         assertThat(refresh(refresher, CTX, detached, withBody))
-            .isEqualTo(blocked(remaining(Reason.CIPHER, RESEAL)));
+            .isEqualTo(blocked(remaining(Reason.CIPHER, NEEDS_BODY)));
       }
     }
 
@@ -339,7 +341,7 @@ class RefreshHeaderTest {
               builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
 
       assertThat(raw(builder().key(A).build()).refreshHeader(CTX, detached.header()))
-          .isEqualTo(blocked(remaining(Reason.CIPHER, RESEAL)));
+          .isEqualTo(blocked(remaining(Reason.CIPHER, NEEDS_BODY)));
     }
 
     @Test
@@ -351,10 +353,10 @@ class RefreshHeaderTest {
       for (boolean withBody : List.of(false, true)) {
         var refreshed = partial(refresh(raw(bulla), CTX, detached, withBody));
 
-        assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, RESEAL));
-        assertThat(kids(refreshed.value())).containsExactly("b-kid");
-        assertDataUntouched(detached.header(), refreshed.value());
-        assertThat(open(bulla, refreshed.value(), detached.body(), CTX).staleness())
+        assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, NEEDS_BODY));
+        assertThat(kids(refreshed.replacement())).containsExactly("b-kid");
+        assertDataUntouched(detached.header(), refreshed.replacement());
+        assertThat(open(bulla, refreshed.replacement(), detached.body(), CTX).staleness())
             .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
       }
     }
@@ -371,7 +373,7 @@ class RefreshHeaderTest {
 
       for (boolean withBody : List.of(false, true)) {
         assertThat(refresh(raw(bulla), CTX, detached, withBody))
-            .isEqualTo(blocked(remaining(Reason.SIGNER, RESEAL)));
+            .isEqualTo(blocked(remaining(Reason.SIGNER, NEEDS_BODY)));
       }
     }
 
@@ -381,7 +383,7 @@ class RefreshHeaderTest {
 
       for (boolean withBody : List.of(false, true)) {
         assertThat(refresh(movingFromOther(signedLocal()), CTX, detached, withBody))
-            .isEqualTo(blocked(remaining(Reason.CONTEXT, RESEAL)));
+            .isEqualTo(blocked(remaining(Reason.CONTEXT, NEEDS_BODY)));
       }
     }
 
@@ -394,8 +396,8 @@ class RefreshHeaderTest {
       for (boolean withBody : List.of(false, true)) {
         var refreshed = partial(refresh(movingFromOther(bulla), CTX, detached, withBody));
 
-        assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CONTEXT, RESEAL));
-        DetachedHeader value = refreshed.value();
+        assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CONTEXT, NEEDS_BODY));
+        DetachedHeader value = refreshed.replacement();
         assertThat(kids(value)).containsExactly("b-kid");
         assertDataUntouched(detached.header(), value);
         assertThat(open(bulla, value, detached.body(), OTHER_CTX).provenance()).isEqualTo(WRITER);
@@ -485,16 +487,19 @@ class RefreshHeaderTest {
     }
 
     @Test
-    void reject_an_unsigned_value_once_the_body_is_verified() {
-      assertThat(refresh(writtenByWriter, CTX, unsigned, true))
-          .isEqualTo(new Refreshed.Rejected<>(new Provenance.Unsigned()));
+    void throw_for_an_unsigned_value_once_the_body_is_verified() {
+      assertThatThrownBy(() -> refresh(writtenByWriter, CTX, unsigned, true))
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class,
+              e -> assertThat(e.provenance()).isEqualTo(new Provenance.Unsigned()));
       assertThat(backend.newKwkCalls()).isZero();
     }
 
     @Test
-    void reject_a_trusted_writer_the_kind_does_not_accept_once_the_body_is_verified() {
-      assertThat(refresh(writtenByWriter, CTX, partners, true))
-          .isEqualTo(new Refreshed.Rejected<>(PARTNER));
+    void throw_for_a_trusted_writer_the_kind_does_not_accept_once_the_body_is_verified() {
+      assertThatThrownBy(() -> refresh(writtenByWriter, CTX, partners, true))
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class, e -> assertThat(e.provenance()).isEqualTo(PARTNER));
       assertThat(backend.newKwkCalls()).isZero();
     }
 
@@ -552,7 +557,7 @@ class RefreshHeaderTest {
 
       for (boolean withBody : List.of(false, true)) {
         assertThat(refresh(refresher, CTX, detached, withBody))
-            .isEqualTo(new Refreshed.Unchanged<>());
+            .isEqualTo(new RefreshOutcome.Current<>());
         DetachedHeader refreshed =
             updated(refresh(refresher, CTX, detached, withBody, RefreshOption.ALWAYS_REWRAP));
 

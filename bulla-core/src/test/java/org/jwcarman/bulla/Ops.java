@@ -69,17 +69,18 @@ final class Ops {
     return bulla.streamOpener(Kind.raw()).openVerified(ctx, source, maxBytes);
   }
 
-  /** The value of a refresh that must have been {@link Refreshed.Updated}. */
-  static <E> E updated(Refreshed<E> refreshed) {
-    if (refreshed instanceof Refreshed.Updated<E>(E value)) {
-      return value;
+  /** The replacement of a refresh that must have fixed everything: {@code Replaced}, none left. */
+  static <E> E replaced(RefreshOutcome<E> outcome) {
+    if (outcome instanceof RefreshOutcome.Replaced<E>(E replacement, var remaining)
+        && remaining.isEmpty()) {
+      return replacement;
     }
-    throw new AssertionError("expected an update, was " + refreshed);
+    throw new AssertionError("expected a complete replacement, was " + outcome);
   }
 
   /** Refreshes {@code envelope} under {@code ctx}, which must update it, and returns its bytes. */
   static byte[] refreshed(Bulla bulla, byte[] envelope, Context ctx, RefreshOption... options) {
-    return updated(bulla.refresher(Kind.raw()).refresh(ctx, Envelope.fromBytes(envelope), options))
+    return replaced(bulla.refresher(Kind.raw()).refresh(ctx, Envelope.fromBytes(envelope), options))
         .bytes();
   }
 
@@ -87,15 +88,15 @@ final class Ops {
    * Moves {@code envelope} from {@code from} to {@code to} with a refresh, and returns its bytes.
    */
   static byte[] moved(Bulla bulla, byte[] envelope, Context from, Context to) {
-    return updated(
+    return replaced(
             bulla
                 .refresher(Kind.raw().previously(_ -> from))
                 .refresh(to, Envelope.fromBytes(envelope)))
         .bytes();
   }
 
-  /** Vouches for {@code envelope} under {@code ctx} with {@code reason}, and returns its bytes. */
-  static byte[] vouched(Bulla bulla, byte[] envelope, Context ctx, String reason) {
-    return bulla.sealer(Kind.raw()).vouch(ctx, Envelope.fromBytes(envelope), reason).bytes();
+  /** Endorses for {@code envelope} under {@code ctx} with {@code reason}, and returns its bytes. */
+  static byte[] endorsed(Bulla bulla, byte[] envelope, Context ctx, String reason) {
+    return bulla.sealer(Kind.raw()).endorse(ctx, Envelope.fromBytes(envelope), reason).bytes();
   }
 }

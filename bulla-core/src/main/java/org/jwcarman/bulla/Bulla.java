@@ -228,7 +228,7 @@ public final class Bulla {
     register(kind);
     warnUnconfigured(kind.purpose(), unconfigured);
     logRefresher(kind.purpose());
-    return new Refresher<>(Binding.of(kind), engine);
+    return new Refresher<>(Binding.of(kind), engine, staleReporter);
   }
 
   /**
@@ -245,7 +245,7 @@ public final class Bulla {
     List<String> unconfigured = refreshing(kind.label(), kind.writerRule());
     warnUnconfigured(kind.label(), unconfigured);
     logRefresher(kind.label());
-    return new Refresher<>(Binding.of(kind), engine);
+    return new Refresher<>(Binding.of(kind), engine, staleReporter);
   }
 
   /**
@@ -272,7 +272,7 @@ public final class Bulla {
     register(kind);
     warnUnconfigured(kind.purpose(), unconfigured);
     logReaderRefresher(kind.purpose());
-    return new Refresher<>(Binding.of(kind), engine);
+    return new Refresher<>(Binding.of(kind), engine, staleReporter);
   }
 
   /**
@@ -289,7 +289,7 @@ public final class Bulla {
     List<String> unconfigured = readerRefreshing(kind.label(), kind.writerRule());
     warnUnconfigured(kind.label(), unconfigured);
     logReaderRefresher(kind.label());
-    return new Refresher<>(Binding.of(kind), engine);
+    return new Refresher<>(Binding.of(kind), engine, staleReporter);
   }
 
   /**

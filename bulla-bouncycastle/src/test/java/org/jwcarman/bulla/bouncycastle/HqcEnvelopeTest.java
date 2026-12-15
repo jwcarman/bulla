@@ -43,7 +43,7 @@ import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Provenance;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -203,8 +203,8 @@ class HqcEnvelopeTest {
 
     var refreshed = migrating.refresher(Kind.raw()).refresh(CTX, original);
 
-    assertThat(refreshed).isInstanceOf(Refreshed.Updated.class);
-    Envelope rewrapped = ((Refreshed.Updated<Envelope>) refreshed).value();
+    assertThat(refreshed).isInstanceOf(RefreshOutcome.Replaced.class);
+    Envelope rewrapped = ((RefreshOutcome.Replaced<Envelope>) refreshed).replacement();
 
     assertThat(rewrapped.header().slots())
         .extracting(Header.Slot::alg)

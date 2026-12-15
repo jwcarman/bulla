@@ -188,7 +188,7 @@ class SlotHashSuiteTest {
               "refresh, always rewrapping",
               (UnaryOperator<byte[]>)
                   e ->
-                      Ops.updated(
+                      Ops.replaced(
                               SEALER
                                   .refresher(Kind.raw())
                                   .refresh(CTX, Envelope.fromBytes(e), RefreshOption.ALWAYS_REWRAP))
@@ -198,19 +198,19 @@ class SlotHashSuiteTest {
               "refresh off a previous context",
               (UnaryOperator<byte[]>)
                   e ->
-                      Ops.updated(
+                      Ops.replaced(
                               SEALER
                                   .refresher(Kind.raw().previously(_ -> CTX))
                                   .refresh(OTHER_CTX, Envelope.fromBytes(e)))
                           .bytes(),
               OTHER_CTX),
           Arguments.of(
-              "vouch",
+              "endorse",
               (UnaryOperator<byte[]>)
                   e ->
                       SIGNING
                           .sealer(Kind.raw())
-                          .vouch(CTX, Envelope.fromBytes(e), "migration")
+                          .endorse(CTX, Envelope.fromBytes(e), "migration")
                           .bytes(),
               CTX));
     }
@@ -253,7 +253,7 @@ class SlotHashSuiteTest {
       var both = with384(new Sha384KeyWrapper()).key(LOCAL).key(SLOT_384).sealKeys("s").build();
 
       byte[] rewrapped =
-          Ops.updated(both.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
+          Ops.replaced(both.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
               .bytes();
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));

@@ -54,7 +54,7 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Kind;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -178,8 +178,8 @@ class Pkcs11SoftHsmTest {
 
       var refreshed = bulla.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(before));
 
-      assertThat(refreshed).isInstanceOf(Refreshed.Updated.class);
-      var after = ((Refreshed.Updated<Envelope>) refreshed).value().bytes();
+      assertThat(refreshed).isInstanceOf(RefreshOutcome.Replaced.class);
+      var after = ((RefreshOutcome.Replaced<Envelope>) refreshed).replacement().bytes();
 
       assertThat(bodyLength).isGreaterThan(plaintext.length);
       assertThat(tail(after, bodyLength)).isEqualTo(tail(before, bodyLength));

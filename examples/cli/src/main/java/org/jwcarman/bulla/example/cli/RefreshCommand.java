@@ -30,8 +30,9 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Obstacle;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOption;
-import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.RejectedWriterException;
 import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
@@ -43,7 +44,7 @@ import org.jwcarman.bulla.example.cli.RecordStore.Stored;
  * applies them in one pass. Each record is opened first, only to say which of its stale reasons
  * were fixed; then refreshed, and the outcome reported: {@code Unchanged}, {@code Updated}, {@code
  * Partial} or {@code Blocked} with what remains and why, or {@code Rejected}. What remains is left
- * for a person: Bulla never vouches for a record, and never re-signs one outside its writer's
+ * for a person: Bulla never endorses a record, and never re-signs one outside its writer's
  * identity.
  *
  * <p>{@code refresh --drop-foreign} drops slots for keys this setup does not configure, which a
@@ -95,6 +96,9 @@ final class RefreshCommand {
     for (Stored stored : all) {
       try {
         out.println("  " + stored.id() + "  " + refresh(refresher, stored, options, tally));
+      } catch (RejectedWriterException e) {
+        tally.rejected++;
+        out.println("  " + stored.id() + "  " + paint.red(rejected(e.provenance())));
       } catch (BullaException e) {
         tally.unreadable++;
         out.println(paint.red("  " + stored.id() + "  does not open; left as it is"));
@@ -121,7 +125,7 @@ final class RefreshCommand {
               "  "
                   + Text.count(tally.rejected, RECORD)
                   + " written by a writer this kind does not accept: a person decides"
-                  + " whether to vouch for or delete "
+                  + " whether to endorse or delete "
                   + Text.them(tally.rejected)));
     }
     if (tally.unreadable > 0) {
@@ -153,29 +157,24 @@ final class RefreshCommand {
           case Staleness.Current _, Staleness.Unmeasured _ -> Set.of();
         };
     return switch (refresher.refresh(ctx, envelope, options)) {
-      case Refreshed.Unchanged<Envelope> _ -> {
+      case RefreshOutcome.Current<Envelope> _ -> {
         tally.unchanged++;
         yield paint.faint("current");
       }
-      case Refreshed.Updated<Envelope>(var fresh) -> {
+      case RefreshOutcome.Replaced<Envelope>(var fresh, var remaining) -> {
         ws.records().put(stored.id(), fresh);
-        tally.updated++;
-        yield paint.green(done(stale));
-      }
-      case Refreshed.Partial<Envelope>(var fresh, var remaining) -> {
-        ws.records().put(stored.id(), fresh);
+        if (remaining.isEmpty()) {
+          tally.updated++;
+          yield paint.green(done(stale));
+        }
         tally.partial++;
         tally.left(remaining);
         yield paint.green(done(fixed(stale, remaining))) + paint.yellow("; " + left(remaining));
       }
-      case Refreshed.Blocked<Envelope>(var remaining) -> {
+      case RefreshOutcome.Blocked<Envelope>(var remaining) -> {
         tally.blocked++;
         tally.left(remaining);
         yield paint.yellow(left(remaining));
-      }
-      case Refreshed.Rejected<Envelope>(var writer) -> {
-        tally.rejected++;
-        yield paint.red(rejected(writer));
       }
     };
   }
@@ -236,9 +235,7 @@ final class RefreshCommand {
           "its writer is an identity this setup does not sign as, so it cannot be re-signed here";
       case Obstacle.UnsignedValue _ ->
           "unsigned, and its new key requires signatures: attest it first";
-      case Obstacle.NeedsReseal _ ->
-          "the fix changes a detached body, so it must be opened and sealed again";
-      case Obstacle.BodyRequired _ -> "a detached header, which needs its body to be rewrapped";
+      case Obstacle.NeedsBody _ -> "the fix needs the body, which was not passed";
       case Obstacle.ForeignSlots _ ->
           "it has slots for keys this setup does not configure, which a re-encrypt would drop";
       case Obstacle.SlotLimit _ -> "a rewrap would give it more than eight slots";
@@ -251,9 +248,8 @@ final class RefreshCommand {
       case Obstacle.OutsideIdentity _ ->
           "only their writer can re-sign them. Try: sign <scheme>, to sign as the writer again";
       case Obstacle.UnsignedValue _ ->
-          "Bulla never vouches for who wrote a record on its own. Try: attest <record> <reason>";
-      case Obstacle.NeedsReseal _ -> "open and seal them again";
-      case Obstacle.BodyRequired _ -> "refresh their headers with their bodies";
+          "Bulla never endorses a record's writer on its own. Try: attest <record> <reason>";
+      case Obstacle.NeedsBody _ -> "refresh them with their bodies";
       case Obstacle.ForeignSlots _ ->
           "Bulla keeps slots for keys it does not know, since someone else may open with them."
               + " If no one does, try: refresh "

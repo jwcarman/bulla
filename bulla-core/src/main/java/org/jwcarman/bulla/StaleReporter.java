@@ -43,4 +43,18 @@ final class StaleReporter {
               + "'; the value was opened anyway");
     }
   }
+
+  /** Reports what a refresh left unfixed; a listener that throws is logged, naming the purpose. */
+  void report(RefreshLeftover leftover) {
+    try {
+      listener.refreshLeftover(leftover);
+    } catch (Exception _) {
+      // As for stale reads: neither the message nor the exception is logged.
+      LOG.log(
+          Level.WARNING,
+          "the stale listener failed on the leftovers of a refresh of '"
+              + leftover.purpose()
+              + "'; the refresh result was returned anyway");
+    }
+  }
 }

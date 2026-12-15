@@ -689,7 +689,7 @@ class MissingAlgorithmTest {
     }
 
     @Test
-    void vouching_for_a_trusted_signers_envelope_whose_scheme_is_gone_is_a_configuration_error() {
+    void endorsing_for_a_trusted_signers_envelope_whose_scheme_is_gone_is_a_configuration_error() {
       var scheme = new VanishingScheme();
       var bulla =
           builder()
@@ -705,7 +705,7 @@ class MissingAlgorithmTest {
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
       assertConfigurationError(
-          () -> sealer.vouch(CTX, envelopeEnv, "restored from backup"), PRIMITIVE_MISSING);
+          () -> sealer.endorse(CTX, envelopeEnv, "restored from backup"), PRIMITIVE_MISSING);
     }
 
     @Test

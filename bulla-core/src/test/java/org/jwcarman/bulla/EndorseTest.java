@@ -55,7 +55,7 @@ import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.Slot;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class VouchTest {
+class EndorseTest {
 
   private static final byte[] PLAINTEXT = plaintext(10_000);
   private static final String AUDIT_LOGGER = "org.jwcarman.bulla.audit";
@@ -118,10 +118,10 @@ class VouchTest {
     return Hex.encode(Sha256.digest(Arrays.copyOf(headerBytes, headerBytes.length - 33)));
   }
 
-  /** The audit line expected for {@code in} vouched into {@code out}. */
+  /** The audit line expected for {@code in} endorsed into {@code out}. */
   private static String auditLine(
       String label, String sid, String previous, byte[] in, byte[] out) {
-    return "vouch kind=\""
+    return "endorse kind=\""
         + label
         + "\" sid="
         + sid
@@ -157,18 +157,18 @@ class VouchTest {
   }
 
   @Nested
-  class Vouching {
+  class Endorsing {
 
     private final byte[] unsigned = sealRaw(builder().key(A).build(), CTX);
-    private final Bulla vouching = signedBy(writer(), "writer");
-    private final Sealer<Context, byte[]> sealer = vouching.sealer(Kind.raw());
+    private final Bulla endorsing = signedBy(writer(), "writer");
+    private final Sealer<Context, byte[]> sealer = endorsing.sealer(Kind.raw());
 
     @Test
     void signs_an_unsigned_value_and_logs_without_context() throws GeneralSecurityException {
-      byte[] vouched = sealer.vouch(CTX, env(unsigned), REASON).bytes();
+      byte[] endorsed = sealer.endorse(CTX, env(unsigned), REASON).bytes();
 
-      assertThat(Envelopes.signatureVerifies(vouched, A, CTX, DSA_65.getPublic())).isTrue();
-      Opened<byte[]> opened = vouching.opener(Kind.raw()).open(CTX, env(vouched));
+      assertThat(Envelopes.signatureVerifies(endorsed, A, CTX, DSA_65.getPublic())).isTrue();
+      Opened<byte[]> opened = endorsing.opener(Kind.raw()).open(CTX, env(endorsed));
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.provenance()).isEqualTo(signedAs("writer", "writer-sid"));
       assertThat(audit.records)
@@ -177,7 +177,7 @@ class VouchTest {
             assertThat(entry.getLoggerName()).isEqualTo(AUDIT_LOGGER);
             assertThat(entry.getLevel()).isEqualTo(Level.INFO);
             assertThat(entry.getMessage())
-                .isEqualTo(auditLine("raw", "writer-sid", "unsigned", unsigned, vouched))
+                .isEqualTo(auditLine("raw", "writer-sid", "unsigned", unsigned, endorsed))
                 .doesNotContain("patients", "table");
             assertThat(entry.getParameters()).isNull();
             assertThat(entry.getThrown()).isNull();
@@ -188,16 +188,16 @@ class VouchTest {
     void records_the_purpose_of_a_kind_instead_of_raw() {
       record Ref(String id) {}
       Kind<Ref, byte[]> kind = Kind.ofBytes("invoice", Ref.class).context("id", Ref::id);
-      byte[] sealed = vouching.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
+      byte[] sealed = endorsing.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
 
-      byte[] vouched = vouching.sealer(kind).vouch(new Ref("7"), env(sealed), REASON).bytes();
+      byte[] endorsed = endorsing.sealer(kind).endorse(new Ref("7"), env(sealed), REASON).bytes();
 
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry ->
               assertThat(entry.getMessage())
                   .isEqualTo(
-                      auditLine("invoice", "writer-sid", "writer/writer-sid", sealed, vouched)));
+                      auditLine("invoice", "writer-sid", "writer/writer-sid", sealed, endorsed)));
     }
 
     @ParameterizedTest
@@ -212,40 +212,40 @@ class VouchTest {
       // Unprintable purposes (spaces, line breaks, controls) are refused when the kind is built.
       record Ref(String id) {}
       Kind<Ref, byte[]> kind = Kind.ofBytes(purpose, Ref.class).context("id", Ref::id);
-      byte[] sealed = vouching.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
+      byte[] sealed = endorsing.sealer(kind).seal(new Ref("7"), PLAINTEXT).bytes();
 
-      vouching.sealer(kind).vouch(new Ref("7"), env(sealed), REASON);
+      endorsing.sealer(kind).endorse(new Ref("7"), env(sealed), REASON);
 
       String line = audit.records.getFirst().getMessage();
       assertThat(line.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0x2028))
           .isTrue();
       assertThat(line)
-          .startsWith("vouch kind=\"")
+          .startsWith("endorse kind=\"")
           .containsOnlyOnce(" previous=writer/writer-sid header=");
       assertThat(line.split(" sid=writer-sid ", -1)).hasSize(2);
       assertThat(line.replaceAll("\\\\.", "").split("\"", -1)).hasSize(5);
     }
 
     @Test
-    void an_honest_signed_value_from_a_trusted_signer_is_checked_and_vouched() {
+    void an_honest_signed_value_from_a_trusted_signer_is_checked_and_endorsed() {
       var trusting = builder().key(A).signer(writer()).signer(OTHER).sealSigner("other").build();
-      byte[] signed = sealRaw(vouching, CTX);
+      byte[] signed = sealRaw(endorsing, CTX);
 
-      byte[] vouched = trusting.sealer(Kind.raw()).vouch(CTX, env(signed), REASON).bytes();
+      byte[] endorsed = trusting.sealer(Kind.raw()).endorse(CTX, env(signed), REASON).bytes();
 
-      assertThat(trusting.opener(Kind.raw()).open(CTX, env(vouched)).provenance())
+      assertThat(trusting.opener(Kind.raw()).open(CTX, env(endorsed)).provenance())
           .isEqualTo(signedAs("other", "other-sid"));
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry ->
               assertThat(entry.getMessage())
-                  .isEqualTo(auditLine("raw", "other-sid", "writer/writer-sid", signed, vouched)));
+                  .isEqualTo(auditLine("raw", "other-sid", "writer/writer-sid", signed, endorsed)));
     }
 
     @Test
-    void every_vouch_signs_afresh() {
-      byte[] once = sealer.vouch(CTX, env(unsigned), REASON).bytes();
-      byte[] twice = sealer.vouch(CTX, env(once), REASON).bytes();
+    void every_endorse_signs_afresh() {
+      byte[] once = sealer.endorse(CTX, env(unsigned), REASON).bytes();
+      byte[] twice = sealer.endorse(CTX, env(once), REASON).bytes();
 
       assertThat(twice).isNotEqualTo(once);
       assertThat(audit.records).hasSize(2);
@@ -258,18 +258,18 @@ class VouchTest {
       var strict = builder().key(KEM).signer(writer()).sealSigner("writer").build();
       assertOpenFails(strict, kemUnsigned, CTX);
 
-      byte[] vouched = strict.sealer(Kind.raw()).vouch(CTX, env(kemUnsigned), REASON).bytes();
+      byte[] endorsed = strict.sealer(Kind.raw()).endorse(CTX, env(kemUnsigned), REASON).bytes();
 
-      assertThat(strict.opener(Kind.raw()).open(CTX, env(vouched)).provenance())
+      assertThat(strict.opener(Kind.raw()).open(CTX, env(endorsed)).provenance())
           .isEqualTo(signedAs("writer", "writer-sid"));
     }
 
     @Test
     void refuses_a_signed_body_shorter_than_its_signature() {
-      byte[] signed = sealRaw(vouching, CTX);
+      byte[] signed = sealRaw(endorsing, CTX);
       Envelope tooShort = env(Envelopes.withBody(signed, new byte[100]));
 
-      assertGeneric(() -> sealer.vouch(CTX, tooShort, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, tooShort, REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -278,8 +278,8 @@ class VouchTest {
       Envelope badLastFrame = env(Envelopes.flip(unsigned, unsigned.length - 1));
       Envelope truncated = env(Arrays.copyOf(unsigned, unsigned.length - 1));
 
-      assertGeneric(() -> sealer.vouch(CTX, badLastFrame, REASON));
-      assertGeneric(() -> sealer.vouch(CTX, truncated, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, badLastFrame, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, truncated, REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -295,8 +295,8 @@ class VouchTest {
               .build()
               .sealer(Kind.raw());
 
-      assertGeneric(() -> sealer.vouch(CTX, tampered, REASON));
-      assertGeneric(() -> stranger.vouch(CTX, unsignedEnv, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, tampered, REASON));
+      assertGeneric(() -> stranger.endorse(CTX, unsignedEnv, REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -309,10 +309,10 @@ class VouchTest {
           builder().key(scripted).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
       int sealCalls = backend.newKwkCalls();
 
-      byte[] vouched = withBackend.sealer(Kind.raw()).vouch(CTX, env(sealed), REASON).bytes();
+      byte[] endorsed = withBackend.sealer(Kind.raw()).endorse(CTX, env(sealed), REASON).bytes();
 
       assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
-      assertThat(Envelopes.header(vouched).slots()).isEqualTo(Envelopes.header(sealed).slots());
+      assertThat(Envelopes.header(endorsed).slots()).isEqualTo(Envelopes.header(sealed).slots());
     }
 
     @Test
@@ -326,9 +326,9 @@ class VouchTest {
               .sealSigner("writer")
               .build();
       var kemReader = builder().key(KEM).signer(writer()).sealSigner("writer").build();
-      byte[] vouched = bulla.sealer(Kind.raw()).vouch(CTX, env(unsigned), REASON).bytes();
+      byte[] endorsed = bulla.sealer(Kind.raw()).endorse(CTX, env(unsigned), REASON).bytes();
 
-      byte[] moved = Ops.updated(bulla.refresher(Kind.raw()).refresh(CTX, env(vouched))).bytes();
+      byte[] moved = Ops.replaced(bulla.refresher(Kind.raw()).refresh(CTX, env(endorsed))).bytes();
 
       assertThat(Envelopes.header(moved).slots())
           .extracting(Slot::kid)
@@ -342,11 +342,11 @@ class VouchTest {
 
     @Test
     void keeps_the_data_slots_and_frames() {
-      byte[] vouched = sealer.vouch(CTX, env(unsigned), REASON).bytes();
+      byte[] endorsed = sealer.endorse(CTX, env(unsigned), REASON).bytes();
 
-      assertThat(Envelopes.header(vouched).slots()).isEqualTo(Envelopes.header(unsigned).slots());
-      assertThat(Envelopes.header(vouched).data()).isEqualTo(Envelopes.header(unsigned).data());
-      assertThat(Envelopes.frames(vouched)).isEqualTo(Envelopes.frames(unsigned));
+      assertThat(Envelopes.header(endorsed).slots()).isEqualTo(Envelopes.header(unsigned).slots());
+      assertThat(Envelopes.header(endorsed).data()).isEqualTo(Envelopes.header(unsigned).data());
+      assertThat(Envelopes.frames(endorsed)).isEqualTo(Envelopes.frames(unsigned));
     }
   }
 
@@ -360,13 +360,13 @@ class VouchTest {
       byte[] old = sealRaw(bulla, OTHER_CTX);
       var sealer = bulla.sealer(Kind.raw().previously(_ -> OTHER_CTX));
 
-      byte[] vouched = sealer.vouch(CTX, env(old), REASON).bytes();
+      byte[] endorsed = sealer.endorse(CTX, env(old), REASON).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).open(OTHER_CTX, env(vouched)).value())
+      assertThat(bulla.opener(Kind.raw()).open(OTHER_CTX, env(endorsed)).value())
           .isEqualTo(PLAINTEXT);
-      Envelope vouchedEnv = env(vouched);
+      Envelope endorsedEnv = env(endorsed);
       Opener<Context, byte[]> current = bulla.opener(Kind.raw());
-      assertGeneric(() -> current.open(CTX, vouchedEnv));
+      assertGeneric(() -> current.open(CTX, endorsedEnv));
     }
 
     @Test
@@ -374,9 +374,9 @@ class VouchTest {
       byte[] current = sealRaw(bulla, CTX);
       var sealer = bulla.sealer(Kind.raw().previously(_ -> OTHER_CTX));
 
-      byte[] vouched = sealer.vouch(CTX, env(current), REASON).bytes();
+      byte[] endorsed = sealer.endorse(CTX, env(current), REASON).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).open(CTX, env(vouched)).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).open(CTX, env(endorsed)).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -385,7 +385,7 @@ class VouchTest {
       Envelope otherEnv = env(other);
       var sealer = bulla.sealer(Kind.raw().previously(_ -> OTHER_CTX));
 
-      assertGeneric(() -> sealer.vouch(CTX, otherEnv, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, otherEnv, REASON));
       assertThat(audit.records).isEmpty();
     }
   }
@@ -410,7 +410,7 @@ class VouchTest {
       Envelope forgedEnv = env(forged);
       var sealer = trusting.sealer(Kind.raw());
 
-      assertGeneric(() -> sealer.vouch(CTX, forgedEnv, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, forgedEnv, REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -421,22 +421,22 @@ class VouchTest {
       Envelope flippedEnv = env(flippedTrailer);
       var sealer = trusting.sealer(Kind.raw());
 
-      assertGeneric(() -> sealer.vouch(CTX, flippedEnv, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, flippedEnv, REASON));
       assertThat(audit.records).isEmpty();
     }
 
     @Test
-    void an_unknown_signers_value_is_dropped_unread_and_vouched() {
-      byte[] vouched = forgetting.sealer(Kind.raw()).vouch(CTX, env(forged), REASON).bytes();
+    void an_unknown_signers_value_is_dropped_unread_and_endorsed() {
+      byte[] endorsed = forgetting.sealer(Kind.raw()).endorse(CTX, env(forged), REASON).bytes();
 
-      Opened<byte[]> opened = forgetting.opener(Kind.raw()).open(CTX, env(vouched));
+      Opened<byte[]> opened = forgetting.opener(Kind.raw()).open(CTX, env(endorsed));
       assertThat(opened.value()).isEqualTo(flipped(PLAINTEXT));
       assertThat(opened.provenance()).isEqualTo(signedAs("other", "other-sid"));
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry ->
               assertThat(entry.getMessage())
-                  .isEqualTo(auditLine("raw", "other-sid", "dropped unread", forged, vouched)));
+                  .isEqualTo(auditLine("raw", "other-sid", "dropped unread", forged, endorsed)));
     }
 
     @Test
@@ -453,9 +453,9 @@ class VouchTest {
               .forbidAlg("ML-DSA-44")
               .build();
 
-      byte[] vouched = bulla.sealer(Kind.raw()).vouch(CTX, env(smallForged), REASON).bytes();
+      byte[] endorsed = bulla.sealer(Kind.raw()).endorse(CTX, env(smallForged), REASON).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).open(CTX, env(vouched)).value())
+      assertThat(bulla.opener(Kind.raw()).open(CTX, env(endorsed)).value())
           .isEqualTo(flipped(PLAINTEXT));
       assertThat(audit.records)
           .singleElement()
@@ -467,7 +467,7 @@ class VouchTest {
       Envelope toySigned = env(sealRaw(toySigner(64), CTX));
       var longer = toySigner(100).sealer(Kind.raw());
 
-      assertGeneric(() -> longer.vouch(CTX, toySigned, REASON));
+      assertGeneric(() -> longer.endorse(CTX, toySigned, REASON));
       assertThat(audit.records).isEmpty();
     }
 
@@ -478,12 +478,12 @@ class VouchTest {
       Envelope envelopeEnv = env(envelope);
       var sealer = bulla.sealer(Kind.raw());
 
-      assertGeneric(() -> sealer.vouch(CTX, envelopeEnv, REASON));
+      assertGeneric(() -> sealer.endorse(CTX, envelopeEnv, REASON));
       assertThat(audit.records).isEmpty();
     }
   }
 
-  /** Seals and vouches as {@code toy-sid}, a toy scheme whose signatures are {@code length}. */
+  /** Seals and endorses as {@code toy-sid}, a toy scheme whose signatures are {@code length}. */
   private static Bulla toySigner(int length) {
     byte[] key = new byte[32];
     return builder()
@@ -516,9 +516,9 @@ class VouchTest {
       assertThatThrownBy(() -> opener.open(ref, foreignEnv))
           .isInstanceOf(RejectedWriterException.class);
 
-      byte[] vouched = bulla.sealer(byOther).vouch(new Ref("1"), foreignEnv, REASON).bytes();
+      byte[] endorsed = bulla.sealer(byOther).endorse(new Ref("1"), foreignEnv, REASON).bytes();
 
-      Opened<byte[]> opened = bulla.opener(byOther).open(new Ref("1"), env(vouched));
+      Opened<byte[]> opened = bulla.opener(byOther).open(new Ref("1"), env(endorsed));
       assertThat(opened.provenance()).isEqualTo(signedAs("other", "other-sid"));
     }
 
@@ -532,9 +532,9 @@ class VouchTest {
               .seal(new Ref("1"), PLAINTEXT)
               .bytes();
 
-      byte[] vouched = bulla.sealer(byOther).vouch(new Ref("1"), env(unsigned), REASON).bytes();
+      byte[] endorsed = bulla.sealer(byOther).endorse(new Ref("1"), env(unsigned), REASON).bytes();
 
-      assertThat(bulla.opener(byOther).open(new Ref("1"), env(vouched)).value())
+      assertThat(bulla.opener(byOther).open(new Ref("1"), env(endorsed)).value())
           .isEqualTo(PLAINTEXT);
     }
   }
@@ -543,27 +543,28 @@ class VouchTest {
   class A_sealer_that_does_not_sign {
 
     @Test
-    void an_unsigned_kind_cannot_vouch() {
+    void endorsing_with_an_unsigned_kind_is_a_programming_error() {
       var bulla = signedBy(writer(), "writer");
       var sealer = bulla.sealer(Kind.raw().unsigned());
       Envelope envelope = env(sealRaw(bulla, CTX));
 
-      assertThatThrownBy(() -> sealer.vouch(CTX, envelope, REASON))
+      assertThatThrownBy(() -> sealer.endorse(CTX, envelope, REASON))
           .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("kind 'raw': this sealer does not sign, so it cannot vouch")
+          .hasMessageContaining("is unsigned, so there is no identity to endorse as")
           .hasNoCause();
       assertThat(audit.records).isEmpty();
     }
 
     @Test
-    void a_service_without_a_default_signer_cannot_vouch_for_an_unconstrained_kind() {
+    void endorsing_without_a_configured_signer_is_a_configuration_error() {
       var bulla = builder().key(A).signer(writer()).build();
       var sealer = bulla.sealer(Kind.raw());
       Envelope envelope = env(sealRaw(bulla, CTX));
 
-      assertThatThrownBy(() -> sealer.vouch(CTX, envelope, REASON))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("kind 'raw': this sealer does not sign, so it cannot vouch")
+      assertThatThrownBy(() -> sealer.endorse(CTX, envelope, REASON))
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessageContaining("bulla.seal.signer")
+          .hasMessageContaining("writtenBy(...)")
           .hasNoCause();
       assertThat(audit.records).isEmpty();
     }
@@ -579,7 +580,7 @@ class VouchTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     void a_blank_reason_is_refused(String reason) {
-      assertThatThrownBy(() -> sealer.vouch(CTX, unsigned, reason))
+      assertThatThrownBy(() -> sealer.endorse(CTX, unsigned, reason))
           .isExactlyInstanceOf(IllegalArgumentException.class)
           .hasMessage("reason must not be blank")
           .hasNoCause();
@@ -596,12 +597,12 @@ class VouchTest {
           "next\u0085line",
           "ok\u2029paragraph",
           "bom\uFEFF",
-          "ok\u2028vouch kind=raw",
+          "ok\u2028endorse kind=raw",
           "bidi\u202Eoverride",
           "zero\u200Bwidth"
         })
     void a_reason_with_control_format_or_separator_characters_is_refused(String reason) {
-      assertThatThrownBy(() -> sealer.vouch(CTX, unsigned, reason))
+      assertThatThrownBy(() -> sealer.endorse(CTX, unsigned, reason))
           .isExactlyInstanceOf(IllegalArgumentException.class)
           .hasMessage("reason must be one line without control, format or separator characters")
           .hasNoCause();
@@ -613,15 +614,15 @@ class VouchTest {
       String spoof = "ok header=" + "0".repeat(64) + " sid=someone-else";
       byte[] in = unsigned.bytes();
 
-      byte[] vouched = sealer.vouch(CTX, unsigned, spoof).bytes();
+      byte[] endorsed = sealer.endorse(CTX, unsigned, spoof).bytes();
 
       String line = audit.records.getFirst().getMessage();
       assertThat(line)
           .isEqualTo(
-              "vouch kind=\"raw\" sid=writer-sid previous=unsigned header="
+              "endorse kind=\"raw\" sid=writer-sid previous=unsigned header="
                   + digest(in)
                   + " out="
-                  + digest(vouched)
+                  + digest(endorsed)
                   + " reason=\""
                   + spoof
                   + "\"");
@@ -633,10 +634,10 @@ class VouchTest {
 
     @Test
     void quotes_and_backslashes_in_the_reason_are_escaped_and_it_comes_last() {
-      byte[] vouched = sealer.vouch(CTX, unsigned, "said \"done\" \\ \\\"").bytes();
+      byte[] endorsed = sealer.endorse(CTX, unsigned, "said \"done\" \\ \\\"").bytes();
 
       assertThat(audit.records.getFirst().getMessage())
-          .endsWith(" out=" + digest(vouched) + " reason=\"said \\\"done\\\" \\\\ \\\\\\\"\"");
+          .endsWith(" out=" + digest(endorsed) + " reason=\"said \\\"done\\\" \\\\ \\\\\\\"\"");
     }
 
     @Test
@@ -651,9 +652,9 @@ class VouchTest {
       auditLevel = auditLogger.getLevel();
       auditLogger.setLevel(Level.WARNING);
 
-      assertThatThrownBy(() -> scriptedSealer.vouch(CTX, sealedEnv, REASON))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("the audit logger org.jwcarman.bulla.audit must allow INFO to vouch")
+      assertThatThrownBy(() -> scriptedSealer.endorse(CTX, sealedEnv, REASON))
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessageContaining("the audit logger org.jwcarman.bulla.audit must record INFO")
           .hasNoCause();
       assertThat(backend.recoveries()).isEmpty();
       assertThat(audit.records).isEmpty();
@@ -661,13 +662,13 @@ class VouchTest {
 
     @Test
     void refuses_nulls() {
-      assertThatThrownBy(() -> sealer.vouch(null, unsigned, REASON))
+      assertThatThrownBy(() -> sealer.endorse(null, unsigned, REASON))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("ref");
-      assertThatThrownBy(() -> sealer.vouch(CTX, null, REASON))
+      assertThatThrownBy(() -> sealer.endorse(CTX, null, REASON))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("envelope");
-      assertThatThrownBy(() -> sealer.vouch(CTX, unsigned, null))
+      assertThatThrownBy(() -> sealer.endorse(CTX, unsigned, null))
           .isExactlyInstanceOf(NullPointerException.class)
           .hasMessage("reason");
     }
@@ -677,7 +678,7 @@ class VouchTest {
   class Nothing_calls_it_automatically {
 
     @Test
-    void opening_a_stale_unsigned_value_never_vouches() {
+    void opening_a_stale_unsigned_value_never_endorses() {
       var strict =
           builder().key(A).key(KEM).sealKeys("k").signer(writer()).sealSigner("writer").build();
       byte[] unsigned = sealRaw(builder().key(A).build(), CTX);
@@ -690,13 +691,15 @@ class VouchTest {
     }
 
     @Test
-    void refresh_never_vouches() {
+    void refresh_never_endorses() {
       var bulla = signedBy(writer(), "writer");
       byte[] unsigned = sealRaw(builder().key(A).build(), CTX);
       var refresher = bulla.refresher(Kind.raw().writtenBy("writer"));
 
-      refresher.refresh(CTX, env(unsigned));
+      Envelope stored = env(unsigned);
 
+      assertThatThrownBy(() -> refresher.refresh(CTX, stored))
+          .isInstanceOf(RejectedWriterException.class);
       assertThat(audit.records).isEmpty();
     }
   }

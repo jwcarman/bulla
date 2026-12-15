@@ -36,8 +36,7 @@ class RefreshPlanTest {
   private static final Obstacle UNSIGNED = new Obstacle.UnsignedValue();
   private static final Obstacle FOREIGN = new Obstacle.ForeignSlots();
   private static final Obstacle LIMIT = new Obstacle.SlotLimit();
-  private static final Obstacle RESEAL = new Obstacle.NeedsReseal();
-  private static final Obstacle BODY = new Obstacle.BodyRequired();
+  private static final Obstacle NEEDS_BODY = new Obstacle.NeedsBody();
 
   /** A value signed by a signer identity here, with nothing in the way. */
   private static Facts owned(Reason... reasons) {
@@ -308,13 +307,13 @@ class RefreshPlanTest {
       assertThat(owned(Reason.CIPHER).detached().plan())
           .isEqualTo(
               new RefreshPlan(
-                  false, false, false, false, List.of(new Remaining(Reason.CIPHER, RESEAL))));
+                  false, false, false, false, List.of(new Remaining(Reason.CIPHER, NEEDS_BODY))));
     }
 
     @Test
     void an_unsigned_value_needs_a_reseal_for_a_cipher_change_too() {
       assertThat(unsigned(Reason.CIPHER).detached().plan().remaining())
-          .containsExactly(new Remaining(Reason.CIPHER, RESEAL));
+          .containsExactly(new Remaining(Reason.CIPHER, NEEDS_BODY));
     }
 
     @Test
@@ -333,7 +332,7 @@ class RefreshPlanTest {
     @Test
     void needs_reseal_comes_before_foreign_slots() {
       assertThat(owned(Reason.CIPHER).foreign().detached().plan().remaining())
-          .containsExactly(new Remaining(Reason.CIPHER, RESEAL));
+          .containsExactly(new Remaining(Reason.CIPHER, NEEDS_BODY));
     }
 
     @Test
@@ -341,7 +340,7 @@ class RefreshPlanTest {
       assertThat(owned(Reason.SIGNER).detached().plan())
           .isEqualTo(
               new RefreshPlan(
-                  false, false, false, false, List.of(new Remaining(Reason.SIGNER, RESEAL))));
+                  false, false, false, false, List.of(new Remaining(Reason.SIGNER, NEEDS_BODY))));
     }
 
     @Test
@@ -349,7 +348,7 @@ class RefreshPlanTest {
       assertThat(owned(Reason.CONTEXT).detached().plan())
           .isEqualTo(
               new RefreshPlan(
-                  false, false, false, false, List.of(new Remaining(Reason.CONTEXT, RESEAL))));
+                  false, false, false, false, List.of(new Remaining(Reason.CONTEXT, NEEDS_BODY))));
     }
 
     @Test
@@ -374,14 +373,14 @@ class RefreshPlanTest {
                   false,
                   false,
                   List.of(
-                      new Remaining(Reason.SLOT_SET, BODY),
-                      new Remaining(Reason.DECRYPT_ONLY_KEY, BODY))));
+                      new Remaining(Reason.SLOT_SET, NEEDS_BODY),
+                      new Remaining(Reason.DECRYPT_ONLY_KEY, NEEDS_BODY))));
     }
 
     @Test
     void body_required_comes_before_the_slot_limit() {
       assertThat(owned(Reason.SLOT_SET).withoutBody().overLimit().plan().remaining())
-          .containsExactly(new Remaining(Reason.SLOT_SET, BODY));
+          .containsExactly(new Remaining(Reason.SLOT_SET, NEEDS_BODY));
     }
 
     @Test
@@ -394,9 +393,9 @@ class RefreshPlanTest {
                   false,
                   false,
                   List.of(
-                      new Remaining(Reason.CIPHER, RESEAL),
-                      new Remaining(Reason.SLOT_SET, BODY),
-                      new Remaining(Reason.CONTEXT, RESEAL))));
+                      new Remaining(Reason.CIPHER, NEEDS_BODY),
+                      new Remaining(Reason.SLOT_SET, NEEDS_BODY),
+                      new Remaining(Reason.CONTEXT, NEEDS_BODY))));
     }
 
     @Test
@@ -405,7 +404,7 @@ class RefreshPlanTest {
 
       assertThat(plan.rewrap()).isTrue();
       assertThat(plan.reencrypt()).isFalse();
-      assertThat(plan.remaining()).containsExactly(new Remaining(Reason.CIPHER, RESEAL));
+      assertThat(plan.remaining()).containsExactly(new Remaining(Reason.CIPHER, NEEDS_BODY));
     }
 
     @Test

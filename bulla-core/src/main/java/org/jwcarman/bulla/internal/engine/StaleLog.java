@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
+import org.jwcarman.bulla.RefreshLeftover;
+import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.StaleListener;
 import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness.Reason;
@@ -32,6 +34,9 @@ import org.jwcarman.bulla.Staleness.Reason;
  * is written at once; after that, the first stale read a minute or more after the last line writes
  * one line with everything counted since, itself included. There is no background thread, so what
  * is counted after the last line is not written at shutdown.
+ *
+ * <p>What a refresh leaves unfixed is counted by purpose, reason and obstacle and written the same
+ * way, on the same logger and at the same level, with a rate limit of its own.
  */
 public final class StaleLog implements StaleListener {
 
@@ -43,8 +48,11 @@ public final class StaleLog implements StaleListener {
   private final System.Logger sink;
   private final LongSupplier nanos;
   private final Map<String, Map<Reason, Long>> counts = new LinkedHashMap<>();
+  private final Map<String, Map<String, Long>> leftovers = new LinkedHashMap<>();
   private boolean written;
   private long lastLine;
+  private boolean leftoversWritten;
+  private long lastLeftoverLine;
 
   /** Test seam only: a controllable clock must never reach production. */
   StaleLog(System.Logger logger, LongSupplier nanos) {
@@ -80,6 +88,46 @@ public final class StaleLog implements StaleListener {
     if (sink.isLoggable(Level.WARNING)) {
       sink.log(Level.WARNING, line);
     }
+  }
+
+  @Override
+  public void refreshLeftover(RefreshLeftover leftover) {
+    String line;
+    synchronized (this) {
+      Map<String, Long> forPurpose =
+          leftovers.computeIfAbsent(leftover.purpose(), _ -> new LinkedHashMap<>());
+      for (Remaining remaining : leftover.remaining()) {
+        forPurpose.merge(
+            remaining.reason() + "/" + remaining.obstacle().getClass().getSimpleName(),
+            1L,
+            Long::sum);
+      }
+      long now = nanos.getAsLong();
+      if (leftoversWritten && now - lastLeftoverLine < INTERVAL) {
+        return;
+      }
+      leftoversWritten = true;
+      lastLeftoverLine = now;
+      line = leftoverLine();
+      leftovers.clear();
+    }
+    if (sink.isLoggable(Level.WARNING)) {
+      sink.log(Level.WARNING, line);
+    }
+  }
+
+  private String leftoverLine() {
+    return "refreshes left reasons unfixed, by purpose, reason and obstacle: "
+        + leftovers.entrySet().stream()
+            .map(entry -> "'" + entry.getKey() + "' " + counts(entry.getValue()))
+            .collect(Collectors.joining("; "))
+        + "; each obstacle names what resolves it (see Obstacle)";
+  }
+
+  private static String counts(Map<String, Long> counts) {
+    return counts.entrySet().stream()
+        .map(entry -> entry.getKey() + "=" + entry.getValue())
+        .collect(Collectors.joining(", "));
   }
 
   private String line() {

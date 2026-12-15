@@ -44,7 +44,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * Spec invariant 6: a signed envelope naming a signer that is not configured here, is forbidden, or
  * whose configured scheme is not the header's {@code sigAlg} is refused before any backend call, on
- * every path that verifies signer policy. Vouching replaces such signatures, so it still reaches
+ * every path that verifies signer policy. Endorsing replaces such signatures, so it still reaches
  * the backend.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)

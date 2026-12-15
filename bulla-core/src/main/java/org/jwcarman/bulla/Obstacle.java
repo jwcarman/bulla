@@ -29,18 +29,16 @@ public sealed interface Obstacle {
 
   /**
    * The target sealing keys require signatures and the value is unsigned; a person must decide to
-   * vouch for it.
+   * endorse it.
    */
   record UnsignedValue() implements Obstacle {}
 
   /**
-   * The fix changes the body of a detached value, so it can only be done by opening and sealing the
-   * value again.
+   * The fix needs the body, which a header-only refresh doesn't have: a cipher change, a re-sign,
+   * moving a signed value, or a rewrap that must verify the signature over the body first. Refresh
+   * with the body to resolve it.
    */
-  record NeedsReseal() implements Obstacle {}
-
-  /** The fix is a rewrap that must verify the body first, and the body wasn't passed. */
-  record BodyRequired() implements Obstacle {}
+  record NeedsBody() implements Obstacle {}
 
   /** A cipher change is needed and slots for keys not configured here are present. */
   record ForeignSlots() implements Obstacle {}

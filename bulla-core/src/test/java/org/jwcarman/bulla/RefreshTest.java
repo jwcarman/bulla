@@ -108,18 +108,20 @@ class RefreshTest {
     return new Remaining(reason, obstacle);
   }
 
-  private static byte[] updated(Refreshed<Envelope> refreshed) {
-    if (refreshed instanceof Refreshed.Updated<Envelope> updated) {
-      return updated.value().bytes();
+  private static byte[] updated(RefreshOutcome<Envelope> refreshed) {
+    if (refreshed instanceof RefreshOutcome.Replaced<Envelope>(var value, var remaining)
+        && remaining.isEmpty()) {
+      return value.bytes();
     }
-    throw new AssertionError("expected Updated but was " + refreshed);
+    throw new AssertionError("expected a complete replacement but was " + refreshed);
   }
 
-  private static Refreshed.Partial<Envelope> partial(Refreshed<Envelope> refreshed) {
-    if (refreshed instanceof Refreshed.Partial<Envelope> partial) {
+  private static RefreshOutcome.Replaced<Envelope> partial(RefreshOutcome<Envelope> refreshed) {
+    if (refreshed instanceof RefreshOutcome.Replaced<Envelope> partial
+        && !partial.remaining().isEmpty()) {
       return partial;
     }
-    throw new AssertionError("expected Partial but was " + refreshed);
+    throw new AssertionError("expected a partial replacement but was " + refreshed);
   }
 
   private static void assertGeneric(ThrowingCallable call) {
@@ -157,10 +159,10 @@ class RefreshTest {
     return builder().key(A).signer(writer()).sealSigner("writer").build();
   }
 
-  private static List<Remaining> remainingOf(Refreshed<Envelope> refreshed) {
+  private static List<Remaining> remainingOf(RefreshOutcome<Envelope> refreshed) {
     return switch (refreshed) {
-      case Refreshed.Partial<Envelope> partial -> partial.remaining();
-      case Refreshed.Blocked<Envelope> blocked -> blocked.remaining();
+      case RefreshOutcome.Replaced<Envelope> replaced -> replaced.remaining();
+      case RefreshOutcome.Blocked<Envelope> blocked -> blocked.remaining();
       default -> throw new AssertionError("expected something to remain but was " + refreshed);
     };
   }
@@ -286,7 +288,7 @@ class RefreshTest {
       var bulla = signedLocal();
       var envelope = Ops.seal(bulla, PLAINTEXT, CTX);
 
-      assertThat(raw(bulla).refresh(CTX, envelope)).isEqualTo(new Refreshed.Unchanged<>());
+      assertThat(raw(bulla).refresh(CTX, envelope)).isEqualTo(new RefreshOutcome.Current<>());
     }
 
     @Test
@@ -375,19 +377,16 @@ class RefreshTest {
     }
 
     @Test
-    void outcomes_refuse_empty_remaining_lists() {
-      var value = env(Ops.seal(signedLocal(), PLAINTEXT, CTX).bytes());
+    void a_blocked_outcome_refuses_an_empty_remaining_list() {
       List<Remaining> none = List.of();
 
-      assertThatThrownBy(() -> new Refreshed.Partial<>(value, none))
-          .isExactlyInstanceOf(IllegalArgumentException.class);
-      assertThatThrownBy(() -> new Refreshed.Blocked<Envelope>(none))
+      assertThatThrownBy(() -> new RefreshOutcome.Blocked<Envelope>(none))
           .isExactlyInstanceOf(IllegalArgumentException.class);
     }
   }
 
   @Nested
-  class Rejected_writers {
+  class Writers_the_kind_does_not_accept {
 
     private final Bulla bulla =
         builder()
@@ -400,7 +399,7 @@ class RefreshTest {
             .build();
 
     @Test
-    void a_trusted_writer_the_kind_does_not_accept_is_rejected_after_verification() {
+    void a_trusted_writer_the_kind_does_not_accept_throws_after_verification() {
       var partner = ConfigFixtures.signer("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER);
       var backend = new ScriptedKeyWrapper();
       var envelope =
@@ -416,25 +415,32 @@ class RefreshTest {
                   ConfigFixtures.verifyOnly("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER))
               .build();
 
-      var refreshed = watched.refresher(Kind.raw().writtenBy("writer")).refresh(CTX, envelope);
+      var refresher = watched.refresher(Kind.raw().writtenBy("writer"));
 
-      assertThat(refreshed)
-          .isEqualTo(
-              new Refreshed.Rejected<>(
-                  new Provenance.Signed("partner", "partner-sid", "ML-DSA-65")));
+      assertThatThrownBy(() -> refresher.refresh(CTX, envelope))
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class,
+              e ->
+                  assertThat(e.provenance())
+                      .isEqualTo(new Provenance.Signed("partner", "partner-sid", "ML-DSA-65")));
       assertThat(backend.newKwkCalls()).isZero();
     }
 
     @Test
-    void an_unsigned_value_on_a_written_by_kind_is_rejected() {
+    void an_unsigned_value_on_a_written_by_kind_throws() {
       var envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
 
-      assertThat(bulla.refresher(Kind.raw().writtenBy("writer")).refresh(CTX, envelope))
-          .isEqualTo(new Refreshed.Rejected<>(new Provenance.Unsigned()));
+      var refresher = bulla.refresher(Kind.raw().writtenBy("writer"));
+
+      assertThatThrownBy(() -> refresher.refresh(CTX, envelope))
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class,
+              e -> assertThat(e.provenance()).isEqualTo(new Provenance.Unsigned()));
     }
 
     @Test
-    void a_forged_body_under_a_writer_the_kind_does_not_accept_throws_rather_than_rejects() {
+    void
+        a_forged_body_under_a_writer_the_kind_does_not_accept_throws_refused_rather_than_rejected() {
       var partner = ConfigFixtures.signer("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER);
       byte[] genuine =
           Ops.seal(builder().key(A).signer(partner).sealSigner("partner").build(), PLAINTEXT, CTX)
@@ -530,7 +536,7 @@ class RefreshTest {
       var bulla = builder().key(A).build();
 
       assertThat(raw(bulla).refresh(CTX, envelope, RefreshOption.DROP_FOREIGN_SLOTS))
-          .isEqualTo(new Refreshed.Unchanged<>());
+          .isEqualTo(new RefreshOutcome.Current<>());
     }
 
     @Test
@@ -614,7 +620,7 @@ class RefreshTest {
                   .build());
 
       assertThat(refresher.refresh(CTX, full))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.SLOT_SET, LIMIT))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.SLOT_SET, LIMIT))));
       assertThat(backend.newKwkCalls()).isZero();
       assertThat(kids(updated(refresher.refresh(CTX, full, RefreshOption.DROP_FOREIGN_SLOTS))))
           .containsExactly("k0-kid", "s-kid");
@@ -635,7 +641,7 @@ class RefreshTest {
               .build();
 
       assertThat(raw(bulla).refresh(CTX, unsigned))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.SLOT_SET, UNSIGNED))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.SLOT_SET, UNSIGNED))));
       assertThat(backend.newKwkCalls()).isZero();
     }
 
@@ -822,7 +828,7 @@ class RefreshTest {
 
       assertThat(raw(bulla).refresh(CTX, unsigned))
           .isEqualTo(
-              new Refreshed.Blocked<>(
+              new RefreshOutcome.Blocked<>(
                   List.of(
                       remaining(Reason.CIPHER, UNSIGNED), remaining(Reason.SLOT_SET, UNSIGNED))));
       assertThat(backend.newKwkCalls()).isZero();
@@ -866,7 +872,7 @@ class RefreshTest {
               CTX);
 
       assertThat(raw(builder().key(A).build()).refresh(CTX, withForeign))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CIPHER, FOREIGN))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.CIPHER, FOREIGN))));
     }
 
     @Test
@@ -886,7 +892,7 @@ class RefreshTest {
       var refreshed = partial(raw(bulla).refresh(CTX, envelope));
 
       assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, FOREIGN));
-      byte[] bytes = refreshed.value().bytes();
+      byte[] bytes = refreshed.replacement().bytes();
       assertThat(kids(bytes)).containsExactly("b-kid", "x-kid");
       assertThat(Ops.open(bulla, env(bytes), CTX).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
@@ -1101,7 +1107,7 @@ class RefreshTest {
       var refreshed = partial(movingFromOther(bulla).refresh(CTX, env(envelope)));
 
       assertThat(refreshed.remaining()).containsExactly(remaining(Reason.SLOT_SET, UNSIGNED));
-      assertThat(Ops.open(bulla, refreshed.value(), CTX).staleness())
+      assertThat(Ops.open(bulla, refreshed.replacement(), CTX).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.SLOT_SET)));
     }
 
@@ -1124,7 +1130,7 @@ class RefreshTest {
       var envelope = Ops.seal(bulla, PLAINTEXT, CTX);
 
       assertThat(movingFromOther(bulla).refresh(CTX, envelope))
-          .isEqualTo(new Refreshed.Unchanged<>());
+          .isEqualTo(new RefreshOutcome.Current<>());
     }
   }
 
@@ -1159,7 +1165,7 @@ class RefreshTest {
       var envelope = Ops.seal(writerWith(Ciphers.CHACHA20_POLY1305, "b"), PLAINTEXT, CTX);
 
       assertThat(raw(reader).refresh(CTX, envelope))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CIPHER, OUTSIDE))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.CIPHER, OUTSIDE))));
     }
 
     @Test
@@ -1178,7 +1184,7 @@ class RefreshTest {
               CTX);
 
       assertThat(raw(reader).refresh(CTX, envelope))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CIPHER, OUTSIDE))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.CIPHER, OUTSIDE))));
     }
 
     @Test
@@ -1186,7 +1192,7 @@ class RefreshTest {
       var envelope = Ops.seal(writerWith(Ciphers.AES_256_GCM, "b"), PLAINTEXT, OTHER_CTX);
 
       assertThat(movingFromOther(reader).refresh(CTX, envelope))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CONTEXT, OUTSIDE))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.CONTEXT, OUTSIDE))));
     }
 
     @Test
@@ -1208,7 +1214,7 @@ class RefreshTest {
 
       assertThat(refreshed.remaining())
           .containsExactly(remaining(Reason.CIPHER, OUTSIDE), remaining(Reason.CONTEXT, OUTSIDE));
-      byte[] bytes = refreshed.value().bytes();
+      byte[] bytes = refreshed.replacement().bytes();
       assertDataUntouched(envelope, bytes);
       assertThat(kids(bytes)).containsExactly("b-kid");
       Opened<byte[]> opened = Ops.open(reader, env(bytes), OTHER_CTX);
@@ -1241,7 +1247,7 @@ class RefreshTest {
               .keyWrapper(new ScriptedKeyWrapper().versions("v1", "v1"));
       byte[] envelope = Ops.seal(sealer.build(), PLAINTEXT, CTX).bytes();
       var bulla = builder().key(SCRIPTED).sealKeys("s").keyWrapper(backend).build();
-      assertThat(raw(bulla).refresh(CTX, env(envelope))).isEqualTo(new Refreshed.Unchanged<>());
+      assertThat(raw(bulla).refresh(CTX, env(envelope))).isEqualTo(new RefreshOutcome.Current<>());
 
       byte[] refreshed =
           updated(raw(bulla).refresh(CTX, env(envelope), RefreshOption.ALWAYS_REWRAP));
@@ -1274,10 +1280,10 @@ class RefreshTest {
               .signer(writer())
               .sealSigner("writer")
               .build();
-      assertThat(raw(bulla).refresh(CTX, unsigned)).isEqualTo(new Refreshed.Unchanged<>());
+      assertThat(raw(bulla).refresh(CTX, unsigned)).isEqualTo(new RefreshOutcome.Current<>());
 
       assertThat(raw(bulla).refresh(CTX, unsigned, RefreshOption.ALWAYS_REWRAP))
-          .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.SLOT_SET, UNSIGNED))));
+          .isEqualTo(new RefreshOutcome.Blocked<>(List.of(remaining(Reason.SLOT_SET, UNSIGNED))));
       assertThat(backend.newKwkCalls()).isZero();
     }
   }
@@ -1341,7 +1347,7 @@ class RefreshTest {
     }
 
     @Test
-    void for_a_rejected_value() {
+    void for_a_value_whose_writer_is_not_accepted() {
       byte[] envelope = sealedOnScripted(Ciphers.AES_256_GCM, CTX);
       var bulla =
           counting(
@@ -1352,8 +1358,12 @@ class RefreshTest {
                   .signer(reader())
                   .sealSigner("reader"));
 
-      assertThat(bulla.refresher(Kind.raw().writtenBy("reader")).refresh(CTX, env(envelope)))
-          .isEqualTo(new Refreshed.Rejected<>(WRITER));
+      var refresher = bulla.refresher(Kind.raw().writtenBy("reader"));
+      var stored = env(envelope);
+
+      assertThatThrownBy(() -> refresher.refresh(CTX, stored))
+          .isInstanceOfSatisfying(
+              RejectedWriterException.class, e -> assertThat(e.provenance()).isEqualTo(WRITER));
       assertThat(backend.recoveries()).containsExactly("s");
     }
   }
@@ -1410,7 +1420,7 @@ class RefreshTest {
       var refreshed = partial(refresher.refresh(CTX, env(envelope)));
 
       assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, OUTSIDE));
-      assertThat(kids(refreshed.value().bytes())).containsExactly("intake-new-kid");
+      assertThat(kids(refreshed.replacement().bytes())).containsExactly("intake-new-kid");
     }
 
     @Test

@@ -57,7 +57,7 @@ final class Workspace {
   /** Bound into every signature, so a signature from another deployment never verifies here. */
   static final String DEPLOYMENT = "bulla-cli-demo";
 
-  /** Bulla's audit log, where {@code attest} records who vouched for what. */
+  /** Bulla's audit log, where {@code attest} records who endorsed what. */
   static final String AUDIT_LOGGER = "org.jwcarman.bulla.audit";
 
   /**
@@ -74,7 +74,7 @@ final class Workspace {
    * The configuration summary, and the note each refresher logs when it is created, log only
    * warnings: this demo builds an instance on every change of setup, the {@code algorithms} and
    * {@code keys} commands show the same summary on request, and {@code refresh} says what it did.
-   * The audit log records {@code INFO}, since Bulla refuses to vouch otherwise, and sends its
+   * The audit log records {@code INFO}, since Bulla refuses to endorse otherwise, and sends its
    * records to {@link AttestCommand}, which shows them, rather than to standard error.
    */
   static final List<Logger> BULLA_LOGS =

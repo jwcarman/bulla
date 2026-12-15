@@ -225,13 +225,13 @@ class HashSuiteTest {
     }
 
     @Test
-    void vouching_keeps_the_suite() {
+    void endorsing_keeps_the_suite() {
       byte[] unsigned = Ops.seal(sealer(), PLAINTEXT, CTX).bytes();
 
-      byte[] vouched = Ops.vouched(signing, unsigned, CTX, "migration");
+      byte[] endorsed = Ops.endorsed(signing, unsigned, CTX, "migration");
 
-      assertThat(Envelopes.header(vouched).data().enc()).isEqualTo(SHA_384);
-      assertThat(Ops.open(signing, Envelope.fromBytes(vouched), CTX).provenance())
+      assertThat(Envelopes.header(endorsed).data().enc()).isEqualTo(SHA_384);
+      assertThat(Ops.open(signing, Envelope.fromBytes(endorsed), CTX).provenance())
           .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-65"));
     }
   }

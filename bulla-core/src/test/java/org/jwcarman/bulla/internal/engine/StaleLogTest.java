@@ -26,7 +26,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Obstacle;
 import org.jwcarman.bulla.Provenance;
+import org.jwcarman.bulla.RefreshLeftover;
+import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
@@ -43,6 +46,41 @@ class StaleLogTest {
 
   private static StaleRead read(String purpose, Reason... reasons) {
     return new StaleRead(purpose, new Staleness.Stale(Set.of(reasons)), UNSIGNED);
+  }
+
+  private static RefreshLeftover leftover(String purpose, Remaining... remaining) {
+    return new RefreshLeftover(purpose, List.of(remaining));
+  }
+
+  @Test
+  void the_first_leftover_is_written_at_once_by_purpose_reason_and_obstacle() {
+    log.refreshLeftover(
+        leftover("api-token", new Remaining(Reason.CIPHER, new Obstacle.ForeignSlots())));
+
+    assertThat(logger.lines)
+        .singleElement()
+        .asString()
+        .contains("'api-token' CIPHER/ForeignSlots=1");
+  }
+
+  @Test
+  void leftovers_within_a_minute_are_counted_then_written_together_apart_from_stale_reads() {
+    var foreign = new Remaining(Reason.CIPHER, new Obstacle.ForeignSlots());
+    var limit = new Remaining(Reason.SLOT_SET, new Obstacle.SlotLimit());
+    log.refreshLeftover(leftover("api-token", foreign));
+    log.staleRead(read("api-token", Reason.SLOT_SET));
+    now.addAndGet(MINUTE - 1);
+    log.refreshLeftover(leftover("api-token", foreign, limit));
+    log.refreshLeftover(leftover("raw", limit));
+    assertThat(logger.lines).hasSize(2);
+
+    now.addAndGet(1);
+    log.refreshLeftover(leftover("api-token", foreign));
+
+    assertThat(logger.lines).hasSize(3);
+    assertThat(logger.lines.get(2))
+        .contains("'api-token' CIPHER/ForeignSlots=2, SLOT_SET/SlotLimit=1")
+        .contains("'raw' SLOT_SET/SlotLimit=1");
   }
 
   @Test

@@ -61,7 +61,7 @@ final class Shell {
         list                    one line per record: what its header says, and whether it is stale
         show [record]           draw a record's header field by field; nothing is decrypted
         refresh                 bring each stale record up to date as far as this setup can; --drop-foreign drops unknown keys' slots
-        attest <record> <why>   vouch for an unsigned record, on your word and audited, so it can move to a signed-only key
+        attest <record> <why>   endorse an unsigned record, on your word and audited, so it can move to a signed-only key
         retire <alg> [--force]  stop using a key algorithm, without stranding any record
         enable <alg>            bring a retired key algorithm back
         keys                    the keys and signers, their roles, and the records using each
