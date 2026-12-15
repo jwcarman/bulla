@@ -762,7 +762,27 @@ public final class Engine {
   private sealed interface Body {
 
     /** An attached envelope's verified body and its plaintext, for a re-encrypt. */
-    record Attached(byte[] bytes, byte[] plaintext) implements Body {}
+    record Attached(byte[] bytes, byte[] plaintext) implements Body {
+
+      /** Compares both arrays by content. */
+      @Override
+      public boolean equals(Object other) {
+        return other instanceof Attached that
+            && Arrays.equals(bytes, that.bytes)
+            && Arrays.equals(plaintext, that.plaintext);
+      }
+
+      @Override
+      public int hashCode() {
+        return 31 * Arrays.hashCode(bytes) + Arrays.hashCode(plaintext);
+      }
+
+      /** Never prints the plaintext. */
+      @Override
+      public String toString() {
+        return "Attached[" + bytes.length + " body bytes]";
+      }
+    }
 
     /** A detached header, refreshed with or without its body; the body is never rewritten. */
     sealed interface Detached extends Body {}
