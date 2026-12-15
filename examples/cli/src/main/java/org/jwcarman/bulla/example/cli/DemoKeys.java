@@ -45,14 +45,20 @@ import org.jwcarman.bulla.SignatureSchemes;
 
 /**
  * The demo's keys: a local master key, an ML-KEM-768 and an ML-KEM-1024 key pair, and one ML-DSA
- * signer per parameter set. They are generated on the first run into {@code keys.properties} in the
- * data directory, so what one session seals the next can open. That file is DEV ONLY: it holds
- * secrets in the clear, it is git-ignored, and nothing here ever prints it. A real deployment keeps
- * its keys in a KMS or a secrets manager.
+ * signing key per parameter set, all for one writer identity. They are generated on the first run
+ * into {@code keys.properties} in the data directory, so what one session seals the next can open.
+ * That file is DEV ONLY: it holds secrets in the clear, it is git-ignored, and nothing here ever
+ * prints it. A real deployment keeps its keys in a KMS or a secrets manager.
  */
 final class DemoKeys {
 
   static final String FILE = "keys.properties";
+
+  /**
+   * The one identity that writes the records: every ML-DSA key {@code sign} has chosen belongs to
+   * it, so changing the scheme rotates its signing key rather than making a new writer.
+   */
+  static final String WRITER = "bulla-cli.writer";
 
   private static final String LOCAL = "local";
   private static final String KID = ".kid";
@@ -71,7 +77,7 @@ final class DemoKeys {
           "kem1024",
           KeyAlgs.ML_KEM_1024);
 
-  /** Signer name to scheme. */
+  /** Signing key name to scheme. */
   private static final Map<String, String> SIGNERS =
       orderedMap(
           "dsa44",
@@ -120,11 +126,11 @@ final class DemoKeys {
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private final List<KeyConfig> keys;
-  private final List<Identity> signers;
+  private final List<IdentityKey> signingKeys;
 
-  private DemoKeys(List<KeyConfig> keys, List<Identity> signers) {
+  private DemoKeys(List<KeyConfig> keys, List<IdentityKey> signingKeys) {
     this.keys = List.copyOf(keys);
-    this.signers = List.copyOf(signers);
+    this.signingKeys = List.copyOf(signingKeys);
   }
 
   /** Reads the keys from {@code dir}, generating them first if they are not there yet. */
@@ -151,9 +157,9 @@ final class DemoKeys {
     return keys;
   }
 
-  /** Every signer identity, in configuration order: each has one key, its signing key. */
-  List<Identity> signers() {
-    return signers;
+  /** Every ML-DSA key, with its private key, one per scheme. */
+  List<IdentityKey> signingKeys() {
+    return signingKeys;
   }
 
   /** The key algorithms there are keys for. */
@@ -161,9 +167,9 @@ final class DemoKeys {
     return keys.stream().map(KeyConfig::alg).toList();
   }
 
-  /** The signature schemes there are signers for. */
+  /** The signature schemes there are keys for. */
   List<String> schemes() {
-    return signers.stream().map(signer -> signingKey(signer).alg()).toList();
+    return signingKeys.stream().map(IdentityKey::alg).toList();
   }
 
   /** The key for an algorithm. */
@@ -171,14 +177,33 @@ final class DemoKeys {
     return keys.stream().filter(key -> key.alg().equals(alg)).findFirst();
   }
 
-  /** The signer identity for a scheme. */
-  Optional<Identity> signerFor(String scheme) {
-    return signers.stream().filter(signer -> signingKey(signer).alg().equals(scheme)).findFirst();
+  /** The key for a scheme, with its private key. */
+  Optional<IdentityKey> signingKeyFor(String scheme) {
+    return signingKeys.stream().filter(key -> key.alg().equals(scheme)).findFirst();
   }
 
-  /** A demo identity's one key, which signs. */
-  static IdentityKey signingKey(Identity signer) {
-    return signer.keys().getFirst();
+  /**
+   * The writer identity: a key per scheme, in the order given. The signing scheme's key keeps its
+   * private key and signs; the others are earlier keys, public only. With no signing scheme every
+   * key is public only, for an identity this service only verifies.
+   *
+   * @param schemes the schemes of the identity's keys, at least one
+   * @param signing the scheme whose key signs, if any
+   * @throws IllegalArgumentException if a scheme has no key here, or none is given
+   */
+  Identity writer(List<String> schemes, Optional<String> signing) {
+    var identityKeys =
+        schemes.stream()
+            .map(scheme -> {
+              IdentityKey key =
+                  signingKeyFor(scheme)
+                      .orElseThrow(() -> new IllegalArgumentException("no key for " + scheme));
+              return signing.equals(Optional.of(scheme))
+                  ? key
+                  : IdentityKey.verifying(key.sid(), key.alg(), key.publicKey());
+            })
+            .toList();
+    return new Identity(WRITER, identityKeys);
   }
 
   private static Map<String, String> generate() throws GeneralSecurityException {
@@ -218,20 +243,18 @@ final class DemoKeys {
             .map(key -> keyConfig(properties, key.getKey(), key.getValue()))
             .toList();
     var decoder = Base64.getDecoder();
-    var signers =
+    var signingKeys =
         SIGNERS.entrySet().stream()
             .map(signer -> {
               String name = signer.getKey();
-              return Identity.of(
-                  name,
-                  IdentityKey.signing(
-                      required(properties, name + SID),
-                      signer.getValue(),
-                      decoder.decode(required(properties, name + PUBLIC_KEY)),
-                      decoder.decode(required(properties, name + PRIVATE_KEY))));
+              return IdentityKey.signing(
+                  required(properties, name + SID),
+                  signer.getValue(),
+                  decoder.decode(required(properties, name + PUBLIC_KEY)),
+                  decoder.decode(required(properties, name + PRIVATE_KEY)));
             })
             .toList();
-    return new DemoKeys(keys, signers);
+    return new DemoKeys(keys, signingKeys);
   }
 
   private static KeyConfig keyConfig(Properties properties, String name, String alg) {

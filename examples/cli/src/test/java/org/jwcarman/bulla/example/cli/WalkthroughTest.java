@@ -85,17 +85,29 @@ class WalkthroughTest {
   void changes_the_cipher_and_reports_what_is_stale() {
     assertThat(screen)
         .contains("[ML-KEM-768-SHA256 + ChaCha20-Poly1305-SHA256 + ML-DSA-65] > write")
-        .contains("stale: reencrypt (cipher, slot set)")
-        .contains("stale: reencrypt (cipher)");
+        .contains("stale: cipher, slot set")
+        .contains("stale: cipher");
   }
 
   @Test
   void refreshes_attests_the_unsigned_record_and_refreshes_again() {
     assertThat(screen)
-        .contains("record-0001  unsigned, and its new key requires signatures: attest it first")
+        .contains(
+            "record-0001  still stale (cipher, slot set): unsigned, and its new key requires"
+                + " signatures: attest it first")
         .contains("record-0001 is signed by writer-65-")
         .contains("reason=\"written before signing; checked against the source chart\"")
         .contains("record-0001  re-encrypted (cipher, slot set)");
+  }
+
+  @Test
+  void rotates_the_writers_signing_key_and_re_signs_what_the_old_one_signed() {
+    assertThat(screen)
+        .contains("[ML-KEM-768-SHA256 + ChaCha20-Poly1305-SHA256 + ML-DSA-65] > sign ML-DSA-87")
+        .containsPattern(DemoKeys.WRITER + " keeps writer-65-[0-9a-f]{6} as an earlier key")
+        .contains("stale: signer")
+        .contains("record-0003  re-signed (signer)")
+        .contains("checked 3 records: 3 updated, 0 partly updated, 0 blocked, 0 already current");
   }
 
   @Test
@@ -112,7 +124,7 @@ class WalkthroughTest {
         .contains("wrote " + dir.getFileName().resolve(CbomCommand.FILE) + " (CycloneDX 1.6)")
         .containsPattern("ML-KEM-768-SHA256 +3 records +post-quantum")
         .containsPattern("ChaCha20-Poly1305-SHA256 +3 records +symmetric")
-        .containsPattern("ML-DSA-65 +3 records +post-quantum");
+        .containsPattern("ML-DSA-87 +3 records +post-quantum");
     assertThat(dir.resolve(CbomCommand.FILE)).isRegularFile();
   }
 

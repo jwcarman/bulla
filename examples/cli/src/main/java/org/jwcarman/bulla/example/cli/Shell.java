@@ -60,7 +60,7 @@ final class Shell {
         read                    open every record, and say which key opened it and who wrote it
         list                    one line per record: what its header says, and whether it is stale
         show [record]           draw a record's header field by field; nothing is decrypted
-        refresh                 rewrap, re-encrypt or re-sign each stale record, as its staleness says
+        refresh                 bring each stale record up to date as far as this setup can; --drop-foreign drops unknown keys' slots
         attest <record> <why>   vouch for an unsigned record, on your word and audited, so it can move to a signed-only key
         retire <alg> [--force]  stop using a key algorithm, without stranding any record
         enable <alg>            bring a retired key algorithm back
@@ -211,7 +211,7 @@ final class Shell {
       case "read" -> store.read();
       case "list", "ls" -> store.list();
       case "show" -> store.show(argument);
-      case "refresh" -> refresh.run();
+      case "refresh" -> refresh.run(argument);
       case "attest" -> attest.attest(argument);
       case "retire" -> retire.retire(argument);
       case "enable" -> retire.enable(argument);

@@ -26,11 +26,15 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jwcarman.bulla.Identity;
+import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 
 /** The demo's DEV ONLY keys: generated once, read back the same, and never shown. */
@@ -112,7 +116,7 @@ class DemoKeysTest {
     var second = DemoKeys.loadOrGenerate(dir);
 
     assertThat(second.keys()).isEqualTo(first.keys());
-    assertThat(second.signers()).isEqualTo(first.signers());
+    assertThat(second.signingKeys()).isEqualTo(first.signingKeys());
   }
 
   @Test
@@ -129,12 +133,49 @@ class DemoKeysTest {
 
     assertThat(keys.keyFor("ML-KEM-1024-SHA256")).map(KeyConfig::name).hasValue("kem1024");
     assertThat(keys.keyFor("RSA")).isEmpty();
-    assertThat(keys.signerFor("ML-DSA-65"))
-        .map(signer -> DemoKeys.signingKey(signer).sid())
+    assertThat(keys.signingKeyFor("ML-DSA-65"))
+        .map(IdentityKey::sid)
         .get()
         .asString()
         .startsWith("writer-65-");
-    assertThat(keys.signerFor("Ed25519")).isEmpty();
+    assertThat(keys.signingKeyFor("Ed25519")).isEmpty();
+  }
+
+  @Test
+  void make_one_writer_whose_chosen_key_alone_signs() throws IOException, GeneralSecurityException {
+    var keys = DemoKeys.loadOrGenerate(dir);
+
+    Identity writer = keys.writer(List.of("ML-DSA-65", "ML-DSA-87"), Optional.of("ML-DSA-87"));
+
+    assertThat(writer.name()).isEqualTo(DemoKeys.WRITER);
+    assertThat(writer.keys())
+        .extracting(IdentityKey::alg)
+        .containsExactly("ML-DSA-65", "ML-DSA-87");
+    assertThat(writer.keys())
+        .extracting(IdentityKey::hasPrivateMaterial)
+        .containsExactly(false, true);
+  }
+
+  @Test
+  void make_a_writer_with_no_private_key_when_nothing_signs()
+      throws IOException, GeneralSecurityException {
+    var keys = DemoKeys.loadOrGenerate(dir);
+
+    Identity writer = keys.writer(List.of("ML-DSA-44"), Optional.empty());
+
+    assertThat(writer.keys()).noneMatch(IdentityKey::hasPrivateMaterial);
+  }
+
+  @Test
+  void refuse_a_writer_key_for_a_scheme_they_do_not_have()
+      throws IOException, GeneralSecurityException {
+    var keys = DemoKeys.loadOrGenerate(dir);
+    List<String> schemes = List.of("Ed25519");
+    Optional<String> signing = Optional.empty();
+
+    assertThatThrownBy(() -> keys.writer(schemes, signing))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("no key for Ed25519");
   }
 
   @Test

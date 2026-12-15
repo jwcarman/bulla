@@ -15,6 +15,8 @@
  */
 package org.jwcarman.bulla.example.cli;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,27 +28,39 @@ import org.jwcarman.bulla.KeyAlgs;
 
 /**
  * The choices the commands change, which in a real system would be a few lines of configuration:
- * the algorithm new envelopes are sealed with, the data cipher, the signature scheme (if any), and
- * which key algorithms are retired. Immutable; every change makes a new one, and {@link Workspace}
- * builds a new {@code Bulla} from it.
+ * the algorithm new envelopes are sealed with, the data cipher, the writer identity's keys and
+ * which of them signs (if any), and which key algorithms are retired. Immutable; every change makes
+ * a new one, and {@link Workspace} builds a new {@code Bulla} from it.
+ *
+ * <p>The writer is one identity whose key list grows: each signature scheme chosen with {@code
+ * sign} adds its key, and the keys added before stay as earlier keys, so what they signed still
+ * opens, is reported signer-stale, and is re-signed by {@code refresh} with the current key.
  *
  * @param sealAlg the key algorithm every new envelope gets a slot for
  * @param cipher the data cipher for new envelopes
- * @param signScheme the signature scheme new envelopes are signed with; empty for none
+ * @param signScheme the scheme of the writer's key that signs new envelopes; empty for none
+ * @param signKeys the schemes of the writer identity's keys, in the order they were added; holds
+ *     the signing scheme, if any
  * @param retired the retired key algorithms, and how far each is retired
  */
 record Setup(
-    String sealAlg, String cipher, Optional<String> signScheme, Map<String, Retirement> retired) {
+    String sealAlg,
+    String cipher,
+    Optional<String> signScheme,
+    List<String> signKeys,
+    Map<String, Retirement> retired) {
 
   /**
    * Where every session starts: a local key, AES-256-GCM-SHA256, no signatures, nothing retired.
    */
   static final Setup START =
-      new Setup(KeyAlgs.LOCAL_HKDF_SHA256, Ciphers.AES_256_GCM, Optional.empty(), Map.of());
+      new Setup(
+          KeyAlgs.LOCAL_HKDF_SHA256, Ciphers.AES_256_GCM, Optional.empty(), List.of(), Map.of());
 
   private static final String SEAL = "seal";
   private static final String CIPHER = "cipher";
   private static final String SIGN = "sign";
+  private static final String SIGN_KEYS = "sign.keys";
   private static final String RETIRED = "retired.";
 
   /** How far a key algorithm is retired. */
@@ -57,33 +71,56 @@ record Setup(
     FORBIDDEN
   }
 
-  /** Copies the retirements, keeping their order. */
+  /**
+   * Copies the keys and the retirements, keeping their order.
+   *
+   * @throws IllegalArgumentException if a scheme is listed twice, or the signing scheme is not one
+   *     of the writer's keys
+   */
   Setup {
+    signKeys = List.copyOf(signKeys);
+    if (signKeys.stream().distinct().count() != signKeys.size()) {
+      throw new IllegalArgumentException("a signature scheme is listed twice in " + SIGN_KEYS);
+    }
+    if (signScheme.isPresent() && !signKeys.contains(signScheme.get())) {
+      throw new IllegalArgumentException(signScheme.get() + " signs, but is not in " + SIGN_KEYS);
+    }
     retired = Collections.unmodifiableMap(new LinkedHashMap<>(retired));
   }
 
   Setup withSealAlg(String alg) {
-    return new Setup(alg, cipher, signScheme, retired);
+    return new Setup(alg, cipher, signScheme, signKeys, retired);
   }
 
   Setup withCipher(String id) {
-    return new Setup(sealAlg, id, signScheme, retired);
+    return new Setup(sealAlg, id, signScheme, signKeys, retired);
   }
 
+  /**
+   * Signs with a scheme's key, adding it to the writer's keys if it is new; or, with empty, stops
+   * signing and keeps the keys, so what they signed still opens.
+   */
   Setup withSignScheme(Optional<String> scheme) {
-    return new Setup(sealAlg, cipher, scheme, retired);
+    var keys = new ArrayList<>(signKeys);
+    scheme.filter(chosen -> !keys.contains(chosen)).ifPresent(keys::add);
+    return new Setup(sealAlg, cipher, scheme, keys, retired);
   }
 
   Setup retire(String alg, Retirement how) {
     var next = new LinkedHashMap<>(retired);
     next.put(alg, how);
-    return new Setup(sealAlg, cipher, signScheme, next);
+    return new Setup(sealAlg, cipher, signScheme, signKeys, next);
   }
 
   Setup enable(String alg) {
     var next = new LinkedHashMap<>(retired);
     next.remove(alg);
-    return new Setup(sealAlg, cipher, signScheme, next);
+    return new Setup(sealAlg, cipher, signScheme, signKeys, next);
+  }
+
+  /** The writer's earlier keys: every key but the one that signs. */
+  List<String> earlierKeys() {
+    return signKeys.stream().filter(scheme -> !signScheme.equals(Optional.of(scheme))).toList();
   }
 
   /** How far an algorithm is retired, if at all. */
@@ -105,15 +142,19 @@ record Setup(
     properties.setProperty(SEAL, sealAlg);
     properties.setProperty(CIPHER, cipher);
     signScheme.ifPresent(scheme -> properties.setProperty(SIGN, scheme));
+    if (!signKeys.isEmpty()) {
+      properties.setProperty(SIGN_KEYS, String.join(",", signKeys));
+    }
     retired.forEach((alg, how) -> properties.setProperty(RETIRED + alg, how.name()));
     return properties;
   }
 
   /**
-   * A setup read back from {@link #toProperties()}. What is missing takes the starting value.
+   * A setup read back from {@link #toProperties()}. What is missing takes the starting value; a
+   * setup kept before the writer's keys were listed has only its signing key.
    *
    * @throws IllegalArgumentException if a retirement is neither {@code DECRYPT_ONLY} nor {@code
-   *     FORBIDDEN}
+   *     FORBIDDEN}, or the writer's keys are not as the constructor requires
    */
   static Setup fromProperties(Properties properties) {
     var retired = new LinkedHashMap<String, Retirement>();
@@ -124,10 +165,15 @@ record Setup(
             retired.put(
                 name.substring(RETIRED.length()),
                 Retirement.valueOf(properties.getProperty(name))));
+    Optional<String> sign = Optional.ofNullable(properties.getProperty(SIGN));
+    String keys = properties.getProperty(SIGN_KEYS);
+    List<String> signKeys =
+        keys == null ? sign.stream().toList() : Arrays.asList(keys.split(",", -1));
     return new Setup(
         properties.getProperty(SEAL, START.sealAlg()),
         properties.getProperty(CIPHER, START.cipher()),
-        Optional.ofNullable(properties.getProperty(SIGN)),
+        sign,
+        signKeys,
         retired);
   }
 }

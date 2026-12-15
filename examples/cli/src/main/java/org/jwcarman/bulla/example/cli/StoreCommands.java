@@ -20,6 +20,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -59,7 +60,7 @@ final class StoreCommands {
     }
     var records = ws.records();
     String id = records.nextId();
-    Envelope envelope = ws.bulla().seal(text.getBytes(UTF_8), Workspace.context(id));
+    Envelope envelope = ws.sealer().seal(Workspace.context(id), text.getBytes(UTF_8));
     records.put(id, envelope);
     out.println(
         "  sealed "
@@ -80,7 +81,8 @@ final class StoreCommands {
     int failed = 0;
     for (Stored stored : all) {
       try {
-        Opened<byte[]> opened = ws.bulla().open(stored.envelope(), Workspace.context(stored.id()));
+        Opened<byte[]> opened =
+            ws.opener().openDetailed(Workspace.context(stored.id()), stored.envelope());
         out.println(
             "  "
                 + paint.cyan(stored.id())
@@ -169,10 +171,10 @@ final class StoreCommands {
 
   private String status(Stored stored) {
     try {
-      return switch (ws.bulla()
-          .open(stored.envelope(), Workspace.context(stored.id()))
+      return switch (ws.opener()
+          .openDetailed(Workspace.context(stored.id()), stored.envelope())
           .staleness()) {
-        case Staleness.Stale stale -> "stale: " + fixName(stale);
+        case Staleness.Stale stale -> "stale: " + reasons(stale);
         case Staleness.Current _, Staleness.Unmeasured _ -> "current";
       };
     } catch (BullaException _) {
@@ -189,16 +191,17 @@ final class StoreCommands {
         + header.signer().map(signer -> "signed " + Text.safe(signer.sigAlg())).orElse(UNSIGNED);
   }
 
-  /** The fix and the reasons: {@code reencrypt (cipher, slot set)}. */
-  static String fixName(Staleness.Stale staleness) {
-    return words(Fix.of(staleness).name()) + " (" + reasons(staleness) + ")";
+  /**
+   * Why it is stale: {@code cipher, slot set}. Staleness says what is wrong, not what to do; {@code
+   * refresh} decides that.
+   */
+  static String reasons(Staleness.Stale staleness) {
+    return reasons(staleness.reasons());
   }
 
-  /** Why it is stale: {@code cipher, slot set}. */
-  static String reasons(Staleness.Stale staleness) {
-    return staleness.reasons().stream()
-        .map(reason -> words(reason.name()))
-        .collect(Collectors.joining(", "));
+  /** The reasons, in Bulla's order: {@code cipher, slot set}. */
+  static String reasons(Collection<Staleness.Reason> reasons) {
+    return reasons.stream().map(reason -> words(reason.name())).collect(Collectors.joining(", "));
   }
 
   private static String words(String constant) {

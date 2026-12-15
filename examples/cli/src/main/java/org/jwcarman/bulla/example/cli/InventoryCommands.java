@@ -30,8 +30,8 @@ import org.jwcarman.bulla.ConfigurationSummary.Signer;
 
 /**
  * {@code keys} and {@code algorithms}: what the current {@code Bulla} uses, from {@code
- * Bulla.configurationSummary()}, which is already redacted (no secret, and public keys only as
- * fingerprints), with a count of the stored records that use each one.
+ * Bulla.summary()}, which is already redacted (no secret, and public keys only as fingerprints),
+ * with a count of the stored records that use each one.
  */
 final class InventoryCommands {
 
@@ -51,7 +51,7 @@ final class InventoryCommands {
 
   /** The configured keys and signers, their roles, and how many records use each. */
   void keys() throws IOException {
-    ConfigurationSummary summary = ws.bulla().configurationSummary();
+    ConfigurationSummary summary = ws.bulla().summary();
     Inventory inventory = Inventory.of(ws.records().all());
     var keys = new ArrayList<List<String>>();
     keys.add(List.of("key", "alg", "role", RECORDS, "details"));
@@ -66,7 +66,7 @@ final class InventoryCommands {
               Text.safe(String.valueOf(key.description()))));
     }
     var signers = new ArrayList<List<String>>();
-    signers.add(List.of("signer", "alg", "role", RECORDS, "sid", "public key"));
+    signers.add(List.of("identity", "alg", "role", RECORDS, "sid", "public key"));
     for (Signer signer : summary.signers()) {
       signers.add(
           List.of(
@@ -77,7 +77,7 @@ final class InventoryCommands {
               Text.safe(signer.sid()),
               Text.safe(signer.publicKey())));
     }
-    out.println(paint.faint("  from Bulla.configurationSummary(): secrets are never shown"));
+    out.println(paint.faint("  from Bulla.summary(): secrets are never shown"));
     print(keys);
     out.println();
     print(signers);
@@ -85,7 +85,7 @@ final class InventoryCommands {
 
   /** Every algorithm this instance can use, its role, how safe it is, and the records using it. */
   void algorithms() throws IOException {
-    ConfigurationSummary summary = ws.bulla().configurationSummary();
+    ConfigurationSummary summary = ws.bulla().summary();
     Inventory inventory = Inventory.of(ws.records().all());
     Header header = summary.header();
     out.println(

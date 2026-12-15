@@ -17,28 +17,41 @@ package org.jwcarman.bulla.example.cli;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.util.EnumMap;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import org.jwcarman.bulla.Bulla;
+import java.util.Set;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.Context;
 import org.jwcarman.bulla.Envelope;
-import org.jwcarman.bulla.HeaderView;
-import org.jwcarman.bulla.HeaderView.SignerView;
+import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.RefreshOption;
+import org.jwcarman.bulla.Refreshed;
+import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.Remaining;
 import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.Staleness.Reason;
+import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.cli.RecordStore.Stored;
 
 /**
- * {@code refresh}: brings every stale record up to date with the fix its staleness report names, as
- * the Spring Boot example's refresh does. Each record is opened (authenticated), its {@code Fix}
- * chosen from its staleness reasons applied ({@code rewrap}, {@code reencrypt} or {@code resign}),
- * and the result opened again to see whether anything is left: a rewrap keeps the old signature, so
- * a record can need a resign on the next pass. Run it until nothing is still stale; only then is an
- * old key no longer needed.
+ * {@code refresh}: brings every stale record onto the current setup as far as this setup can, with
+ * Bulla's {@code Refresher}, which chooses the fixes itself (move, rewrap, re-encrypt, re-sign) and
+ * applies them in one pass. Each record is opened first, only to say which of its stale reasons
+ * were fixed; then refreshed, and the outcome reported: {@code Unchanged}, {@code Updated}, {@code
+ * Partial} or {@code Blocked} with what remains and why, or {@code Rejected}. What remains is left
+ * for a person: Bulla never vouches for a record, and never re-signs one outside its writer's
+ * identity.
+ *
+ * <p>{@code refresh --drop-foreign} drops slots for keys this setup does not configure, which a
+ * cipher change otherwise refuses to lose.
  */
 final class RefreshCommand {
+
+  static final String DROP_FOREIGN = "--drop-foreign";
 
   private static final String RECORD = "record";
 
@@ -52,148 +65,216 @@ final class RefreshCommand {
     this.paint = paint;
   }
 
-  /** What refreshing one record did. */
-  private record Refreshed(Staleness staleness, Fix fix, boolean stillStale) {}
+  /** How many records ended each way, and why the stale ones are still stale. */
+  private static final class Tally {
+    private int updated;
+    private int partial;
+    private int blocked;
+    private int rejected;
+    private int unchanged;
+    private int unreadable;
+    private final Map<Obstacle, Integer> obstacles = new LinkedHashMap<>();
 
-  /**
-   * Why Bulla refused to move a record. Re-encrypting or rewrapping changes what a signature
-   * covers, so Bulla re-signs with the current signer: it refuses a signed record when nothing
-   * signs, and refuses to move an unsigned record onto a key that requires signatures.
-   */
-  enum Blocked {
-    /** A signed record, and no signer: Bulla will not drop the signature. */
-    NEEDS_SIGNER,
-    /** An unsigned record, and its new key requires signatures: someone must vouch for it. */
-    NEEDS_ATTEST,
-    /** Anything else; Bulla's own message says what. */
-    REFUSED
-  }
-
-  /** Which refusal it was, from whether the record is signed and whether anything signs now. */
-  static Blocked blocked(boolean signedRecord, boolean signing) {
-    if (!signedRecord) {
-      return Blocked.NEEDS_ATTEST;
+    void left(List<Remaining> remaining) {
+      remaining.stream()
+          .map(Remaining::obstacle)
+          .distinct()
+          .forEach(obstacle -> obstacles.merge(obstacle, 1, Integer::sum));
     }
-    return signing ? Blocked.REFUSED : Blocked.NEEDS_SIGNER;
   }
 
-  void run() throws IOException {
+  void run(String argument) throws IOException {
+    RefreshOption[] options = options(argument);
     List<Stored> all = ws.records().all();
     if (all.isEmpty()) {
       out.println(StoreCommands.NOTHING_STORED);
       return;
     }
-    Map<Fix, Integer> applied = new EnumMap<>(Fix.class);
-    Map<Blocked, Integer> blocked = new EnumMap<>(Blocked.class);
-    int stillStale = 0;
-    int unreadable = 0;
+    Refresher<Context> refresher = ws.refresher();
+    var tally = new Tally();
     for (Stored stored : all) {
       try {
-        Refreshed refreshed = refresh(stored);
-        applied.merge(refreshed.fix(), 1, Integer::sum);
-        stillStale += refreshed.stillStale() ? 1 : 0;
-        out.println("  " + stored.id() + "  " + outcome(refreshed));
+        out.println("  " + stored.id() + "  " + refresh(refresher, stored, options, tally));
       } catch (BullaException e) {
-        unreadable++;
+        tally.unreadable++;
         out.println(paint.red("  " + stored.id() + "  does not open; left as it is"));
-      } catch (IllegalStateException e) {
-        Optional<SignerView> signer = stored.header().flatMap(HeaderView::signer);
-        Blocked why = blocked(signer.isPresent(), ws.setup().signScheme().isPresent());
-        blocked.merge(why, 1, Integer::sum);
-        out.println(paint.yellow("  " + stored.id() + "  " + explain(why, signer, e)));
       }
     }
     out.println(
         "  checked "
             + Text.count(all.size(), RECORD)
             + ": "
-            + applied.getOrDefault(Fix.REWRAP, 0)
-            + " rewrapped, "
-            + applied.getOrDefault(Fix.REENCRYPT, 0)
-            + " re-encrypted, "
-            + applied.getOrDefault(Fix.RESIGN, 0)
-            + " re-signed, "
-            + applied.getOrDefault(Fix.NONE, 0)
-            + " already current");
-    if (stillStale > 0) {
+            + tally.updated
+            + " updated, "
+            + tally.partial
+            + " partly updated, "
+            + tally.blocked
+            + " blocked, "
+            + tally.unchanged
+            + " already current"
+            + (tally.rejected == 0 ? "" : ", " + tally.rejected + " rejected"));
+    tally.obstacles.forEach((obstacle, count) ->
+        out.println(paint.yellow("  " + stillStale(count) + advice(obstacle))));
+    if (tally.rejected > 0) {
       out.println(
-          paint.yellow(
+          paint.red(
               "  "
-                  + Text.count(stillStale, RECORD)
-                  + " still stale: run refresh again (a rewrap keeps the old signature)"));
+                  + Text.count(tally.rejected, RECORD)
+                  + " written by a writer this kind does not accept: a person decides"
+                  + " whether to vouch for or delete "
+                  + Text.them(tally.rejected)));
     }
-    blocked.forEach((why, count) -> out.println(paint.yellow("  " + left(count) + advice(why))));
-    if (unreadable > 0) {
-      out.println(paint.red("  " + Text.count(unreadable, RECORD) + " did not open"));
+    if (tally.unreadable > 0) {
+      out.println(paint.red("  " + Text.count(tally.unreadable, RECORD) + " did not open"));
     }
   }
 
-  /** {@code 1 record is left as it is: } or {@code 2 records are left as they are: }. */
-  private static String left(int count) {
-    return Text.count(count, RECORD)
-        + (count == 1 ? " is left as it is: " : " are left as they are: ");
+  /** The options {@code refresh} takes: none, or {@value #DROP_FOREIGN}. */
+  private static RefreshOption[] options(String argument) {
+    String option = argument.strip();
+    if (option.isEmpty()) {
+      return new RefreshOption[0];
+    }
+    if (option.equals(DROP_FOREIGN)) {
+      return new RefreshOption[] {RefreshOption.DROP_FOREIGN_SLOTS};
+    }
+    throw new UsageException("usage: refresh [" + DROP_FOREIGN + "]");
   }
 
-  /** What one blocked record's line says. */
-  static String explain(Blocked why, Optional<SignerView> signer, RuntimeException e) {
-    return switch (why) {
-      case NEEDS_SIGNER ->
-          "signed by "
-              + Text.safe(signer.orElseThrow().sid())
-              + ", and nothing signs new envelopes: Bulla will not drop its signature."
-              + " sign "
-              + Text.safe(signer.orElseThrow().sigAlg())
-              + " first";
-      case NEEDS_ATTEST -> "unsigned, and its new key requires signatures: attest it first";
-      case REFUSED -> "refused by Bulla: " + Text.safe(e.getMessage());
-    };
-  }
-
-  /** What the summary says to do about the records blocked one way. */
-  static String advice(Blocked why) {
-    return switch (why) {
-      case NEEDS_SIGNER -> "Bulla re-signs what it moves, and nothing signs. Try: sign <scheme>";
-      case NEEDS_ATTEST ->
-          "Bulla never vouches for who wrote a record on its own. Try: attest <record> <reason>";
-      case REFUSED -> "see Bulla's reasons above";
-    };
-  }
-
-  /** Applies the fix one record's staleness names, and opens the result to see what is left. */
-  private Refreshed refresh(Stored stored) throws IOException {
-    Bulla bulla = ws.bulla();
-    Envelope envelope = stored.envelope();
+  /** Refreshes one record, stores the result if there is one, and says what happened. */
+  private String refresh(
+      Refresher<Context> refresher, Stored stored, RefreshOption[] options, Tally tally)
+      throws IOException {
     Context ctx = Workspace.context(stored.id());
-    Staleness staleness = bulla.open(envelope, ctx).staleness();
-    Fix fix = Fix.of(staleness);
-    Envelope updated =
-        switch (fix) {
-          case NONE -> envelope;
-          case REWRAP -> bulla.rewrap(envelope, ctx);
-          case REENCRYPT -> bulla.reencrypt(envelope, ctx);
-          case RESIGN -> bulla.resign(envelope, ctx);
+    Envelope envelope = stored.envelope();
+    Set<Reason> stale =
+        switch (ws.opener().openDetailed(ctx, envelope).staleness()) {
+          case Staleness.Stale(var reasons) -> reasons;
+          case Staleness.Current _, Staleness.Unmeasured _ -> Set.of();
         };
-    if (fix == Fix.NONE) {
-      return new Refreshed(staleness, fix, false);
-    }
-    ws.records().put(stored.id(), updated);
-    return new Refreshed(
-        staleness, fix, bulla.open(updated, ctx).staleness() instanceof Staleness.Stale);
-  }
-
-  private String outcome(Refreshed refreshed) {
-    if (!(refreshed.staleness() instanceof Staleness.Stale stale)) {
-      return paint.faint("current");
-    }
-    String done = paint.green(verb(refreshed.fix()) + " (" + StoreCommands.reasons(stale) + ")");
-    return refreshed.stillStale() ? done + paint.yellow(", still stale") : done;
-  }
-
-  private static String verb(Fix fix) {
-    return switch (fix) {
-      case REWRAP -> "rewrapped";
-      case REENCRYPT -> "re-encrypted";
-      default -> "re-signed";
+    return switch (refresher.refresh(ctx, envelope, options)) {
+      case Refreshed.Unchanged<Envelope> _ -> {
+        tally.unchanged++;
+        yield paint.faint("current");
+      }
+      case Refreshed.Updated<Envelope>(var fresh) -> {
+        ws.records().put(stored.id(), fresh);
+        tally.updated++;
+        yield paint.green(done(stale));
+      }
+      case Refreshed.Partial<Envelope>(var fresh, var remaining) -> {
+        ws.records().put(stored.id(), fresh);
+        tally.partial++;
+        tally.left(remaining);
+        yield paint.green(done(fixed(stale, remaining))) + paint.yellow("; " + left(remaining));
+      }
+      case Refreshed.Blocked<Envelope>(var remaining) -> {
+        tally.blocked++;
+        tally.left(remaining);
+        yield paint.yellow(left(remaining));
+      }
+      case Refreshed.Rejected<Envelope>(var writer) -> {
+        tally.rejected++;
+        yield paint.red(rejected(writer));
+      }
     };
+  }
+
+  /** The stale reasons a refresh fixed: all of them but those that remain. */
+  private static Set<Reason> fixed(Set<Reason> stale, List<Remaining> remaining) {
+    Set<Reason> fixed = stale.isEmpty() ? EnumSet.noneOf(Reason.class) : EnumSet.copyOf(stale);
+    remaining.forEach(left -> fixed.remove(left.reason()));
+    return fixed;
+  }
+
+  /**
+   * What a refresh did, from the reasons it fixed, by the fix each reason takes: {@code
+   * re-encrypted (cipher, slot set)} or {@code rewrapped and re-signed (slot set, signer)}. A
+   * re-encrypt fixes every reason at once.
+   */
+  private static String done(Set<Reason> fixed) {
+    if (fixed.isEmpty()) {
+      return "refreshed";
+    }
+    Set<String> verbs = new LinkedHashSet<>();
+    if (fixed.contains(Reason.CIPHER)) {
+      verbs.add("re-encrypted");
+    } else {
+      for (Reason reason : fixed) {
+        verbs.add(
+            switch (reason) {
+              case SLOT_SET, DECRYPT_ONLY_KEY -> "rewrapped";
+              case SIGNER -> "re-signed";
+              case CONTEXT -> "moved to its context";
+              case CIPHER -> "re-encrypted";
+            });
+      }
+    }
+    return String.join(" and ", verbs) + " (" + StoreCommands.reasons(fixed) + ")";
+  }
+
+  /**
+   * What is left, the reasons each obstacle holds back and why: {@code still stale (slot set):
+   * unsigned, and its new key requires signatures: attest it first}.
+   */
+  private static String left(List<Remaining> remaining) {
+    Map<Obstacle, Set<Reason>> byObstacle = new LinkedHashMap<>();
+    remaining.forEach(left ->
+        byObstacle
+            .computeIfAbsent(left.obstacle(), _ -> EnumSet.noneOf(Reason.class))
+            .add(left.reason()));
+    var parts = new ArrayList<String>();
+    byObstacle.forEach((obstacle, reasons) ->
+        parts.add("still stale (" + StoreCommands.reasons(reasons) + "): " + explain(obstacle)));
+    return String.join("; ", parts);
+  }
+
+  /** Why one stale reason could not be fixed here. */
+  static String explain(Obstacle obstacle) {
+    return switch (obstacle) {
+      case Obstacle.OutsideIdentity _ ->
+          "its writer is an identity this setup does not sign as, so it cannot be re-signed here";
+      case Obstacle.UnsignedValue _ ->
+          "unsigned, and its new key requires signatures: attest it first";
+      case Obstacle.NeedsReseal _ ->
+          "the fix changes a detached body, so it must be opened and sealed again";
+      case Obstacle.BodyRequired _ -> "a detached header, which needs its body to be rewrapped";
+      case Obstacle.ForeignSlots _ ->
+          "it has slots for keys this setup does not configure, which a re-encrypt would drop";
+      case Obstacle.SlotLimit _ -> "a rewrap would give it more than eight slots";
+    };
+  }
+
+  /** What the summary says to do about the records one obstacle holds back. */
+  static String advice(Obstacle obstacle) {
+    return switch (obstacle) {
+      case Obstacle.OutsideIdentity _ ->
+          "only their writer can re-sign them. Try: sign <scheme>, to sign as the writer again";
+      case Obstacle.UnsignedValue _ ->
+          "Bulla never vouches for who wrote a record on its own. Try: attest <record> <reason>";
+      case Obstacle.NeedsReseal _ -> "open and seal them again";
+      case Obstacle.BodyRequired _ -> "refresh their headers with their bodies";
+      case Obstacle.ForeignSlots _ ->
+          "Bulla keeps slots for keys it does not know, since someone else may open with them."
+              + " If no one does, try: refresh "
+              + DROP_FOREIGN;
+      case Obstacle.SlotLimit _ -> "they hold too many keys' slots; drop some first";
+    };
+  }
+
+  /** A record from a writer the kind does not accept: authenticated, and left as it is. */
+  static String rejected(Writer writer) {
+    String who =
+        switch (writer) {
+          case Writer.Signed(String identity, String sid, String _) ->
+              Text.safe(identity) + " (" + Text.safe(sid) + ")";
+          case Writer.Unsigned() -> "nobody (unsigned)";
+        };
+    return "written by " + who + ", which this kind does not accept; left as it is";
+  }
+
+  /** {@code 1 record is still stale: } or {@code 2 records are still stale: }. */
+  private static String stillStale(int count) {
+    return Text.count(count, RECORD) + (count == 1 ? " is still stale: " : " are still stale: ");
   }
 }

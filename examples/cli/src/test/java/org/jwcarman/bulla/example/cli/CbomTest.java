@@ -63,8 +63,7 @@ class CbomTest {
 
   /** The bom-ref of the ML-DSA-65 demo signer's key: signers are listed by sid. */
   private String dsa65() {
-    return "signer:"
-        + DemoKeys.signingKey(driver.workspace().keys().signerFor("ML-DSA-65").orElseThrow()).sid();
+    return "signer:" + driver.workspace().keys().signingKeyFor("ML-DSA-65").orElseThrow().sid();
   }
 
   private static List<ParseException> schemaErrors(String json) throws IOException {
@@ -172,6 +171,8 @@ class CbomTest {
 
     @Test
     void says_bulla_core_provides_every_algorithm_it_implements() throws IOException {
+      // ML-DSA-65 is in use once the writer has a key for it.
+      driver.run("sign ML-DSA-65");
       JsonNode bom = JSON.readTree(cbom());
 
       JsonNode core = dependency(bom, Cbom.BULLA_CORE);

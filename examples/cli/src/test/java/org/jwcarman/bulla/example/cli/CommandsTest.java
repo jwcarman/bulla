@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.example.cli;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
@@ -22,7 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
-import java.util.Optional;
+import java.security.SecureRandom;
+import java.util.Base64;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -31,6 +33,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.Obstacle;
+import org.jwcarman.bulla.StaleListener;
+import org.jwcarman.bulla.Writer;
 
 /** Every command, driven a line at a time through the shell the prompt uses. */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -134,6 +142,37 @@ class CommandsTest {
     void an_unknown_scheme_is_a_usage_error() {
       assertThat(driver.run("sign Ed25519")).contains("no signature scheme Ed25519");
     }
+
+    @Test
+    void another_scheme_adds_a_key_to_the_one_writer_and_keeps_the_last_as_an_earlier_key() {
+      driver.run("sign ML-DSA-65");
+
+      String out = driver.run("sign ML-DSA-87");
+
+      assertThat(out)
+          .contains("signed with ML-DSA-87 by writer-87-")
+          .containsPattern(DemoKeys.WRITER + " keeps writer-65-[0-9a-f]{6} as an earlier key")
+          .contains("signer-stale until refresh re-signs them with writer-87-");
+      assertThat(driver.run("sign ML-DSA-44"))
+          .containsPattern("keeps writer-65-[0-9a-f]{6}, writer-87-[0-9a-f]{6} as earlier keys");
+      assertThat(driver.workspace().setup().signKeys())
+          .containsExactly("ML-DSA-65", "ML-DSA-87", "ML-DSA-44");
+    }
+
+    @Test
+    void off_leaves_the_writer_only_verified() {
+      String out = driver.run("sign ML-DSA-65", "sign off");
+
+      assertThat(out)
+          .contains("new envelopes are not signed")
+          .contains(DemoKeys.WRITER + " is only verified now");
+      assertThat(driver.run("keys")).containsPattern(DemoKeys.WRITER + " +ML-DSA-65 +verify ");
+    }
+
+    @Test
+    void off_before_anything_signed_says_nothing_of_a_writer() {
+      assertThat(driver.run("sign off")).doesNotContain(DemoKeys.WRITER);
+    }
   }
 
   @Nested
@@ -196,7 +235,7 @@ class CommandsTest {
       assertThat(out)
           .contains("record       cipher")
           .contains("record-0001  AES-256-GCM-SHA256        " + LOCAL + "  unsigned")
-          .contains("stale: reencrypt (cipher)")
+          .contains("stale: cipher")
           .containsPattern("record-0002  " + CHACHA + ".*current");
     }
 
@@ -303,8 +342,7 @@ class CommandsTest {
 
       assertThat(out)
           .contains("record-0001  re-encrypted (cipher)")
-          .contains(
-              "checked 1 record: 0 rewrapped, 1 re-encrypted, 0 re-signed, 0 already current");
+          .contains("checked 1 record: 1 updated, 0 partly updated, 0 blocked, 0 already current");
       assertThat(driver.run("list")).contains("current");
     }
 
@@ -312,23 +350,27 @@ class CommandsTest {
     void rewraps_a_signed_record_onto_the_new_key() {
       String out = driver.run("sign ML-DSA-65", "write one", "use " + KEM_768, "refresh");
 
-      assertThat(out).contains("record-0001  rewrapped (slot set)").contains("1 rewrapped");
+      assertThat(out).contains("record-0001  rewrapped (slot set)").contains("1 updated");
     }
 
     @Test
-    void keeps_a_record_signed_by_another_signer_identity_as_it_is() {
-      // Each demo scheme is its own identity: a value never moves to another identity.
-      String out = driver.run("sign ML-DSA-44", "write one", "sign ML-DSA-65", "refresh");
+    void re_signs_a_record_signed_with_the_writers_earlier_key() {
+      driver.run("sign ML-DSA-44", "write one", "sign ML-DSA-65");
+      assertThat(driver.run("list")).contains("stale: signer");
 
-      assertThat(out).contains("record-0001  current").contains("0 re-signed");
+      String out = driver.run("refresh");
+
+      assertThat(out).contains("record-0001  re-signed (signer)").contains("1 updated");
+      assertThat(driver.run("read")).contains("signed by writer-65-");
+      assertThat(driver.run("refresh")).contains("record-0001  current");
     }
 
     @Test
-    void rewraps_a_record_of_another_signer_identity_and_keeps_its_writer() {
+    void rewraps_and_re_signs_in_one_pass() {
       String out =
           driver.run("sign ML-DSA-44", "write one", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
-      assertThat(out).contains("record-0001  rewrapped (slot set)").doesNotContain("still stale");
+      assertThat(out).contains("record-0001  rewrapped and re-signed (slot set, signer)");
       assertThat(driver.run("refresh")).contains("record-0001  current");
     }
 
@@ -337,8 +379,11 @@ class CommandsTest {
       String out = driver.run("write one", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
       assertThat(out)
-          .contains("record-0001  unsigned, and its new key requires signatures: attest it first")
-          .contains("1 record is left as it is: Bulla never vouches");
+          .contains(
+              "record-0001  still stale (slot set): unsigned, and its new key requires signatures:"
+                  + " attest it first")
+          .contains("0 updated, 0 partly updated, 1 blocked")
+          .contains("1 record is still stale: Bulla never vouches");
     }
 
     @Test
@@ -346,39 +391,107 @@ class CommandsTest {
       String out =
           driver.run("write one", "write two", "sign ML-DSA-65", "use " + KEM_768, "refresh");
 
-      assertThat(out).contains("2 records are left as they are: Bulla never vouches");
+      assertThat(out).contains("2 records are still stale: Bulla never vouches");
     }
 
     @Test
-    void reencrypts_a_signed_record_with_its_writers_key_when_nothing_signs_new_envelopes() {
-      // The writer's identity still holds its signing key, so it re-signs what it moves.
+    void cannot_re_encrypt_a_record_whose_writer_it_only_verifies() {
       String out =
           driver.run(
               "sign ML-DSA-65", "write one", "write two", "sign off", "use " + CHACHA, "refresh");
 
       assertThat(out)
+          .contains(
+              "record-0001  still stale (cipher): its writer is an identity this setup does not"
+                  + " sign as")
+          .contains("0 updated, 0 partly updated, 2 blocked")
+          .contains("2 records are still stale: only their writer can re-sign them");
+      assertThat(driver.run("sign ML-DSA-65", "refresh"))
           .contains("record-0001  re-encrypted (cipher)")
-          .contains("2 re-encrypted")
-          .doesNotContain("left as");
+          .contains("2 updated");
     }
 
     @Test
-    void reports_any_other_refusal_in_bullas_words() {
-      assertThat(RefreshCommand.blocked(true, true)).isEqualTo(RefreshCommand.Blocked.REFUSED);
-      assertThat(RefreshCommand.blocked(true, false))
-          .isEqualTo(RefreshCommand.Blocked.NEEDS_SIGNER);
-      assertThat(RefreshCommand.blocked(false, true))
-          .isEqualTo(RefreshCommand.Blocked.NEEDS_ATTEST);
-      assertThat(RefreshCommand.blocked(false, false))
-          .isEqualTo(RefreshCommand.Blocked.NEEDS_ATTEST);
-      assertThat(
-              RefreshCommand.explain(
-                  RefreshCommand.Blocked.REFUSED,
-                  Optional.empty(),
-                  new IllegalStateException("too many slots\u001b")))
-          .isEqualTo("refused by Bulla: too many slots\\u001B");
-      assertThat(RefreshCommand.advice(RefreshCommand.Blocked.REFUSED))
-          .isEqualTo("see Bulla's reasons above");
+    void rewraps_a_record_whose_writer_it_only_verifies_keeping_its_signature() {
+      String out =
+          driver.run(
+              "sign ML-DSA-65",
+              "use " + KEM_768,
+              "write one",
+              "use " + LOCAL,
+              "sign off",
+              "refresh");
+
+      assertThat(out).contains("record-0001  rewrapped (slot set)");
+      assertThat(driver.run("read")).contains("opened with " + LOCAL + ", signed by writer-65-");
+    }
+
+    @Test
+    void applies_what_it_can_and_says_what_is_left() {
+      String out =
+          driver.run(
+              "sign ML-DSA-65",
+              "use " + KEM_768,
+              "write one",
+              "use " + LOCAL,
+              "use " + CHACHA,
+              "sign off",
+              "refresh");
+
+      assertThat(out)
+          .contains(
+              "record-0001  rewrapped (slot set); still stale (cipher): its writer is an identity"
+                  + " this setup does not sign as")
+          .contains("0 updated, 1 partly updated, 0 blocked")
+          .contains("1 record is still stale: only their writer can re-sign them");
+      assertThat(driver.run("list")).contains("stale: cipher").doesNotContain("slot set");
+    }
+
+    @Test
+    void keeps_slots_for_keys_it_does_not_know_unless_told_to_drop_them() throws IOException {
+      plantWithAForeignSlot("record-0001");
+      driver.run("use " + CHACHA);
+
+      String out = driver.run("refresh");
+
+      assertThat(out)
+          .contains(
+              "record-0001  still stale (cipher): it has slots for keys this setup does not"
+                  + " configure")
+          .contains("If no one does, try: refresh --drop-foreign");
+      assertThat(driver.run("refresh --drop-foreign"))
+          .contains("record-0001  re-encrypted (cipher)");
+      assertThat(driver.run("list")).containsPattern(CHACHA + " +" + LOCAL + " +unsigned");
+      assertThat(driver.run("read")).contains("-> planted");
+    }
+
+    @Test
+    void takes_no_other_option() {
+      assertThat(driver.run("write one", "refresh --now"))
+          .contains("usage: refresh [--drop-foreign]");
+    }
+
+    @Test
+    void explains_every_obstacle_even_those_this_cli_never_meets() {
+      // Detached headers and more than eight slots never occur here; each still has its words.
+      assertThat(RefreshCommand.explain(new Obstacle.NeedsReseal()))
+          .contains("opened and sealed again");
+      assertThat(RefreshCommand.advice(new Obstacle.NeedsReseal()))
+          .isEqualTo("open and seal them again");
+      assertThat(RefreshCommand.explain(new Obstacle.BodyRequired())).contains("needs its body");
+      assertThat(RefreshCommand.advice(new Obstacle.BodyRequired())).contains("with their bodies");
+      assertThat(RefreshCommand.explain(new Obstacle.SlotLimit()))
+          .contains("more than eight slots");
+      assertThat(RefreshCommand.advice(new Obstacle.SlotLimit())).contains("too many");
+    }
+
+    @Test
+    void says_who_wrote_a_record_the_kind_rejects_in_safe_words() {
+      // The CLI's records name no writer, so nothing is rejected here.
+      assertThat(RefreshCommand.rejected(new Writer.Signed("other\u001b", "sid-1", "ML-DSA-65")))
+          .isEqualTo(
+              "written by other\\u001B (sid-1), which this kind does not accept; left as it is");
+      assertThat(RefreshCommand.rejected(new Writer.Unsigned())).contains("nobody (unsigned)");
     }
 
     @Test
@@ -389,6 +502,26 @@ class CommandsTest {
       assertThat(driver.run("refresh"))
           .contains("record-0001  does not open; left as it is")
           .contains("1 record did not open");
+    }
+
+    /** Stores a record sealed elsewhere, with a slot for a key this CLI has never had. */
+    private void plantWithAForeignSlot(String id) throws IOException {
+      KeyConfig local = driver.workspace().keys().keyFor(LOCAL).orElseThrow();
+      byte[] secret = new byte[32];
+      new SecureRandom().nextBytes(secret);
+      KeyConfig foreign =
+          KeyConfig.local("elsewhere", "elsewhere-1", Base64.getEncoder().encodeToString(secret));
+      Bulla elsewhere =
+          Bulla.builder()
+              .deployment(Workspace.DEPLOYMENT)
+              .staleListener(StaleListener.ignore())
+              .key(local)
+              .key(foreign)
+              .sealKeys(local.name(), foreign.name())
+              .build();
+      Envelope planted =
+          elsewhere.sealer(Workspace.RAW).seal(Workspace.context(id), "planted".getBytes(UTF_8));
+      driver.workspace().records().put(id, planted);
     }
   }
 
@@ -403,7 +536,10 @@ class CommandsTest {
 
       assertThat(out)
           .contains("record-0001 is signed by writer-65-")
-          .containsPattern("attest sid=writer-65-[0-9a-f]{6} header=[0-9a-f]{64} out=[0-9a-f]{64}")
+          .contains("(" + DemoKeys.WRITER + ", ML-DSA-65)")
+          .containsPattern(
+              "vouch kind=\"raw\" sid=writer-65-[0-9a-f]{6} previous=unsigned"
+                  + " header=[0-9a-f]{64} out=[0-9a-f]{64}")
           .contains("reason=\"checked against the source\"");
       assertThat(driver.run("refresh")).contains("record-0001  rewrapped (slot set)");
     }
@@ -433,7 +569,7 @@ class CommandsTest {
     @Test
     void is_refused_without_a_signer() {
       assertThat(driver.run("write one", "attest record-0001 because"))
-          .contains("refused by Bulla:");
+          .contains("refused by Bulla: this sealer does not sign");
     }
 
     @Test
@@ -555,19 +691,22 @@ class CommandsTest {
 
     @Test
     void keys_lists_keys_and_signers_with_fingerprints_only() {
-      String out = driver.run("write one", "keys");
+      String out = driver.run("sign ML-DSA-44", "write one", "sign ML-DSA-65", "keys");
 
       assertThat(out)
           .contains("secrets are never shown")
           .containsPattern("local +" + LOCAL + " +seal +1 +kid local-")
           .containsPattern(
               "kem768 +" + KEM_768 + " +open +0 +kid kem768-[0-9a-f]{6}, public-key sha256:")
-          .containsPattern("dsa65 +ML-DSA-65 +sign +0 +writer-65-[0-9a-f]{6} +sha256:");
+          .containsPattern(
+              DemoKeys.WRITER + " +ML-DSA-44 +earlier +1 +writer-44-[0-9a-f]{6} +sha256:")
+          .containsPattern(DemoKeys.WRITER + " +ML-DSA-65 +seal +0 +writer-65-[0-9a-f]{6} +sha256:")
+          .doesNotContain("ML-DSA-87");
     }
 
     @Test
     void algorithms_says_what_each_algorithm_is_and_how_many_records_use_it() {
-      String out = driver.run("write one", "use " + CHACHA, "algorithms");
+      String out = driver.run("sign ML-DSA-87", "write one", "use " + CHACHA, "algorithms");
 
       assertThat(out)
           .contains("deployment bulla-cli-demo, mode sealing, cipher " + CHACHA)
@@ -576,7 +715,7 @@ class CommandsTest {
           .containsPattern(KEM_768 + " +open +required +0 +post-quantum: NIST category 3")
           .containsPattern("AES-256-GCM-SHA256 +open +1 +symmetric: 256-bit key, quantum-safe")
           .containsPattern(CHACHA + " +seal +0")
-          .containsPattern("ML-DSA-87 +sign +0 +post-quantum: NIST category 5")
+          .containsPattern("ML-DSA-87 +seal +1 +post-quantum: NIST category 5")
           .contains("forbidden: algorithms none")
           .doesNotContain("ciphers none")
           .doesNotContain("classical")

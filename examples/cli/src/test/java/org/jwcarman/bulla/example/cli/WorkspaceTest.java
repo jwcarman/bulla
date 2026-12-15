@@ -57,6 +57,7 @@ class WorkspaceTest {
   void every_change_is_kept_for_the_next_session() throws IOException, GeneralSecurityException {
     Setup changed =
         Setup.START
+            .withSignScheme(Optional.of("ML-DSA-44"))
             .withSignScheme(Optional.of("ML-DSA-65"))
             .withSealAlg("ML-KEM-768-SHA256")
             .withCipher("ChaCha20-Poly1305-SHA256")
@@ -67,6 +68,7 @@ class WorkspaceTest {
     Workspace next = Workspace.open(dir);
 
     assertThat(next.setup()).isEqualTo(changed);
+    assertThat(next.setup().signKeys()).containsExactly("ML-DSA-44", "ML-DSA-65");
     assertThat(next.notice())
         .hasValueSatisfying(notice ->
             assertThat(notice)
@@ -75,6 +77,31 @@ class WorkspaceTest {
     assertThat(Files.readString(dir.resolve(Workspace.SETUP_FILE), UTF_8))
         .doesNotContain("secret")
         .doesNotContain("private");
+  }
+
+  @Test
+  void a_setup_kept_before_the_writer_had_a_key_list_signs_with_its_one_key()
+      throws IOException, GeneralSecurityException {
+    Workspace.open(dir);
+    Files.writeString(dir.resolve(Workspace.SETUP_FILE), "sign=ML-DSA-87\n", UTF_8);
+
+    Workspace ws = Workspace.open(dir);
+
+    assertThat(ws.setup().signScheme()).hasValue("ML-DSA-87");
+    assertThat(ws.setup().signKeys()).containsExactly("ML-DSA-87");
+  }
+
+  @Test
+  void signing_off_keeps_the_writers_keys_for_the_next_session()
+      throws IOException, GeneralSecurityException {
+    Setup off =
+        Setup.START.withSignScheme(Optional.of("ML-DSA-65")).withSignScheme(Optional.empty());
+    Workspace.open(dir).apply(off);
+
+    Workspace next = Workspace.open(dir);
+
+    assertThat(next.setup().signScheme()).isEmpty();
+    assertThat(next.setup().signKeys()).containsExactly("ML-DSA-65");
   }
 
   @Test
@@ -95,7 +122,10 @@ class WorkspaceTest {
         "retired.ML-KEM-1024-SHA256=GONE",
         "retired.RSA-2048=FORBIDDEN",
         "seal=ML-KEM-768-SHA256",
-        "seal=ML-KEM-1024-SHA256\\nsign=ML-DSA-65\\nretired.ML-KEM-1024-SHA256=FORBIDDEN"
+        "seal=ML-KEM-1024-SHA256\\nsign=ML-DSA-65\\nretired.ML-KEM-1024-SHA256=FORBIDDEN",
+        "sign.keys=Ed25519",
+        "sign=ML-DSA-87\\nsign.keys=ML-DSA-65",
+        "sign.keys=ML-DSA-65,ML-DSA-65"
       })
   void a_setup_that_cannot_be_used_is_set_aside_for_the_start(String entries)
       throws IOException, GeneralSecurityException {
