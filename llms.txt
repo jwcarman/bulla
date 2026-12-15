@@ -1,0 +1,59 @@
+# Bulla
+
+> Bulla is an envelope-encryption library for Java 25 with crypto agility: keys, algorithms, KEMs and key services change by configuration, and changing keys never re-encrypts data. Four verbs, the same in memory and streamed: `seal`, `open`, `refresh`, `endorse`.
+
+Maven coordinates: `org.jwcarman.bulla` (import `bulla-bom`, then add `bulla-core`, or
+`bulla-spring-boot-starter` for Spring Boot). Pre-1.0: the byte format is frozen, the Java API may
+still change. The rules an agent needs:
+
+- Declare each kind of value once as a constant `Kind<R, V>` (purpose, reference type, context,
+  writer), then get a `Sealer`, `Opener` and `Refresher` from the `Bulla` instance for it.
+- `sealer.seal(ref, value)` returns an `Envelope`; store `envelope.text()` or `envelope.bytes()`.
+- `opener.open(ref, envelope)` returns `Opened<V>`, never `V`: call `.value()`. It also carries
+  `provenance()`, `staleness()` and `openedBy()`.
+- `refresher.refresh(ref, envelope)` returns a sealed `RefreshOutcome`: `Current`, `Replaced`
+  (write the replacement back with compare-and-set) or `Blocked`.
+- Programming errors are `IllegalArgumentException`, `IllegalStateException` and
+  `NullPointerException`; data, settings and environment problems are the unchecked sealed
+  `BullaException` hierarchy (`RefusedException`, `RejectedWriterException`,
+  `KeyServiceUnavailableException`, `KeyUnusableException`, `ConfigurationException`,
+  `CodecException`); normal situations are arms of sealed results.
+- Unit tests use `Bulla.forTests()`: no configuration, a throwaway key, never production.
+
+## Setup
+
+- [Getting Started](https://jwcarman.github.io/bulla/getting-started/index.md): installation, a first key, a first kind with its sealer, opener and refresher, `Bulla.forTests()`, and the plain-Java builder
+- [Spring Boot](https://jwcarman.github.io/bulla/spring-boot/index.md): tested `bulla.*` configurations (local, AWS KMS, OpenBao, signing, policy), the stale-read and refresh-leftover counters, the audit logger
+- [Configuration](https://jwcarman.github.io/bulla/configuration/index.md): every `bulla.*` setting
+- [Where secrets live](https://jwcarman.github.io/bulla/secrets/index.md): keys come from a secrets manager or the environment, never from configuration files
+- [Key backends](https://jwcarman.github.io/bulla/backends/index.md): local keys, ML-KEM, AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao Transit, PKCS#11
+
+## The four operations
+
+- [Your own data](https://jwcarman.github.io/bulla/guides/own-data/index.md): kinds, context entries, writer rules, codecs, and the API rules (records, sealed results, exceptions)
+- [One writer, other readers](https://jwcarman.github.io/bulla/guides/writer-and-readers/index.md): `writtenBy`, identities, open-only readers, `Provenance`, `RejectedWriterException`, who refreshes
+- [Operations](https://jwcarman.github.io/bulla/operations/index.md): what `refresh` does (rewrap, context move, re-encrypt, re-sign), `endorse` and its audit record, reading a `Header` without keys
+- [Envelopes](https://jwcarman.github.io/bulla/concepts/envelopes/index.md): an envelope's header and body, and the `Envelope`, `Header` and `Body` types
+
+## Streaming
+
+- [Bytes and streams](https://jwcarman.github.io/bulla/guides/bytes-and-streams/index.md): raw kinds, the streamed `seal`, `open`, `refresh` and `endorse` with `BodyWriter` and `BodyReader` lambdas, discarding output after a failure, a header stored apart from its body (`sealBody`, `openBody`, `refreshHeader`, `refreshBody`, `Header.fromStream`), text forms
+
+## Sweeps
+
+- [Keeping values current](https://jwcarman.github.io/bulla/guides/keeping-values-current/index.md): staleness, the stale listener, the refresh sweep with compare-and-set, `RefreshOutcome`, leftovers reported to `StaleListener.refreshLeftover`, obstacles, `RefreshOption`
+- [Key rotation](https://jwcarman.github.io/bulla/concepts/key-rotation/index.md): rotating a key, a cipher or a signing key, and after a compromise
+- [Changing a kind's context](https://jwcarman.github.io/bulla/guides/changing-context/index.md): `.previously(...)`, migrating and finishing, moving one value to another reference
+
+## Errors
+
+- [Your own data: API conventions](https://jwcarman.github.io/bulla/guides/own-data/index.md): the three kinds of "not what you hoped" and every exception, who throws it and what it means
+- [Security model](https://jwcarman.github.io/bulla/security/index.md): why authentication failures are one generic `RefusedException`, and the accepted limits
+- [FAQ](https://jwcarman.github.io/bulla/faq/index.md): common questions
+
+## Optional
+
+- [Claude Code skill](https://github.com/jwcarman/bulla/blob/main/skills/bulla/SKILL.md): setup, the four operations in both sizes, a sweep, the error rules and the mistakes to avoid, for coding agents
+- [Migrating from 0.2](https://jwcarman.github.io/bulla/migrating-from-0.2/index.md): every 0.2 call and setting and where it goes now
+- [Format specification](https://jwcarman.github.io/bulla/format/spec/index.md): the design and byte format
+- [Every page in one file](https://jwcarman.github.io/bulla/llms-full.txt)
