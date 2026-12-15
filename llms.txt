@@ -26,11 +26,12 @@ still change. The rules an agent needs:
   `Staleness`); `org.jwcarman.bulla.config` holds `KeyConfig`, `Identity`, `IdentityKey`,
   `ValueCodec` and the other settings; `org.jwcarman.bulla.error` every exception;
   `org.jwcarman.bulla.refresh` `RefreshOutcome`, `Obstacle`, `RefreshOption` and `StaleListener`.
-- Unit tests use `Bulla.forTests()`: no configuration, a throwaway key, never production.
+- Unit tests use `TestBulla.create()` from `bulla-test` (test scope): no configuration, throwaway keys, never production. `TestBulla.signingAs(identity)` signs, for `writtenBy` kinds and `endorse`; `sealStale` makes stale values for sweeps.
 
 ## Setup
 
-- [Getting Started](https://jwcarman.github.io/bulla/getting-started/index.md): installation, a first key, a first kind with its sealer, opener and refresher, `Bulla.forTests()`, and the plain-Java builder
+- [Getting Started](https://jwcarman.github.io/bulla/getting-started/index.md): installation, a first key, a first kind with its sealer, opener and refresher, a first test, and the plain-Java builder
+- [Testing](https://jwcarman.github.io/bulla/testing/index.md): `bulla-test`: `TestBulla.create()`, `TestBulla.signingAs(identity)`, `sealStale` for refresh sweeps, `RecordingStaleListener`
 - [Spring Boot](https://jwcarman.github.io/bulla/spring-boot/index.md): tested `bulla.*` configurations (local, AWS KMS, OpenBao, signing, policy), the stale-read and refresh-leftover counters, the audit logger
 - [Configuration](https://jwcarman.github.io/bulla/configuration/index.md): every `bulla.*` setting
 - [Where secrets live](https://jwcarman.github.io/bulla/secrets/index.md): keys come from a secrets manager or the environment, never from configuration files

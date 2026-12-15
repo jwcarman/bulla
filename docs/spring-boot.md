@@ -39,8 +39,8 @@ from the `Bulla` bean.
 
 Local keys and ML-KEM are in `bulla-core`, which the starter brings. The BOM lists
 `bulla-core`, `bulla-aws-kms`, `bulla-gcp-kms`, `bulla-azure-keyvault`, `bulla-openbao`,
-`bulla-pkcs11`, `bulla-bouncycastle`, `bulla-autoconfigure` and `bulla-spring-boot-starter`,
-and nothing else: importing it never changes your Spring Boot, Jackson or cloud SDK versions.
+`bulla-pkcs11`, `bulla-bouncycastle`, `bulla-test` (test scope; see [Testing](testing.md)),
+`bulla-autoconfigure` and `bulla-spring-boot-starter`, and nothing else: importing it never changes your Spring Boot, Jackson or cloud SDK versions.
 
 Every YAML example on this page is a file that Bulla's own tests start a Spring Boot
 application with, so what you see here is what is tested.

@@ -48,7 +48,7 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 | `bulla.signers` (one key per entry) | `bulla.signers` and `bulla.verifiers`, identities with `keys` |
 | rotating by pointing `seal.signer` at a new entry | adding a key to the identity (see [Rotating a signing key](concepts/key-rotation.md#rotating-a-signing-key)) |
 | rewrap reads only the header unless asked | refresh always verifies the body (a cost on large values; a header stored apart uses `refreshHeader`) |
-| (none) | `Bulla.forTests()`, a throwaway instance for unit tests |
+| (none) | `TestBulla` in `bulla-test` (test scope), a throwaway instance for unit tests, with a signing kit and stale values |
 
 ## A 0.2 sweep, in 0.3
 

@@ -1,6 +1,6 @@
 ---
 name: bulla
-description: Use when Java code must encrypt or decrypt fields, database columns, blobs or files with envelope encryption using the Bulla library (org.jwcarman.bulla) - sealing, opening, refreshing or endorsing values, configuring it (bulla.* properties, Bulla.builder(), Bulla.forTests()), streaming large values through it, or writing a refresh sweep for key rotation.
+description: Use when Java code must encrypt or decrypt fields, database columns, blobs or files with envelope encryption using the Bulla library (org.jwcarman.bulla) - sealing, opening, refreshing or endorsing values, configuring it (bulla.* properties, Bulla.builder()), testing it with bulla-test (TestBulla), streaming large values through it, or writing a refresh sweep for key rotation.
 ---
 
 # Bulla
@@ -33,20 +33,17 @@ Bulla bulla =
         .build();
 ```
 
-Unit tests: `Bulla.forTests()` needs no configuration. Each call has a fresh random key, so a
-value it seals opens only in that same instance; never use it outside tests (it logs a warning
-on every call). Seal and open with the same instance.
+Unit tests: add `org.jwcarman.bulla:bulla-test` at test scope. `TestBulla.create()` needs no
+configuration; each kit has its own random keys, so a value it seals opens only in that same kit.
+Never use it outside tests. Seal and open with the same kit's `bulla()`.
 
 ```java
-Bulla bulla = Bulla.forTests();
+TestBulla test = TestBulla.create();
+Bulla bulla = test.bulla();                                   // same instance every call
+TestBulla signing = TestBulla.signingAs("acme.api-svc");      // writtenBy kinds, endorse
+Envelope old = test.sealStale(KIND, ref, value);              // opens Stale(DECRYPT_ONLY_KEY)
+test.staleListener().staleReads();                            // what was reported
 ```
-
-The test kit has no signer, so it can't exercise `endorse` or seal a `.writtenBy(...)` kind:
-Bulla has no signing test kit. For those tests, build an instance with `Bulla.builder()`, a
-`deployment`, a local key and a signer identity (`.signer(Identity.of(name,
-IdentityKey.signing(sid, alg, publicKey, privateKey)))`);
-[Generating keys](https://jwcarman.github.io/bulla/backends/ml-kem/#generating-keys) shows how
-to generate ML-DSA key bytes with the JDK.
 
 ## Where things live
 
