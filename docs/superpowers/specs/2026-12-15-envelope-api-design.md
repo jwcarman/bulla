@@ -387,6 +387,25 @@ All `AutoCloseable`.
   recipe for a dev key, never a refusal.)
 - Every exception message names its fix.
 
+## Packages
+
+The public API is split by what a caller is doing, so the front door holds only what an everyday
+seal or open touches. (Added during the build at the user's request.)
+
+| Package | Types |
+|---|---|
+| `org.jwcarman.bulla` | `Bulla`, `BullaBuilder`, `Kind`, `RawKind`, `Context`, `Sealer`, `Opener`, `Refresher`, `Envelope`, `Header`, `Body`, `Opened`, `OpenedBy`, `Provenance`, `Staleness`, `BodyWriter`, `BodyReader` |
+| `org.jwcarman.bulla.refresh` | `RefreshOutcome`, `Remaining`, `Obstacle`, `RefreshOption`, `RefreshLeftover`, `StaleListener`, `StaleRead` |
+| `org.jwcarman.bulla.error` | `BullaException` and every subtype |
+| `org.jwcarman.bulla.config` | `KeyConfig`, `KeyState`, `KeyAlgs`, `Ciphers`, `SignaturePolicy`, `SignatureSchemes`, `Identity`, `IdentityKey`, `WriterRule`, `ValueCodec`, `CbomOption`, `ConfigurationSummary` |
+| `org.jwcarman.bulla.spi` | unchanged |
+
+- There is no `module-info`, so a sealed type and its subtypes share a package: the whole
+  exception hierarchy moves together.
+- No constructor or method becomes public just to cross a package. Package-private plumbing that
+  must cross goes through `org.jwcarman.bulla.internal`.
+- Behaviour and the byte format don't change; only package names and imports do.
+
 ## What this supersedes in revision 7
 
 | Revision 7 | Revision 8 |

@@ -339,3 +339,20 @@ Rulings:
 - [ ] **Step 2:** Rewrite the pages.
 - [ ] **Step 3: Verify** — `./mvnw -q -B verify` exits 0; `mkdocs build --strict -d <scratch>/site` exits 0 with no warnings; `grep -rni "detached\|openDetailed\|vouch\|Refreshed\b\|StreamSealer\|HeaderView" docs README.md examples --include=*.md | grep -v "docs/format/\|docs/superpowers/\|migrating-from-0.2"` finds nothing.
 - [ ] **Step 4: Commit** — "Document the revision 8 API".
+
+### Task 8: Organize the public API into packages
+
+Spec: "Packages". Added at the user's request after Task 7.
+
+**Files:** every public type in `bulla-core/src/main/java/org/jwcarman/bulla/` listed in the spec's table moves to its package (tests move with the types they test); imports update across bulla-core, every backend module, bulla-autoconfigure (incl. `src/test/resources/examples`), examples/*, docs, README, CHANGELOG, `llms.txt` and the skill.
+
+Rulings:
+- Use `git mv` so history follows the files.
+- Package-private members that callers in another package now need (for example `RefusedException(String)`, reporter or binding plumbing) are never made public on the API type: route them through a class in `org.jwcarman.bulla.internal` (an accessor installed by the API type, or move the plumbing) and say which in the report.
+- Types the spec's table doesn't list (package-private helpers) stay where their only callers are.
+- Javadoc `{@link}`s and `package-info.java` for each new package (one paragraph on what the package is for).
+- The CHANGELOG entry for this revision gains one line naming the new packages.
+
+- [ ] **Step 1:** Move the types and fix compilation module by module (`./mvnw -q -B -pl bulla-core test-compile`, then the rest).
+- [ ] **Step 2: Verify** — `./mvnw -q -B verify` exits 0; `./mvnw -B -Plicense validate` succeeds; strict mkdocs build exits 0; `git grep -n -E "import org\.jwcarman\.bulla\.(Obstacle|RefreshOutcome|BullaException|KeyConfig|StaleListener)\b"` finds nothing.
+- [ ] **Step 3: Commit** — "Organize the public API into packages".
