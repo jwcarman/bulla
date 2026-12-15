@@ -26,16 +26,16 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.StaleRead;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
-import org.jwcarman.bulla.Writer;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StaleLogTest {
 
   private static final long MINUTE = TimeUnit.MINUTES.toNanos(1);
-  private static final Writer UNSIGNED = new Writer.Unsigned();
+  private static final Provenance UNSIGNED = new Provenance.Unsigned();
 
   private final AtomicLong now = new AtomicLong(1_000L);
   private final Recording logger = new Recording(true);

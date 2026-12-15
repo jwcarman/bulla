@@ -18,12 +18,12 @@ package org.jwcarman.bulla;
 import java.util.Objects;
 
 /**
- * The writer of an opened envelope: a trusted key whose signature over the header, the context and
+ * Who wrote an opened envelope: a trusted key whose signature over the header, the context and
  * every frame of the body verified, or nobody, when the key that opened it accepts unsigned
  * envelopes. A signature does not name the recipient key, so a reader can forward a writer's
  * envelope, unchanged, onto another key it is configured with, and it still names that writer.
  */
-public sealed interface Writer permits Writer.Signed, Writer.Unsigned {
+public sealed interface Provenance permits Provenance.Signed, Provenance.Unsigned {
 
   /**
    * A writer signature over the header and the body verified under a trusted, non-forbidden key.
@@ -32,7 +32,7 @@ public sealed interface Writer permits Writer.Signed, Writer.Unsigned {
    * @param sid the signer id
    * @param alg the signature algorithm, such as {@code ML-DSA-65}
    */
-  record Signed(String identity, String sid, String alg) implements Writer {
+  record Signed(String identity, String sid, String alg) implements Provenance {
     /** Rejects nulls. */
     public Signed {
       Objects.requireNonNull(identity, "identity");
@@ -42,5 +42,5 @@ public sealed interface Writer permits Writer.Signed, Writer.Unsigned {
   }
 
   /** The envelope carries no signature and its key's policy allows that. */
-  record Unsigned() implements Writer {}
+  record Unsigned() implements Provenance {}
 }

@@ -18,10 +18,17 @@ package org.jwcarman.bulla;
 import java.util.Objects;
 
 /**
- * A fully verified envelope: its value, its writer (the trusted signer whose signature over the
- * header and the body verified, if any), whether it is stale and which configured key opened it.
- * Every component was authenticated or reported by the backend that opened it; none is read from
- * unauthenticated header text.
+ * A fully verified envelope: its value, who wrote it (the trusted signer whose signature over the
+ * header and the body verified, if any) and whether it is stale. Every component was authenticated;
+ * none is read from unauthenticated header text.
+ *
+ * <pre>{@code
+ * Opened<String> opened = opener.open(ref, envelope);
+ * String value = opened.value();
+ * if (opened.provenance() instanceof Provenance.Signed(var identity, var sid, var alg)) {
+ *   audit.writtenBy(identity);
+ * }
+ * }</pre>
  *
  * <p>Equality and hashing follow the components. For {@code Opened<byte[]>} the array is handed
  * over once, fresh, and belongs to the caller; it is neither copied nor compared by content, so two
@@ -29,24 +36,23 @@ import java.util.Objects;
  * value.
  *
  * @param value the opened value
- * @param writer the signer whose signature over this content verified, or {@link Writer.Unsigned}
+ * @param provenance the signer whose signature over this content verified, or {@link
+ *     Provenance.Unsigned}
  * @param staleness whether, and why, the envelope differs from current policy
- * @param openedBy the configured key that opened it
  * @param <V> the type of the value
  */
-public record Opened<V>(V value, Writer writer, Staleness staleness, OpenedBy openedBy) {
+public record Opened<V>(V value, Provenance provenance, Staleness staleness) {
 
   /** Rejects nulls. */
   public Opened {
     Objects.requireNonNull(value, "value");
-    Objects.requireNonNull(writer, "writer");
+    Objects.requireNonNull(provenance, "provenance");
     Objects.requireNonNull(staleness, "staleness");
-    Objects.requireNonNull(openedBy, "openedBy");
   }
 
   /** Never prints the value. */
   @Override
   public String toString() {
-    return "Opened[writer=" + writer + ", staleness=" + staleness + ", openedBy=" + openedBy + "]";
+    return "Opened[provenance=" + provenance + ", staleness=" + staleness + "]";
   }
 }

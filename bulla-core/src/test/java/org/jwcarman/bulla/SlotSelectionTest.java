@@ -91,11 +91,6 @@ class SlotSelectionTest {
               .bytes();
       var localOnly = builder().key(LOCAL).build();
       var scriptedOnly = builder().key(scripted).keyWrapper(new ScriptedKeyWrapper()).build();
-
-      assertThat(Ops.open(localOnly, Envelope.fromBytes(envelope), CTX).openedBy().keyName())
-          .isEqualTo("a");
-      assertThat(Ops.open(scriptedOnly, Envelope.fromBytes(envelope), CTX).openedBy().keyName())
-          .isEqualTo("s");
     }
 
     @Test
@@ -105,7 +100,6 @@ class SlotSelectionTest {
 
       Opened<byte[]> opened = Ops.open(scriptedOpener(backend), Envelope.fromBytes(envelope), CTX);
 
-      assertThat(opened.openedBy().keyName()).isEqualTo("s1");
       assertThat(backend.recoveries()).containsExactly("s1");
     }
 
@@ -116,7 +110,6 @@ class SlotSelectionTest {
 
       Opened<byte[]> opened = Ops.open(scriptedOpener(backend), Envelope.fromBytes(envelope), CTX);
 
-      assertThat(opened.openedBy().keyName()).isEqualTo("s2");
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
     }
@@ -133,7 +126,6 @@ class SlotSelectionTest {
 
       Opened<byte[]> opened = Ops.open(scriptedOpener(backend), Envelope.fromBytes(envelope), CTX);
 
-      assertThat(opened.openedBy().keyName()).isEqualTo("s2");
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
     }
   }

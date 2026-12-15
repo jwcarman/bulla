@@ -99,7 +99,7 @@ class PatientStore {
   }
 
   String read(long id, String stored) {
-    return opener.open(id, Envelope.fromText(stored));
+    return opener.open(id, Envelope.fromText(stored)).value();
   }
 }
 ```

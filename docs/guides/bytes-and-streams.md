@@ -16,7 +16,7 @@ static final RawKind FILES = Kind.raw().unsigned();
 
 Context ctx = Context.of("purpose", "acme.upload", "file", fileId);
 Envelope envelope = bulla.sealer(FILES).seal(ctx, bytes);
-byte[] opened = bulla.opener(FILES).open(ctx, envelope);
+byte[] opened = bulla.opener(FILES).open(ctx, envelope).value();
 ```
 
 - A raw kind has `.writtenBy`, `.unsigned` and `.previously(UnaryOperator<Context>)`, and no
@@ -54,8 +54,8 @@ try (SealingStream out = scans.sealing(documentId, Files.newOutputStream(path)))
 StreamOpener<UUID> reader = bulla.streamOpener(SCAN);
 try (OpeningStream in = reader.opening(documentId, Files.newInputStream(path))) {
   in.transferTo(sink);                                          // see the caveat below
-  if (in.result() instanceof StreamResult.Finished(Writer writer, Staleness staleness, OpenedBy by)) {
-    audit(writer, by);
+  if (in.result() instanceof StreamResult.Finished(Provenance provenance, Staleness staleness)) {
+    audit(provenance);
   }
 }
 ```
@@ -85,7 +85,7 @@ after that, each frame is released once it authenticates. The final frame, and t
 stream, are released only after the writer signature over the whole body verifies.
 
 `result()` is `StreamResult.Unfinished()` until a read has returned `-1` (reading exactly the
-expected length is not enough) and `StreamResult.Finished(writer, staleness, openedBy)` after. A
+expected length is not enough) and `StreamResult.Finished(provenance, staleness)` after. A
 stale value is reported to the stale listener at that moment, on the reading thread.
 
 !!! warning "Streaming caveat"

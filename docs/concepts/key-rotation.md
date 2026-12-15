@@ -64,7 +64,7 @@ whose signatures are `optional` is not stale. Stale status always uses the value
 authenticated on open, never header values, so editing a stored header cannot hide stale data.
 
 Staleness is reported on every open, by default to a log line, or to Micrometer with the
-starter; `openDetailed` returns it as `Current`, `Stale(reasons)` or `Unmeasured`. It says what
+starter; `open` returns it as `Current`, `Stale(reasons)` or `Unmeasured`. It says what
 is wrong, not what to do. A [refresher](../guides/keeping-values-current.md) decides that, and
 applies every fix this service can in one call:
 
@@ -77,7 +77,7 @@ switch (refresher.refresh(ref, envelope)) {
     residue.add(ref, left);
   }
   case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.add(ref, left);
-  case Refreshed.Rejected<Envelope>(Writer writer) -> suspicious.add(ref, writer);
+  case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious.add(ref, provenance);
 }
 ```
 

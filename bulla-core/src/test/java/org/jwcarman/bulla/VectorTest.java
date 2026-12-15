@@ -91,24 +91,24 @@ class VectorTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("openVectors")
     void open_to_their_plaintext_and_writer(VectorFile vector) {
-      Writer writer =
+      Provenance writer =
           vector
               .optional("seal.signer")
               .flatMap(name ->
                   Vectors.signers(vector).stream()
                       .filter(signer -> signer.name().equals(name))
                       .findFirst())
-              .<Writer>map(signer ->
-                  new Writer.Signed(
+              .<Provenance>map(signer ->
+                  new Provenance.Signed(
                       signer.name(),
                       signer.keys().getFirst().sid(),
                       signer.keys().getFirst().alg()))
-              .orElseGet(Writer.Unsigned::new);
+              .orElseGet(Provenance.Unsigned::new);
 
       Opened<byte[]> opened = Vectors.open(vector);
 
       assertThat(opened.value()).isEqualTo(vector.hex("plaintext"));
-      assertThat(opened.writer()).isEqualTo(writer);
+      assertThat(opened.provenance()).isEqualTo(writer);
     }
 
     @ParameterizedTest(name = "{0}")

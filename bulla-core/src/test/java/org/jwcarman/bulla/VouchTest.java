@@ -152,8 +152,8 @@ class VouchTest {
     return out;
   }
 
-  private static Writer signedAs(String identity, String sid) {
-    return new Writer.Signed(identity, sid, "ML-DSA-65");
+  private static Provenance signedAs(String identity, String sid) {
+    return new Provenance.Signed(identity, sid, "ML-DSA-65");
   }
 
   @Nested
@@ -168,9 +168,9 @@ class VouchTest {
       byte[] vouched = sealer.vouch(CTX, env(unsigned), REASON).bytes();
 
       assertThat(Envelopes.signatureVerifies(vouched, A, CTX, DSA_65.getPublic())).isTrue();
-      Opened<byte[]> opened = vouching.opener(Kind.raw()).openDetailed(CTX, env(vouched));
+      Opened<byte[]> opened = vouching.opener(Kind.raw()).open(CTX, env(vouched));
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(signedAs("writer", "writer-sid"));
+      assertThat(opened.provenance()).isEqualTo(signedAs("writer", "writer-sid"));
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry -> {
@@ -233,7 +233,7 @@ class VouchTest {
 
       byte[] vouched = trusting.sealer(Kind.raw()).vouch(CTX, env(signed), REASON).bytes();
 
-      assertThat(trusting.opener(Kind.raw()).openDetailed(CTX, env(vouched)).writer())
+      assertThat(trusting.opener(Kind.raw()).open(CTX, env(vouched)).provenance())
           .isEqualTo(signedAs("other", "other-sid"));
       assertThat(audit.records)
           .singleElement()
@@ -260,7 +260,7 @@ class VouchTest {
 
       byte[] vouched = strict.sealer(Kind.raw()).vouch(CTX, env(kemUnsigned), REASON).bytes();
 
-      assertThat(strict.opener(Kind.raw()).openDetailed(CTX, env(vouched)).writer())
+      assertThat(strict.opener(Kind.raw()).open(CTX, env(vouched)).provenance())
           .isEqualTo(signedAs("writer", "writer-sid"));
     }
 
@@ -334,9 +334,9 @@ class VouchTest {
           .extracting(Slot::kid)
           .containsExactly("a-kid", "k-kid");
       assertThat(Envelopes.frames(moved)).isEqualTo(Envelopes.body(unsigned));
-      Opened<byte[]> opened = kemReader.opener(Kind.raw()).openDetailed(CTX, env(moved));
+      Opened<byte[]> opened = kemReader.opener(Kind.raw()).open(CTX, env(moved));
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(signedAs("writer", "writer-sid"));
+      assertThat(opened.provenance()).isEqualTo(signedAs("writer", "writer-sid"));
       assertThat(audit.records).hasSize(1);
     }
 
@@ -362,7 +362,8 @@ class VouchTest {
 
       byte[] vouched = sealer.vouch(CTX, env(old), REASON).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).open(OTHER_CTX, env(vouched))).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).open(OTHER_CTX, env(vouched)).value())
+          .isEqualTo(PLAINTEXT);
       Envelope vouchedEnv = env(vouched);
       Opener<Context, byte[]> current = bulla.opener(Kind.raw());
       assertGeneric(() -> current.open(CTX, vouchedEnv));
@@ -375,7 +376,7 @@ class VouchTest {
 
       byte[] vouched = sealer.vouch(CTX, env(current), REASON).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).open(CTX, env(vouched))).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).open(CTX, env(vouched)).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -428,9 +429,9 @@ class VouchTest {
     void an_unknown_signers_value_is_dropped_unread_and_vouched() {
       byte[] vouched = forgetting.sealer(Kind.raw()).vouch(CTX, env(forged), REASON).bytes();
 
-      Opened<byte[]> opened = forgetting.opener(Kind.raw()).openDetailed(CTX, env(vouched));
+      Opened<byte[]> opened = forgetting.opener(Kind.raw()).open(CTX, env(vouched));
       assertThat(opened.value()).isEqualTo(flipped(PLAINTEXT));
-      assertThat(opened.writer()).isEqualTo(signedAs("other", "other-sid"));
+      assertThat(opened.provenance()).isEqualTo(signedAs("other", "other-sid"));
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry ->
@@ -454,7 +455,8 @@ class VouchTest {
 
       byte[] vouched = bulla.sealer(Kind.raw()).vouch(CTX, env(smallForged), REASON).bytes();
 
-      assertThat(bulla.opener(Kind.raw()).open(CTX, env(vouched))).isEqualTo(flipped(PLAINTEXT));
+      assertThat(bulla.opener(Kind.raw()).open(CTX, env(vouched)).value())
+          .isEqualTo(flipped(PLAINTEXT));
       assertThat(audit.records)
           .singleElement()
           .satisfies(entry -> assertThat(entry.getMessage()).contains("previous=dropped unread"));
@@ -509,12 +511,15 @@ class VouchTest {
       Context same = byOther.contextFor(new Ref("1"));
       byte[] foreign = bulla.sealer(Kind.raw().writtenBy("writer")).seal(same, PLAINTEXT).bytes();
       Envelope foreignEnv = env(foreign);
-      assertGeneric(() -> bulla.opener(byOther).open(new Ref("1"), foreignEnv));
+      var opener = bulla.opener(byOther);
+      var ref = new Ref("1");
+      assertThatThrownBy(() -> opener.open(ref, foreignEnv))
+          .isInstanceOf(RejectedWriterException.class);
 
       byte[] vouched = bulla.sealer(byOther).vouch(new Ref("1"), foreignEnv, REASON).bytes();
 
-      Opened<byte[]> opened = bulla.opener(byOther).openDetailed(new Ref("1"), env(vouched));
-      assertThat(opened.writer()).isEqualTo(signedAs("other", "other-sid"));
+      Opened<byte[]> opened = bulla.opener(byOther).open(new Ref("1"), env(vouched));
+      assertThat(opened.provenance()).isEqualTo(signedAs("other", "other-sid"));
     }
 
     @Test
@@ -529,7 +534,8 @@ class VouchTest {
 
       byte[] vouched = bulla.sealer(byOther).vouch(new Ref("1"), env(unsigned), REASON).bytes();
 
-      assertThat(bulla.opener(byOther).open(new Ref("1"), env(vouched))).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(byOther).open(new Ref("1"), env(vouched)).value())
+          .isEqualTo(PLAINTEXT);
     }
   }
 
@@ -676,10 +682,10 @@ class VouchTest {
           builder().key(A).key(KEM).sealKeys("k").signer(writer()).sealSigner("writer").build();
       byte[] unsigned = sealRaw(builder().key(A).build(), CTX);
 
-      Opened<byte[]> opened = strict.opener(Kind.raw()).openDetailed(CTX, env(unsigned));
+      Opened<byte[]> opened = strict.opener(Kind.raw()).open(CTX, env(unsigned));
 
       assertThat(opened.staleness()).isInstanceOf(Staleness.Stale.class);
-      assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(opened.provenance()).isEqualTo(new Provenance.Unsigned());
       assertThat(audit.records).isEmpty();
     }
 

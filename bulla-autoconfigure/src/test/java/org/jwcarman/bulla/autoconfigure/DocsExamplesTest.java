@@ -57,8 +57,8 @@ import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.SignatureSchemes;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.client.OpenBaoClient;
 import org.jwcarman.bulla.spi.DataCipher;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -232,7 +232,7 @@ class DocsExamplesTest {
           start("drop-in.yml", Map.of("BULLA_LOCAL_KEY", TestKeys.localSecret()), App.class)) {
         var bulla = context.getBean(Bulla.class);
         byte[] env = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
-        assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env)).value())
+        assertThat(bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(env)).value())
             .isEqualTo(RECORD);
       }
     }
@@ -249,15 +249,14 @@ class DocsExamplesTest {
 
       try (var context = startFile(config, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened =
-            bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
+        var opened = bulla.opener(Kind.raw()).open(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         var key = KeyConfig.local("main", "main-2026", secret);
         var elsewhere = Bulla.builder().key(key).build();
         assertThat(opened.value()).isEqualTo(RECORD);
         assertThat(
                 elsewhere
                     .opener(Kind.raw())
-                    .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD))
+                    .open(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD))
                     .value())
             .isEqualTo(RECORD);
       }
@@ -320,11 +319,10 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PRIVATE_KEY", TestKeys.seed(TestKeys.ML_DSA_65));
       try (var context = start("signing.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened =
-            bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
+        var opened = bulla.opener(Kind.raw()).open(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         assertThat(opened.value()).isEqualTo(RECORD);
-        assertThat(opened.writer())
-            .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
+        assertThat(opened.provenance())
+            .isEqualTo(new Provenance.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
       }
     }
 
@@ -358,12 +356,12 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PUBLIC_KEY", TestKeys.rawPublic(TestKeys.ML_DSA_65));
       try (var context = start("ml-kem-reader.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env));
+        var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(env));
         var raw = Kind.raw();
         var refusal = catchThrowable(() -> bulla.sealer(raw));
         assertThat(opened.value()).isEqualTo(RECORD);
-        assertThat(opened.writer())
-            .isEqualTo(new Writer.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
+        assertThat(opened.provenance())
+            .isEqualTo(new Provenance.Signed("orders-api", "orders-api-2026", "ML-DSA-65"));
         assertThat(refusal)
             .isExactlyInstanceOf(ConfigurationException.class)
             .hasMessage("kind 'raw': a sealer cannot be created on an open-only Bulla");
@@ -389,11 +387,10 @@ class DocsExamplesTest {
               "BULLA_SIGNER_PRIVATE_KEY", TestKeys.seed(TestKeys.ML_DSA_65));
       try (var context = start("ml-kem-one-key.yml", environment, App.class)) {
         var bulla = context.getBean(Bulla.class);
-        var opened =
-            bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
+        var opened = bulla.opener(Kind.raw()).open(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
         assertThat(opened.value()).isEqualTo(RECORD);
-        assertThat(opened.openedBy().keyName()).isEqualTo("main");
-        assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
+        assertThat(opened.provenance())
+            .isEqualTo(new Provenance.Signed("app", "app-2026", "ML-DSA-65"));
       }
     }
 
@@ -513,11 +510,12 @@ class DocsExamplesTest {
       var bulla = built.get();
 
       var envelope = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
-      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
+      var opened = bulla.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(Envelope.fromBytes(envelope).header().slots()).hasSize(2);
       assertThat(opened.value()).isEqualTo(RECORD);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("app", "app-2026", "ML-DSA-65"));
+      assertThat(opened.provenance())
+          .isEqualTo(new Provenance.Signed("app", "app-2026", "ML-DSA-65"));
     }
 
     @Test

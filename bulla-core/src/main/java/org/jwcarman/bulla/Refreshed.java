@@ -91,14 +91,14 @@ public sealed interface Refreshed<E> {
    * The value authenticated, but its writer is one the kind doesn't accept; nothing was applied.
    * The writer has been verified.
    *
-   * @param writer the verified writer
+   * @param provenance the verified writer
    * @param <E> the stored form
    */
-  record Rejected<E>(Writer writer) implements Refreshed<E> {
+  record Rejected<E>(Provenance provenance) implements Refreshed<E> {
 
     /** Rejects null. */
     public Rejected {
-      Objects.requireNonNull(writer, "writer");
+      Objects.requireNonNull(provenance, "provenance");
     }
   }
 

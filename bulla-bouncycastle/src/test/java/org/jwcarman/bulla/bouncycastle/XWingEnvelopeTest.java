@@ -43,9 +43,9 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.KeySettings;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -111,11 +111,11 @@ class XWingEnvelopeTest {
   void an_envelope_sealed_for_an_x_wing_key_opens_and_names_its_signer() {
     var bulla = sealer(FULL);
 
-    var opened =
-        bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
+    var opened = bulla.opener(Kind.raw()).open(CTX, bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", SIG_ALG));
+    assertThat(opened.provenance())
+        .isEqualTo(new Provenance.Signed("writer", "writer-sid", SIG_ALG));
   }
 
   @Test
@@ -140,7 +140,7 @@ class XWingEnvelopeTest {
     var holder = new XWingKeyHolder().hold("xwing:held", Records.hex(VECTOR.get("seed")));
     var reader = builder(held).sealSigner("writer").privateKeyHolder(holder).build();
 
-    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, envelope).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).open(CTX, envelope).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -158,10 +158,9 @@ class XWingEnvelopeTest {
     var writer = sealer(WRITER_ONLY);
     Envelope envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    assertThat(sealer(FULL).opener(Kind.raw()).openDetailed(CTX, envelope).value())
-        .isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).opener(Kind.raw()).open(CTX, envelope).value()).isEqualTo(PLAINTEXT);
     var rawOpener = writer.opener(Kind.raw());
-    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelope))
+    assertThatThrownBy(() -> rawOpener.open(CTX, envelope))
         .isExactlyInstanceOf(KeyUnusableException.class)
         .hasMessageContaining("'xwing'");
   }
@@ -199,7 +198,7 @@ class XWingEnvelopeTest {
 
     Envelope envelopeEnv = Envelope.fromBytes(envelope);
     var rawOpener = opener.opener(Kind.raw());
-    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+    assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
@@ -235,8 +234,7 @@ class XWingEnvelopeTest {
         .containsExactly(XWingKeyWrapper.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));
-    assertThat(sealer(FULL).opener(Kind.raw()).openDetailed(CTX, rewrapped).value())
-        .isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).opener(Kind.raw()).open(CTX, rewrapped).value()).isEqualTo(PLAINTEXT);
   }
 
   private static byte[] tail(byte[] bytes, int length) {

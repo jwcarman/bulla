@@ -25,7 +25,7 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
-import org.jwcarman.bulla.Writer.Signed;
+import org.jwcarman.bulla.Provenance.Signed;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.Slot;
 
@@ -88,7 +88,7 @@ class CnsaSuitesTest {
     byte[] envelope = Ops.seal(bulla, PLAINTEXT, CTX).bytes();
 
     assertRoundTrip(bulla, Ciphers.AES_256_GCM_SHA384, KeyAlgs.ML_KEM_1024_SHA384, 48);
-    assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).writer())
+    assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).provenance())
         .isEqualTo(new Signed("writer", "writer-sid", "ML-DSA-87"));
   }
 

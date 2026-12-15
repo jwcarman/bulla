@@ -223,10 +223,7 @@ class GcpKmsKeyHolderTest {
       var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
       var opened =
-          reader(heldKem())
-              .build()
-              .opener(Kind.raw())
-              .openDetailed(CTX, Envelope.fromBytes(envelope));
+          reader(heldKem()).build().opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
@@ -242,12 +239,7 @@ class GcpKmsKeyHolderTest {
       var reader =
           Bulla.builder().openOnly().key(localKem().withSignatures(SignaturePolicy.OPTIONAL));
 
-      assertThat(
-              reader
-                  .build()
-                  .opener(Kind.raw())
-                  .openDetailed(CTX, Envelope.fromBytes(envelope))
-                  .value())
+      assertThat(reader.build().opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -270,7 +262,7 @@ class GcpKmsKeyHolderTest {
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
       var rawOpener = reader.opener(Kind.raw());
-      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+      assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
@@ -293,7 +285,7 @@ class GcpKmsKeyHolderTest {
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
       var rawOpener = reader.opener(Kind.raw());
-      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+      assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
@@ -397,7 +389,7 @@ class GcpKmsKeyHolderTest {
               reader(heldKem())
                   .build()
                   .opener(Kind.raw())
-                  .openDetailed(big, Envelope.fromBytes(envelope))
+                  .open(big, Envelope.fromBytes(envelope))
                   .value())
           .isEqualTo(PLAINTEXT);
     }
@@ -426,7 +418,7 @@ class GcpKmsKeyHolderTest {
               .verifier(verifyOnly())
               .build();
 
-      assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+      assertThat(reader.opener(Kind.raw()).open(big, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -630,7 +622,7 @@ class GcpKmsKeyHolderTest {
                           "writer-sid", SLH_DSA, SLH_PUBLIC, Optional.empty(), Optional.empty())))
               .build();
 
-      assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+      assertThat(reader.opener(Kind.raw()).open(CTX, Envelope.fromBytes(envelope)).value())
           .isEqualTo(PLAINTEXT);
     }
 

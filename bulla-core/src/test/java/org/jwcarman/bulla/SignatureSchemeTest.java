@@ -69,8 +69,8 @@ class SignatureSchemeTest {
 
       Envelope envelope = Ops.seal(bulla, new byte[] {1, 2, 3}, CTX);
 
-      assertThat(Ops.open(bulla, envelope, CTX).writer())
-          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
+      assertThat(Ops.open(bulla, envelope, CTX).provenance())
+          .isEqualTo(new Provenance.Signed("w", "w-sid", TOY));
     }
 
     @Test
@@ -84,8 +84,8 @@ class SignatureSchemeTest {
               SignatureSection.Present.class,
               box -> assertThat(box.encSigLength()).isEqualTo(65535));
       assertThat(Envelopes.body(envelope.bytes())).hasSize(1 + 16 + 65535);
-      assertThat(Ops.open(bulla, envelope, CTX).writer())
-          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
+      assertThat(Ops.open(bulla, envelope, CTX).provenance())
+          .isEqualTo(new Provenance.Signed("w", "w-sid", TOY));
     }
 
     @Test
@@ -195,8 +195,8 @@ class SignatureSchemeTest {
       var lenient = new Lenient(100);
       var reader = lenientReader(lenient);
 
-      assertThat(Ops.open(reader, Envelope.fromBytes(envelope), CTX).writer())
-          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
+      assertThat(Ops.open(reader, Envelope.fromBytes(envelope), CTX).provenance())
+          .isEqualTo(new Provenance.Signed("w", "w-sid", TOY));
       assertThat(lenient.verifies).hasValue(1);
     }
 
@@ -210,8 +210,8 @@ class SignatureSchemeTest {
               .verifier(Identity.of("w", IdentityKey.verifying("w-sid", TOY, TOY_KEY)))
               .build();
 
-      assertThat(Ops.open(reader, Envelope.fromBytes(envelope), CTX).writer())
-          .isEqualTo(new Writer.Signed("w", "w-sid", TOY));
+      assertThat(Ops.open(reader, Envelope.fromBytes(envelope), CTX).provenance())
+          .isEqualTo(new Provenance.Signed("w", "w-sid", TOY));
     }
   }
 

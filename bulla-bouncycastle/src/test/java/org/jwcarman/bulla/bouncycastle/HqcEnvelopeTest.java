@@ -42,9 +42,9 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.KeySettings;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -109,11 +109,11 @@ class HqcEnvelopeTest {
   void an_envelope_sealed_for_an_hqc_key_opens_and_names_its_signer() {
     var bulla = sealer(FULL);
 
-    var opened =
-        bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
+    var opened = bulla.opener(Kind.raw()).open(CTX, bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", SIG_ALG));
+    assertThat(opened.provenance())
+        .isEqualTo(new Provenance.Signed("writer", "writer-sid", SIG_ALG));
   }
 
   @Test
@@ -131,10 +131,9 @@ class HqcEnvelopeTest {
     var writer = sealer(WRITER_ONLY);
     Envelope envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    assertThat(sealer(FULL).opener(Kind.raw()).openDetailed(CTX, envelope).value())
-        .isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).opener(Kind.raw()).open(CTX, envelope).value()).isEqualTo(PLAINTEXT);
     var rawOpener = writer.opener(Kind.raw());
-    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelope))
+    assertThatThrownBy(() -> rawOpener.open(CTX, envelope))
         .isExactlyInstanceOf(KeyUnusableException.class)
         .hasMessageContaining("'hqc'");
   }
@@ -175,7 +174,7 @@ class HqcEnvelopeTest {
 
     Envelope envelopeEnv = Envelope.fromBytes(envelope);
     var rawOpener = opener.opener(Kind.raw());
-    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+    assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
@@ -212,8 +211,7 @@ class HqcEnvelopeTest {
         .containsExactly(HqcKeyWrapper.Hqc192.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));
-    assertThat(sealer(FULL).opener(Kind.raw()).openDetailed(CTX, rewrapped).value())
-        .isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).opener(Kind.raw()).open(CTX, rewrapped).value()).isEqualTo(PLAINTEXT);
   }
 
   private static byte[] tail(byte[] bytes, int length) {

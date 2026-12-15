@@ -15,7 +15,7 @@
  */
 package org.jwcarman.bulla.example;
 
-import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.Provenance;
 
 /**
  * Who wrote an envelope, as JSON: {@code {"signed":true,"sid":...,"scheme":...}}, or {@code
@@ -30,10 +30,10 @@ record WriterView(boolean signed, String sid, String scheme) {
   static final WriterView UNSIGNED = new WriterView(false, null, null);
 
   /** The verified writer of an opened envelope. */
-  static WriterView of(Writer writer) {
+  static WriterView of(Provenance writer) {
     return switch (writer) {
-      case Writer.Signed(_, var sid, var alg) -> new WriterView(true, sid, alg);
-      case Writer.Unsigned() -> UNSIGNED;
+      case Provenance.Signed(_, var sid, var alg) -> new WriterView(true, sid, alg);
+      case Provenance.Unsigned() -> UNSIGNED;
     };
   }
 }

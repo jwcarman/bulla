@@ -30,7 +30,7 @@ store.put(ref, prices.seal(ref, quote).text());                   // signs as ac
 
 // a reader
 Opener<QuoteRef, Quote> prices = bulla.opener(PricingKinds.PRICE);
-Quote quote = prices.open(ref, Envelope.fromText(stored));          // accepts only acme.pricing-svc
+Quote quote = prices.open(ref, Envelope.fromText(stored)).value();  // accepts only acme.pricing-svc
 ```
 
 Because purpose, context, codec and writer are declared once and shared, writer and reader can't
@@ -78,9 +78,14 @@ identities, earlier keys and rotation are in
 [Configuration](../configuration.md#bullasignersname-and-bullaverifiersname) and
 [Writer Signatures](../concepts/signatures.md).
 
-When a reader opens a value, `opener.openDetailed(ref, envelope).writer()` is
-`Writer.Signed(identity, sid, alg)`, naming the identity that owns the verified signing key, or
-`Writer.Unsigned()`.
+When a reader opens a value, `opener.open(ref, envelope).provenance()` is
+`Provenance.Signed(identity, sid, alg)`, naming the identity that owns the verified signing key, or
+`Provenance.Unsigned()`.
+
+A value that authenticates in full but was written by someone the kind does not accept (a signer
+outside `writtenBy`, or no signer where the kind names its writers) is not a generic refusal: the
+open throws `RejectedWriterException`, whose `provenance()` names the verified writer. A person who
+trusts that writer can endorse the value with `Sealer.endorse(...)`, or delete it.
 
 ## What creation checks
 

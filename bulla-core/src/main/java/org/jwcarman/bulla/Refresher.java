@@ -163,7 +163,7 @@ public final class Refresher<R> {
       case Refreshed.Partial<byte[]>(var value, var remaining) ->
           new Refreshed.Partial<>(stored.apply(value), remaining);
       case Refreshed.Blocked<byte[]>(var remaining) -> new Refreshed.Blocked<>(remaining);
-      case Refreshed.Rejected<byte[]>(var writer) -> new Refreshed.Rejected<>(writer);
+      case Refreshed.Rejected<byte[]>(var provenance) -> new Refreshed.Rejected<>(provenance);
     };
   }
 

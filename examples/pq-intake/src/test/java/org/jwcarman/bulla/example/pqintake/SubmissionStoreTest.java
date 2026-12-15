@@ -169,7 +169,8 @@ class SubmissionStoreTest {
       var raw = bulla.opener(Kind.raw());
 
       byte[] opened =
-          raw.open(Context.of("purpose", "pq-intake.submission", "submission", "3"), envelope);
+          raw.open(Context.of("purpose", "pq-intake.submission", "submission", "3"), envelope)
+              .value();
 
       assertThat(new String(opened, UTF_8)).isEqualTo("text");
     }

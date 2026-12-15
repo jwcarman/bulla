@@ -20,8 +20,8 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.example.pqintake.SubmissionStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -58,8 +58,8 @@ class ReaderController {
   }
 
   private Read open(long id, String text) {
-    Opened<String> opened = opener.openDetailed(id, Envelope.fromText(text));
-    return new Read(id, opened.value(), opened.writer());
+    Opened<String> opened = opener.open(id, Envelope.fromText(text));
+    return new Read(id, opened.value(), opened.provenance());
   }
 
   @ExceptionHandler(RefusedException.class)
@@ -69,7 +69,7 @@ class ReaderController {
   }
 
   /** The writer is always signed here: the reader requires it. */
-  record Read(long id, String text, Writer writer) {}
+  record Read(long id, String text, Provenance writer) {}
 
   record Refusal(String error) {}
 }

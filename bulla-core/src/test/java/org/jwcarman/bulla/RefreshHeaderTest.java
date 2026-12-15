@@ -61,8 +61,10 @@ class RefreshHeaderTest {
   private static final KeyConfig X = ConfigFixtures.local("x");
   private static final KeyConfig SCRIPTED = ScriptedKeyWrapper.key("s");
   private static final Staleness CURRENT = new Staleness.Current();
-  private static final Writer WRITER = new Writer.Signed("writer", "writer-sid", "ML-DSA-65");
-  private static final Writer PARTNER = new Writer.Signed("partner", "partner-sid", "ML-DSA-65");
+  private static final Provenance WRITER =
+      new Provenance.Signed("writer", "writer-sid", "ML-DSA-65");
+  private static final Provenance PARTNER =
+      new Provenance.Signed("partner", "partner-sid", "ML-DSA-65");
   private static final Obstacle OUTSIDE = new Obstacle.OutsideIdentity();
   private static final Obstacle RESEAL = new Obstacle.NeedsReseal();
   private static final Obstacle BODY = new Obstacle.BodyRequired();
@@ -212,7 +214,7 @@ class RefreshHeaderTest {
       assertDataUntouched(detached.header(), refreshed);
       Opened<byte[]> opened = open(bulla, refreshed, detached.body(), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(WRITER);
+      assertThat(opened.provenance()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
@@ -280,7 +282,7 @@ class RefreshHeaderTest {
       DetachedHeader refreshed = updated(refresh(raw(service), CTX, genuine, true));
 
       assertThat(kids(refreshed)).containsExactly("a-kid");
-      assertThat(open(service, refreshed, genuine.body(), CTX).writer()).isEqualTo(WRITER);
+      assertThat(open(service, refreshed, genuine.body(), CTX).provenance()).isEqualTo(WRITER);
     }
 
     @Test
@@ -396,7 +398,7 @@ class RefreshHeaderTest {
         DetachedHeader value = refreshed.value();
         assertThat(kids(value)).containsExactly("b-kid");
         assertDataUntouched(detached.header(), value);
-        assertThat(open(bulla, value, detached.body(), OTHER_CTX).writer()).isEqualTo(WRITER);
+        assertThat(open(bulla, value, detached.body(), OTHER_CTX).provenance()).isEqualTo(WRITER);
         byte[] body = detached.body();
         assertGeneric(() -> open(bulla, value, body, CTX));
       }
@@ -485,7 +487,7 @@ class RefreshHeaderTest {
     @Test
     void reject_an_unsigned_value_once_the_body_is_verified() {
       assertThat(refresh(writtenByWriter, CTX, unsigned, true))
-          .isEqualTo(new Refreshed.Rejected<>(new Writer.Unsigned()));
+          .isEqualTo(new Refreshed.Rejected<>(new Provenance.Unsigned()));
       assertThat(backend.newKwkCalls()).isZero();
     }
 
@@ -511,7 +513,7 @@ class RefreshHeaderTest {
 
       DetachedHeader refreshed = updated(refresh(writtenByWriter, CTX, detached, true));
 
-      assertThat(open(bulla, refreshed, detached.body(), CTX).writer()).isEqualTo(WRITER);
+      assertThat(open(bulla, refreshed, detached.body(), CTX).provenance()).isEqualTo(WRITER);
     }
   }
 

@@ -37,7 +37,7 @@ import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
-import org.jwcarman.bulla.OpenedBy;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOption;
 import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
@@ -45,7 +45,6 @@ import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.WriterRule;
 import org.jwcarman.bulla.internal.crypto.AddOns;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -412,9 +411,8 @@ public final class Engine {
     try (Authenticated authenticated = authenticate(parsed, candidates, rule)) {
       Unwrapped unwrapped = authenticated.unwrapped();
       Staleness staleness = staleness(unwrapped, authenticated.candidate());
-      var openedBy = new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion());
       return new StreamOpening(
-          framing(source, bodyKeys(unwrapped)), unwrapped.writer(), staleness, openedBy);
+          framing(source, bodyKeys(unwrapped)), unwrapped.provenance(), staleness);
     }
   }
 
@@ -642,8 +640,8 @@ public final class Engine {
         plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
       }
       try {
-        if (!accepts(rule, unwrapped.writer())) {
-          return new Refreshed.Rejected<>(unwrapped.writer());
+        if (!accepts(rule, unwrapped.provenance())) {
+          return new Refreshed.Rejected<>(unwrapped.provenance());
         }
         return refreshed(
             new Opening(
@@ -730,8 +728,8 @@ public final class Engine {
       Unwrapped unwrapped = authenticated.unwrapped();
       if (body instanceof Body.WithBody(InputStream stream)) {
         verifyBody(parsed, stream, unwrapped);
-        if (!accepts(rule, unwrapped.writer())) {
-          return new Refreshed.Rejected<>(unwrapped.writer());
+        if (!accepts(rule, unwrapped.provenance())) {
+          return new Refreshed.Rejected<>(unwrapped.provenance());
         }
       }
       return refreshed(
@@ -807,9 +805,9 @@ public final class Engine {
     if (reasons.isEmpty()) {
       return new Refreshed.Unchanged<>();
     }
-    Writer writer = unwrapped.writer();
+    Provenance writer = unwrapped.provenance();
     Optional<TrustedSigner> owner = owningSigner(writer);
-    boolean signed = writer instanceof Writer.Signed;
+    boolean signed = writer instanceof Provenance.Signed;
     List<Slot> kept =
         options.contains(RefreshOption.DROP_FOREIGN_SLOTS)
             ? List.of()
@@ -835,7 +833,7 @@ public final class Engine {
             ? sealAttached(
                 opening.attached().plaintext(), opening.current(), resigningAs(writer, owner))
             : rebuilt(opening, plan, kept, owner);
-    Writer after = plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
+    Provenance after = plan.reencrypt() || plan.resign() ? resignedWriter(writer, owner) : writer;
     recheck(result, after, plan, opening, alwaysRewrap);
     return plan.remaining().isEmpty()
         ? new Refreshed.Updated<>(result)
@@ -865,7 +863,7 @@ public final class Engine {
     Context target = plan.move() ? opening.current() : opening.candidates().get(opening.matched());
     byte[] ctxBytes = target.encoded();
     Optional<Signing> resigning =
-        plan.resign() ? Optional.of(resigningAs(unwrapped.writer(), owner)) : Optional.empty();
+        plan.resign() ? Optional.of(resigningAs(unwrapped.provenance(), owner)) : Optional.empty();
     return withDataKey(
         unwrapped,
         (dek, keys) -> {
@@ -895,7 +893,7 @@ public final class Engine {
    * means the fixes and the staleness rules disagree, a bug.
    */
   private void recheck(
-      byte[] result, Writer after, RefreshPlan plan, Opening opening, boolean alwaysRewrap) {
+      byte[] result, Provenance after, RefreshPlan plan, Opening opening, boolean alwaysRewrap) {
     Set<Reason> left = EnumSet.noneOf(Reason.class);
     plan.remaining().forEach(remaining -> left.add(remaining.reason()));
     Set<Reason> measured =
@@ -917,8 +915,8 @@ public final class Engine {
    * The signer identity key that may re-sign a value: for a signed value, the signing key of the
    * signer identity that owns its writer's sid, if any.
    */
-  private Optional<TrustedSigner> owningSigner(Writer writer) {
-    return writer instanceof Writer.Signed signed
+  private Optional<TrustedSigner> owningSigner(Provenance writer) {
+    return writer instanceof Provenance.Signed signed
         ? policy.identityOf(signed.sid()).flatMap(policy::signingKeyOf)
         : Optional.empty();
   }
@@ -929,8 +927,8 @@ public final class Engine {
    *
    * @throws IllegalStateException if it would sign outside the writer's identity (a bug)
    */
-  private Signing resigningAs(Writer writer, Optional<TrustedSigner> owner) {
-    if (!(writer instanceof Writer.Signed signed)) {
+  private Signing resigningAs(Provenance writer, Optional<TrustedSigner> owner) {
+    if (!(writer instanceof Provenance.Signed signed)) {
       return (_, _, _, _) -> Footer.unsigned();
     }
     TrustedSigner signer =
@@ -942,9 +940,9 @@ public final class Engine {
     return (dek, hash, data, ctxBytes) -> signWith(signer, dek, hash, data, ctxBytes);
   }
 
-  private static Writer resignedWriter(Writer writer, Optional<TrustedSigner> owner) {
-    return writer instanceof Writer.Signed && owner.isPresent()
-        ? new Writer.Signed(owner.get().identity(), owner.get().sid(), owner.get().alg())
+  private static Provenance resignedWriter(Provenance writer, Optional<TrustedSigner> owner) {
+    return writer instanceof Provenance.Signed && owner.isPresent()
+        ? new Provenance.Signed(owner.get().identity(), owner.get().sid(), owner.get().alg())
         : writer;
   }
 
@@ -1097,10 +1095,10 @@ public final class Engine {
         (cipher, selection, ctxBytes, candidate) -> {
           Optional<PendingSignature> pending =
               pendingSignature(header, ctxBytes, cipher.suiteHash());
-          Writer writer =
+          Provenance writer =
               pending
-                  .<Writer>map(p ->
-                      new Writer.Signed(
+                  .<Provenance>map(p ->
+                      new Provenance.Signed(
                           p.signer().identity(), p.section().sid(), p.section().sigAlg()))
                   .orElseGet(() -> unsigned(selection.key()));
           return new Authenticated(
@@ -1129,10 +1127,10 @@ public final class Engine {
   }
 
   /** Whether a rule accepts a verified writer: an unsigned one only without {@code WrittenBy}. */
-  private static boolean accepts(WriterRule rule, Writer writer) {
+  private static boolean accepts(WriterRule rule, Provenance writer) {
     return switch (writer) {
-      case Writer.Signed signed -> writes(rule, signed.identity());
-      case Writer.Unsigned _ -> !(rule instanceof WriterRule.WrittenBy);
+      case Provenance.Signed signed -> writes(rule, signed.identity());
+      case Provenance.Unsigned _ -> !(rule instanceof WriterRule.WrittenBy);
     };
   }
 
@@ -1271,7 +1269,7 @@ public final class Engine {
       WriterRule rule,
       long maxBytes,
       Function<BodyKeys, byte[]> bodyFor) {
-    try (Authenticated authenticated = authenticate(parsed, candidates, rule);
+    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED);
         BodyKeys keys = bodyKeys(authenticated.unwrapped())) {
       Unwrapped unwrapped = authenticated.unwrapped();
       byte[] plaintext =
@@ -1280,12 +1278,14 @@ public final class Engine {
       // something fails before then.
       boolean handedOver = false;
       try {
+        // The writer rule applies only now that the header, every frame and the signature have
+        // verified: a writer is named to the caller only once it is certain to be that writer.
+        if (!accepts(rule, unwrapped.provenance())) {
+          throw new WriterNotAccepted(unwrapped.provenance());
+        }
         var result =
             new OpenResult(
-                plaintext,
-                unwrapped.writer(),
-                staleness(unwrapped, authenticated.candidate()),
-                new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion()));
+                plaintext, unwrapped.provenance(), staleness(unwrapped, authenticated.candidate()));
         handedOver = true;
         return result;
       } finally {
@@ -1305,7 +1305,7 @@ public final class Engine {
     if (policy.openOnly()) {
       return new Staleness.Unmeasured();
     }
-    Staleness measured = StaleCheck.check(policy, unwrapped.header(), unwrapped.writer());
+    Staleness measured = StaleCheck.check(policy, unwrapped.header(), unwrapped.provenance());
     if (candidate == 0) {
       return measured;
     }
@@ -1533,11 +1533,11 @@ public final class Engine {
     };
   }
 
-  private Writer unsigned(KeyConfig openedWith) {
+  private Provenance unsigned(KeyConfig openedWith) {
     if (policy.signaturesFor(openedWith) == SignaturePolicy.REQUIRED) {
       throw new RefusedException();
     }
-    return new Writer.Unsigned();
+    return new Provenance.Unsigned();
   }
 
   /**

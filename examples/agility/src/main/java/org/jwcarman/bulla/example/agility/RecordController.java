@@ -94,7 +94,7 @@ class RecordController {
     var envelope =
         Envelope.fromText(
             store.read(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
-    var opened = opener.openDetailed(id, envelope);
+    var opened = opener.open(id, envelope);
     return new RecordView(
         id, opened.value(), keys(envelope), opened.staleness() instanceof Staleness.Stale);
   }
@@ -112,7 +112,7 @@ class RecordController {
   private RecordSummary summary(String id, String text) {
     try {
       var envelope = Envelope.fromText(text);
-      var stale = opener.openDetailed(id, envelope).staleness() instanceof Staleness.Stale;
+      var stale = opener.open(id, envelope).staleness() instanceof Staleness.Stale;
       return new RecordSummary(id, keys(envelope), stale, null);
     } catch (BullaException e) {
       return RecordSummary.unopenable(id, e.getMessage());

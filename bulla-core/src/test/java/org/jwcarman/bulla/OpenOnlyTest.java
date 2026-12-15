@@ -368,8 +368,8 @@ class OpenOnlyTest {
       Opened<byte[]> opened = Ops.open(reader(), Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
-      assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", WRITER_SID, DSA_ALG));
-      assertThat(opened.openedBy().keyName()).isEqualTo("intake");
+      assertThat(opened.provenance())
+          .isEqualTo(new Provenance.Signed("writer", WRITER_SID, DSA_ALG));
     }
 
     @Test

@@ -47,9 +47,9 @@ import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyUnusableException;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.Writer;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -177,7 +177,7 @@ class PqIntakeTest {
 
   record Receipt(long id) {}
 
-  record Read(long id, String text, Writer.Signed writer) {}
+  record Read(long id, String text, Provenance.Signed writer) {}
 
   record Refusal(String error) {}
 
@@ -276,7 +276,8 @@ class PqIntakeTest {
               .returnResult(Read.class)
               .getResponseBody();
 
-      assertThat(read).isEqualTo(new Read(id, TEXT, new Writer.Signed("intake", SID, "ML-DSA-65")));
+      assertThat(read)
+          .isEqualTo(new Read(id, TEXT, new Provenance.Signed("intake", SID, "ML-DSA-65")));
     }
 
     @Test

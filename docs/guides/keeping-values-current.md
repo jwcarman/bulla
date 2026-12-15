@@ -26,7 +26,7 @@ for keys this service doesn't configure. Staleness is always computed from value
 on open, never from header values, so editing a stored header cannot hide a stale value. Values
 signed by a verifier identity, and unsigned values, are never stale for their signer.
 
-`opener.openDetailed(ref, envelope).staleness()` gives it directly. Most code never looks: the
+`opener.open(ref, envelope).staleness()` gives it directly. Most code never looks: the
 stale listener hears about every stale read.
 
 ## The stale listener
@@ -108,7 +108,7 @@ for (Row row : rows.page(after, 500)) {
         residue.record(row.ref(), left);
       }
       case Refreshed.Blocked<Envelope>(List<Remaining> left) -> residue.record(row.ref(), left);
-      case Refreshed.Rejected<Envelope>(Writer writer) -> suspicious.record(row.ref(), writer);
+      case Refreshed.Rejected<Envelope>(Provenance provenance) -> suspicious.record(row.ref(), provenance);
     }
   } catch (RefusedException e) {
     refused.record(row.ref());              // doesn't authenticate: never refreshed or vouched for

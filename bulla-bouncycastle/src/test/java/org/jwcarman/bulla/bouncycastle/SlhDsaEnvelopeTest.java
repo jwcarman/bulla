@@ -36,9 +36,9 @@ import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
-import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
@@ -86,16 +86,16 @@ class SlhDsaEnvelopeTest {
     return Base64.getEncoder().encodeToString(bytes);
   }
 
-  private static final Writer SIGNED = new Writer.Signed("writer", "writer-sid", ALG);
+  private static final Provenance SIGNED = new Provenance.Signed("writer", "writer-sid", ALG);
 
   @Test
   void an_attached_envelope_opens_and_names_its_signer() {
     Envelope envelope = BULLA.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    var opened = BULLA.opener(Kind.raw()).openDetailed(CTX, envelope);
+    var opened = BULLA.opener(Kind.raw()).open(CTX, envelope);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(SIGNED);
+    assertThat(opened.provenance()).isEqualTo(SIGNED);
   }
 
   /**
@@ -158,10 +158,10 @@ class SlhDsaEnvelopeTest {
             .build();
 
     var opened =
-        reader.opener(Kind.raw()).openDetailed(CTX, writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
+        reader.opener(Kind.raw()).open(CTX, writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", alg));
+    assertThat(opened.provenance()).isEqualTo(new Provenance.Signed("writer", "writer-sid", alg));
   }
 
   @Test
@@ -187,7 +187,7 @@ class SlhDsaEnvelopeTest {
     var opened = BULLA.streamOpener(Kind.raw()).openDetached(CTX, detached);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
-    assertThat(opened.writer()).isEqualTo(SIGNED);
+    assertThat(opened.provenance()).isEqualTo(SIGNED);
   }
 
   @Test
@@ -247,7 +247,7 @@ class SlhDsaEnvelopeTest {
 
     Envelope envelopeEnv = Envelope.fromBytes(envelope);
     var rawOpener = BULLA.opener(Kind.raw());
-    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
+    assertThatThrownBy(() -> rawOpener.open(CTX, envelopeEnv))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();

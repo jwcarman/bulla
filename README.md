@@ -135,7 +135,7 @@ Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey
 
 Context ctx = Context.of("table", "patients", "id", patientId);
 Envelope envelope = bulla.sealer(Kind.raw()).seal(ctx, patientRecord);
-byte[] opened = bulla.opener(Kind.raw()).open(ctx, envelope);
+byte[] opened = bulla.opener(Kind.raw()).open(ctx, envelope).value();
 ```
 
 The envelope opens only under the same context: copied into another patient's row, it
@@ -169,7 +169,7 @@ static final Kind<Long, String> DIAGNOSIS =
         .unsigned();
 
 Envelope env = bulla.sealer(DIAGNOSIS).seal(patientId, diagnosis);
-String opened = bulla.opener(DIAGNOSIS).open(patientId, env);
+String opened = bulla.opener(DIAGNOSIS).open(patientId, env).value();
 ```
 
 Opening reports stale values (sealed under a key or cipher you are moving away from) without

@@ -17,7 +17,7 @@ package org.jwcarman.bulla.internal.engine;
 
 import java.util.Optional;
 import org.jwcarman.bulla.KeyConfig;
-import org.jwcarman.bulla.Writer;
+import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
 import org.jwcarman.bulla.internal.header.Header;
 import org.jwcarman.bulla.internal.header.SignatureSection;
@@ -26,7 +26,7 @@ import org.jwcarman.bulla.internal.sig.SigInput;
 /**
  * An authenticated envelope header: the slot unwrapped, the header MAC and the commitment verified
  * and the signer allowlist and signature policy applied. A signature covers the body, so it is
- * checked only with the body: {@code signature} says how, and until then {@code writer} is the
+ * checked only with the body: {@code signature} says how, and until then {@code provenance} is the
  * writer the header claims. The data key lives in its {@link Selection}, which this owns and wipes
  * on {@link #close()}. No component is an array, so the record's own equality and {@code toString}
  * are safe: {@link Selection} compares its key in constant time and never prints it, and {@link
@@ -35,14 +35,14 @@ import org.jwcarman.bulla.internal.sig.SigInput;
  * @param header the authenticated header
  * @param cipher the header's data cipher, enabled by policy
  * @param selection the slot that opened it, with the data key
- * @param writer the writer, verified once the signature (if any) is
+ * @param provenance the writer, verified once the signature (if any) is
  * @param signature the signature still to verify over the body; empty when unsigned
  */
 record Unwrapped(
     Header header,
     CheckedCipher cipher,
     Selection selection,
-    Writer writer,
+    Provenance provenance,
     Optional<PendingSignature> signature)
     implements AutoCloseable {
 
@@ -58,11 +58,6 @@ record Unwrapped(
   /** The configured key whose slot opened the envelope. */
   KeyConfig openedWith() {
     return selection.key();
-  }
-
-  /** The key version the backend reported on recovery. */
-  Optional<String> keyVersion() {
-    return selection.keyVersion();
   }
 
   @Override
