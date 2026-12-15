@@ -483,8 +483,9 @@ class MissingAlgorithmTest {
       byte[] envelope = bulla.seal(plaintext(100), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide(CIPHER, CHACHA)) {
+        Envelope envelopeEnv = Envelope.fromBytes(envelope);
         assertConfigurationError(
-            () -> bulla.open(Envelope.fromBytes(envelope), CTX), CIPHER + " " + CHACHA + MISSING);
+            () -> bulla.open(envelopeEnv, CTX), CIPHER + " " + CHACHA + MISSING);
         byte[] more = plaintext(1);
         assertConfigurationError(
             () -> bulla.seal(more, CTX).bytes(), CIPHER + " " + CHACHA + MISSING);
@@ -522,8 +523,9 @@ class MissingAlgorithmTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide(type, algorithm)) {
+        Envelope envelopeEnv = Envelope.fromBytes(envelope);
         assertConfigurationError(
-            () -> bulla.open(Envelope.fromBytes(envelope), CTX), type + " " + algorithm + MISSING);
+            () -> bulla.open(envelopeEnv, CTX), type + " " + algorithm + MISSING);
       }
     }
 
@@ -550,8 +552,8 @@ class MissingAlgorithmTest {
 
       cipher.available = false;
 
-      assertConfigurationError(
-          () -> bulla.open(Envelope.fromBytes(envelope), CTX), PRIMITIVE_MISSING);
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), PRIMITIVE_MISSING);
     }
 
     @Test
@@ -560,8 +562,8 @@ class MissingAlgorithmTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide("KEM", ML_KEM_768)) {
-        assertConfigurationError(
-            () -> bulla.open(Envelope.fromBytes(envelope), CTX), "KEM " + ML_KEM_768 + MISSING);
+        Envelope envelopeEnv = Envelope.fromBytes(envelope);
+        assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), "KEM " + ML_KEM_768 + MISSING);
       }
     }
 
@@ -590,8 +592,8 @@ class MissingAlgorithmTest {
 
       wrapper.available = false;
 
-      assertConfigurationError(
-          () -> bulla.open(Envelope.fromBytes(envelope), CTX), PRIMITIVE_MISSING);
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), PRIMITIVE_MISSING);
     }
 
     @Test
@@ -658,9 +660,9 @@ class MissingAlgorithmTest {
       byte[] envelope = bulla.seal(plaintext(10), CTX).bytes();
 
       try (var _ = HiddenAlgorithm.hide(SIGNATURE, ML_DSA_65)) {
+        Envelope envelopeEnv = Envelope.fromBytes(envelope);
         assertConfigurationError(
-            () -> bulla.open(Envelope.fromBytes(envelope), CTX),
-            "Signature " + ML_DSA_65 + MISSING);
+            () -> bulla.open(envelopeEnv, CTX), "Signature " + ML_DSA_65 + MISSING);
       }
     }
 
@@ -695,9 +697,9 @@ class MissingAlgorithmTest {
 
       scheme.available = false;
 
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
       assertConfigurationError(
-          () -> bulla.attest(Envelope.fromBytes(envelope), CTX, "restored from backup").bytes(),
-          PRIMITIVE_MISSING);
+          () -> bulla.attest(envelopeEnv, CTX, "restored from backup").bytes(), PRIMITIVE_MISSING);
     }
 
     @Test
@@ -714,8 +716,8 @@ class MissingAlgorithmTest {
 
       scheme.available = false;
 
-      assertConfigurationError(
-          () -> bulla.open(Envelope.fromBytes(envelope), CTX), PRIMITIVE_MISSING);
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertConfigurationError(() -> bulla.open(envelopeEnv, CTX), PRIMITIVE_MISSING);
     }
   }
 }

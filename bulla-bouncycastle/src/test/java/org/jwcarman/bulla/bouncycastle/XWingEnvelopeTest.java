@@ -191,7 +191,8 @@ class XWingEnvelopeTest {
     envelope[at + 10] ^= 1;
     var opener = sealer(FULL);
 
-    assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
+    Envelope envelopeEnv = Envelope.fromBytes(envelope);
+    assertThatThrownBy(() -> opener.open(envelopeEnv, CTX))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();

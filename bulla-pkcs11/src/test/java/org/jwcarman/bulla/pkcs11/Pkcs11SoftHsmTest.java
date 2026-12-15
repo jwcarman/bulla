@@ -200,7 +200,8 @@ class Pkcs11SoftHsmTest {
       assertThat(at).isNotNegative();
       envelope[at + 7] ^= 0x01;
 
-      assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> bulla.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(RefusedException.class);
     }
 

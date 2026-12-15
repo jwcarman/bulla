@@ -23,6 +23,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -72,7 +73,9 @@ final class FuzzChecks {
    */
   static void decodeArbitraryBytes(byte[] input) {
     allowGenericFailure(() -> Envelopes.view(input));
-    allowGenericFailure(() -> ATTACHED.bulla.open(Envelope.fromBytes(input), ATTACHED.ctx));
+    parseEnvelope(input)
+        .ifPresent(
+            envelope -> allowGenericFailure(() -> ATTACHED.bulla.open(envelope, ATTACHED.ctx)));
     allowGenericFailure(() -> TextForm.decode(new String(input, StandardCharsets.ISO_8859_1)));
   }
 
@@ -137,6 +140,16 @@ final class FuzzChecks {
     }
   }
 
+  /**
+   * Whether the mutation an input encodes is an attached envelope that still parses, so it reaches
+   * {@code open} rather than being refused as malformed.
+   */
+  static boolean mutationReachesOpen(byte[] input) {
+    Choices data = new Choices(input);
+    return data.form() == Form.ATTACHED
+        && parseEnvelope(mutate(ATTACHED.envelope, data)).isPresent();
+  }
+
   /** The form a mutation input selects: its first byte, the first choice it makes. */
   static Form form(byte[] input) {
     return new Choices(input).form();
@@ -167,59 +180,72 @@ final class FuzzChecks {
   private static void reachDetachedOpens(byte[] input) {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
-    allowGenericFailure(
-        () -> bulla.openDetached(DetachedHeader.fromBytes(input), DETACHED.body, ctx));
-    allowGenericFailure(
-        () -> bulla.openDetached(DetachedHeader.fromBytes(DETACHED.header), input, ctx));
-    allowGenericFailure(() ->
-        readAll(
-            bulla.openingDetached(DetachedHeader.fromBytes(input), stream(DETACHED.body), ctx)));
-    allowGenericFailure(() ->
-        readAll(
-            bulla.openingDetached(DetachedHeader.fromBytes(DETACHED.header), stream(input), ctx)));
+    DetachedHeader own = DetachedHeader.fromBytes(DETACHED.header);
+    allowGenericFailure(() -> bulla.openDetached(own, input, ctx));
+    allowGenericFailure(() -> readAll(bulla.openingDetached(own, stream(input), ctx)));
+    parseHeader(input)
+        .ifPresent(header -> {
+          allowGenericFailure(() -> bulla.openDetached(header, DETACHED.body, ctx));
+          allowGenericFailure(
+              () -> readAll(bulla.openingDetached(header, stream(DETACHED.body), ctx)));
+        });
   }
 
   private static void reachAttachedOperations(byte[] input) {
     Bulla bulla = ATTACHED.bulla;
     Context ctx = ATTACHED.ctx;
-    allowGenericFailure(() -> bulla.open(Envelope.fromBytes(input), ctx));
     allowGenericFailure(() -> readAll(bulla.opening(stream(input), ctx)));
-    allowGenericFailure(() -> bulla.rewrap(Envelope.fromBytes(input), ctx).bytes());
-    allowGenericFailure(() ->
-        bulla
-            .rewrap(
-                Envelope.fromBytes(input), ctx, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN)
-            .bytes());
-    allowGenericFailure(() -> bulla.recontext(Envelope.fromBytes(input), ctx, OTHER_CTX).bytes());
-    allowGenericFailure(() -> bulla.reencrypt(Envelope.fromBytes(input), ctx).bytes());
-    allowGenericFailure(() -> bulla.resign(Envelope.fromBytes(input), ctx).bytes());
-    allowGenericFailure(() -> bulla.attest(Envelope.fromBytes(input), ctx, REASON).bytes());
+    parseEnvelope(input)
+        .ifPresent(envelope -> {
+          allowGenericFailure(() -> bulla.open(envelope, ctx));
+          allowGenericFailure(() -> bulla.rewrap(envelope, ctx).bytes());
+          allowGenericFailure(() ->
+              bulla
+                  .rewrap(envelope, ctx, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN)
+                  .bytes());
+          allowGenericFailure(() -> bulla.recontext(envelope, ctx, OTHER_CTX).bytes());
+          allowGenericFailure(() -> bulla.reencrypt(envelope, ctx).bytes());
+          allowGenericFailure(() -> bulla.resign(envelope, ctx).bytes());
+          allowGenericFailure(() -> bulla.attest(envelope, ctx, REASON).bytes());
+        });
   }
 
   private static void reachHeaderOperations(byte[] input) {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
-    allowGenericFailure(() -> bulla.rewrapHeader(DetachedHeader.fromBytes(input), ctx).bytes());
-    allowGenericFailure(() ->
-        bulla
-            .rewrapHeader(DetachedHeader.fromBytes(input), ctx, RewrapOption.DROP_FOREIGN)
-            .bytes());
-    allowGenericFailure(() ->
-        bulla
-            .rewrapHeader(
-                DetachedHeader.fromBytes(input),
-                stream(DETACHED.body),
-                ctx,
-                RewrapOption.VERIFY_BODY)
-            .bytes());
-    allowGenericFailure(() ->
-        bulla
-            .rewrapHeader(
-                DetachedHeader.fromBytes(DETACHED.header),
-                stream(input),
-                ctx,
-                RewrapOption.VERIFY_BODY)
-            .bytes());
+    DetachedHeader own = DetachedHeader.fromBytes(DETACHED.header);
+    allowGenericFailure(
+        () -> bulla.rewrapHeader(own, stream(input), ctx, RewrapOption.VERIFY_BODY).bytes());
+    parseHeader(input)
+        .ifPresent(header -> {
+          allowGenericFailure(() -> bulla.rewrapHeader(header, ctx).bytes());
+          allowGenericFailure(
+              () -> bulla.rewrapHeader(header, ctx, RewrapOption.DROP_FOREIGN).bytes());
+          allowGenericFailure(() ->
+              bulla
+                  .rewrapHeader(header, stream(DETACHED.body), ctx, RewrapOption.VERIFY_BODY)
+                  .bytes());
+        });
+  }
+
+  /** The input as an envelope, or empty if it is refused with the generic exception. */
+  private static Optional<Envelope> parseEnvelope(byte[] input) {
+    try {
+      return Optional.of(Envelope.fromBytes(input));
+    } catch (RefusedException e) {
+      requireGeneric(e);
+      return Optional.empty();
+    }
+  }
+
+  /** The input as a detached header, or empty if it is refused with the generic exception. */
+  private static Optional<DetachedHeader> parseHeader(byte[] input) {
+    try {
+      return Optional.of(DetachedHeader.fromBytes(input));
+    } catch (RefusedException e) {
+      requireGeneric(e);
+      return Optional.empty();
+    }
   }
 
   private static InputStream stream(byte[] bytes) {

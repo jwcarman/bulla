@@ -237,7 +237,8 @@ class SlhDsaEnvelopeTest {
     byte[] envelope = BULLA.seal(PLAINTEXT, CTX).bytes();
     envelope[envelope.length - 1000] ^= 1;
 
-    assertThatThrownBy(() -> BULLA.open(Envelope.fromBytes(envelope), CTX))
+    Envelope envelopeEnv = Envelope.fromBytes(envelope);
+    assertThatThrownBy(() -> BULLA.open(envelopeEnv, CTX))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();

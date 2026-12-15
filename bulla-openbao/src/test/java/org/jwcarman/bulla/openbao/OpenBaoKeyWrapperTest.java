@@ -1125,7 +1125,8 @@ class OpenBaoKeyWrapperTest {
       var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
       bao.seal();
 
-      assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> bulla.open(envelopeEnv, CTX))
           .isInstanceOf(KeyServiceUnavailableException.class);
     }
 

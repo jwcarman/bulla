@@ -258,7 +258,8 @@ class GcpKmsKeyHolderTest {
       var reader = reader(heldKem()).build();
       kms.fail(KEM_REF, Code.UNAVAILABLE);
 
-      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
@@ -279,7 +280,8 @@ class GcpKmsKeyHolderTest {
       var reader = reader(heldKem()).build();
       kms.mlKem(KEM_REF, kemPair());
 
-      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }

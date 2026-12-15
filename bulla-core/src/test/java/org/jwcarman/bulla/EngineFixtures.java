@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.security.KeyPair;
@@ -121,11 +122,27 @@ final class EngineFixtures {
     return bytes;
   }
 
-  /** Asserts that opening fails with the bare generic exception. */
-  static void assertOpenFails(Bulla bulla, byte[] envelope, Context ctx) {
-    assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), ctx))
+  /**
+   * Asserts that the bytes fail with the bare generic exception, either when parsed as an envelope
+   * or, if they parse, when opened.
+   *
+   * @return true if the bytes parsed and the failure came from {@code open}
+   */
+  static boolean assertOpenFails(Bulla bulla, byte[] envelope, Context ctx) {
+    Envelope parsed;
+    try {
+      parsed = Envelope.fromBytes(envelope);
+    } catch (RefusedException e) {
+      assertThat(e)
+          .isExactlyInstanceOf(RefusedException.class)
+          .hasMessage(OPEN_FAILURE)
+          .hasNoCause();
+      return false;
+    }
+    assertThatThrownBy(() -> bulla.open(parsed, ctx))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();
+    return true;
   }
 }

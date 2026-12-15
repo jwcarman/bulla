@@ -456,7 +456,8 @@ class BodySignatureTest {
     void verifying_the_body_catches_a_forged_body() {
       var verify = RewrapOption.VERIFY_BODY;
 
-      assertGeneric(() -> rewrapper.rewrap(Envelope.fromBytes(forged), CTX, verify).bytes());
+      Envelope forgedEnv = Envelope.fromBytes(forged);
+      assertGeneric(() -> rewrapper.rewrap(forgedEnv, CTX, verify).bytes());
     }
 
     @Test
@@ -480,8 +481,8 @@ class BodySignatureTest {
       assertThat(
               rewrapper.rewrapHeader(DetachedHeader.fromBytes(header), honest, CTX, verify).bytes())
           .isNotEmpty();
-      assertGeneric(() ->
-          rewrapper.rewrapHeader(DetachedHeader.fromBytes(header), tampered, CTX, verify).bytes());
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> rewrapper.rewrapHeader(headerHeader, tampered, CTX, verify).bytes());
     }
   }
 
@@ -767,19 +768,22 @@ class BodySignatureTest {
 
     @Test
     void resign_refuses_a_forged_body() {
-      assertGeneric(() -> bulla.resign(Envelope.fromBytes(forged), CTX).bytes());
+      Envelope forgedEnv = Envelope.fromBytes(forged);
+      assertGeneric(() -> bulla.resign(forgedEnv, CTX).bytes());
     }
 
     @Test
     void recontext_refuses_a_forged_body() {
       Context next = Context.of("table", "patients", "id", "43");
 
-      assertGeneric(() -> bulla.recontext(Envelope.fromBytes(forged), CTX, next).bytes());
+      Envelope forgedEnv = Envelope.fromBytes(forged);
+      assertGeneric(() -> bulla.recontext(forgedEnv, CTX, next).bytes());
     }
 
     @Test
     void reencrypt_refuses_a_forged_body() {
-      assertGeneric(() -> bulla.reencrypt(Envelope.fromBytes(forged), CTX).bytes());
+      Envelope forgedEnv = Envelope.fromBytes(forged);
+      assertGeneric(() -> bulla.reencrypt(forgedEnv, CTX).bytes());
     }
 
     @Test

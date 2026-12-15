@@ -66,8 +66,8 @@ public final class DetachedHeader {
    *
    * @param bytes the header bytes
    * @return the detached header
-   * @throws RefusedException if the bytes are not a well-formed detached header; a detached header
-   *     and a detached body are refused too
+   * @throws RefusedException if the bytes are not a well-formed detached header; an attached
+   *     envelope and a detached body are refused too
    * @throws NullPointerException if {@code bytes} is null
    */
   public static DetachedHeader fromBytes(byte[] bytes) {
