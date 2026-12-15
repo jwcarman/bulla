@@ -48,8 +48,9 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
 - **`open` returns `Opened<V>(value, provenance, staleness, openedBy)`**: the value; who wrote it,
   `Provenance.Signed(identity, sid, alg)` or `Provenance.Unsigned()`; whether it is stale; and
   `OpenedBy(keyName, keyVersion)`, the configured key that opened it and the version the backend
-  reported, authenticated because it comes from the key that actually unwrapped the data key,
-  never from the header. Nothing extra is computed for any of it.
+  used to unwrap the data key (some backends, such as Azure Key Vault and OpenBao, name that
+  version in the slot or its ciphertext, but it is the version the key service decrypted with).
+  Nothing extra is computed for any of it.
 - **`RejectedWriterException`**, a new `BullaException`: thrown by `open` and `refresh` when a
   value authenticated in full but its writer isn't one the kind accepts. `provenance()` names the
   verified writer and is safe to log; a person decides whether to endorse the value or delete it.

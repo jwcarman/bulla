@@ -883,7 +883,7 @@ class StreamingRefreshTest {
       byte[] signed = original.seal(PLAINTEXT, CTX, AS_WRITER);
       var out = new ByteArrayOutputStream();
 
-      original.endorse(in(signed), out, CANDIDATES, "writer", "raw", "re-attested");
+      original.endorse(in(signed), out, CANDIDATES, "writer", "raw", "re-endorsed");
 
       byte[] endorsed = out.toByteArray();
       assertThat(framesOf(endorsed)).isEqualTo(framesOf(signed));
@@ -898,7 +898,7 @@ class StreamingRefreshTest {
       var out = new ByteArrayOutputStream();
 
       assertThatThrownBy(
-              () -> original.endorse(forged, out, CANDIDATES, "writer", "raw", "re-attested"))
+              () -> original.endorse(forged, out, CANDIDATES, "writer", "raw", "re-endorsed"))
           .isExactlyInstanceOf(RefusedException.class);
       assertThat(out.size()).isGreaterThan(parsed(signed).bodyOffset());
     }
@@ -908,8 +908,8 @@ class StreamingRefreshTest {
       byte[] signed = original.seal(PLAINTEXT, CTX, AS_WRITER);
       var out = new ByteArrayOutputStream();
 
-      byte[] inMemory = original.endorse(signed, CANDIDATES, "writer", "raw", "re-attested");
-      original.endorse(in(signed), out, CANDIDATES, "writer", "raw", "re-attested");
+      byte[] inMemory = original.endorse(signed, CANDIDATES, "writer", "raw", "re-endorsed");
+      original.endorse(in(signed), out, CANDIDATES, "writer", "raw", "re-endorsed");
 
       assertThat(framesOf(inMemory)).isEqualTo(framesOf(out.toByteArray()));
       assertOpens(original, inMemory, SIGNED);

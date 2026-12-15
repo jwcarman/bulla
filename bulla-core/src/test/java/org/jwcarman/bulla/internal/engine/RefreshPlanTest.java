@@ -304,7 +304,7 @@ class RefreshPlanTest {
   class Header_only {
 
     @Test
-    void a_cipher_change_needs_a_reseal() {
+    void a_cipher_change_needs_the_body() {
       assertThat(owned(Reason.CIPHER).detached().plan())
           .isEqualTo(
               new RefreshPlan(
@@ -312,32 +312,32 @@ class RefreshPlanTest {
     }
 
     @Test
-    void an_unsigned_value_needs_a_reseal_for_a_cipher_change_too() {
+    void an_unsigned_value_needs_the_body_for_a_cipher_change_too() {
       assertThat(unsigned(Reason.CIPHER).detached().plan().remaining())
           .containsExactly(new Remaining(Reason.CIPHER, NEEDS_BODY));
     }
 
     @Test
-    void outside_identity_comes_before_needs_reseal() {
+    void outside_identity_comes_before_needs_body() {
       assertThat(outside(Reason.CIPHER, Reason.CONTEXT).detached().plan().remaining())
           .containsExactly(
               new Remaining(Reason.CIPHER, OUTSIDE), new Remaining(Reason.CONTEXT, OUTSIDE));
     }
 
     @Test
-    void unsigned_value_comes_before_needs_reseal() {
+    void unsigned_value_comes_before_needs_body() {
       assertThat(unsigned(Reason.CIPHER).ontoRequired().detached().plan().remaining())
           .containsExactly(new Remaining(Reason.CIPHER, UNSIGNED));
     }
 
     @Test
-    void needs_reseal_comes_before_foreign_slots() {
+    void needs_body_comes_before_foreign_slots() {
       assertThat(owned(Reason.CIPHER).foreign().detached().plan().remaining())
           .containsExactly(new Remaining(Reason.CIPHER, NEEDS_BODY));
     }
 
     @Test
-    void a_re_sign_needs_a_reseal() {
+    void a_re_sign_needs_the_body() {
       assertThat(owned(Reason.SIGNER).detached().plan())
           .isEqualTo(
               new RefreshPlan(
@@ -345,7 +345,7 @@ class RefreshPlanTest {
     }
 
     @Test
-    void moving_a_signed_value_needs_a_reseal() {
+    void moving_a_signed_value_needs_the_body() {
       assertThat(owned(Reason.CONTEXT).detached().plan())
           .isEqualTo(
               new RefreshPlan(
@@ -359,7 +359,7 @@ class RefreshPlanTest {
     }
 
     @Test
-    void a_rewrap_applies_when_the_body_is_not_required() {
+    void a_rewrap_applies_when_the_body_need_not_be_verified_first() {
       assertThat(outside(Reason.SLOT_SET, Reason.DECRYPT_ONLY_KEY).detached().plan())
           .isEqualTo(new RefreshPlan(false, true, false, false, List.of()));
     }
@@ -379,7 +379,7 @@ class RefreshPlanTest {
     }
 
     @Test
-    void body_required_comes_before_the_slot_limit() {
+    void needs_in_memory_refresh_comes_before_the_slot_limit() {
       assertThat(owned(Reason.SLOT_SET).withoutBody().overLimit().plan().remaining())
           .containsExactly(new Remaining(Reason.SLOT_SET, NEEDS_IN_MEMORY_REFRESH));
     }
@@ -400,7 +400,7 @@ class RefreshPlanTest {
     }
 
     @Test
-    void a_cipher_change_needing_a_reseal_still_lets_the_rewrap_through() {
+    void a_cipher_change_that_needs_the_body_still_lets_the_rewrap_through() {
       RefreshPlan plan = owned(Reason.CIPHER, Reason.DECRYPT_ONLY_KEY).detached().plan();
 
       assertThat(plan.rewrap()).isTrue();
