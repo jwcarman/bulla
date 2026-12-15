@@ -124,7 +124,8 @@ class DetachedTest {
       byte[] header = first.header().bytes();
       byte[] body = second.body();
 
-      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openDetached(headerHeader, body, CTX));
     }
 
     @ParameterizedTest(name = "dataVersion {0}")
@@ -134,7 +135,7 @@ class DetachedTest {
       byte[] header = detached.header().bytes();
       byte[] body = withDataVersion(detached.body(), dataVersion);
 
-      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
+      assertGeneric(() -> bulla.openDetached(detached.header(), body, CTX));
     }
 
     @Test
@@ -143,7 +144,8 @@ class DetachedTest {
       byte[] header = detached.header().bytes();
       byte[] body = detached.body();
 
-      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, OTHER_CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openDetached(headerHeader, body, OTHER_CTX));
     }
 
     @Test
@@ -158,44 +160,30 @@ class DetachedTest {
 
     static Stream<Named<Swap>> swaps() {
       return Stream.of(
-          named("attached envelope as the header", Swap.ATTACHED_AS_HEADER),
-          named("body as the header", Swap.BODY_AS_HEADER),
           named("header as the body", Swap.HEADER_AS_BODY),
           named("attached envelope as the body", Swap.ATTACHED_AS_BODY));
     }
 
     @ParameterizedTest
     @MethodSource("swaps")
-    void each_part_must_be_its_own_container_form(Swap swap) {
+    void the_body_must_be_a_detached_body(Swap swap) {
       byte[] attached = bulla.seal(plaintext(10), CTX).bytes();
       DetachedEnvelope detached = bulla.sealDetached(plaintext(10), CTX);
-      byte[] header = swap.header(attached, detached);
       byte[] body = swap.body(attached, detached);
 
-      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
+      assertGeneric(() -> bulla.openDetached(detached.header(), body, CTX));
     }
   }
 
-  /** Which part of a detached pair is replaced by the wrong container form. */
+  /** What replaces a detached envelope's body: the wrong container form. */
   enum Swap {
-    ATTACHED_AS_HEADER,
-    BODY_AS_HEADER,
     HEADER_AS_BODY,
     ATTACHED_AS_BODY;
-
-    byte[] header(byte[] attached, DetachedEnvelope detached) {
-      return switch (this) {
-        case ATTACHED_AS_HEADER -> attached;
-        case BODY_AS_HEADER -> detached.body();
-        case HEADER_AS_BODY, ATTACHED_AS_BODY -> detached.header().bytes();
-      };
-    }
 
     byte[] body(byte[] attached, DetachedEnvelope detached) {
       return switch (this) {
         case HEADER_AS_BODY -> detached.header().bytes();
         case ATTACHED_AS_BODY -> attached;
-        case ATTACHED_AS_HEADER, BODY_AS_HEADER -> detached.body();
       };
     }
   }
@@ -245,7 +233,8 @@ class DetachedTest {
       byte[] header = detached.header().bytes();
       var body = new ByteArrayInputStream(detached.body());
 
-      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, OTHER_CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openingDetached(headerHeader, body, OTHER_CTX));
     }
 
     @Test
@@ -265,7 +254,8 @@ class DetachedTest {
       byte[] header = detached.header().bytes();
       var body = new ByteArrayInputStream(withDataVersion(detached.body(), 2));
 
-      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openingDetached(headerHeader, body, CTX));
     }
 
     @Test
@@ -273,15 +263,8 @@ class DetachedTest {
       byte[] header = bulla.sealDetached(plaintext(10), CTX).header().bytes();
       var body = new ByteArrayInputStream(bulla.seal(plaintext(10), CTX).bytes());
 
-      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, CTX));
-    }
-
-    @Test
-    void an_attached_envelope_is_not_a_header() {
-      byte[] attached = bulla.seal(plaintext(10), CTX).bytes();
-      var body = new ByteArrayInputStream(bulla.sealDetached(plaintext(10), CTX).body());
-
-      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(attached), body, CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openingDetached(headerHeader, body, CTX));
     }
 
     @Test
@@ -322,7 +305,8 @@ class DetachedTest {
       byte[] body = target.toByteArray();
 
       assertThat(target.closed()).isTrue();
-      assertGeneric(() -> bulla.openDetached(DetachedHeader.fromBytes(header), body, CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openDetached(headerHeader, body, CTX));
       assertGeneric(() -> readAll(header, new ByteArrayInputStream(body), CTX));
     }
 
@@ -332,7 +316,8 @@ class DetachedTest {
       byte[] header = detached.header().bytes();
       var body = new OneByteInputStream(detached.body());
 
-      assertGeneric(() -> bulla.openingDetached(DetachedHeader.fromBytes(header), body, OTHER_CTX));
+      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
+      assertGeneric(() -> bulla.openingDetached(headerHeader, body, OTHER_CTX));
       assertThat(body.closed()).isTrue();
     }
 

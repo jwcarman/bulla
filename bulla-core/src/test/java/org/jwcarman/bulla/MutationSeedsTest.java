@@ -102,6 +102,22 @@ class MutationSeedsTest {
   }
 
   @Nested
+  class The_attached_seeds {
+
+    @Test
+    void include_mutations_that_parse_and_so_reach_open() throws IOException {
+      int reachedOpen = 0;
+      for (Path seed : namedSeeds()) {
+        if (FuzzChecks.mutationReachesOpen(Files.readAllBytes(seed))) {
+          reachedOpen++;
+        }
+      }
+
+      assertThat(reachedOpen).isPositive();
+    }
+  }
+
+  @Nested
   class Jazzer_findings {
 
     @ParameterizedTest

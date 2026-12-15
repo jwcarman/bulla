@@ -137,8 +137,8 @@ class RecontextTest {
       var bulla =
           builder().key(A).verifier(writerVerifier()).signer(OTHER).sealSigner("other").build();
 
-      assertThatThrownBy(
-              () -> bulla.recontext(Envelope.fromBytes(envelope), CTX, OTHER_CTX).bytes())
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> bulla.recontext(envelopeEnv, CTX, OTHER_CTX).bytes())
           .isExactlyInstanceOf(IllegalStateException.class)
           .hasMessage(
               "a signed envelope cannot be re-contexted here: its writer is not a signer identity"
@@ -150,7 +150,8 @@ class RecontextTest {
     void an_untrusted_signature_fails_generically() {
       var bulla = builder().key(A).signer(OTHER).sealSigner("other").build();
 
-      assertGeneric(() -> bulla.recontext(Envelope.fromBytes(envelope), CTX, OTHER_CTX).bytes());
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertGeneric(() -> bulla.recontext(envelopeEnv, CTX, OTHER_CTX).bytes());
     }
 
     @Test
@@ -158,8 +159,10 @@ class RecontextTest {
       var bulla = builder().key(A).verifier(writerVerifier()).build();
       byte[] tampered = Envelopes.tamperedNonce(envelope);
 
-      assertGeneric(() -> bulla.recontext(Envelope.fromBytes(envelope), OTHER_CTX, CTX).bytes());
-      assertGeneric(() -> bulla.recontext(Envelope.fromBytes(tampered), CTX, OTHER_CTX).bytes());
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertGeneric(() -> bulla.recontext(envelopeEnv, OTHER_CTX, CTX).bytes());
+      Envelope tamperedEnv = Envelope.fromBytes(tampered);
+      assertGeneric(() -> bulla.recontext(tamperedEnv, CTX, OTHER_CTX).bytes());
     }
   }
 
@@ -171,20 +174,14 @@ class RecontextTest {
 
     @Test
     void a_wrong_old_context_fails_generically() {
-      assertGeneric(() -> bulla.recontext(Envelope.fromBytes(envelope), OTHER_CTX, CTX).bytes());
-    }
-
-    @Test
-    void a_detached_header_is_refused() {
-      byte[] header = bulla.sealDetached(PLAINTEXT, CTX).header().bytes();
-
-      assertGeneric(() -> bulla.recontext(Envelope.fromBytes(header), CTX, OTHER_CTX).bytes());
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertGeneric(() -> bulla.recontext(envelopeEnv, OTHER_CTX, CTX).bytes());
     }
 
     @Test
     void nulls_are_refused() {
-      assertThatThrownBy(
-              () -> bulla.recontext(Envelope.fromBytes(envelope), CTX, (Context) null).bytes())
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> bulla.recontext(envelopeEnv, CTX, (Context) null).bytes())
           .isInstanceOf(NullPointerException.class)
           .hasMessage("newCtx");
     }

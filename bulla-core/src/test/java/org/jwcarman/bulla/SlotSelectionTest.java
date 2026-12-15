@@ -143,7 +143,8 @@ class SlotSelectionTest {
       var backend = new ScriptedKeyWrapper().script("s1", UNAVAILABLE).script("s2", UNAVAILABLE);
       var opener = scriptedOpener(backend);
 
-      assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> opener.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("'s2'");
       assertThat(backend.recoveries()).containsExactly("s1", "s2");
@@ -164,7 +165,8 @@ class SlotSelectionTest {
       var opener =
           scriptedOpener(new ScriptedKeyWrapper().script("s1", first).script("s2", second));
 
-      assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> opener.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(expected)
           .hasMessageContaining("'s2'");
     }
@@ -202,7 +204,8 @@ class SlotSelectionTest {
               .bytes();
       var opener = builder().key(writerOnly).signer(signers).sealSigner("writer").build();
 
-      assertThatThrownBy(() -> opener.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> opener.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("'kem'");
     }

@@ -866,7 +866,8 @@ class AwsKmsKeyWrapperTest {
       kms.fail(EAST, AwsErrorsTest.coded("ThrottlingException", 400));
       kms.fail(SINGLE, AwsErrorsTest.coded("ThrottlingException", 400));
 
-      assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> bulla.open(envelopeEnv, CTX))
           .isInstanceOf(KeyServiceUnavailableException.class);
     }
 

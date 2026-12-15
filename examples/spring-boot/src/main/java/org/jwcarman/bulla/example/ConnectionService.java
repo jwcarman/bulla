@@ -87,7 +87,11 @@ public class ConnectionService {
     return envelope(id).map(envelope -> bulla.open(envelope, context(contextId)));
   }
 
-  /** A connection's stored envelope, unopened; empty if there is no such connection. */
+  /**
+   * A connection's stored envelope, unopened; empty if there is no such connection. Reading parses
+   * the header, so a row whose header was tampered with is refused here: it can no longer be shown
+   * or tampered with again.
+   */
   Optional<Envelope> envelope(long id) {
     return jdbc.sql("select access_token from connection where id = :id")
         .param("id", id)

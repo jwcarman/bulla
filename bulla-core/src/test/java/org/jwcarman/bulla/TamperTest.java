@@ -60,11 +60,8 @@ class TamperTest {
     return openVectors.stream().filter(v -> v.name().equals(name)).findFirst().orElseThrow();
   }
 
-  private static void assertGenericFailure(Bulla bulla, byte[] envelope, Context ctx) {
-    assertThatThrownBy(() -> bulla.open(Envelope.fromBytes(envelope), ctx))
-        .isExactlyInstanceOf(RefusedException.class)
-        .hasMessage(OPEN_FAILURE)
-        .hasNoCause();
+  private static boolean assertGenericFailure(Bulla bulla, byte[] envelope, Context ctx) {
+    return EngineFixtures.assertOpenFails(bulla, envelope, ctx);
   }
 
   @Nested
@@ -95,11 +92,16 @@ class TamperTest {
       int bodyOffset = Containers.parse(envelope).bodyOffset();
       byte xor = (byte) Integer.parseInt(mask, 16);
 
+      int reachedOpen = 0;
       for (int i = 0; i < bodyOffset; i++) {
         byte[] tampered = envelope.clone();
         tampered[i] ^= xor;
-        assertGenericFailure(bulla, tampered, ctx);
+        if (assertGenericFailure(bulla, tampered, ctx)) {
+          reachedOpen++;
+        }
       }
+      // the loop must not shrink to parse-only refusals: most header bytes still parse
+      assertThat(reachedOpen).isGreaterThan(bodyOffset / 2);
       assertThat(bulla.open(Envelope.fromBytes(envelope), ctx).value())
           .isEqualTo(twoSlot.hex("plaintext"));
     }

@@ -256,7 +256,8 @@ class AwsKmsKeyHolderTest {
       var reader = reader(heldKem()).build();
       kms.fail(KEM_ARN, AwsErrorsTest.coded("ThrottlingException", 400));
 
-      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
@@ -267,7 +268,8 @@ class AwsKmsKeyHolderTest {
       var reader = reader(heldKem()).build();
       kms.fail(KEM_ARN, AwsErrorsTest.coded("AccessDeniedException", 400));
 
-      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
@@ -278,7 +280,8 @@ class AwsKmsKeyHolderTest {
       var reader = reader(heldKem()).build();
       kms.mlKem(KEM_ARN, kemPair());
 
-      assertThatThrownBy(() -> reader.open(Envelope.fromBytes(envelope), CTX))
+      Envelope envelopeEnv = Envelope.fromBytes(envelope);
+      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }

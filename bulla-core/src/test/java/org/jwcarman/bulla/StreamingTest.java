@@ -166,7 +166,8 @@ class StreamingTest {
           .hasMessage("source failed");
       byte[] partial = sink.toByteArray();
 
-      assertGeneric(() -> bulla.open(Envelope.fromBytes(partial), CTX));
+      Envelope partialEnv = Envelope.fromBytes(partial);
+      assertGeneric(() -> bulla.open(partialEnv, CTX));
       assertGeneric(() -> readAll(new ByteArrayInputStream(partial), CTX));
     }
 
