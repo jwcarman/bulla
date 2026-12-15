@@ -59,7 +59,8 @@ final class StartupSummary {
   private static final String LINE = "\n  ";
   private static final String ROLE = ": role ";
   private static final String EARLIER = "earlier";
-  private static final Set<String> SIGNING_ROLES = Set.of("seal", "sign");
+  private static final String SEAL = "seal";
+  private static final Set<String> SIGNING_ROLES = Set.of(SEAL, "sign");
 
   private StartupSummary() {}
 
@@ -132,6 +133,9 @@ final class StartupSummary {
           .append(header.frameSize());
     }
     out.append(LINE).append("stale reads: ").append(header.staleReads());
+    if (header.cipher() != null) {
+      out.append(LINE).append("default signer: ").append(defaultSigner(summary));
+    }
     for (Key key : summary.keys()) {
       out.append(LINE).append(line(key));
     }
@@ -150,6 +154,31 @@ final class StartupSummary {
     }
     list(out, "forbid.algs", restrictions.forbidAlgs());
     return out.toString();
+  }
+
+  /**
+   * Whom a kind without {@code writtenBy} signs as: the identity whose signing key has the {@code
+   * seal} role, which only {@code seal.signer} gives. Without one, such kinds seal unsigned, or
+   * can't seal at all when a sealing key requires signatures; the first such key is named, as the
+   * sealer's refusal names it.
+   */
+  private static String defaultSigner(ConfigurationSummary summary) {
+    var signer =
+        summary.signers().stream()
+            .filter(key -> key.role().equals(SEAL))
+            .map(key -> quote(key.identity()))
+            .findFirst();
+    if (signer.isPresent()) {
+      return signer.get();
+    }
+    return summary.keys().stream()
+        .filter(key -> key.role().equals(SEAL) && key.signatures().equals("required"))
+        .findFirst()
+        .map(key ->
+            "none (kinds without writtenBy cannot seal: key "
+                + quote(key.name())
+                + " requires signatures)")
+        .orElse("none (kinds without writtenBy seal unsigned)");
   }
 
   /** What happens to stale reads: see {@link StaleListener}. */
@@ -199,7 +228,7 @@ final class StartupSummary {
       return "forbidden";
     }
     if (!policy.openOnly() && policy.sealKeys().contains(key)) {
-      return "seal";
+      return SEAL;
     }
     return key.state() == KeyState.DECRYPT_ONLY ? "decrypt-only" : "open";
   }
@@ -295,7 +324,7 @@ final class StartupSummary {
                   .sealSigner()
                   .filter(key -> key.identity().equals(signer.identity()))
                   .isPresent();
-      return seal ? "seal" : "sign";
+      return seal ? SEAL : "sign";
     }
     if (policy.trustedSigner(signer.sid()).isEmpty()) {
       return "forbidden";

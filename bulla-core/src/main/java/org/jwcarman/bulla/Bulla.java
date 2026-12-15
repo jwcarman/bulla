@@ -472,7 +472,10 @@ public final class Bulla {
                     : "it has no writtenBy and seal.signer is not set")
                 + "), but sealing key '"
                 + requiring.get().name()
-                + "' requires signatures");
+                + "' requires signatures; name its writer with writtenBy(...) "
+                + (rule instanceof WriterRule.Unsigned
+                    ? "instead of unsigned()"
+                    : "or set seal.signer"));
       }
     }
     return signAs;

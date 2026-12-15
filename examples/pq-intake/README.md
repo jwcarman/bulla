@@ -150,6 +150,7 @@ key. The fingerprints differ every run:
 ```
 Bulla configuration: deployment 'pq-intake', mode sealing, cipher AES-256-GCM-SHA256, frame-size 65536
   stale reads: reported to org.jwcarman.bulla.autoconfigure.MicrometerStaleListener
+  default signer: 'intake'
   key 'submissions': role seal, alg ML-KEM-768-SHA256, signatures required, description 'kid submissions-2026, public-key sha256:fabb3abd…4af8, writer-only'
   signer 'intake': sids 'intake-2026'; signs with 'intake-2026'
   sid 'intake-2026' of 'intake': role seal, alg ML-DSA-65, public-key sha256:03cfbe19…95d9

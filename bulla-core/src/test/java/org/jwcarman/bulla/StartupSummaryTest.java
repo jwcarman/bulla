@@ -274,6 +274,7 @@ class StartupSummaryTest {
                   "Bulla configuration: deployment (none), mode sealing, cipher AES-256-GCM-SHA256,"
                       + " frame-size 65536",
                   "  stale reads: logged",
+                  "  default signer: none (kinds without writtenBy seal unsigned)",
                   "  key 'a': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid a-kid'"));
     }
@@ -288,6 +289,7 @@ class StartupSummaryTest {
                   "Bulla configuration: deployment 'prod', mode sealing, cipher"
                       + " ChaCha20-Poly1305-SHA256, frame-size 65536",
                   "  stale reads: logged",
+                  "  default signer: 'api'",
                   "  key 'main': role seal, alg LOCAL-HKDF-SHA256, signatures optional,"
                       + " description 'kid main-2026'",
                   "  key 'dr': role seal, alg ML-KEM-1024-SHA256, signatures required,"
@@ -346,6 +348,51 @@ class StartupSummaryTest {
           .contains(
               "  key 'a': role open, alg LOCAL-HKDF-SHA256",
               "  key 'b': role seal, alg LOCAL-HKDF-SHA256");
+    }
+  }
+
+  @Nested
+  class The_default_signer {
+
+    /** A deployment with one signer identity, {@code api}, and no seal signer yet. */
+    private BullaBuilder signed() {
+      var api =
+          Identity.of(
+              "api", ConfigFixtures.signingKey("api-2026", SignatureSchemes.ML_DSA_65, DSA_65));
+      return Bulla.builder().deployment("prod").signer(api);
+    }
+
+    @Test
+    void names_the_seal_signer() {
+      signed().key(ConfigFixtures.local("a")).sealSigner("api").build();
+
+      assertThat(summary()).contains("\n  default signer: 'api'\n");
+    }
+
+    @Test
+    void without_one_says_kinds_without_written_by_seal_unsigned() {
+      signed().key(ConfigFixtures.local("a")).build();
+
+      assertThat(summary())
+          .contains("\n  default signer: none (kinds without writtenBy seal unsigned)\n");
+    }
+
+    @Test
+    void without_one_names_the_sealing_key_that_requires_signatures() {
+      var required = ConfigFixtures.local("a").withSignatures(SignaturePolicy.REQUIRED);
+      signed().key(required).build();
+
+      assertThat(summary())
+          .contains(
+              "\n  default signer: none (kinds without writtenBy cannot seal: key 'a' requires"
+                  + " signatures)\n");
+    }
+
+    @Test
+    void is_not_shown_for_an_open_only_configuration() {
+      Bulla.builder().openOnly().key(ConfigFixtures.local("a")).build();
+
+      assertThat(summary()).doesNotContain("default signer");
     }
   }
 
@@ -489,7 +536,7 @@ class StartupSummaryTest {
     void cannot_close_its_quotes_to_forge_a_field() {
       assertThat(describedAs(_ -> "kid x', role forbidden, path C:\\keys"))
           .endsWith(KEY_LINE + ", description 'kid x\\', role forbidden, path C:\\\\keys'")
-          .hasLineCount(3);
+          .hasLineCount(4);
     }
 
     @Test
@@ -540,7 +587,7 @@ class StartupSummaryTest {
 
       assertThat(summary())
           .startsWith("Bulla configuration: deployment 'prod\\u000A  key \\'fake\\'', mode sealing")
-          .hasLineCount(3);
+          .hasLineCount(4);
     }
 
     @Test
