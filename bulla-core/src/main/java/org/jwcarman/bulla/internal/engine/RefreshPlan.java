@@ -108,19 +108,30 @@ record RefreshPlan(
           };
       if (obstacle.isPresent()) {
         remaining.add(new Remaining(reason, obstacle.get()));
+      } else if (reason == Reason.CONTEXT) {
+        move = true;
+        resign |= facts.signed();
+      } else if (reason == Reason.SIGNER) {
+        resign = true;
       } else {
-        switch (reason) {
-          case SLOT_SET, DECRYPT_ONLY_KEY -> rewrap = true;
-          case SIGNER -> resign = true;
-          case CONTEXT -> {
-            move = true;
-            resign |= facts.signed();
-          }
-          case CIPHER -> throw new IllegalStateException("an unblocked cipher change re-encrypts");
-        }
+        // SLOT_SET or DECRYPT_ONLY_KEY: CIPHER always has an obstacle here, since an unblocked one
+        // returned a re-encrypt above.
+        rewrap = true;
       }
     }
     return new RefreshPlan(false, rewrap, move, resign, remaining);
+  }
+
+  /**
+   * Checks that this plan leaves the body alone, as a refresh of a header without its body must.
+   *
+   * @throws IllegalStateException if it re-encrypts or re-signs (a bug: a detached header's plan
+   *     leaves both to a refresh with the body)
+   */
+  void requireHeaderOnly() {
+    if (reencrypt || resign) {
+      throw new IllegalStateException("a header refresh never rewrites the body");
+    }
   }
 
   /** Whether any fix is applied. */

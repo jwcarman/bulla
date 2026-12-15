@@ -146,7 +146,6 @@ public final class Engine {
   static final int MAX_SLOTS = 8;
   private static final int DRAIN_CHUNK = 8192;
   static final byte[] NO_BYTES = new byte[0];
-  static final WriterRule ANY_TRUSTED = new WriterRule.AnyTrusted();
 
   private final Policy policy;
   private final Algorithms algorithms;
@@ -422,7 +421,7 @@ public final class Engine {
     Staleness staleness;
     OpenedBy openedBy;
     InputStream plaintext;
-    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
+    try (Authenticated authenticated = authenticate(parsed, candidates)) {
       Unwrapped unwrapped = authenticated.unwrapped();
       writer = unwrapped.provenance();
       staleness = staleness(unwrapped, authenticated.candidate());
@@ -499,11 +498,8 @@ public final class Engine {
   public byte[] endorse(
       byte[] envelope, List<Context> candidates, String identity, String label, String reason) {
     var out = new ByteArrayOutputStream(envelope.length);
-    try {
-      endorse(new ByteArrayInputStream(envelope), out, candidates, identity, label, reason);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    InMemory.run(() ->
+        endorse(new ByteArrayInputStream(envelope), out, candidates, identity, label, reason));
     return out.toByteArray();
   }
 
@@ -899,17 +895,9 @@ public final class Engine {
   /**
    * Reads {@code frames} (a body from its first frame) to its end through the frame opener, which
    * authenticates every frame, the end of the body and the signature after it, if any; the
-   * plaintext is wiped, and the caller's stream is never closed.
+   * plaintext is wiped, and the caller's stream is never closed. An I/O failure passes through as
+   * it is.
    */
-  void drain(InputStream frames, Unwrapped unwrapped) {
-    try {
-      verifyFrames(frames, unwrapped);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
-  /** As {@link #drain}, passing an I/O failure through as it is. */
   void verifyFrames(InputStream frames, Unwrapped unwrapped) throws IOException {
     byte[] chunk = new byte[DRAIN_CHUNK];
     try (InputStream opened = framing(new BorrowedStream(frames), bodyKeys(unwrapped))) {
@@ -972,19 +960,19 @@ public final class Engine {
   }
 
   /**
-   * As {@link #authenticate(Parsed, Context)}, under the first of {@code candidates} the header MAC
-   * verifies under, and accepting only the writers {@code rule} accepts.
+   * Authenticates a header under the first of {@code candidates} its MAC verifies under, accepting
+   * any trusted writer: a writer rule is applied by the caller, only once the writer is verified.
    *
-   * <p>A writer the rule refuses is refused from the header alone, before any slot is tried,
-   * exactly as an unknown signer is: a signature from an identity outside {@code WrittenBy}, and a
-   * missing signature under {@code WrittenBy}. The slot is unwrapped once; then the header MAC is
-   * checked under each candidate in order, skipping a candidate equal to an earlier one. Only a MAC
-   * that does not verify falls through to the next candidate; a key service failure propagates from
-   * slot selection, before any candidate is tried.
+   * <p>A signer that is not trusted here is refused from the header alone, before any slot is
+   * tried. The slot is unwrapped once; then the header MAC is checked under each candidate in
+   * order, skipping a candidate equal to an earlier one. Only a MAC that does not verify falls
+   * through to the next candidate; a key service failure propagates from slot selection, before any
+   * candidate is tried. An unsigned header is refused, after the MAC verifies, when the key that
+   * opened it requires signatures.
    */
-  Authenticated authenticate(Parsed parsed, List<Context> candidates, WriterRule rule) {
+  Authenticated authenticate(Parsed parsed, List<Context> candidates) {
     Header header = parsed.header();
-    refuseFromHeader(header.signature(), rule);
+    refuseFromHeader(header.signature());
     return unlock(
         parsed,
         candidates,
@@ -1003,21 +991,13 @@ public final class Engine {
   }
 
   /**
-   * The refusals decidable from the header alone (spec invariant 6): a signer that is not
-   * configured here, is forbidden or does not match its configured scheme; a signer outside the
-   * rule's {@code WrittenBy}; no signature where the rule requires one. They reveal nothing the
-   * bytes don't, so they happen before any backend call, all with the one refusal.
+   * The refusal decidable from the header alone (spec invariant 6): a signer that is not configured
+   * here, is forbidden or does not match its configured scheme. It reveals nothing the bytes don't,
+   * so it happens before any backend call, with the one refusal.
    */
-  private void refuseFromHeader(SignatureSection signature, WriterRule rule) {
-    boolean accepted =
-        switch (signature) {
-          case SignatureSection.Present present ->
-              trustedSignerFor(present)
-                  .filter(signer -> writes(rule, signer.identity()))
-                  .isPresent();
-          case SignatureSection.Absent _ -> !(rule instanceof WriterRule.WrittenBy);
-        };
-    if (!accepted) {
+  private void refuseFromHeader(SignatureSection signature) {
+    if (signature instanceof SignatureSection.Present present
+        && trustedSignerFor(present).isEmpty()) {
       throw new RefusedException();
     }
   }
@@ -1160,7 +1140,7 @@ public final class Engine {
 
   /** Authenticates the header, then opens {@code body}, its frames, under its keys. */
   private OpenResult opened(Parsed parsed, List<Context> candidates, WriterRule rule, byte[] body) {
-    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED);
+    try (Authenticated authenticated = authenticate(parsed, candidates);
         BodyKeys keys = bodyKeys(authenticated.unwrapped())) {
       Unwrapped unwrapped = authenticated.unwrapped();
       byte[] plaintext = FrameOpener.openAll(keys.params(), body, keys.trailer());
