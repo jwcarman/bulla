@@ -20,8 +20,11 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.UUID;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.config.KeyState;
+import org.jwcarman.bulla.refresh.StaleListener;
 
 /**
  * A Bulla for tests, with no configuration. Never use it in production code: its keys are random
@@ -48,6 +51,7 @@ public final class TestBulla {
 
   private final RecordingStaleListener staleListener = new RecordingStaleListener();
   private final Bulla bulla;
+  private final Bulla retiredBulla;
 
   private TestBulla() {
     KeyConfig current = randomKey(CURRENT);
@@ -58,6 +62,12 @@ public final class TestBulla {
             .key(current)
             .key(retired.withState(KeyState.DECRYPT_ONLY))
             .staleListener(staleListener)
+            .build();
+    this.retiredBulla =
+        Bulla.builder()
+            .deployment(DEPLOYMENT)
+            .key(retired)
+            .staleListener(StaleListener.ignore())
             .build();
   }
 
@@ -79,6 +89,30 @@ public final class TestBulla {
    */
   public Bulla bulla() {
     return bulla;
+  }
+
+  /**
+   * Seals a value as it was sealed before a key rotation: under the kit's retired key, which {@link
+   * #bulla()} holds decrypt-only. {@link #bulla()} opens it as {@code Stale}, with {@code
+   * DECRYPT_ONLY_KEY} among the reasons, and its refresher replaces it with a current value, so
+   * refresh sweeps and stale-read handling can be tested.
+   *
+   * <pre>{@code
+   * Envelope old = test.sealStale(DIAGNOSIS, ref, "flu");
+   * RefreshOutcome<Envelope> outcome = test.bulla().refresher(DIAGNOSIS).refresh(ref, old);
+   * }</pre>
+   *
+   * <p>It signs as {@link #bulla()}'s sealer for the kind would.
+   *
+   * @param kind the kind
+   * @param ref the reference
+   * @param value the value
+   * @param <R> the reference type
+   * @param <V> the value type
+   * @return the stale envelope
+   */
+  public <R, V> Envelope sealStale(Kind<R, V> kind, R ref, V value) {
+    return retiredBulla.sealer(kind).seal(ref, value);
   }
 
   /**
