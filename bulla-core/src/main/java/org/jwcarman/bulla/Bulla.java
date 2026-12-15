@@ -18,6 +18,7 @@ package org.jwcarman.bulla;
 import java.lang.System.Logger.Level;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -121,9 +122,15 @@ public final class Bulla {
             "Bulla.forTests(): throwaway random key; values sealed by this instance cannot be"
                 + " opened after a restart or by any other instance. Use Bulla.builder() or the"
                 + " Spring Boot starter in production.");
+    String encoded;
+    try {
+      encoded = Base64.getEncoder().encodeToString(secret);
+    } finally {
+      Arrays.fill(secret, (byte) 0);
+    }
     return builder()
         .deployment("test")
-        .key(KeyConfig.local("test", "test-kid", Base64.getEncoder().encodeToString(secret)))
+        .key(KeyConfig.local("test", "test-kid", encoded))
         .staleListener(StaleListener.ignore())
         .build();
   }

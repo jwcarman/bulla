@@ -22,7 +22,7 @@ import java.util.Optional;
  * Which configured key opened an envelope.
  *
  * @param keyName the configured name of the key
- * @param keyVersion the key version the backend reported on recovery, if it has one
+ * @param keyVersion the key version the backend used to unwrap the data key, if it reports one
  */
 public record OpenedBy(String keyName, Optional<String> keyVersion) {
 

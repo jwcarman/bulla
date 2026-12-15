@@ -452,10 +452,13 @@ class DocsExamplesTest {
           assertThat(
                   System.getLogger("org.jwcarman.bulla.other").isLoggable(System.Logger.Level.INFO))
               .isFalse();
-          platform.log(System.Logger.Level.INFO, "attest sid=api-2026");
+          String record =
+              "endorse kind=\"api-token\" sid=api-2026 previous=unsigned header=00 out=11"
+                  + " reason=\"checked by hand\"";
+          platform.log(System.Logger.Level.INFO, record);
           assertThat(appender.list)
               .extracting(ILoggingEvent::getFormattedMessage)
-              .containsExactly("attest sid=api-2026");
+              .containsExactly(record);
         } finally {
           audit.detachAppender(appender);
         }
