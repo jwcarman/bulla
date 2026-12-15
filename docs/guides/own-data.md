@@ -154,9 +154,8 @@ static final Kind<CustomerRef, Address> HOME_ADDRESS =
 Streaming bypasses the codec, so only byte kinds stream, and a purpose belongs to one kind. A
 value that may be too large to hold in memory is therefore declared as a byte kind from the start
 (`Kind.ofBytes`, which returns a `ByteKind` whose sealer and opener are a `ByteSealer` and a
-`ByteOpener`), with the application doing its own encoding around the stream. Streaming any other
-kind doesn't compile. See
-[Bytes and streams](bytes-and-streams.md).
+`ByteOpener`), with the application doing its own encoding around the stream. Streaming any
+other kind doesn't compile. See [Bytes and streams](bytes-and-streams.md).
 
 ## API conventions
 
@@ -171,6 +170,11 @@ Every part of the API follows the same few rules, so one guess is right everywhe
   `Refresher` refreshes. `Envelope`, `Header` and `Body` need no keys.
 - **Anything you can store has the same four methods:** `bytes()`, `text()`, `fromBytes`,
   `fromText`.
+- **The front door is one package:** `org.jwcarman.bulla` holds what an everyday seal or open
+  touches. Settings (`KeyConfig`, `Identity`, `ValueCodec`, ...) are in
+  `org.jwcarman.bulla.config`, every exception in `org.jwcarman.bulla.error`, and refresh results
+  and stale-read reporting (`RefreshOutcome`, `Obstacle`, `StaleListener`, ...) in
+  `org.jwcarman.bulla.refresh`.
 
 Results take one of three shapes:
 
@@ -219,7 +223,6 @@ Plain Java exceptions are for programming errors: `IllegalArgumentException` for
 wrongly, a context function that returns `null` or blank, or an endorse reason that is blank or
 not one line; `NullPointerException` for `null` arguments; and `IllegalStateException` for an
 endorse on an `unsigned()` kind, and a refresh that doesn't converge or would re-sign outside a
-value's own identity (both bugs). Streaming a kind that isn't a byte kind doesn't compile. Streamed
-methods also declare `IOException`, and pass plain I/O failures
-through untouched. No exception message or log ever contains a secret, plaintext, context value
-or reference.
+value's own identity (both bugs). Streaming a kind that isn't a byte kind doesn't compile.
+Streamed methods also declare `IOException`, and pass plain I/O failures through untouched. No
+exception message or log ever contains a secret, plaintext, context value or reference.

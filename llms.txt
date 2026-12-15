@@ -21,6 +21,11 @@ still change. The rules an agent needs:
   `BullaException` hierarchy (`RefusedException`, `RejectedWriterException`,
   `KeyServiceUnavailableException`, `KeyUnusableException`, `ConfigurationException`,
   `CodecException`); normal situations are arms of sealed results.
+- Imports: `org.jwcarman.bulla` is the front door (`Bulla`, `Kind`, `ByteKind`, `Context`,
+  `Sealer`, `Opener`, `Refresher`, `Envelope`, `Header`, `Body`, `Opened`, `Provenance`,
+  `Staleness`); `org.jwcarman.bulla.config` holds `KeyConfig`, `Identity`, `IdentityKey`,
+  `ValueCodec` and the other settings; `org.jwcarman.bulla.error` every exception;
+  `org.jwcarman.bulla.refresh` `RefreshOutcome`, `Obstacle`, `RefreshOption` and `StaleListener`.
 - Unit tests use `Bulla.forTests()`: no configuration, a throwaway key, never production.
 
 ## Setup

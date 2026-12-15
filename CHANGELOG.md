@@ -150,6 +150,10 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
 
 ### Changed
 
+- **Packages.** `org.jwcarman.bulla` holds what an everyday seal or open touches; keys,
+  identities, codecs and other settings are in `org.jwcarman.bulla.config`, every exception in
+  `org.jwcarman.bulla.error`, and refresh results and stale-read reporting in
+  `org.jwcarman.bulla.refresh`.
 - With no key configured, `BullaBuilder.build()` now names what to add (`key(KeyConfig)`, or with
   the starter `bulla.keys.<name>` with `alg`, `kid` and its material) instead of only saying that a
   key is required. The check runs after every `BullaBuilderCustomizer`, so keys added by a

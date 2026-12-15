@@ -48,6 +48,19 @@ IdentityKey.signing(sid, alg, publicKey, privateKey)))`);
 [Generating keys](https://jwcarman.github.io/bulla/backends/ml-kem/#generating-keys) shows how
 to generate ML-DSA key bytes with the JDK.
 
+## Where things live
+
+- `org.jwcarman.bulla`: `Bulla`, `BullaBuilder`, `Kind`, `ByteKind`, `RawKind`, `Context`,
+  `Sealer`, `ByteSealer`, `Opener`, `ByteOpener`, `Refresher`, `Envelope`, `Header`, `Body`,
+  `Opened`, `OpenedBy`, `Provenance`, `Staleness`, `BodyWriter`, `BodyReader`.
+- `org.jwcarman.bulla.config`: `KeyConfig`, `Identity`, `IdentityKey`, `ValueCodec`,
+  `WriterRule`, `SignaturePolicy`, `KeyAlgs`, `Ciphers`, `SignatureSchemes`, `KeyState`,
+  `ConfigurationSummary`, `CbomOption`.
+- `org.jwcarman.bulla.error`: `BullaException` and every exception.
+- `org.jwcarman.bulla.refresh`: `RefreshOutcome`, `Remaining`, `Obstacle`, `RefreshOption`,
+  `StaleListener`, `StaleRead`, `RefreshLeftover`.
+- `org.jwcarman.bulla.internal.*` is not API.
+
 ## Kinds
 
 Declare each kind of value once, as a constant. The purpose is a hand-written name that never
