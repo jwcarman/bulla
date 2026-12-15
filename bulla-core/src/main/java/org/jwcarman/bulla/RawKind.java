@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * A kind for bytes sealed under a context the caller builds: the CLI, data sealed earlier with a
@@ -37,13 +37,13 @@ public final class RawKind {
   private static final String LABEL = "raw";
 
   private final WriterRule writerRule;
-  private final List<Function<Context, Context>> previous;
+  private final List<UnaryOperator<Context>> previous;
 
   RawKind() {
     this(new WriterRule.AnyTrusted(), List.of());
   }
 
-  private RawKind(WriterRule writerRule, List<Function<Context, Context>> previous) {
+  private RawKind(WriterRule writerRule, List<UnaryOperator<Context>> previous) {
     this.writerRule = writerRule;
     this.previous = previous;
   }
@@ -78,9 +78,9 @@ public final class RawKind {
    * @param previous maps the current context to a previous one; must not return {@code null}
    * @return the new raw kind
    */
-  public RawKind previously(Function<Context, Context> previous) {
+  public RawKind previously(UnaryOperator<Context> previous) {
     Objects.requireNonNull(previous, "previous");
-    List<Function<Context, Context>> functions = new ArrayList<>(this.previous);
+    List<UnaryOperator<Context>> functions = new ArrayList<>(this.previous);
     functions.add(previous);
     return new RawKind(writerRule, Collections.unmodifiableList(functions));
   }
@@ -97,7 +97,7 @@ public final class RawKind {
   /**
    * Whether any previous context is declared.
    *
-   * @return {@code true} if {@link #previously(Function)} was called
+   * @return {@code true} if {@link #previously(UnaryOperator)} was called
    */
   public boolean hasPrevious() {
     return !previous.isEmpty();
@@ -120,7 +120,7 @@ public final class RawKind {
   List<Context> previousContextsFor(Context current) {
     Objects.requireNonNull(current, "current");
     List<Context> contexts = new ArrayList<>(previous.size());
-    for (Function<Context, Context> function : previous) {
+    for (UnaryOperator<Context> function : previous) {
       Context context = function.apply(current);
       if (context == null) {
         throw new IllegalArgumentException(

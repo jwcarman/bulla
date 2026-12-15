@@ -477,7 +477,7 @@ public record BullaProperties(
      * @param value the value
      */
     public Source(String value) {
-      put("value", value);
+      super.put("value", value);
     }
   }
 
