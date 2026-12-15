@@ -32,7 +32,8 @@ import org.jwcarman.bulla.SealingStream;
  * the trailer, then closes. {@link #close()} without it abandons the body: the held-back plaintext
  * is wiped and neither the final frame nor the trailer is written, so the output never opens. Both
  * close the target and wipe the frame parameters and trailer, which this stream owns; close is
- * idempotent.
+ * idempotent, and a no-op after {@code finish()}. Writing or finishing again after a successful
+ * {@code finish()} throws {@link IllegalStateException}: the envelope is complete.
  *
  * <p>Any failure while emitting a frame (sealing it, signing, or writing it) or while flushing
  * poisons the stream: the held-back plaintext and the keys are wiped at once, every later {@code
@@ -55,6 +56,7 @@ public final class FramingOutputStream extends SealingStream {
   private long nextIndex;
   private boolean closed;
   private boolean failed;
+  private boolean finished;
 
   /**
    * Seals frames to {@code target}, writing {@code preamble} just before the first frame and the
@@ -134,6 +136,7 @@ public final class FramingOutputStream extends SealingStream {
     FramingOutputStream self = this;
     try (self) {
       emit(true);
+      finished = true;
     }
   }
 
@@ -197,6 +200,9 @@ public final class FramingOutputStream extends SealingStream {
   }
 
   private void requireOpen() throws IOException {
+    if (finished) {
+      throw new IllegalStateException("the envelope is already finished");
+    }
     if (closed) {
       throw new IOException("stream closed");
     }

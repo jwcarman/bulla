@@ -294,6 +294,90 @@ public final class Bulla {
   }
 
   /**
+   * Creates a stream sealer for a byte kind: the streamed and detached forms of a {@link Sealer},
+   * for values that don't fit in memory. Streaming bypasses the codec, so only a kind whose codec
+   * is {@link ValueCodec#bytes()} is accepted. Otherwise it is created exactly as {@link
+   * #sealer(Kind)} creates a sealer: the same refusals, the purpose registry and the
+   * previous-context warning.
+   *
+   * @param kind the kind
+   * @param <R> the reference type
+   * @return the stream sealer
+   * @throws ConfigurationException naming the purpose if the kind's codec is not {@link
+   *     ValueCodec#bytes()}, or as for {@link #sealer(Kind)}
+   */
+  public <R> StreamSealer<R> streamSealer(Kind<R, byte[]> kind) {
+    Objects.requireNonNull(kind, "kind");
+    requireBytes(kind);
+    SignAs signAs = signingAs(kind.purpose(), kind.writerRule());
+    register(kind);
+    return new StreamSealer<>(Binding.of(kind), engine, signAs);
+  }
+
+  /**
+   * Creates a stream sealer for a raw kind, whose reference is the context itself. Raw kinds are
+   * not entered in the purpose registry.
+   *
+   * @param kind the raw kind
+   * @return the stream sealer
+   * @throws ConfigurationException as for {@link #sealer(RawKind)}
+   */
+  public StreamSealer<Context> streamSealer(RawKind kind) {
+    Objects.requireNonNull(kind, "kind");
+    SignAs signAs = signingAs(kind.label(), kind.writerRule());
+    return new StreamSealer<>(Binding.of(kind), engine, signAs);
+  }
+
+  /**
+   * Creates a stream opener for a byte kind: the streamed and detached forms of an {@link Opener},
+   * following its rules for contexts, writers and staleness. Streaming bypasses the codec, so only
+   * a kind whose codec is {@link ValueCodec#bytes()} is accepted. Otherwise it is created exactly
+   * as {@link #opener(Kind)} creates an opener: the same refusals and logs, the purpose registry
+   * and the previous-context warning.
+   *
+   * @param kind the kind
+   * @param <R> the reference type
+   * @return the stream opener
+   * @throws ConfigurationException naming the purpose if the kind's codec is not {@link
+   *     ValueCodec#bytes()}, or as for {@link #opener(Kind)}
+   */
+  public <R> StreamOpener<R> streamOpener(Kind<R, byte[]> kind) {
+    Objects.requireNonNull(kind, "kind");
+    requireBytes(kind);
+    List<String> unconfigured = unconfiguredWriters(kind.purpose(), kind.writerRule());
+    register(kind);
+    warnUnconfigured(kind.purpose(), unconfigured);
+    return new StreamOpener<>(Binding.of(kind), engine, staleReporter);
+  }
+
+  /**
+   * Creates a stream opener for a raw kind, whose reference is the context itself. Raw kinds are
+   * not entered in the purpose registry, and stale reads of them are reported with the purpose
+   * {@code raw}.
+   *
+   * @param kind the raw kind
+   * @return the stream opener
+   * @throws ConfigurationException as for {@link #opener(RawKind)}
+   */
+  public StreamOpener<Context> streamOpener(RawKind kind) {
+    Objects.requireNonNull(kind, "kind");
+    List<String> unconfigured = unconfiguredWriters(kind.label(), kind.writerRule());
+    warnUnconfigured(kind.label(), unconfigured);
+    return new StreamOpener<>(Binding.of(kind), engine, staleReporter);
+  }
+
+  /** Refuses a stream sealer or opener for a kind whose codec is not the bytes codec. */
+  private static void requireBytes(Kind<?, byte[]> kind) {
+    if (!ValueCodec.bytes().equals(kind.codec())) {
+      throw new ConfigurationException(
+          "kind '"
+              + kind.purpose()
+              + "': streams bypass the codec, so they need a kind whose codec is"
+              + " ValueCodec.bytes(), as Kind.ofBytes gives");
+    }
+  }
+
+  /**
    * Refuses a refresher this service can't make: on an open-only instance, or for a kind written by
    * identities none of which is a signer here.
    *
