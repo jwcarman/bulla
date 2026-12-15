@@ -26,7 +26,6 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.internal.crypto.CheckedCipher;
@@ -150,24 +149,6 @@ class FramesTest {
   }
 
   @Nested
-  class Body_length_bound {
-
-    @ParameterizedTest(name = "{0} plaintext bytes and a {1}-byte trailer allow a {2}-byte body")
-    @CsvSource({
-      "0, 0, 16", // an empty value is one empty frame
-      "8192, 0, 8224", // whole frames: one tag each
-      "8193, 0, 8241", // a partial frame: one more tag
-      "8193, 3327, 11568", // and the trailer after the frames
-      "9223372036854775807, 0, 2147483639", // never beyond the largest array
-      "9223372036854775807, 3327, 2147483639"
-    })
-    void the_bound_is_the_plaintext_plus_one_tag_per_frame_plus_the_trailer(
-        long maxPlaintext, int trailer, long expected) {
-      assertThat(FrameOpener.maxBodyLength(P, maxPlaintext, trailer)).isEqualTo(expected);
-    }
-  }
-
-  @Nested
   class RoundTrips {
     @ParameterizedTest
     @ValueSource(strings = {"AES-256-GCM-SHA256", "ChaCha20-Poly1305-SHA256"})
@@ -176,24 +157,8 @@ class FramesTest {
       for (int n : new int[] {0, 1, 4095, 4096, 4097, 12288}) {
         byte[] plain = bytes(n);
         byte[] body = FrameSealer.sealAll(p, plain, TrailerSealer.none());
-        assertThat(FrameOpener.openAll(p, body, Long.MAX_VALUE, TrailerOpener.none()))
-            .isEqualTo(plain);
+        assertThat(FrameOpener.openAll(p, body, TrailerOpener.none())).isEqualTo(plain);
       }
-    }
-
-    @Test
-    void openAll_accepts_exactly_maxPlaintext() {
-      byte[] body = FrameSealer.sealAll(P, bytes(5000), TrailerSealer.none());
-      assertThat(FrameOpener.openAll(P, body, 5000, TrailerOpener.none())).hasSize(5000);
-    }
-
-    @Test
-    void openAll_refuses_more_than_maxPlaintext() {
-      byte[] body = FrameSealer.sealAll(P, bytes(5001), TrailerSealer.none());
-      TrailerOpener trailer = TrailerOpener.none();
-      assertThatThrownBy(() -> FrameOpener.openAll(P, body, 5000, trailer))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage("envelope exceeds maxBytes");
     }
   }
 
@@ -201,7 +166,7 @@ class FramesTest {
   class Refuses {
     private void assertRefused(byte[] body) {
       TrailerOpener trailer = TrailerOpener.none();
-      assertThatThrownBy(() -> FrameOpener.openAll(P, body, Long.MAX_VALUE, trailer))
+      assertThatThrownBy(() -> FrameOpener.openAll(P, body, trailer))
           .isExactlyInstanceOf(RefusedException.class);
     }
 
@@ -284,7 +249,7 @@ class FramesTest {
               FRAME,
               FrameSealer.dataAAD(1, P.cipher().id(), FRAME, P.noncePrefix(), new byte[] {1}));
       TrailerOpener trailer = TrailerOpener.none();
-      assertThatThrownBy(() -> FrameOpener.openAll(other, body, Long.MAX_VALUE, trailer))
+      assertThatThrownBy(() -> FrameOpener.openAll(other, body, trailer))
           .isExactlyInstanceOf(RefusedException.class);
     }
   }
