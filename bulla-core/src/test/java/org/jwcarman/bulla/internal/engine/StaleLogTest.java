@@ -146,6 +146,17 @@ class StaleLogTest {
   }
 
   @Test
+  void a_logger_that_drops_warnings_is_not_written_a_leftover() {
+    var silent = new Recording(false);
+    var quiet = new StaleLog(silent, now::get);
+
+    quiet.refreshLeftover(
+        leftover("api-token", new Remaining(Reason.CIPHER, new Obstacle.ForeignSlots())));
+
+    assertThat(silent.lines).isEmpty();
+  }
+
+  @Test
   void the_system_log_writes_to_the_stale_logger() {
     assertThat(StaleLog.LOGGER).isEqualTo("org.jwcarman.bulla.stale");
     assertThat(StaleLog.system()).isNotNull();

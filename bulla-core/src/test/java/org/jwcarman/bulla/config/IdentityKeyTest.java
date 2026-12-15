@@ -169,6 +169,15 @@ class IdentityKeyTest {
     }
 
     @Test
+    void held_keys_that_differ_only_in_their_reference_are_unequal() {
+      var held = IdentityKey.held("signer-1", "ML-DSA-65", PUBLIC, "ref");
+
+      assertThat(held)
+          .isEqualTo(IdentityKey.held("signer-1", "ML-DSA-65", PUBLIC, "ref"))
+          .isNotEqualTo(IdentityKey.held("signer-1", "ML-DSA-65", PUBLIC, "other-ref"));
+    }
+
+    @Test
     void is_not_equal_to_another_type() {
       assertThat(key()).isNotEqualTo("signer-1");
     }

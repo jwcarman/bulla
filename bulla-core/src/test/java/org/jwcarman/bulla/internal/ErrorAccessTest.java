@@ -18,6 +18,9 @@ package org.jwcarman.bulla.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.invoke.MethodHandles;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -64,6 +67,31 @@ class ErrorAccessTest {
           .isExactlyInstanceOf(CodecException.class)
           .hasMessage("value codec for 'acme.notes' returned null")
           .hasNoCause();
+    }
+  }
+
+  @Nested
+  class Initializing {
+
+    /** A type to define again as a hidden class, which no loader can find by name. */
+    interface Seed {
+      String name();
+    }
+
+    @Test
+    void a_class_its_own_loader_cannot_find_by_name_is_an_illegal_state()
+        throws IOException, IllegalAccessException {
+      byte[] bytes;
+      try (InputStream in =
+          Seed.class.getResourceAsStream("ErrorAccessTest$Initializing$Seed.class")) {
+        bytes = in.readAllBytes();
+      }
+      Class<?> hidden = MethodHandles.lookup().defineHiddenClass(bytes, false).lookupClass();
+
+      assertThatThrownBy(() -> ErrorAccess.initialize(hidden))
+          .isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessage("cannot initialize " + hidden.getName())
+          .hasCauseExactlyInstanceOf(ClassNotFoundException.class);
     }
   }
 

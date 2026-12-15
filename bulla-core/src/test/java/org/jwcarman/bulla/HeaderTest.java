@@ -127,6 +127,13 @@ class HeaderTest {
     void different_headers_are_not_equal() {
       assertThat(sealed().header()).isNotEqualTo(sealed().header());
     }
+
+    @Test
+    void a_header_never_equals_its_bytes_or_its_text() {
+      Header header = sealed().header();
+
+      assertThat(header).isNotEqualTo(header.bytes()).isNotEqualTo(header.text());
+    }
   }
 
   @Nested

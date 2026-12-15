@@ -77,4 +77,12 @@ class JsonWriterTest {
     assertThat(json.toString()).doesNotContain("\u2028").doesNotContain("\u2029");
     assertThat(json.toString().chars().filter(c -> c < 0x20)).isEmpty();
   }
+
+  @Test
+  void escapes_a_high_surrogate_that_ends_the_string() {
+    JsonWriter json = new JsonWriter();
+    json.value("key\uD83D");
+
+    assertThat(json).hasToString("\"key\\ud83d\"");
+  }
 }

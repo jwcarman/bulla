@@ -139,6 +139,16 @@ class EnvelopeTest {
       assertThat(Ops.seal(bulla, plaintext(10), CTX))
           .isNotEqualTo(Ops.seal(bulla, plaintext(10), CTX));
     }
+
+    @Test
+    void an_envelope_never_equals_its_bytes_or_its_parts() {
+      Envelope envelope = Ops.seal(bulla, plaintext(10), CTX);
+
+      assertThat(envelope)
+          .isNotEqualTo(envelope.bytes())
+          .isNotEqualTo(envelope.header())
+          .isNotEqualTo(envelope.body());
+    }
   }
 
   @Nested

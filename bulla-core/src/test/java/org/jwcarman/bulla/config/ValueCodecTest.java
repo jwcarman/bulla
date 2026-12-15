@@ -38,6 +38,11 @@ class ValueCodecTest {
     }
 
     @Test
+    void prints_the_factory_that_made_it() {
+      assertThat(ValueCodec.utf8()).hasToString("ValueCodec.utf8()");
+    }
+
+    @Test
     void encodes_as_utf8() {
       assertThat(ValueCodec.utf8().encode("héllo ✓"))
           .isEqualTo("héllo ✓".getBytes(StandardCharsets.UTF_8));
@@ -72,6 +77,11 @@ class ValueCodecTest {
     @Test
     void is_one_shared_instance() {
       assertThat(ValueCodec.bytes()).isSameAs(ValueCodec.bytes());
+    }
+
+    @Test
+    void prints_the_factory_that_made_it() {
+      assertThat(ValueCodec.bytes()).hasToString("ValueCodec.bytes()");
     }
 
     @Test
