@@ -34,9 +34,9 @@ the context, the one thing that keeps a value bound to its record, to every call
 
 ## Streams
 
-A value too large for memory goes through the same four verbs. The arguments choose the size: an `Envelope` means in memory, streams mean streamed.
-A streamed method returns the `Header` where the in-memory form returns an `Envelope`, because
-the body is already in your stream.
+A value too large for memory goes through the same four verbs. The arguments choose the size:
+an `Envelope` means in memory, streams mean streamed. A streamed method returns the `Header`
+where the in-memory form returns an `Envelope`, because the body is already in your stream.
 
 | In memory | Streamed |
 |---|---|

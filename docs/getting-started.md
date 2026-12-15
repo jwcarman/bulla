@@ -156,7 +156,8 @@ stale listener for you.
 [Your own data](guides/own-data.md) the rest of what a kind can say.
 
 Values of any size work: the same verbs take streams for a byte kind (`Kind.ofBytes`, whose
-`ByteSealer` and `ByteOpener` stream), without holding the whole value in memory. See [Bytes and streams](guides/bytes-and-streams.md).
+`ByteSealer` and `ByteOpener` stream), without holding the whole value in memory. See
+[Bytes and streams](guides/bytes-and-streams.md).
 
 ## 5. Test without configuration
 

@@ -34,8 +34,10 @@ anything about keys never re-encrypts your data.
 > 1, readable forever), and the published [test vectors](docs/format/vectors.md) pin it; the
 > Java API may change in 0.x minor releases until 1.0. **The design and the code have not been
 > independently audited**; an outside cryptographic review is planned before 1.0.
-> Packages under `org.jwcarman.bulla.internal.*` are not API: they may change in any
-> release without notice.
+> The API is `org.jwcarman.bulla` (the front door), `org.jwcarman.bulla.config` (settings),
+> `org.jwcarman.bulla.error` (exceptions), `org.jwcarman.bulla.refresh` (refresh results and
+> stale reads) and `org.jwcarman.bulla.spi` (for backends). Packages under
+> `org.jwcarman.bulla.internal.*` are not API: they may change in any release without notice.
 
 ## Why
 

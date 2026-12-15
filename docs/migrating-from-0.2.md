@@ -15,6 +15,7 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 
 | 0.2 | 0.3 |
 |---|---|
+| every type in `org.jwcarman.bulla` | the front door (`Bulla`, kinds, sealers, openers, refreshers, `Envelope`, `Opened`) stays there; `KeyConfig`, `Identity`, `ValueCodec` and other settings move to `org.jwcarman.bulla.config`, every exception to `org.jwcarman.bulla.error`, `RefreshOutcome`, `Obstacle`, `RefreshOption` and `StaleListener` to `org.jwcarman.bulla.refresh` |
 | `bulla.seal(bytes, ctx)` | `bulla.sealer(Kind.raw()).seal(ctx, bytes)` |
 | `bulla.open(bytes, ctx)` | `bulla.opener(Kind.raw()).open(ctx, Envelope.fromBytes(bytes)).value()` |
 | `sealDetached`, `Detached` | `sealer.seal(ref, value)`, then `envelope.header()` and `envelope.body()`, stored apart |
