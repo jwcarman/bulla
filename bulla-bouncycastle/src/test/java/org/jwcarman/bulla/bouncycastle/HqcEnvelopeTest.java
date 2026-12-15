@@ -41,6 +41,8 @@ import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Refreshed;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.spi.KeySettings;
@@ -107,7 +109,8 @@ class HqcEnvelopeTest {
   void an_envelope_sealed_for_an_hqc_key_opens_and_names_its_signer() {
     var bulla = sealer(FULL);
 
-    var opened = bulla.open(bulla.seal(PLAINTEXT, CTX), CTX);
+    var opened =
+        bulla.opener(Kind.raw()).openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", SIG_ALG));
@@ -115,7 +118,7 @@ class HqcEnvelopeTest {
 
   @Test
   void the_slot_holds_one_8978_byte_kemct() {
-    Envelope envelope = sealer(FULL).seal(PLAINTEXT, CTX);
+    Envelope envelope = sealer(FULL).sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
     var slot = envelope.header().slots().getFirst();
 
@@ -126,10 +129,12 @@ class HqcEnvelopeTest {
   @Test
   void a_writer_only_key_seals_but_cannot_open() {
     var writer = sealer(WRITER_ONLY);
-    Envelope envelope = writer.seal(PLAINTEXT, CTX);
+    Envelope envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    assertThat(sealer(FULL).open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
-    assertThatThrownBy(() -> writer.open(envelope, CTX))
+    assertThat(sealer(FULL).opener(Kind.raw()).openDetailed(CTX, envelope).value())
+        .isEqualTo(PLAINTEXT);
+    var rawOpener = writer.opener(Kind.raw());
+    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelope))
         .isExactlyInstanceOf(KeyUnusableException.class)
         .hasMessageContaining("'hqc'");
   }
@@ -160,7 +165,7 @@ class HqcEnvelopeTest {
     random.nextBytes(new byte[32]);
     var wrapper = new HqcKeyWrapper.Hqc192().withRandom(random);
     var bulla = builder(FULL).keyWrapper(wrapper).sealSigner("writer").build();
-    byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+    byte[] envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     byte[] ct = Records.hex(VECTOR.get("ct"));
     int at = indexOf(envelope, ct);
     assertThat(at).isPositive();
@@ -168,7 +173,8 @@ class HqcEnvelopeTest {
     var opener = sealer(FULL);
 
     Envelope envelopeEnv = Envelope.fromBytes(envelope);
-    assertThatThrownBy(() -> opener.open(envelopeEnv, CTX))
+    var rawOpener = opener.opener(Kind.raw());
+    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();
@@ -188,21 +194,25 @@ class HqcEnvelopeTest {
             encoder.encodeToString(Arrays.copyOfRange(spki, 22, spki.length)),
             encoder.encodeToString(pair.getPrivate().getEncoded()));
     var sealer = sealer(kem);
-    Envelope original = sealer.seal(PLAINTEXT, CTX);
+    Envelope original = sealer.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
     // The body (every frame and the signature trailer) is the envelope's tail. Its length is that
     // of a detached body of the same plaintext and configuration, less the detached body's
     // six-byte container prefix (spec section 6.1).
-    int bodyLength = sealer.sealDetached(PLAINTEXT, CTX).body().length - 6;
+    int bodyLength = sealer.streamSealer(Kind.raw()).sealDetached(CTX, PLAINTEXT).body().length - 6;
     var migrating = builder(kem, FULL).sealKeys("hqc").sealSigner("writer").build();
 
-    Envelope rewrapped = migrating.rewrap(original, CTX);
+    var refreshed = migrating.refresher(Kind.raw()).refresh(CTX, original);
+
+    assertThat(refreshed).isInstanceOf(Refreshed.Updated.class);
+    Envelope rewrapped = ((Refreshed.Updated<Envelope>) refreshed).value();
 
     assertThat(rewrapped.header().slots())
         .extracting(HeaderView.SlotView::alg)
         .containsExactly(HqcKeyWrapper.Hqc192.ALG_ID);
     assertThat(bodyLength).isGreaterThan(PLAINTEXT.length + SIGNATURE_TRAILER);
     assertThat(tail(rewrapped.bytes(), bodyLength)).isEqualTo(tail(original.bytes(), bodyLength));
-    assertThat(sealer(FULL).open(rewrapped, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(sealer(FULL).opener(Kind.raw()).openDetailed(CTX, rewrapped).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   private static byte[] tail(byte[] bytes, int length) {

@@ -55,6 +55,7 @@ import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Writer;
@@ -248,8 +249,8 @@ class OpenBaoLiveTest {
   @ValueSource(strings = {ALG, "OPENBAO-AES-256-GCM-SHA384"})
   void round_trip_against_dev_server(String alg) {
     var bulla = builder(rootClient()).key(config("live", alg, tokenSettings(server.key()))).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
-    var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
+    var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.openedBy().keyVersion())
@@ -264,9 +265,10 @@ class OpenBaoLiveTest {
     assumeThat(secretId).as("BULLA_OPENBAO_SECRET_ID").isNotBlank();
     var client = client(Auth.appRole(Auth.APPROLE_MOUNT, roleId, secretId));
     var bulla = builder(client).key(config("live-approle", tokenSettings(server.key()))).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -297,9 +299,10 @@ class OpenBaoLiveTest {
         builder(rootClient())
             .key(config("live", "OPENBAO-CHACHA20-POLY1305-SHA256", tokenSettings("chacha")))
             .build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @ParameterizedTest
@@ -331,10 +334,17 @@ class OpenBaoLiveTest {
       bao("write", "-f", "transit/keys/rotated/rotate");
     }
     var bulla = builder(rootClient()).key(config("live", tokenSettings("rotated"))).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
-    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).openedBy().keyVersion()).contains("6");
+    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
+    assertThat(
+            bulla
+                .opener(Kind.raw())
+                .openDetailed(CTX, Envelope.fromBytes(envelope))
+                .openedBy()
+                .keyVersion())
+        .contains("6");
   }
 
   private static OpenBaoKeyHolder signingHolder() {
@@ -425,7 +435,7 @@ class OpenBaoLiveTest {
                         Optional.of(signingRef("mldsa-65")))))
             .sealSigner("bao")
             .build();
-    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     var reader =
         builder(rootClient())
             .deployment("live")
@@ -438,7 +448,8 @@ class OpenBaoLiveTest {
                         "bao-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -492,8 +503,8 @@ class OpenBaoLiveTest {
                         Optional.of(signingRef("mldsa-65")))))
             .sealSigner("bao")
             .build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
-    var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
+    var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(new Writer.Signed("bao", "bao-sid", "ML-DSA-65"));

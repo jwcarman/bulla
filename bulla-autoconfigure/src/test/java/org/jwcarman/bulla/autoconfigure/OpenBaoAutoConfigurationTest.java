@@ -44,6 +44,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.openbao.OpenBaoKeyHolder;
 import org.jwcarman.bulla.openbao.OpenBaoKeyWrapper;
@@ -440,7 +441,12 @@ class OpenBaoAutoConfigurationTest {
           .run(context -> {
             assertThat(context).hasNotFailed();
             var bulla = context.getBean(Bulla.class);
-            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
+            assertThat(
+                    bulla
+                        .opener(Kind.raw())
+                        .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD))
+                        .value())
+                .isEqualTo(RECORD);
           });
     }
 
@@ -493,7 +499,10 @@ class OpenBaoAutoConfigurationTest {
             assertThat(context).hasSingleBean(OpenBaoClient.class);
             assertThat(context).hasSingleBean(OpenBaoKeyHolder.class);
             var bulla = context.getBean(Bulla.class);
-            var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+            var opened =
+                bulla
+                    .opener(Kind.raw())
+                    .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
 
             assertThat(opened.value()).isEqualTo(RECORD);
             assertThat(opened.writer())
@@ -515,7 +524,12 @@ class OpenBaoAutoConfigurationTest {
             assertThat(context).hasSingleBean(OpenBaoKeyWrapper.ChaCha20Poly1305Sha256.class);
             var bulla = context.getBean(Bulla.class);
 
-            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
+            assertThat(
+                    bulla
+                        .opener(Kind.raw())
+                        .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD))
+                        .value())
+                .isEqualTo(RECORD);
             assertThat(tokens).isNotEmpty().containsOnly("s.user-bean-token");
           });
     }

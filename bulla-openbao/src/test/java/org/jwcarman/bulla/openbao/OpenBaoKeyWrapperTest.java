@@ -53,6 +53,7 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.openbao.client.Auth;
 import org.jwcarman.bulla.openbao.client.FakeTransit;
@@ -439,9 +440,10 @@ class OpenBaoKeyWrapperTest {
                       List.of(),
                       KeySettings.of(tokenSettings("bulla"))))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
       // A 48-byte SHA-384 bind hash is 64 base64 characters.
       assertThat(bao.requests().get(1).body())
           .matches("\\{\"bits\":256,\"associated_data\":\"[A-Za-z0-9+/]{64}\"}");
@@ -1099,8 +1101,8 @@ class OpenBaoKeyWrapperTest {
     @Test
     void seal_open_round_trip_with_fake_transit() {
       var bulla = bulla(config(NAME, tokenSettings("bulla")));
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo(NAME);
@@ -1110,9 +1112,9 @@ class OpenBaoKeyWrapperTest {
     @Test
     void sealed_server_503_is_service_unavailable_and_falls_through_to_next_slot() {
       var bulla = bulla(config(NAME, tokenSettings("bulla")), local());
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       bao.seal();
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("local");
@@ -1122,11 +1124,12 @@ class OpenBaoKeyWrapperTest {
     void every_slot_sealed_is_service_unavailable() {
       var bulla =
           bulla(config(NAME, tokenSettings("bulla")), config("second", tokenSettings("other")));
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       bao.seal();
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> bulla.open(envelopeEnv, CTX))
+      var rawOpener = bulla.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isInstanceOf(KeyServiceUnavailableException.class);
     }
 
@@ -1264,7 +1267,7 @@ class OpenBaoKeyWrapperTest {
                           + client.authMethod()
                           + "'"));
           assertNoCredential(text);
-          assertNoCredential(bulla.configurationSummary().toString());
+          assertNoCredential(bulla.summary().toString());
         }
       }
     }

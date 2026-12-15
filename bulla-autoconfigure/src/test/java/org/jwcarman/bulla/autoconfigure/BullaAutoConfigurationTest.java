@@ -49,6 +49,7 @@ import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Writer;
 import org.jwcarman.bulla.aws.AwsKmsKeyHolder;
@@ -122,8 +123,9 @@ class BullaAutoConfigurationTest {
           .withPropertyValues(localKey())
           .run(context -> {
             var bulla = context.getBean(Bulla.class);
-            byte[] env = bulla.seal(RECORD, CTX).bytes();
-            assertThat(bulla.open(Envelope.fromBytes(env), CTX).value()).isEqualTo(RECORD);
+            byte[] env = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
+            assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env)).value())
+                .isEqualTo(RECORD);
             assertThat(Envelope.fromBytes(env).header().cipher()).isEqualTo(Ciphers.AES_256_GCM);
           });
     }
@@ -139,7 +141,7 @@ class BullaAutoConfigurationTest {
                   "bulla.keys.backup.kid=backup-2026",
                   "bulla.keys.backup.secret=" + TestKeys.localSecret()))
           .run(context -> {
-            var header = context.getBean(Bulla.class).seal(RECORD, CTX).header();
+            var header = context.getBean(Bulla.class).sealer(Kind.raw()).seal(CTX, RECORD).header();
             assertThat(header.cipher()).isEqualTo(Ciphers.CHACHA20_POLY1305);
             assertThat(header.slots())
                 .extracting(HeaderView.SlotView::kid)
@@ -165,8 +167,13 @@ class BullaAutoConfigurationTest {
           .withBean(BullaBuilderCustomizer.class, () -> builder -> builder.key(key))
           .run(context -> {
             assertThat(context).hasNotFailed();
-            var env = context.getBean(Bulla.class).seal(RECORD, CTX).bytes();
-            assertThat(context.getBean(Bulla.class).open(Envelope.fromBytes(env), CTX).value())
+            var env = context.getBean(Bulla.class).sealer(Kind.raw()).seal(CTX, RECORD).bytes();
+            assertThat(
+                    context
+                        .getBean(Bulla.class)
+                        .opener(Kind.raw())
+                        .openDetailed(CTX, Envelope.fromBytes(env))
+                        .value())
                 .isEqualTo(RECORD);
           });
     }
@@ -179,7 +186,7 @@ class BullaAutoConfigurationTest {
               BullaBuilderCustomizer.class,
               () -> builder -> builder.sealCipher(Ciphers.CHACHA20_POLY1305))
           .run(context -> {
-            var env = context.getBean(Bulla.class).seal(RECORD, CTX).bytes();
+            var env = context.getBean(Bulla.class).sealer(Kind.raw()).seal(CTX, RECORD).bytes();
             assertThat(Envelope.fromBytes(env).header().cipher())
                 .isEqualTo(Ciphers.CHACHA20_POLY1305);
           });
@@ -217,7 +224,7 @@ class BullaAutoConfigurationTest {
             assertThat(vault.keys().get(1).hasPrivateMaterial()).isFalse();
             var pricing = properties.verifiers().get("pricing").toIdentity("pricing");
             assertThat(pricing.keys()).extracting(IdentityKey::sid).containsExactly("pricing-2026");
-            var summary = context.getBean(Bulla.class).configurationSummary();
+            var summary = context.getBean(Bulla.class).summary();
             assertThat(summary.signers())
                 .extracting(Signer::identity, Signer::sid, Signer::role)
                 .containsExactly(
@@ -233,7 +240,10 @@ class BullaAutoConfigurationTest {
           .withPropertyValues(localKey(SIGNER_WITH_AN_EARLIER_KEY))
           .run(context -> {
             var bulla = context.getBean(Bulla.class);
-            var opened = bulla.open(bulla.seal(RECORD, CTX), CTX);
+            var opened =
+                bulla
+                    .opener(Kind.raw())
+                    .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD));
             assertThat(opened.writer())
                 .isEqualTo(new Writer.Signed("vault", "vault-2026", "ML-DSA-65"));
           });
@@ -242,7 +252,11 @@ class BullaAutoConfigurationTest {
     static Stream<Arguments> sources() {
       return Stream.of(
           Arguments.of("bulla.signers.vault.source.type=x509", "signer 'vault'"),
-          Arguments.of("bulla.verifiers.pricing.source.type=x509", "verifier 'pricing'"));
+          Arguments.of("bulla.verifiers.pricing.source.type=x509", "verifier 'pricing'"),
+          Arguments.of("bulla.signers.vault.source=x509", "signer 'vault'"),
+          Arguments.of("bulla.verifiers.pricing.source=x509", "verifier 'pricing'"),
+          Arguments.of("bulla.signers.vault.source=", "signer 'vault'"),
+          Arguments.of("bulla.verifiers.pricing.source=", "verifier 'pricing'"));
     }
 
     @ParameterizedTest
@@ -580,18 +594,19 @@ class BullaAutoConfigurationTest {
 
     @Test
     void a_reader_opens_what_a_separate_writer_signed_and_seals_nothing() {
-      byte[] env = writer().seal(RECORD, CTX).bytes();
+      byte[] env = writer().sealer(Kind.raw()).seal(CTX, RECORD).bytes();
       runner
           .withPropertyValues(reader())
           .run(context -> {
             var bulla = context.getBean(Bulla.class);
-            var opened = bulla.open(Envelope.fromBytes(env), CTX);
+            var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env));
             assertThat(opened.value()).isEqualTo(RECORD);
             assertThat(opened.writer())
                 .isEqualTo(new Writer.Signed("intake", "intake-app-2026", "ML-DSA-65"));
-            assertThatThrownBy(() -> bulla.seal(RECORD, CTX).bytes())
-                .isExactlyInstanceOf(IllegalStateException.class)
-                .hasMessage("this Bulla instance is open-only");
+            var raw = Kind.raw();
+            assertThatThrownBy(() -> bulla.sealer(raw))
+                .isExactlyInstanceOf(ConfigurationException.class)
+                .hasMessage("kind 'raw': a sealer cannot be created on an open-only Bulla");
           });
     }
 
@@ -602,7 +617,12 @@ class BullaAutoConfigurationTest {
           .run(context -> {
             assertThat(context.getBean(BullaProperties.class).openOnly()).isFalse();
             var bulla = context.getBean(Bulla.class);
-            assertThat(bulla.open(bulla.seal(RECORD, CTX), CTX).value()).isEqualTo(RECORD);
+            assertThat(
+                    bulla
+                        .opener(Kind.raw())
+                        .openDetailed(CTX, bulla.sealer(Kind.raw()).seal(CTX, RECORD))
+                        .value())
+                .isEqualTo(RECORD);
           });
     }
 
@@ -695,7 +715,7 @@ class BullaAutoConfigurationTest {
               "bulla.keys.gcp.alg=GCP-KMS-AES-256-GCM-SHA256", "bulla.keys.gcp.kid=" + kid)
           .run(context -> {
             assertThat(context).hasNotFailed();
-            var summary = context.getBean(Bulla.class).configurationSummary();
+            var summary = context.getBean(Bulla.class).summary();
             assertThat(summary.keys())
                 .singleElement()
                 .satisfies(key ->
@@ -759,8 +779,9 @@ class BullaAutoConfigurationTest {
             assertThat(signer.toIdentity("api").keys().getFirst().privateKeyRef())
                 .contains(TestKeyHolder.DSA_REF);
             var bulla = context.getBean(Bulla.class);
-            byte[] env = bulla.seal(RECORD, CTX).bytes();
-            assertThat(bulla.open(Envelope.fromBytes(env), CTX).value()).isEqualTo(RECORD);
+            byte[] env = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
+            assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env)).value())
+                .isEqualTo(RECORD);
           });
     }
 
@@ -795,9 +816,10 @@ class BullaAutoConfigurationTest {
               localKey("bulla.allow.ciphers=AES-256-GCM-SIV", "bulla.seal.cipher=AES-256-GCM-SIV"))
           .run(context -> {
             var bulla = context.getBean(Bulla.class);
-            byte[] env = bulla.seal(RECORD, CTX).bytes();
+            byte[] env = bulla.sealer(Kind.raw()).seal(CTX, RECORD).bytes();
             assertThat(Envelope.fromBytes(env).header().cipher()).isEqualTo("AES-256-GCM-SIV");
-            assertThat(bulla.open(Envelope.fromBytes(env), CTX).value()).isEqualTo(RECORD);
+            assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(env)).value())
+                .isEqualTo(RECORD);
           });
     }
 

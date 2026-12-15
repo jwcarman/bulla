@@ -42,6 +42,7 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -117,9 +118,10 @@ class AzureKeyVaultLiveTest {
             KeySettings.of(Map.of()));
     // Found with ServiceLoader.
     var bulla = Bulla.builder().key(key).build();
-    var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-    assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test

@@ -43,6 +43,7 @@ import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.spi.KeySettings;
 import software.amazon.awssdk.regions.Region;
@@ -106,9 +107,9 @@ class AwsKmsLiveTest {
             List.of(),
             KeySettings.of(Map.of()));
     var bulla = bulla(key);
-    var envelope = bulla.seal(PLAINTEXT, CTX);
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    assertThat(bulla.open(envelope, CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, envelope).value()).isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -117,17 +118,18 @@ class AwsKmsLiveTest {
     var replica = System.getenv("BULLA_AWS_REPLICA_ARN");
     assumeThat(replica).as("BULLA_AWS_REPLICA_ARN").isNotBlank();
     var writer = bulla(config("primary", primary, List.of()));
-    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     var reader = bulla(config("replica", replica, List.of(primary)));
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test
   void key_material_id_reported() {
     var bulla = bulla(config("live", env("BULLA_AWS_KEY_ARN"), List.of()));
-    var envelope = bulla.seal(PLAINTEXT, CTX);
-    var opened = bulla.open(envelope, CTX);
+    var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
+    var opened = bulla.opener(Kind.raw()).openDetailed(CTX, envelope);
 
     assertThat(opened.openedBy().keyVersion())
         .hasValueSatisfying(id -> assertThat(id).matches("[a-f0-9]{64}"));
@@ -175,14 +177,15 @@ class AwsKmsLiveTest {
         bulla(
             KeyConfig.mlKemWriterOnly("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey)
                 .withSignatures(SignaturePolicy.OPTIONAL));
-    var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     // The holder is found with ServiceLoader; startup decapsulates once to check the pair.
     var reader =
         bulla(
             KeyConfig.mlKemHeld("kem", KeyAlgs.ML_KEM_768, "kem-live", publicKey, arn)
                 .withSignatures(SignaturePolicy.OPTIONAL));
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 
   @Test
@@ -220,7 +223,7 @@ class AwsKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.of(arn))))
             .sealSigner("kms")
             .build();
-    var envelope = writer.seal(PLAINTEXT, big).bytes();
+    var envelope = writer.sealer(Kind.raw()).seal(big, PLAINTEXT).bytes();
     // Open-only: a verify-only signer can't seal, so a sealing reader would need a seal signer.
     var reader =
         Bulla.builder()
@@ -234,6 +237,7 @@ class AwsKmsLiveTest {
                         "kms-sid", "ML-DSA-65", raw, Optional.empty(), Optional.empty())))
             .build();
 
-    assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
+    assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+        .isEqualTo(PLAINTEXT);
   }
 }

@@ -35,6 +35,7 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Writer;
@@ -89,9 +90,9 @@ class SlhDsaEnvelopeTest {
 
   @Test
   void an_attached_envelope_opens_and_names_its_signer() {
-    Envelope envelope = BULLA.seal(PLAINTEXT, CTX);
+    Envelope envelope = BULLA.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
 
-    var opened = BULLA.open(envelope, CTX);
+    var opened = BULLA.opener(Kind.raw()).openDetailed(CTX, envelope);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(SIGNED);
@@ -156,7 +157,8 @@ class SlhDsaEnvelopeTest {
                         Optional.empty())))
             .build();
 
-    var opened = reader.open(writer.seal(PLAINTEXT, CTX), CTX);
+    var opened =
+        reader.opener(Kind.raw()).openDetailed(CTX, writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT));
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", alg));
@@ -170,8 +172,8 @@ class SlhDsaEnvelopeTest {
             .key(KeyConfig.local("local", "local-kid", secret()))
             .build();
 
-    int signed = BULLA.sealDetached(new byte[0], CTX).body().length;
-    int plain = unsigned.sealDetached(new byte[0], CTX).body().length;
+    int signed = BULLA.streamSealer(Kind.raw()).sealDetached(CTX, new byte[0]).body().length;
+    int plain = unsigned.streamSealer(Kind.raw()).sealDetached(CTX, new byte[0]).body().length;
 
     // The encrypted signature: a 2-byte length, the signature padded to 49,856 bytes, a 16-byte
     // tag.
@@ -180,9 +182,9 @@ class SlhDsaEnvelopeTest {
 
   @Test
   void a_detached_envelope_opens() {
-    var detached = BULLA.sealDetached(PLAINTEXT, CTX);
+    var detached = BULLA.streamSealer(Kind.raw()).sealDetached(CTX, PLAINTEXT);
 
-    var opened = BULLA.openDetached(detached.header(), detached.body(), CTX);
+    var opened = BULLA.streamOpener(Kind.raw()).openDetached(CTX, detached);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.writer()).isEqualTo(SIGNED);
@@ -191,12 +193,15 @@ class SlhDsaEnvelopeTest {
   @Test
   void a_streamed_envelope_opens_as_a_stream() throws IOException {
     var target = new ByteArrayOutputStream();
-    try (var sealing = BULLA.sealing(target, CTX)) {
+    try (var sealing = BULLA.streamSealer(Kind.raw()).sealing(CTX, target)) {
       sealing.write(PLAINTEXT);
       sealing.finish();
     }
 
-    try (InputStream in = BULLA.opening(new ByteArrayInputStream(target.toByteArray()), CTX)) {
+    try (InputStream in =
+        BULLA
+            .streamOpener(Kind.raw())
+            .opening(CTX, new ByteArrayInputStream(target.toByteArray()))) {
       assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
     }
   }
@@ -205,14 +210,16 @@ class SlhDsaEnvelopeTest {
   void a_detached_stream_opens_as_a_stream() throws IOException {
     var body = new ByteArrayOutputStream();
     DetachedHeader header;
-    try (var sealing = BULLA.sealingDetached(body, CTX)) {
+    try (var sealing = BULLA.streamSealer(Kind.raw()).sealingDetached(CTX, body)) {
       header = sealing.header();
       sealing.body().write(PLAINTEXT);
       sealing.body().finish();
     }
 
     try (InputStream in =
-        BULLA.openingDetached(header, new ByteArrayInputStream(body.toByteArray()), CTX)) {
+        BULLA
+            .streamOpener(Kind.raw())
+            .openingDetached(CTX, header, new ByteArrayInputStream(body.toByteArray()))) {
       assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
     }
   }
@@ -220,11 +227,12 @@ class SlhDsaEnvelopeTest {
   @Test
   void a_streaming_open_holds_back_the_final_frame_until_the_signature_verifies()
       throws IOException {
-    byte[] envelope = BULLA.seal(PLAINTEXT, CTX).bytes();
+    byte[] envelope = BULLA.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     envelope[envelope.length - 1] ^= 1;
     var delivered = new ByteArrayOutputStream();
 
-    try (InputStream in = BULLA.opening(new ByteArrayInputStream(envelope), CTX)) {
+    try (InputStream in =
+        BULLA.streamOpener(Kind.raw()).opening(CTX, new ByteArrayInputStream(envelope))) {
       assertThatThrownBy(() -> drain(in, delivered))
           .isExactlyInstanceOf(RefusedException.class)
           .hasMessage("envelope could not be opened");
@@ -234,11 +242,12 @@ class SlhDsaEnvelopeTest {
 
   @Test
   void a_tampered_signature_fails_to_open() {
-    byte[] envelope = BULLA.seal(PLAINTEXT, CTX).bytes();
+    byte[] envelope = BULLA.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     envelope[envelope.length - 1000] ^= 1;
 
     Envelope envelopeEnv = Envelope.fromBytes(envelope);
-    assertThatThrownBy(() -> BULLA.open(envelopeEnv, CTX))
+    var rawOpener = BULLA.opener(Kind.raw());
+    assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage("envelope could not be opened")
         .hasNoCause();

@@ -31,6 +31,7 @@ import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyState;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.spi.KeySettings;
 
@@ -115,7 +116,7 @@ final class Vectors {
     fields.put("plaintext", HEX.formatHex(plaintext));
     var sealer =
         builder(fields, Optional.of(Schemes.privateKey(SIG_ALG))).sealSigner("writer").build();
-    fields.put("envelope", HEX.formatHex(sealer.seal(plaintext, ctx).bytes()));
+    fields.put("envelope", HEX.formatHex(sealer.sealer(Kind.raw()).seal(ctx, plaintext).bytes()));
     var text = new StringBuilder();
     text.append("# Bulla format test vector (headerVersion 1, dataVersion 1).\n");
     text.append(

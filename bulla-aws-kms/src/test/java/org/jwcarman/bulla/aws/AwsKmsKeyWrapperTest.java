@@ -45,6 +45,7 @@ import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyState;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.spi.BindHash;
 import org.jwcarman.bulla.spi.Fields;
@@ -248,9 +249,10 @@ class AwsKmsKeyWrapperTest {
                       List.of(),
                       KeySettings.of(Map.of())))
               .build();
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
       assertThat(Envelope.fromBytes(envelope).header().slots())
           .extracting(HeaderView.SlotView::alg)
           .containsExactly(ALG_384);
@@ -811,14 +813,12 @@ class AwsKmsKeyWrapperTest {
                 """)
             .asString()
             .doesNotContain(ACCOUNT, "444455556666", "arn:");
-        assertThat(bulla.configurationSummary().keys())
+        assertThat(bulla.summary().keys())
             .extracting(ConfigurationSummary.Key::description)
             .containsExactly(
                 "region us-east-2, key mrk-1234abcd",
                 "region us-east-1, key 1234abcd-12ab-34cd-56ef-1234567890ab");
-        assertThat(bulla.configurationSummary())
-            .asString()
-            .doesNotContain(ACCOUNT, "444455556666", "arn:");
+        assertThat(bulla.summary()).asString().doesNotContain(ACCOUNT, "444455556666", "arn:");
       }
     }
   }
@@ -839,8 +839,8 @@ class AwsKmsKeyWrapperTest {
     @Test
     void seal_open_round_trip() {
       var bulla = bulla(_ -> kms, config("prod-aws", EAST, List.of()));
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("prod-aws");
@@ -851,9 +851,9 @@ class AwsKmsKeyWrapperTest {
     void falls_through_to_second_region_slot_when_first_throttles() {
       var bulla =
           bulla(_ -> kms, config("east", EAST, List.of()), config("single", SINGLE, List.of()));
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       kms.fail(EAST, AwsErrorsTest.coded("ThrottlingException", 400));
-      var opened = bulla.open(Envelope.fromBytes(envelope), CTX);
+      var opened = bulla.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.openedBy().keyName()).isEqualTo("single");
@@ -863,21 +863,22 @@ class AwsKmsKeyWrapperTest {
     void every_slot_throttled_is_service_unavailable() {
       var bulla =
           bulla(_ -> kms, config("east", EAST, List.of()), config("single", SINGLE, List.of()));
-      var envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       kms.fail(EAST, AwsErrorsTest.coded("ThrottlingException", 400));
       kms.fail(SINGLE, AwsErrorsTest.coded("ThrottlingException", 400));
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> bulla.open(envelopeEnv, CTX))
+      var rawOpener = bulla.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isInstanceOf(KeyServiceUnavailableException.class);
     }
 
     @Test
     void multi_region_equivalent_opens_through_its_own_region() {
       var writer = bulla(_ -> kms, config("prod-aws", EAST, List.of()));
-      var envelope = writer.seal(PLAINTEXT, CTX);
+      var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT);
       var reader = bulla(_ -> kms, config("prod-aws-west", WEST, List.of(EAST)));
-      var opened = reader.open(envelope, CTX);
+      var opened = reader.opener(Kind.raw()).openDetailed(CTX, envelope);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(kms.decryptRequests())

@@ -67,6 +67,7 @@ import org.jwcarman.bulla.KeyAlgs;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.RefusedException;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.spi.PrivateKeyHolder;
@@ -219,9 +220,13 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void a_kms_held_key_opens_what_a_writer_only_key_and_a_kms_signer_sealed() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
 
-      var opened = reader(heldKem()).build().open(Envelope.fromBytes(envelope), CTX);
+      var opened =
+          reader(heldKem())
+              .build()
+              .opener(Kind.raw())
+              .openDetailed(CTX, Envelope.fromBytes(envelope));
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
@@ -233,11 +238,16 @@ class GcpKmsKeyHolderTest {
               .key(heldKem().withSignatures(SignaturePolicy.OPTIONAL))
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+      var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader =
           Bulla.builder().openOnly().key(localKem().withSignatures(SignaturePolicy.OPTIONAL));
 
-      assertThat(reader.build().open(Envelope.fromBytes(envelope), CTX).value())
+      assertThat(
+              reader
+                  .build()
+                  .opener(Kind.raw())
+                  .openDetailed(CTX, Envelope.fromBytes(envelope))
+                  .value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -254,12 +264,13 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void unavailable_on_open_is_service_unavailable() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader = reader(heldKem()).build();
       kms.fail(KEM_REF, Code.UNAVAILABLE);
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
+      var rawOpener = reader.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("kem");
     }
@@ -276,12 +287,13 @@ class GcpKmsKeyHolderTest {
 
     @Test
     void a_different_kms_key_fails_generically() {
-      var envelope = sealer().build().seal(PLAINTEXT, CTX).bytes();
+      var envelope = sealer().build().sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader = reader(heldKem()).build();
       kms.mlKem(KEM_REF, kemPair());
 
       Envelope envelopeEnv = Envelope.fromBytes(envelope);
-      assertThatThrownBy(() -> reader.open(envelopeEnv, CTX))
+      var rawOpener = reader.opener(Kind.raw());
+      assertThatThrownBy(() -> rawOpener.openDetailed(CTX, envelopeEnv))
           .isExactlyInstanceOf(RefusedException.class)
           .hasNoCause();
     }
@@ -379,9 +391,14 @@ class GcpKmsKeyHolderTest {
     void a_signature_input_over_4096_bytes_verifies() {
       var bulla = sealer().build();
       var big = Context.of("blob", "x".repeat(4000));
-      var envelope = bulla.seal(PLAINTEXT, big).bytes();
+      var envelope = bulla.sealer(Kind.raw()).seal(big, PLAINTEXT).bytes();
 
-      assertThat(reader(heldKem()).build().open(Envelope.fromBytes(envelope), big).value())
+      assertThat(
+              reader(heldKem())
+                  .build()
+                  .opener(Kind.raw())
+                  .openDetailed(big, Envelope.fromBytes(envelope))
+                  .value())
           .isEqualTo(PLAINTEXT);
     }
 
@@ -400,7 +417,7 @@ class GcpKmsKeyHolderTest {
               .sealSigner("writer")
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, big).bytes();
+      var envelope = writer.sealer(Kind.raw()).seal(big, PLAINTEXT).bytes();
       var reader =
           Bulla.builder()
               .deployment("live")
@@ -409,7 +426,8 @@ class GcpKmsKeyHolderTest {
               .verifier(verifyOnly())
               .build();
 
-      assertThat(reader.open(Envelope.fromBytes(envelope), big).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.opener(Kind.raw()).openDetailed(big, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -492,7 +510,8 @@ class GcpKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_REF, Code.RESOURCE_EXHAUSTED);
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
+      var rawSealer = bulla.sealer(Kind.raw());
+      assertThatThrownBy(() -> rawSealer.seal(CTX, PLAINTEXT))
           .isInstanceOf(KeyServiceUnavailableException.class)
           .hasMessageContaining("writer");
     }
@@ -502,7 +521,8 @@ class GcpKmsKeyHolderTest {
       var bulla = sealer().build();
       kms.fail(DSA_REF, Code.PERMISSION_DENIED);
 
-      assertThatThrownBy(() -> bulla.seal(PLAINTEXT, CTX).bytes())
+      var rawSealer = bulla.sealer(Kind.raw());
+      assertThatThrownBy(() -> rawSealer.seal(CTX, PLAINTEXT))
           .isInstanceOf(KeyUnusableException.class)
           .hasMessageContaining("writer");
     }
@@ -597,7 +617,7 @@ class GcpKmsKeyHolderTest {
               .sealSigner("writer")
               .privateKeyHolder(holder)
               .build();
-      var envelope = writer.seal(PLAINTEXT, CTX).bytes();
+      var envelope = writer.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
       var reader =
           Bulla.builder()
               .deployment("prod")
@@ -610,7 +630,8 @@ class GcpKmsKeyHolderTest {
                           "writer-sid", SLH_DSA, SLH_PUBLIC, Optional.empty(), Optional.empty())))
               .build();
 
-      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(reader.opener(Kind.raw()).openDetailed(CTX, Envelope.fromBytes(envelope)).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
