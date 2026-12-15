@@ -50,8 +50,8 @@ class ReadmeExampleTest {
     Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
     Context ctx = Context.of("table", "patients", "id", patientId);
-    Envelope envelope = bulla.seal(patientRecord, ctx);
-    byte[] opened = bulla.open(envelope, ctx).value();
+    Envelope envelope = bulla.sealer(Kind.raw()).seal(ctx, patientRecord);
+    byte[] opened = bulla.opener(Kind.raw()).open(ctx, envelope);
     // README quick start: end
     assertThat(opened).isEqualTo(patientRecord);
   }

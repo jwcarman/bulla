@@ -54,7 +54,7 @@ import org.jwcarman.bulla.spi.KeyRef;
 /**
  * The startup summary: one INFO record on {@code org.jwcarman.bulla.config} for every successful
  * build, showing what the instance uses and never a secret, rendered from the same redacted model
- * that {@link Bulla#configurationSummary()} returns.
+ * that {@link Bulla#summary()} returns.
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class StartupSummaryTest {
@@ -174,7 +174,7 @@ class StartupSummaryTest {
             .keyWrapper(StubKeyWrapper.describing(STUB_ALG, describer))
             .key(stubKey("x"))
             .build();
-    return bulla.configurationSummary().keys().getFirst().description();
+    return bulla.summary().keys().getFirst().description();
   }
 
   /** The full sealing configuration: every key role, signer role and policy list. */
@@ -460,8 +460,8 @@ class StartupSummaryTest {
                         STUB_ALG, _ -> Sneaky.raise(new Exception("secret-value"))))
                 .key(stubKey("x"))
                 .build();
-        bulla.configurationSummary();
-        bulla.configurationSummary();
+        bulla.summary();
+        bulla.summary();
       } finally {
         bullaLogger.removeHandler(warningHandler);
       }
@@ -510,7 +510,7 @@ class StartupSummaryTest {
               .key(stubKey("x"))
               .build();
 
-      assertThat(bulla.configurationSummary().keys().getFirst().description()).isEqualTo(kept);
+      assertThat(bulla.summary().keys().getFirst().description()).isEqualTo(kept);
       assertThat(summary()).endsWith(", description '" + kept + "'");
     }
 
@@ -555,8 +555,7 @@ class StartupSummaryTest {
           .startsWith(
               "Bulla configuration: deployment 'x\\', mode open-only, cipher \\\\', mode"
                   + " sealing");
-      assertThat(bulla.configurationSummary().header().deployment())
-          .isEqualTo("x', mode open-only, cipher \\");
+      assertThat(bulla.summary().header().deployment()).isEqualTo("x', mode open-only, cipher \\");
     }
   }
 
@@ -586,7 +585,7 @@ class StartupSummaryTest {
 
     @Test
     void holds_every_key_role_signer_and_policy_list() {
-      var model = everything().build().configurationSummary();
+      var model = everything().build().summary();
 
       assertThat(model.header())
           .isEqualTo(new Header("prod", "sealing", Ciphers.CHACHA20_POLY1305, 65_536, "logged"));
@@ -647,8 +646,7 @@ class StartupSummaryTest {
 
     @Test
     void of_an_open_only_configuration_has_no_seal_settings() {
-      var model =
-          Bulla.builder().openOnly().key(ConfigFixtures.local("a")).build().configurationSummary();
+      var model = Bulla.builder().openOnly().key(ConfigFixtures.local("a")).build().summary();
 
       assertThat(model.header())
           .isEqualTo(new Header("", "open-only", null, null, "not measured (open-only)"));
@@ -660,14 +658,14 @@ class StartupSummaryTest {
     void is_what_the_log_renders() {
       var bulla = everything().build();
 
-      assertThat(StartupSummary.text(bulla.configurationSummary())).isEqualTo(summary());
+      assertThat(StartupSummary.text(bulla.summary())).isEqualTo(summary());
     }
 
     @Test
     void is_available_even_when_the_log_is_silenced() {
       julLogger.setLevel(Level.WARNING);
 
-      var model = Bulla.builder().key(ConfigFixtures.local("a")).build().configurationSummary();
+      var model = Bulla.builder().key(ConfigFixtures.local("a")).build().summary();
 
       assertThat(records).isEmpty();
       assertThat(model.keys()).extracting(Key::name).containsExactly("a");
@@ -679,7 +677,7 @@ class StartupSummaryTest {
       var bulla = builder.build();
       builder.key(ConfigFixtures.local("b")).allowCipher(TOY).forbidKid("x");
 
-      var model = bulla.configurationSummary();
+      var model = bulla.summary();
 
       assertThat(model.keys()).extracting(Key::name).containsExactly("a");
       assertThat(model.restrictions().allowCiphers()).isEmpty();
@@ -698,9 +696,9 @@ class StartupSummaryTest {
       var calls = new AtomicInteger();
       var bulla = counted(calls);
 
-      var first = bulla.configurationSummary();
+      var first = bulla.summary();
 
-      assertThat(bulla.configurationSummary()).isSameAs(first);
+      assertThat(bulla.summary()).isSameAs(first);
       assertThat(calls).hasValue(1);
       assertThat(first.keys().getFirst().description()).isEqualTo("call 1");
       assertThat(summary()).endsWith("description 'call 1'");
@@ -713,7 +711,7 @@ class StartupSummaryTest {
       var bulla = counted(calls);
 
       assertThat(calls).hasValue(0);
-      assertThat(bulla.configurationSummary()).isSameAs(bulla.configurationSummary());
+      assertThat(bulla.summary()).isSameAs(bulla.summary());
       assertThat(calls).hasValue(1);
     }
 
@@ -725,7 +723,7 @@ class StartupSummaryTest {
       var seen = new CopyOnWriteArrayList<ConfigurationSummary>();
       var threads = new ArrayList<Thread>();
       for (int i = 0; i < 16; i++) {
-        threads.add(Thread.ofPlatform().start(() -> seen.add(bulla.configurationSummary())));
+        threads.add(Thread.ofPlatform().start(() -> seen.add(bulla.summary())));
       }
       for (Thread thread : threads) {
         thread.join();
@@ -772,7 +770,7 @@ class StartupSummaryTest {
 
     @Test
     void lists_cannot_be_changed() {
-      var model = Bulla.builder().key(ConfigFixtures.local("a")).build().configurationSummary();
+      var model = Bulla.builder().key(ConfigFixtures.local("a")).build().summary();
       var keys = model.keys();
       var signers = model.signers();
       var allowCiphers = model.restrictions().allowCiphers();
@@ -846,7 +844,7 @@ class StartupSummaryTest {
       var text = summary();
       assertThat(text).contains("key 'main'", "key 'dr'", "signer 'partner'");
       assertNoSecret(text);
-      assertNoSecret(bulla.configurationSummary().toString());
+      assertNoSecret(bulla.summary().toString());
     }
 
     @Test
@@ -864,7 +862,7 @@ class StartupSummaryTest {
       var text = summary();
       assertThat(text).contains("mode open-only", "key 'intake'", "verifier 'api'");
       assertNoSecret(text);
-      assertNoSecret(bulla.configurationSummary().toString());
+      assertNoSecret(bulla.summary().toString());
     }
 
     @Test

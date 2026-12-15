@@ -36,6 +36,7 @@ import static org.jwcarman.bulla.EngineFixtures.withState;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
+import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -155,25 +156,146 @@ class RefreshTest {
     return builder().key(A).signer(writer()).sealSigner("writer").build();
   }
 
+  private static List<Remaining> remainingOf(Refreshed<Envelope> refreshed) {
+    return switch (refreshed) {
+      case Refreshed.Partial<Envelope> partial -> partial.remaining();
+      case Refreshed.Blocked<Envelope> blocked -> blocked.remaining();
+      default -> throw new AssertionError("expected something to remain but was " + refreshed);
+    };
+  }
+
+  /** A value and a refresher that can't apply everything to it, and what remains. */
+  private record Obstructed(Refresher<Context> refresher, Envelope envelope, Remaining remaining) {}
+
+  @Test
+  void the_nonce_tamper_still_parses_and_changes_only_the_nonce_prefix() {
+    byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
+
+    byte[] tampered = Envelopes.tamperedNonce(envelope);
+
+    assertThat(header(tampered).slots()).isEqualTo(header(envelope).slots());
+    assertThat(header(tampered).data().noncePrefix())
+        .isNotEqualTo(header(envelope).data().noncePrefix());
+    assertThat(header(tampered).data().commit()).isEqualTo(header(envelope).data().commit());
+  }
+
+  @Nested
+  class Authentication_comes_first {
+
+    static Stream<Named<Obstructed>> obstructions() {
+      List<KeyConfig> eight =
+          IntStream.range(0, 8).mapToObj(i -> ConfigFixtures.local("k" + i)).toList();
+      var underEight = builder();
+      eight.forEach(underEight::key);
+      var full =
+          Ops.seal(
+              underEight.sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7").build(),
+              PLAINTEXT,
+              CTX);
+      var requiring =
+          builder()
+              .key(A)
+              .key(withSignatures(SCRIPTED, SignaturePolicy.REQUIRED))
+              .sealKeys("s")
+              .keyWrapper(new ScriptedKeyWrapper())
+              .signer(writer())
+              .sealSigner("writer")
+              .build();
+      var reader =
+          builder()
+              .key(A)
+              .key(B)
+              .sealKeys("b")
+              .verifier(writerVerifier())
+              .signer(reader())
+              .sealSigner("reader")
+              .build();
+      var writersChacha =
+          builder()
+              .key(A)
+              .key(B)
+              .sealKeys("b")
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
+              .signer(writer())
+              .sealSigner("writer")
+              .build();
+      var withForeign =
+          builder().key(A).key(X).sealKeys("a", "x").sealCipher(Ciphers.CHACHA20_POLY1305).build();
+      var dropping =
+          builder()
+              .key(A)
+              .key(SCRIPTED)
+              .sealKeys("a", "s")
+              .keyWrapper(new ScriptedKeyWrapper())
+              .build();
+      return Stream.of(
+          named(
+              "the slot limit",
+              new Obstructed(
+                  raw(builder().key(eight.getFirst()).key(C).sealKeys("k0", "c").build()),
+                  full,
+                  remaining(Reason.SLOT_SET, LIMIT))),
+          named(
+              "an unsigned value onto keys that require signatures",
+              new Obstructed(
+                  raw(requiring),
+                  Ops.seal(builder().key(A).build(), PLAINTEXT, CTX),
+                  remaining(Reason.SLOT_SET, UNSIGNED))),
+          named(
+              "a writer outside this service's identities",
+              new Obstructed(
+                  raw(reader),
+                  Ops.seal(writersChacha, PLAINTEXT, CTX),
+                  remaining(Reason.CIPHER, OUTSIDE))),
+          named(
+              "foreign slots on a cipher change",
+              new Obstructed(
+                  raw(dropping),
+                  Ops.seal(withForeign, PLAINTEXT, CTX),
+                  remaining(Reason.CIPHER, FOREIGN))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("obstructions")
+    void an_obstacle_is_reported_only_for_a_value_that_authenticates(Obstructed obstructed) {
+      var refresher = obstructed.refresher();
+      var envelope = obstructed.envelope();
+      var tampered = env(Envelopes.tamperedNonce(envelope.bytes()));
+
+      assertThat(remainingOf(refresher.refresh(CTX, envelope)))
+          .containsExactly(obstructed.remaining());
+      assertGeneric(() -> refresher.refresh(OTHER_CTX, envelope));
+      assertGeneric(() -> refresher.refresh(CTX, tampered));
+    }
+
+    @Test
+    void a_value_with_no_slot_for_a_key_here_throws_the_single_refusal() {
+      var envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
+      var stranger = raw(builder().key(C).build());
+
+      assertGeneric(() -> stranger.refresh(CTX, envelope));
+    }
+  }
+
   @Nested
   class Outcomes {
 
     @Test
     void a_current_value_is_unchanged() {
       var bulla = signedLocal();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(bulla, PLAINTEXT, CTX);
 
       assertThat(raw(bulla).refresh(CTX, envelope)).isEqualTo(new Refreshed.Unchanged<>());
     }
 
     @Test
     void a_stale_value_is_updated_and_opens_current() {
-      var envelope = signedLocal().seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(signedLocal(), PLAINTEXT, CTX);
       var bulla = builder().key(A).key(B).sealKeys("b").signer(writer()).build();
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, envelope));
 
-      Opened<byte[]> opened = bulla.open(env(refreshed), CTX);
+      Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
@@ -182,7 +304,7 @@ class RefreshTest {
     @Test
     void a_value_that_does_not_authenticate_throws_the_single_refusal() {
       var bulla = signedLocal();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(bulla, PLAINTEXT, CTX);
       var refresher = raw(bulla);
 
       assertGeneric(() -> refresher.refresh(OTHER_CTX, envelope));
@@ -191,7 +313,7 @@ class RefreshTest {
     @Test
     void a_tampered_header_throws_the_single_refusal() {
       var bulla = signedLocal();
-      var tampered = env(Envelopes.tamperedNonce(bulla.seal(PLAINTEXT, CTX).bytes()));
+      var tampered = env(Envelopes.tamperedNonce(Ops.seal(bulla, PLAINTEXT, CTX).bytes()));
       var refresher = raw(bulla);
 
       assertGeneric(() -> refresher.refresh(CTX, tampered));
@@ -213,10 +335,7 @@ class RefreshTest {
                       }))
               .context("id", Ref::id);
       byte[] envelope =
-          builder()
-              .key(A)
-              .build()
-              .seal(PLAINTEXT, Context.of("purpose", "broken", "id", "1"))
+          Ops.seal(builder().key(A).build(), PLAINTEXT, Context.of("purpose", "broken", "id", "1"))
               .bytes();
       var bulla = builder().key(A).key(B).sealKeys("b").build();
 
@@ -228,7 +347,7 @@ class RefreshTest {
     @Test
     void refresh_never_reports_to_the_stale_listener() {
       var reads = new AtomicInteger();
-      var envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
       var bulla =
           builder().key(A).key(B).sealKeys("b").staleListener(_ -> reads.incrementAndGet()).build();
 
@@ -240,7 +359,7 @@ class RefreshTest {
     @Test
     void refresh_on_nulls_is_refused() {
       var bulla = signedLocal();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(bulla, PLAINTEXT, CTX);
       var refresher = raw(bulla);
       RefreshOption[] none = null;
 
@@ -256,7 +375,7 @@ class RefreshTest {
 
     @Test
     void outcomes_refuse_empty_remaining_lists() {
-      var value = env(signedLocal().seal(PLAINTEXT, CTX).bytes());
+      var value = env(Ops.seal(signedLocal(), PLAINTEXT, CTX).bytes());
       List<Remaining> none = List.of();
 
       assertThatThrownBy(() -> new Refreshed.Partial<>(value, none))
@@ -284,7 +403,7 @@ class RefreshTest {
       var partner = ConfigFixtures.signer("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER);
       var backend = new ScriptedKeyWrapper();
       var envelope =
-          builder().key(A).signer(partner).sealSigner("partner").build().seal(PLAINTEXT, CTX);
+          Ops.seal(builder().key(A).signer(partner).sealSigner("partner").build(), PLAINTEXT, CTX);
       var watched =
           builder()
               .key(A)
@@ -306,7 +425,7 @@ class RefreshTest {
 
     @Test
     void an_unsigned_value_on_a_written_by_kind_is_rejected() {
-      var envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
 
       assertThat(bulla.refresher(Kind.raw().writtenBy("writer")).refresh(CTX, envelope))
           .isEqualTo(new Refreshed.Rejected<>(new Writer.Unsigned()));
@@ -316,12 +435,7 @@ class RefreshTest {
     void a_forged_body_under_a_writer_the_kind_does_not_accept_throws_rather_than_rejects() {
       var partner = ConfigFixtures.signer("partner", "partner-sid", "ML-DSA-65", DSA_65_OTHER);
       byte[] genuine =
-          builder()
-              .key(A)
-              .signer(partner)
-              .sealSigner("partner")
-              .build()
-              .seal(PLAINTEXT, CTX)
+          Ops.seal(builder().key(A).signer(partner).sealSigner("partner").build(), PLAINTEXT, CTX)
               .bytes();
       var forged = env(Envelopes.flip(genuine, genuine.length - 1));
       var refresher = bulla.refresher(Kind.raw().writtenBy("writer"));
@@ -333,7 +447,8 @@ class RefreshTest {
     void an_unknown_signer_throws_the_single_refusal() {
       var stranger = ConfigFixtures.signer("stranger", "stranger-sid", "ML-DSA-65", DSA_65_OTHER);
       var envelope =
-          builder().key(A).signer(stranger).sealSigner("stranger").build().seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder().key(A).signer(stranger).sealSigner("stranger").build(), PLAINTEXT, CTX);
       var refresher = bulla.refresher(Kind.raw().writtenBy("writer"));
 
       assertGeneric(() -> refresher.refresh(CTX, envelope));
@@ -341,7 +456,7 @@ class RefreshTest {
 
     @Test
     void an_accepted_writer_is_refreshed() {
-      var envelope = signedLocal().seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(signedLocal(), PLAINTEXT, CTX);
 
       byte[] refreshed =
           updated(bulla.refresher(Kind.raw().writtenBy("writer")).refresh(CTX, envelope));
@@ -354,27 +469,33 @@ class RefreshTest {
   class Rewrap {
 
     @Test
+    void the_header_mac_is_recomputed_for_the_same_context() {
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
+      var bulla = builder().key(A).key(B).sealKeys("b").build();
+
+      byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
+
+      assertThat(header(refreshed).hdrMac()).isNotEqualTo(header(envelope).hdrMac());
+      assertThat(Ops.open(bulla, env(refreshed), CTX).value()).isEqualTo(PLAINTEXT);
+      assertOpenFails(bulla, refreshed, OTHER_CTX);
+    }
+
+    @Test
     void moves_keys_keeping_data_signature_and_body() {
-      byte[] envelope = signedLocal().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(signedLocal(), PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).key(B).sealKeys("b").signer(writer()).build();
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
 
       assertThat(kids(refreshed)).containsExactly("b-kid");
       assertDataUntouched(envelope, refreshed);
-      assertThat(bulla.open(env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(WRITER);
     }
 
     @Test
     void writes_a_fresh_slot_per_sealing_key_in_order_then_keeps_foreign_slots() {
       byte[] envelope =
-          builder()
-              .key(X)
-              .key(A)
-              .key(Y)
-              .sealKeys("x", "a", "y")
-              .build()
-              .seal(PLAINTEXT, CTX)
+          Ops.seal(builder().key(X).key(A).key(Y).sealKeys("x", "a", "y").build(), PLAINTEXT, CTX)
               .bytes();
       var bulla = builder().key(A).key(C).sealKeys("c", "a").build();
 
@@ -384,13 +505,14 @@ class RefreshTest {
       assertThat(kids(refreshed)).containsExactly("c-kid", "a-kid", "x-kid", "y-kid");
       assertThat(header(refreshed).slots().subList(2, 4))
           .containsExactly(before.getFirst(), before.getLast());
-      assertThat(builder().key(X).build().open(env(refreshed), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(builder().key(X).build(), env(refreshed), CTX).value())
+          .isEqualTo(PLAINTEXT);
     }
 
     @Test
     void drop_foreign_slots_drops_them() {
       byte[] envelope =
-          builder().key(X).key(A).sealKeys("x", "a").build().seal(PLAINTEXT, CTX).bytes();
+          Ops.seal(builder().key(X).key(A).sealKeys("x", "a").build(), PLAINTEXT, CTX).bytes();
       var bulla = builder().key(A).key(C).sealKeys("c", "a").build();
 
       byte[] refreshed =
@@ -402,7 +524,7 @@ class RefreshTest {
 
     @Test
     void foreign_slots_alone_do_not_make_a_value_stale() {
-      var envelope = builder().key(X).key(A).sealKeys("x", "a").build().seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(builder().key(X).key(A).sealKeys("x", "a").build(), PLAINTEXT, CTX);
       var bulla = builder().key(A).build();
 
       assertThat(raw(bulla).refresh(CTX, envelope, RefreshOption.DROP_FOREIGN_SLOTS))
@@ -413,7 +535,7 @@ class RefreshTest {
     void slots_already_present_for_sealing_keys_are_rewrapped_too() {
       var sealer = builder().key(SCRIPTED).key(B).sealKeys("s", "b");
       byte[] envelope =
-          sealer.keyWrapper(new ScriptedKeyWrapper()).build().seal(PLAINTEXT, CTX).bytes();
+          Ops.seal(sealer.keyWrapper(new ScriptedKeyWrapper()).build(), PLAINTEXT, CTX).bytes();
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(SCRIPTED).key(B).key(C).sealKeys("s", "b").keyWrapper(backend);
 
@@ -443,12 +565,12 @@ class RefreshTest {
     @MethodSource("droppingA")
     void drops(Bulla bulla) {
       byte[] envelope =
-          builder().key(A).key(B).sealKeys("a", "b").build().seal(PLAINTEXT, CTX).bytes();
+          Ops.seal(builder().key(A).key(B).sealKeys("a", "b").build(), PLAINTEXT, CTX).bytes();
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
 
       assertThat(kids(refreshed)).containsExactly("b-kid");
-      assertThat(bulla.open(env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
     }
 
     static Stream<Arguments> sealFailures() {
@@ -461,7 +583,7 @@ class RefreshTest {
     @MethodSource("sealFailures")
     void a_key_service_failure_while_wrapping_surfaces_unchanged(
         Outcome outcome, Class<? extends Throwable> expected) {
-      var envelope = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
       var backend = new ScriptedKeyWrapper().failOnSeal(outcome);
       var refresher = raw(builder().key(A).key(SCRIPTED).sealKeys("s").keyWrapper(backend).build());
 
@@ -475,10 +597,10 @@ class RefreshTest {
       var sealer = builder();
       eight.forEach(sealer::key);
       var full =
-          sealer
-              .sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7")
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              sealer.sealKeys("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7").build(),
+              PLAINTEXT,
+              CTX);
       var backend = new ScriptedKeyWrapper();
       var refresher =
           raw(
@@ -498,7 +620,7 @@ class RefreshTest {
 
     @Test
     void an_unsigned_value_onto_keys_that_require_signatures_is_blocked() {
-      var unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var unsigned = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
       var backend = new ScriptedKeyWrapper();
       var bulla =
           builder()
@@ -517,19 +639,19 @@ class RefreshTest {
 
     @Test
     void an_unsigned_value_moves_onto_optional_keys_and_stays_unsigned() {
-      var unsigned = builder().key(A).build().seal(PLAINTEXT, CTX);
+      var unsigned = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX);
       var bulla =
           builder().key(A).key(B).sealKeys("b").signer(writer()).sealSigner("writer").build();
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, unsigned));
 
       assertThat(header(refreshed).signature()).isEqualTo(new SignatureSection.Absent());
-      assertThat(bulla.open(env(refreshed), CTX).writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(new Writer.Unsigned());
     }
 
     @Test
     void the_body_is_always_verified_so_a_signature_a_configured_signer_did_not_make_is_refused() {
-      var signed = signedLocal().seal(PLAINTEXT, CTX);
+      var signed = Ops.seal(signedLocal(), PLAINTEXT, CTX);
       var stranger = ConfigFixtures.signer("other", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
       var refresher = raw(builder().key(A).key(B).sealKeys("b").signer(stranger).build());
 
@@ -538,7 +660,7 @@ class RefreshTest {
 
     @Test
     void a_tampered_body_is_refused() {
-      byte[] signed = signedLocal().seal(PLAINTEXT, CTX).bytes();
+      byte[] signed = Ops.seal(signedLocal(), PLAINTEXT, CTX).bytes();
       var tampered = env(Envelopes.flip(signed, signed.length - Envelopes.body(signed).length));
       var refresher = raw(builder().key(A).key(B).sealKeys("b").signer(writer()).build());
 
@@ -565,7 +687,7 @@ class RefreshTest {
 
     @Test
     void is_never_moved_onto_a_key_that_accepts_unsigned_envelopes() {
-      var forged = forger().seal(PLAINTEXT, CTX);
+      var forged = Ops.seal(forger(), PLAINTEXT, CTX);
       var refresher = raw(service);
 
       assertGeneric(() -> refresher.refresh(CTX, forged));
@@ -574,17 +696,19 @@ class RefreshTest {
     @Test
     void a_genuine_envelope_is_verified_and_moved() {
       var genuine =
-          builder()
-              .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
-              .signer(writer())
-              .sealSigner("writer")
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder()
+                  .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
+                  .signer(writer())
+                  .sealSigner("writer")
+                  .build(),
+              PLAINTEXT,
+              CTX);
 
       byte[] refreshed = updated(raw(service).refresh(CTX, genuine));
 
       assertThat(kids(refreshed)).containsExactly("a-kid");
-      assertThat(service.open(env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(service, env(refreshed), CTX).writer()).isEqualTo(WRITER);
     }
   }
 
@@ -592,13 +716,15 @@ class RefreshTest {
   class Reencrypt {
 
     private final byte[] chacha =
-        builder()
-            .key(A)
-            .sealCipher(Ciphers.CHACHA20_POLY1305)
-            .signer(writer())
-            .sealSigner("writer")
-            .build()
-            .seal(PLAINTEXT, CTX)
+        Ops.seal(
+                builder()
+                    .key(A)
+                    .sealCipher(Ciphers.CHACHA20_POLY1305)
+                    .signer(writer())
+                    .sealSigner("writer")
+                    .build(),
+                PLAINTEXT,
+                CTX)
             .bytes();
 
     @Test
@@ -608,9 +734,12 @@ class RefreshTest {
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(chacha)));
 
       assertThat(header(refreshed).data().enc()).isEqualTo(Ciphers.AES_256_GCM);
+      assertThat(header(refreshed).data().frameSize()).isEqualTo(65_536);
       assertThat(header(refreshed).data().commit()).isNotEqualTo(header(chacha).data().commit());
+      assertThat(header(refreshed).data().noncePrefix())
+          .isNotEqualTo(header(chacha).data().noncePrefix());
       assertThat(Envelopes.body(refreshed)).isNotEqualTo(Envelopes.body(chacha));
-      Opened<byte[]> opened = bulla.open(env(refreshed), CTX);
+      Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
@@ -629,7 +758,7 @@ class RefreshTest {
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(chacha)));
 
       assertThat(kids(refreshed)).containsExactly("b-kid");
-      assertThat(bulla.open(env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
     }
 
     @Test
@@ -640,13 +769,13 @@ class RefreshTest {
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(chacha)));
 
       assertThat(sid(refreshed)).isEqualTo("writer-sid");
-      assertThat(bulla.open(env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(WRITER);
     }
 
     @Test
     void an_unsigned_value_stays_unsigned() {
       var unsigned =
-          builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build().seal(PLAINTEXT, CTX);
+          Ops.seal(builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
       var bulla = signedLocal();
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, unsigned));
@@ -655,16 +784,35 @@ class RefreshTest {
       assertThat(header(refreshed).data().enc()).isEqualTo(Ciphers.AES_256_GCM);
     }
 
+    static Stream<Arguments> sealFailures() {
+      return Stream.of(
+          Arguments.of(Outcome.UNAVAILABLE, KeyServiceUnavailableException.class),
+          Arguments.of(Outcome.UNUSABLE, KeyUnusableException.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sealFailures")
+    void a_key_service_failure_while_wrapping_surfaces_unchanged(
+        Outcome outcome, Class<? extends Throwable> expected) {
+      var unsigned =
+          Ops.seal(builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
+      var backend = new ScriptedKeyWrapper().failOnSeal(outcome);
+      var refresher = raw(builder().key(A).key(SCRIPTED).sealKeys("s").keyWrapper(backend).build());
+
+      assertThatThrownBy(() -> refresher.refresh(CTX, unsigned)).isExactlyInstanceOf(expected);
+    }
+
     @Test
     void an_unsigned_value_onto_keys_that_require_signatures_is_blocked_for_each_reason() {
       var unsigned =
-          builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build().seal(PLAINTEXT, CTX);
+          Ops.seal(builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
+      var backend = new ScriptedKeyWrapper();
       var bulla =
           builder()
               .key(A)
               .key(withSignatures(SCRIPTED, SignaturePolicy.REQUIRED))
               .sealKeys("s")
-              .keyWrapper(new ScriptedKeyWrapper())
+              .keyWrapper(backend)
               .signer(writer())
               .sealSigner("writer")
               .build();
@@ -674,18 +822,21 @@ class RefreshTest {
               new Refreshed.Blocked<>(
                   List.of(
                       remaining(Reason.CIPHER, UNSIGNED), remaining(Reason.SLOT_SET, UNSIGNED))));
+      assertThat(backend.newKwkCalls()).isZero();
     }
 
     @Test
     void foreign_slots_block_it_unless_dropped() {
       var withForeign =
-          builder()
-              .key(A)
-              .key(X)
-              .sealKeys("a", "x")
-              .sealCipher(Ciphers.CHACHA20_POLY1305)
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder()
+                  .key(A)
+                  .key(X)
+                  .sealKeys("a", "x")
+                  .sealCipher(Ciphers.CHACHA20_POLY1305)
+                  .build(),
+              PLAINTEXT,
+              CTX);
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(A).key(SCRIPTED).sealKeys("a", "s").keyWrapper(backend).build();
       var refresher = raw(bulla);
@@ -701,13 +852,15 @@ class RefreshTest {
     @Test
     void foreign_slots_with_nothing_else_stale_block_it_entirely() {
       var withForeign =
-          builder()
-              .key(A)
-              .key(X)
-              .sealKeys("a", "x")
-              .sealCipher(Ciphers.CHACHA20_POLY1305)
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder()
+                  .key(A)
+                  .key(X)
+                  .sealKeys("a", "x")
+                  .sealCipher(Ciphers.CHACHA20_POLY1305)
+                  .build(),
+              PLAINTEXT,
+              CTX);
 
       assertThat(raw(builder().key(A).build()).refresh(CTX, withForeign))
           .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CIPHER, FOREIGN))));
@@ -716,13 +869,15 @@ class RefreshTest {
     @Test
     void a_retiring_key_is_rewrapped_off_even_when_the_cipher_change_is_blocked() {
       var envelope =
-          builder()
-              .key(A)
-              .key(X)
-              .sealKeys("a", "x")
-              .sealCipher(Ciphers.CHACHA20_POLY1305)
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder()
+                  .key(A)
+                  .key(X)
+                  .sealKeys("a", "x")
+                  .sealCipher(Ciphers.CHACHA20_POLY1305)
+                  .build(),
+              PLAINTEXT,
+              CTX);
       var bulla = builder().key(withState(A, KeyState.DECRYPT_ONLY)).key(B).sealKeys("b").build();
 
       var refreshed = partial(raw(bulla).refresh(CTX, envelope));
@@ -730,7 +885,7 @@ class RefreshTest {
       assertThat(refreshed.remaining()).containsExactly(remaining(Reason.CIPHER, FOREIGN));
       byte[] bytes = refreshed.value().bytes();
       assertThat(kids(bytes)).containsExactly("b-kid", "x-kid");
-      assertThat(bulla.open(env(bytes), CTX).staleness())
+      assertThat(Ops.open(bulla, env(bytes), CTX).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
     }
 
@@ -749,21 +904,25 @@ class RefreshTest {
   @Nested
   class Resign {
 
-    private final byte[] envelope = signedLocal().seal(PLAINTEXT, CTX).bytes();
+    private final byte[] envelope = Ops.seal(signedLocal(), PLAINTEXT, CTX).bytes();
 
     private Bulla rotated(IdentityKey signingKey) {
       return builder().key(A).signer(rotatedWriter(signingKey)).sealSigner("writer").build();
     }
 
     @Test
-    void rotates_onto_the_identitys_signing_key_keeping_slots_and_frames() {
+    void rotates_onto_the_identitys_signing_key_keeping_slots_and_frames()
+        throws GeneralSecurityException {
       var bulla = rotated(ConfigFixtures.signingKey("writer-new", "ML-DSA-65", DSA_65_OTHER));
+      Staleness before = Ops.open(bulla, env(envelope), CTX).staleness();
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
 
+      assertThat(before).isEqualTo(new Staleness.Stale(Set.of(Reason.SIGNER)));
       assertOnlySignatureChanged(envelope, refreshed);
       assertThat(sid(refreshed)).isEqualTo("writer-new");
-      Opened<byte[]> opened = bulla.open(env(refreshed), CTX);
+      assertThat(Envelopes.signatureVerifies(refreshed, A, CTX, DSA_65_OTHER.getPublic())).isTrue();
+      Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-new", "ML-DSA-65"));
       assertThat(opened.staleness()).isEqualTo(CURRENT);
@@ -775,8 +934,54 @@ class RefreshTest {
 
       byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
 
-      assertThat(bulla.open(env(refreshed), CTX).writer())
+      assertThat(Ops.open(bulla, env(refreshed), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "writer-44", "ML-DSA-44"));
+    }
+
+    @Test
+    void calls_no_key_service_for_a_new_key() {
+      var backend = new ScriptedKeyWrapper();
+      var scripted =
+          Ops.seal(
+              builder()
+                  .key(SCRIPTED)
+                  .keyWrapper(backend)
+                  .signer(writer())
+                  .sealSigner("writer")
+                  .build(),
+              PLAINTEXT,
+              CTX);
+      var refresher =
+          raw(
+              builder()
+                  .key(SCRIPTED)
+                  .keyWrapper(backend)
+                  .signer(
+                      rotatedWriter(
+                          ConfigFixtures.signingKey("writer-new", "ML-DSA-65", DSA_65_OTHER)))
+                  .sealSigner("writer")
+                  .build());
+      int sealCalls = backend.newKwkCalls();
+
+      byte[] refreshed = updated(refresher.refresh(CTX, scripted));
+
+      assertThat(sid(refreshed)).isEqualTo("writer-new");
+      assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
+    }
+
+    @Test
+    void needs_no_default_signer_when_the_writer_is_a_signer_identity_here() {
+      var bulla =
+          builder()
+              .key(A)
+              .signer(
+                  rotatedWriter(ConfigFixtures.signingKey("writer-new", "ML-DSA-65", DSA_65_OTHER)))
+              .build();
+
+      byte[] refreshed = updated(raw(bulla).refresh(CTX, env(envelope)));
+
+      assertThat(sid(refreshed)).isEqualTo("writer-new");
+      assertThat(Ops.open(bulla, env(refreshed), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -823,7 +1028,7 @@ class RefreshTest {
 
     @Test
     void an_unsigned_value_is_moved_keeping_its_slots_and_body() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, OTHER_CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, OTHER_CTX).bytes();
       var backend = new ScriptedKeyWrapper();
       var bulla = builder().key(A).keyWrapper(backend).build();
 
@@ -831,14 +1036,38 @@ class RefreshTest {
 
       assertThat(header(refreshed).slots()).isEqualTo(header(envelope).slots());
       assertDataUntouched(envelope, refreshed);
-      assertThat(bulla.open(env(refreshed), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(bulla, refreshed, OTHER_CTX);
       assertThat(backend.newKwkCalls()).isZero();
     }
 
     @Test
+    void foreign_slots_are_kept_and_open_under_the_new_context() {
+      byte[] envelope =
+          Ops.seal(builder().key(A).key(X).sealKeys("a", "x").build(), PLAINTEXT, OTHER_CTX)
+              .bytes();
+      var bulla = builder().key(A).build();
+
+      byte[] refreshed = updated(movingFromOther(bulla).refresh(CTX, env(envelope)));
+
+      assertThat(header(refreshed).slots()).isEqualTo(header(envelope).slots());
+      assertThat(Ops.open(builder().key(X).build(), env(refreshed), CTX).value())
+          .isEqualTo(PLAINTEXT);
+    }
+
+    @Test
+    void an_unsigned_value_stays_unsigned_where_a_default_signer_is_configured() {
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, OTHER_CTX).bytes();
+      var bulla = signedLocal();
+
+      byte[] refreshed = updated(movingFromOther(bulla).refresh(CTX, env(envelope)));
+
+      assertThat(Ops.open(bulla, env(refreshed), CTX).writer()).isEqualTo(new Writer.Unsigned());
+    }
+
+    @Test
     void a_signed_value_is_moved_and_re_signed_by_its_own_identity() {
-      byte[] envelope = signedLocal().seal(PLAINTEXT, OTHER_CTX).bytes();
+      byte[] envelope = Ops.seal(signedLocal(), PLAINTEXT, OTHER_CTX).bytes();
       var sealing = ConfigFixtures.signer("sealing", "sealing-sid", "ML-DSA-44", DSA_44);
       var bulla = builder().key(A).signer(writer()).signer(sealing).sealSigner("sealing").build();
 
@@ -846,14 +1075,14 @@ class RefreshTest {
 
       assertOnlySignatureChanged(envelope, refreshed);
       assertThat(sid(refreshed)).isEqualTo("writer-sid");
-      Opened<byte[]> opened = bulla.open(env(refreshed), CTX);
+      Opened<byte[]> opened = Ops.open(bulla, env(refreshed), CTX);
       assertThat(opened.writer()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
     @Test
     void an_unsigned_value_is_moved_even_onto_keys_that_require_signatures() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, OTHER_CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, OTHER_CTX).bytes();
       var bulla =
           builder()
               .key(A)
@@ -867,7 +1096,7 @@ class RefreshTest {
       var refreshed = partial(movingFromOther(bulla).refresh(CTX, env(envelope)));
 
       assertThat(refreshed.remaining()).containsExactly(remaining(Reason.SLOT_SET, UNSIGNED));
-      assertThat(bulla.open(refreshed.value(), CTX).staleness())
+      assertThat(Ops.open(bulla, refreshed.value(), CTX).staleness())
           .isEqualTo(new Staleness.Stale(Set.of(Reason.SLOT_SET)));
     }
 
@@ -876,18 +1105,18 @@ class RefreshTest {
       Context from = Context.of("purpose", "api-token", "tenant", "acme", "id", "7");
       Context to = Context.of("purpose", "api-token", "tenant", "globex", "id", "7");
       var bulla = signedLocal();
-      var envelope = bulla.seal(PLAINTEXT, from);
+      var envelope = Ops.seal(bulla, PLAINTEXT, from);
 
       byte[] moved =
           updated(bulla.refresher(Kind.raw().previously(_ -> from)).refresh(to, envelope));
 
-      assertThat(bulla.open(env(moved), to).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(bulla, env(moved), to).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
     void a_value_already_under_the_current_context_is_not_moved() {
       var bulla = signedLocal();
-      var envelope = bulla.seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(bulla, PLAINTEXT, CTX);
 
       assertThat(movingFromOther(bulla).refresh(CTX, envelope))
           .isEqualTo(new Refreshed.Unchanged<>());
@@ -922,7 +1151,7 @@ class RefreshTest {
 
     @Test
     void cipher_is_outside_identity() {
-      var envelope = writerWith(Ciphers.CHACHA20_POLY1305, "b").seal(PLAINTEXT, CTX);
+      var envelope = Ops.seal(writerWith(Ciphers.CHACHA20_POLY1305, "b"), PLAINTEXT, CTX);
 
       assertThat(raw(reader).refresh(CTX, envelope))
           .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CIPHER, OUTSIDE))));
@@ -931,15 +1160,17 @@ class RefreshTest {
     @Test
     void cipher_with_foreign_slots_is_still_outside_identity_first() {
       var envelope =
-          builder()
-              .key(B)
-              .key(X)
-              .sealKeys("b", "x")
-              .sealCipher(Ciphers.CHACHA20_POLY1305)
-              .signer(writer())
-              .sealSigner("writer")
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder()
+                  .key(B)
+                  .key(X)
+                  .sealKeys("b", "x")
+                  .sealCipher(Ciphers.CHACHA20_POLY1305)
+                  .signer(writer())
+                  .sealSigner("writer")
+                  .build(),
+              PLAINTEXT,
+              CTX);
 
       assertThat(raw(reader).refresh(CTX, envelope))
           .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CIPHER, OUTSIDE))));
@@ -947,7 +1178,7 @@ class RefreshTest {
 
     @Test
     void context_is_outside_identity() {
-      var envelope = writerWith(Ciphers.AES_256_GCM, "b").seal(PLAINTEXT, OTHER_CTX);
+      var envelope = Ops.seal(writerWith(Ciphers.AES_256_GCM, "b"), PLAINTEXT, OTHER_CTX);
 
       assertThat(movingFromOther(reader).refresh(CTX, envelope))
           .isEqualTo(new Refreshed.Blocked<>(List.of(remaining(Reason.CONTEXT, OUTSIDE))));
@@ -955,18 +1186,18 @@ class RefreshTest {
 
     @Test
     void slots_are_rewrapped_and_the_writers_signature_kept() {
-      byte[] envelope = writerWith(Ciphers.AES_256_GCM, "a").seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writerWith(Ciphers.AES_256_GCM, "a"), PLAINTEXT, CTX).bytes();
 
       byte[] refreshed = updated(raw(reader).refresh(CTX, env(envelope)));
 
       assertDataUntouched(envelope, refreshed);
-      assertThat(reader.open(env(refreshed), CTX).writer()).isEqualTo(WRITER);
+      assertThat(Ops.open(reader, env(refreshed), CTX).writer()).isEqualTo(WRITER);
     }
 
     @Test
     void every_reason_at_once_rewraps_under_the_old_context_and_leaves_the_rest() {
       byte[] envelope =
-          writerWith(Ciphers.CHACHA20_POLY1305, "a").seal(PLAINTEXT, OTHER_CTX).bytes();
+          Ops.seal(writerWith(Ciphers.CHACHA20_POLY1305, "a"), PLAINTEXT, OTHER_CTX).bytes();
 
       var refreshed = partial(movingFromOther(reader).refresh(CTX, env(envelope)));
 
@@ -975,14 +1206,14 @@ class RefreshTest {
       byte[] bytes = refreshed.value().bytes();
       assertDataUntouched(envelope, bytes);
       assertThat(kids(bytes)).containsExactly("b-kid");
-      Opened<byte[]> opened = reader.open(env(bytes), OTHER_CTX);
+      Opened<byte[]> opened = Ops.open(reader, env(bytes), OTHER_CTX);
       assertThat(opened.writer()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(new Staleness.Stale(Set.of(Reason.CIPHER)));
     }
 
     @Test
     void always_rewrap_never_re_signs_under_another_identity() {
-      byte[] envelope = writerWith(Ciphers.AES_256_GCM, "b").seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writerWith(Ciphers.AES_256_GCM, "b"), PLAINTEXT, CTX).bytes();
 
       byte[] refreshed =
           updated(raw(reader).refresh(CTX, env(envelope), RefreshOption.ALWAYS_REWRAP));
@@ -1003,7 +1234,7 @@ class RefreshTest {
               .key(SCRIPTED)
               .sealKeys("s")
               .keyWrapper(new ScriptedKeyWrapper().versions("v1", "v1"));
-      byte[] envelope = sealer.build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(sealer.build(), PLAINTEXT, CTX).bytes();
       var bulla = builder().key(SCRIPTED).sealKeys("s").keyWrapper(backend).build();
       assertThat(raw(bulla).refresh(CTX, env(envelope))).isEqualTo(new Refreshed.Unchanged<>());
 
@@ -1019,13 +1250,15 @@ class RefreshTest {
     void a_rewrap_it_cannot_apply_is_reported_like_any_slot_set() {
       // Sealed while s accepted unsigned values; here s requires them, but a opens the value.
       var unsigned =
-          builder()
-              .key(A)
-              .key(withSignatures(SCRIPTED, SignaturePolicy.OPTIONAL))
-              .sealKeys("a", "s")
-              .keyWrapper(new ScriptedKeyWrapper())
-              .build()
-              .seal(PLAINTEXT, CTX);
+          Ops.seal(
+              builder()
+                  .key(A)
+                  .key(withSignatures(SCRIPTED, SignaturePolicy.OPTIONAL))
+                  .sealKeys("a", "s")
+                  .keyWrapper(new ScriptedKeyWrapper())
+                  .build(),
+              PLAINTEXT,
+              CTX);
       var backend = new ScriptedKeyWrapper();
       var bulla =
           builder()
@@ -1055,15 +1288,17 @@ class RefreshTest {
     }
 
     private byte[] sealedOnScripted(String cipher, Context ctx) {
-      return builder()
-          .key(SCRIPTED)
-          .sealKeys("s")
-          .sealCipher(cipher)
-          .keyWrapper(new ScriptedKeyWrapper())
-          .signer(writer())
-          .sealSigner("writer")
-          .build()
-          .seal(PLAINTEXT, ctx)
+      return Ops.seal(
+              builder()
+                  .key(SCRIPTED)
+                  .sealKeys("s")
+                  .sealCipher(cipher)
+                  .keyWrapper(new ScriptedKeyWrapper())
+                  .signer(writer())
+                  .sealSigner("writer")
+                  .build(),
+              PLAINTEXT,
+              ctx)
           .bytes();
     }
 
@@ -1085,7 +1320,7 @@ class RefreshTest {
 
       assertThat(backend.recoveries()).containsExactly("s");
       assertThat(sid(refreshed)).isEqualTo("writer-new");
-      assertThat(bulla.open(env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
     }
 
     @Test
@@ -1097,7 +1332,7 @@ class RefreshTest {
       byte[] refreshed = updated(movingFromOther(bulla).refresh(CTX, env(envelope)));
 
       assertThat(backend.recoveries()).containsExactly("s");
-      assertThat(bulla.open(env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
+      assertThat(Ops.open(bulla, env(refreshed), CTX).staleness()).isEqualTo(CURRENT);
     }
 
     @Test
@@ -1150,21 +1385,21 @@ class RefreshTest {
 
     @Test
     void the_reader_refresher_rewraps_and_keeps_the_writers_signature() {
-      byte[] envelope = writerOn(Ciphers.AES_256_GCM).seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writerOn(Ciphers.AES_256_GCM), PLAINTEXT, CTX).bytes();
       var refresher = reader.readerRefresher(Kind.raw().writtenBy("writer"));
 
       byte[] refreshed = updated(refresher.refresh(CTX, env(envelope)));
 
       assertThat(kids(refreshed)).containsExactly("intake-new-kid");
       assertDataUntouched(envelope, refreshed);
-      Opened<byte[]> opened = reader.open(env(refreshed), CTX);
+      Opened<byte[]> opened = Ops.open(reader, env(refreshed), CTX);
       assertThat(opened.writer()).isEqualTo(WRITER);
       assertThat(opened.staleness()).isEqualTo(CURRENT);
     }
 
     @Test
     void a_cipher_change_needs_the_writer() {
-      byte[] envelope = writerOn(Ciphers.CHACHA20_POLY1305).seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writerOn(Ciphers.CHACHA20_POLY1305), PLAINTEXT, CTX).bytes();
       var refresher = reader.readerRefresher(Kind.raw().writtenBy("writer"));
 
       var refreshed = partial(refresher.refresh(CTX, env(envelope)));

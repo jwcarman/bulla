@@ -22,8 +22,8 @@ import org.jwcarman.bulla.spi.KeyWrapper;
 
 /**
  * What a {@link Bulla} instance uses, already redacted: the one model behind both the startup
- * summary that {@link BullaBuilder#build()} logs and {@link Bulla#configurationSummary()}, so
- * neither can show something the other leaves out.
+ * summary that {@link BullaBuilder#build()} logs and {@link Bulla#summary()}, so neither can show
+ * something the other leaves out.
  *
  * <p>It never holds a secret or anything derived from one: no master key, private key, seed or
  * credential, and no hash or fingerprint of one. Public keys appear only as a short fingerprint

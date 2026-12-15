@@ -19,7 +19,6 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.EnumSet;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import org.jwcarman.bulla.internal.engine.Engine;
@@ -108,7 +107,10 @@ public final class Refresher<R> {
       R ref, DetachedHeader header, RefreshOption... options) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
-    return refreshHeader(ref, header, Optional.empty(), chosen(options));
+    Set<RefreshOption> chosen = chosen(options);
+    return as(
+        engine.refreshHeader(header.bytes(), binding.candidates(ref), binding.rule(), chosen),
+        DetachedHeader::fromBytes);
   }
 
   /**
@@ -138,11 +140,7 @@ public final class Refresher<R> {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
     Objects.requireNonNull(body, "body");
-    return refreshHeader(ref, header, Optional.of(body), chosen(options));
-  }
-
-  private Refreshed<DetachedHeader> refreshHeader(
-      R ref, DetachedHeader header, Optional<InputStream> body, Set<RefreshOption> chosen) {
+    Set<RefreshOption> chosen = chosen(options);
     return as(
         engine.refreshHeader(header.bytes(), body, binding.candidates(ref), binding.rule(), chosen),
         DetachedHeader::fromBytes);

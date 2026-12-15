@@ -48,6 +48,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jwcarman.bulla.internal.header.Containers;
 import org.jwcarman.bulla.internal.header.SignatureSection;
 import org.jwcarman.bulla.spi.SignatureScheme;
 
@@ -121,7 +122,7 @@ class BodySignatureTest {
   private static Drained streamed(Bulla bulla, byte[] envelope) {
     InputStream in;
     try {
-      in = bulla.opening(new ByteArrayInputStream(envelope), CTX);
+      in = Ops.opening(bulla, new ByteArrayInputStream(envelope), CTX);
     } catch (RefusedException e) {
       return new Drained(0, false, e);
     }
@@ -167,7 +168,7 @@ class BodySignatureTest {
     @ValueSource(strings = {BodyForgery.AES_GCM, BodyForgery.CHACHA})
     void a_new_body_under_the_writers_header_is_refused(String cipher) {
       var bulla = signed(cipher);
-      byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
 
       byte[] forged = BodyForgery.reBody(envelope, CTX, KEY, other(THREE_FRAMES));
 
@@ -178,11 +179,11 @@ class BodySignatureTest {
     @ValueSource(strings = {BodyForgery.AES_GCM, BodyForgery.CHACHA})
     void the_same_forgery_of_an_unsigned_envelope_opens(String cipher) {
       var bulla = unsigned(cipher);
-      byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
 
       byte[] forged = BodyForgery.reBody(envelope, CTX, KEY, other(THREE_FRAMES));
 
-      assertThat(bulla.open(Envelope.fromBytes(forged), CTX).value())
+      assertThat(Ops.open(bulla, Envelope.fromBytes(forged), CTX).value())
           .isEqualTo(other(THREE_FRAMES));
     }
   }
@@ -194,7 +195,7 @@ class BodySignatureTest {
     @ValueSource(strings = {BodyForgery.AES_GCM, BodyForgery.CHACHA})
     void changed_ciphertext_blocks_under_kept_tags_are_refused(String cipher) {
       var bulla = signed(cipher);
-      byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(ONE_FRAME), CTX).bytes();
 
       byte[] forged = BodyForgery.keepTags(envelope, KEY, true);
 
@@ -205,7 +206,7 @@ class BodySignatureTest {
     @ValueSource(strings = {BodyForgery.AES_GCM, BodyForgery.CHACHA})
     void changed_blocks_of_a_non_final_frame_are_refused(String cipher) {
       var bulla = signed(cipher);
-      byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
 
       byte[] forged = BodyForgery.keepTags(envelope, KEY, false);
 
@@ -216,10 +217,11 @@ class BodySignatureTest {
     @ValueSource(strings = {BodyForgery.AES_GCM, BodyForgery.CHACHA})
     void the_kept_tags_still_authenticate_every_frame(String cipher) {
       var bulla = unsigned(cipher);
-      byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(ONE_FRAME), CTX).bytes();
 
       byte[] opened =
-          bulla.open(Envelope.fromBytes(BodyForgery.keepTags(envelope, KEY, true)), CTX).value();
+          Ops.open(bulla, Envelope.fromBytes(BodyForgery.keepTags(envelope, KEY, true)), CTX)
+              .value();
 
       assertThat(opened).hasSize(ONE_FRAME).isNotEqualTo(plaintext(ONE_FRAME));
     }
@@ -229,7 +231,7 @@ class BodySignatureTest {
   class Trailer_tampering {
 
     private final Bulla bulla = signed(BodyForgery.AES_GCM);
-    private final byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+    private final byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
     private final byte[] trailer = Envelopes.trailer(envelope);
 
     private void assertRefused(byte[] tampered) {
@@ -244,7 +246,7 @@ class BodySignatureTest {
 
     @Test
     void the_untouched_envelope_opens_as_signed() {
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).writer())
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
       assertThat(trailer).hasSize(2 + 3309 + 16);
     }
@@ -271,7 +273,7 @@ class BodySignatureTest {
 
     @Test
     void a_trailer_swapped_in_from_another_envelope_is_refused() {
-      byte[] other = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] other = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
 
       assertRefused(Envelopes.withTrailer(envelope, Envelopes.trailer(other)));
     }
@@ -279,14 +281,19 @@ class BodySignatureTest {
     @Test
     void a_signature_re_boxed_into_a_sibling_under_the_same_data_key_is_refused() {
       Context next = Context.of("table", "patients", "id", "43");
-      byte[] sibling = bulla.recontext(Envelope.fromBytes(envelope), CTX, next).bytes();
+      byte[] sibling =
+          Ops.updated(
+                  bulla
+                      .refresher(Kind.raw().previously(_ -> CTX))
+                      .refresh(next, Envelope.fromBytes(envelope)))
+              .bytes();
       byte[] plain = Envelopes.sigPlain(envelope, KEY);
       byte[] siblingPlain = Envelopes.sigPlain(sibling, KEY);
       byte[] graftedOntoSibling = Envelopes.withSealedTrailer(sibling, KEY, plain);
       byte[] graftedBack = Envelopes.withSealedTrailer(envelope, KEY, siblingPlain);
 
       assertThat(plain).isNotEqualTo(siblingPlain);
-      assertThat(bulla.open(Envelope.fromBytes(sibling), next).value())
+      assertThat(Ops.open(bulla, Envelope.fromBytes(sibling), next).value())
           .isEqualTo(plaintext(THREE_FRAMES));
       assertOpenFails(bulla, graftedOntoSibling, next);
       assertOpenFails(bulla, graftedBack, CTX);
@@ -297,7 +304,7 @@ class BodySignatureTest {
       byte[] sealed = envelope;
       // Swapping two equal bytes changes nothing, so seal again in the 1-in-256 case.
       while (lastFrameByte(sealed) == Envelopes.trailer(sealed)[0]) {
-        sealed = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+        sealed = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
       }
       byte[] body = Envelopes.body(sealed);
       byte[] own = Envelopes.trailer(sealed);
@@ -344,8 +351,10 @@ class BodySignatureTest {
       byte[] plain = Envelopes.sigPlain(envelope, KEY);
 
       assertThat(
-              bulla
-                  .open(Envelope.fromBytes(Envelopes.withSealedTrailer(envelope, KEY, plain)), CTX)
+              Ops.open(
+                      bulla,
+                      Envelope.fromBytes(Envelopes.withSealedTrailer(envelope, KEY, plain)),
+                      CTX)
                   .writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
@@ -355,7 +364,7 @@ class BodySignatureTest {
   class Padding {
 
     private final Bulla bulla = paddedToy();
-    private final byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX).bytes();
+    private final byte[] envelope = Ops.seal(bulla, plaintext(ONE_FRAME), CTX).bytes();
 
     @Test
     void a_short_signature_is_padded_with_zeros_to_the_maximum_and_opens() {
@@ -364,7 +373,7 @@ class BodySignatureTest {
       assertThat(plain).hasSize(2 + 100);
       assertThat(Arrays.copyOf(plain, 2)).containsExactly(0, 64);
       assertThat(Arrays.copyOfRange(plain, 66, 102)).containsOnly(0);
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).writer())
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).writer())
           .isEqualTo(new Writer.Signed("toy", "toy-sid", TOY));
     }
 
@@ -396,11 +405,12 @@ class BodySignatureTest {
 
     @Test
     void the_writers_exact_content_forwarded_onto_another_key_opens_as_signed() {
-      byte[] envelope = writer.seal(plaintext(ONE_FRAME), CTX).bytes();
+      byte[] envelope = Ops.seal(writer, plaintext(ONE_FRAME), CTX).bytes();
 
-      Opened<byte[]> opened =
-          otherReader.open(
-              Envelope.fromBytes(forwarder.rewrap(Envelope.fromBytes(envelope), CTX).bytes()), CTX);
+      Envelope forwarded =
+          Ops.updated(forwarder.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)));
+
+      Opened<byte[]> opened = Ops.open(otherReader, forwarded, CTX);
 
       assertThat(opened.value()).isEqualTo(plaintext(ONE_FRAME));
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
@@ -408,8 +418,10 @@ class BodySignatureTest {
 
     @Test
     void any_body_change_while_forwarding_is_refused() {
-      byte[] envelope = writer.seal(plaintext(ONE_FRAME), CTX).bytes();
-      byte[] forwarded = forwarder.rewrap(Envelope.fromBytes(envelope), CTX).bytes();
+      byte[] envelope = Ops.seal(writer, plaintext(ONE_FRAME), CTX).bytes();
+      byte[] forwarded =
+          Ops.updated(forwarder.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
+              .bytes();
 
       byte[] forged = BodyForgery.reBody(forwarded, CTX, OTHER_KEY, other(ONE_FRAME));
 
@@ -420,8 +432,11 @@ class BodySignatureTest {
     void a_tenant_entry_in_the_context_stops_the_forwarding() {
       Context tenantA = Context.of("tenant", "a", "id", "42");
       Context tenantB = Context.of("tenant", "b", "id", "42");
-      byte[] envelope = writer.seal(plaintext(ONE_FRAME), tenantA).bytes();
-      byte[] forwarded = forwarder.rewrap(Envelope.fromBytes(envelope), tenantA).bytes();
+      byte[] envelope = Ops.seal(writer, plaintext(ONE_FRAME), tenantA).bytes();
+      byte[] forwarded =
+          Ops.updated(
+                  forwarder.refresher(Kind.raw()).refresh(tenantA, Envelope.fromBytes(envelope)))
+              .bytes();
       var present = Envelopes.header(forwarded).signature();
       byte[] recontexted =
           Envelopes.forge(
@@ -439,50 +454,53 @@ class BodySignatureTest {
     private final Bulla rewrapper =
         builder().key(KEY).key(OTHER_KEY).sealKeys("other").signer(writer()).build();
     private final Bulla otherReader = builder().key(OTHER_KEY).signer(writer()).build();
-    private final byte[] envelope = writer.seal(plaintext(THREE_FRAMES), CTX).bytes();
+    private final byte[] envelope = Ops.seal(writer, plaintext(THREE_FRAMES), CTX).bytes();
     private final byte[] forged = BodyForgery.reBody(envelope, CTX, KEY, other(THREE_FRAMES));
 
     @Test
     void the_signature_still_verifies_afterwards() {
       byte[] rewrapped =
-          rewrapper.rewrap(Envelope.fromBytes(envelope), CTX, RewrapOption.VERIFY_BODY).bytes();
+          Ops.updated(rewrapper.refresher(Kind.raw()).refresh(CTX, Envelope.fromBytes(envelope)))
+              .bytes();
 
       assertThat(Envelopes.body(rewrapped)).isEqualTo(Envelopes.body(envelope));
-      assertThat(otherReader.open(Envelope.fromBytes(rewrapped), CTX).writer())
+      assertThat(Ops.open(otherReader, Envelope.fromBytes(rewrapped), CTX).writer())
           .isEqualTo(new Writer.Signed("writer", "writer-sid", "ML-DSA-65"));
     }
 
     @Test
-    void verifying_the_body_catches_a_forged_body() {
-      var verify = RewrapOption.VERIFY_BODY;
-
+    void a_refresh_catches_a_forged_body() {
+      Refresher<Context> refresher = rewrapper.refresher(Kind.raw());
       Envelope forgedEnv = Envelope.fromBytes(forged);
-      assertGeneric(() -> rewrapper.rewrap(forgedEnv, CTX, verify).bytes());
+
+      assertGeneric(() -> refresher.refresh(CTX, forgedEnv));
     }
 
     @Test
-    void without_verifying_the_body_the_forgery_is_carried_and_still_never_opens() {
-      byte[] rewrapped = rewrapper.rewrap(Envelope.fromBytes(forged), CTX).bytes();
+    void a_header_refresh_without_the_body_carries_the_forgery_and_it_still_never_opens() {
+      DetachedHeader header =
+          DetachedHeader.fromBytes(
+              Containers.detachedHeader(Containers.parse(forged).headerBytes()));
+      byte[] body = Containers.detachedBody(1, Envelopes.body(forged));
 
-      assertOpenFails(otherReader, rewrapped, CTX);
+      DetachedHeader rewrapped =
+          Ops.updated(rewrapper.refresher(Kind.raw()).refreshHeader(CTX, header));
+
+      assertGeneric(() -> Ops.openDetached(otherReader, rewrapped, body, CTX));
     }
 
     @Test
-    void verifying_a_detached_body_catches_a_forged_body() {
-      DetachedEnvelope detached = writer.sealDetached(plaintext(THREE_FRAMES), CTX);
+    void a_header_refresh_with_the_body_catches_a_forged_body() {
+      DetachedEnvelope detached = Ops.sealDetached(writer, plaintext(THREE_FRAMES), CTX);
       byte[] body = detached.body().clone();
       body[6] ^= 1;
-      var verify = RewrapOption.VERIFY_BODY;
-      byte[] header = detached.header().bytes();
-
+      Refresher<Context> refresher = rewrapper.refresher(Kind.raw());
+      DetachedHeader header = detached.header();
       var honest = new ByteArrayInputStream(detached.body());
       var tampered = new ByteArrayInputStream(body);
 
-      assertThat(
-              rewrapper.rewrapHeader(DetachedHeader.fromBytes(header), honest, CTX, verify).bytes())
-          .isNotEmpty();
-      DetachedHeader headerHeader = DetachedHeader.fromBytes(header);
-      assertGeneric(() -> rewrapper.rewrapHeader(headerHeader, tampered, CTX, verify).bytes());
+      assertThat(Ops.updated(refresher.refreshHeader(CTX, header, honest)).bytes()).isNotEmpty();
+      assertGeneric(() -> refresher.refreshHeader(CTX, header, tampered));
     }
   }
 
@@ -492,10 +510,10 @@ class BodySignatureTest {
     @Test
     void no_byte_of_a_single_frame_value_is_released_before_the_signature_verifies() {
       var bulla = signed(BodyForgery.AES_GCM);
-      byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(ONE_FRAME), CTX).bytes();
       byte[] forged = BodyForgery.keepTags(envelope, KEY, true);
 
-      Drained drained = drain(bulla.opening(new ByteArrayInputStream(forged), CTX));
+      Drained drained = drain(Ops.opening(bulla, new ByteArrayInputStream(forged), CTX));
 
       assertThat(drained.released()).isZero();
       assertThat(drained.sawEnd()).isFalse();
@@ -505,11 +523,11 @@ class BodySignatureTest {
     @Test
     void no_byte_of_the_final_frame_and_no_end_before_the_signature_verifies() {
       var bulla = signed(BodyForgery.AES_GCM);
-      byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
       byte[] badTrailer =
           Envelopes.withTrailer(envelope, Envelopes.flip(Envelopes.trailer(envelope), 3));
 
-      Drained drained = drain(bulla.opening(new ByteArrayInputStream(badTrailer), CTX));
+      Drained drained = drain(Ops.opening(bulla, new ByteArrayInputStream(badTrailer), CTX));
 
       assertThat(drained.released()).isEqualTo(2 * FRAME_SIZE);
       assertThat(drained.sawEnd()).isFalse();
@@ -519,9 +537,9 @@ class BodySignatureTest {
     @Test
     void a_valid_stream_releases_every_byte_and_ends() {
       var bulla = signed(BodyForgery.AES_GCM);
-      byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
 
-      Drained drained = drain(bulla.opening(new OneByteInputStream(envelope), CTX));
+      Drained drained = drain(Ops.opening(bulla, new OneByteInputStream(envelope), CTX));
 
       assertThat(drained.released()).isEqualTo(THREE_FRAMES);
       assertThat(drained.sawEnd()).isTrue();
@@ -539,23 +557,23 @@ class BodySignatureTest {
               .sealSigner("writer")
               .build();
       var bulla = builder().key(reader).signer(writer()).sealSigner("writer").build();
-      byte[] forged = forger.seal(plaintext(THREE_FRAMES), CTX).bytes();
+      byte[] forged = Ops.seal(forger, plaintext(THREE_FRAMES), CTX).bytes();
 
-      Drained drained = drain(bulla.opening(new ByteArrayInputStream(forged), CTX));
+      Drained drained = drain(Ops.opening(bulla, new ByteArrayInputStream(forged), CTX));
       var verified = new ByteArrayInputStream(forged);
 
       assertThat(drained.sawEnd()).isFalse();
       assertThat(drained.released()).isEqualTo(2 * FRAME_SIZE);
       assertOpenFails(bulla, forged, CTX);
-      assertGeneric(() -> bulla.openVerified(verified, CTX, Long.MAX_VALUE));
+      assertGeneric(() -> Ops.openVerified(bulla, verified, CTX, Long.MAX_VALUE));
     }
 
     /** A single-frame forgery whose tags still authenticate, so only the signature catches it. */
     private InputStream forgedStream() {
       var bulla = signed(BodyForgery.AES_GCM);
-      byte[] envelope = bulla.seal(plaintext(ONE_FRAME), CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, plaintext(ONE_FRAME), CTX).bytes();
       byte[] forged = BodyForgery.keepTags(envelope, KEY, true);
-      return bulla.opening(new ByteArrayInputStream(forged), CTX);
+      return Ops.opening(bulla, new ByteArrayInputStream(forged), CTX);
     }
 
     /** The call fails generically, and nothing is released or readable afterwards. */
@@ -673,7 +691,7 @@ class BodySignatureTest {
               .build();
       var out = new ByteArrayOutputStream();
       var target = new Tracking(out);
-      SealingStream sealing = bulla.sealing(target, CTX);
+      SealingStream sealing = Ops.sealing(bulla, target, CTX);
       sealing.write(plaintext(THREE_FRAMES));
       fail.set(true);
 
@@ -725,7 +743,7 @@ class BodySignatureTest {
     /** The documented pattern: copy the value in, finishing only if the copy succeeds. */
     private static void sealFrom(Bulla bulla, InputStream source, OutputStream target)
         throws IOException {
-      try (SealingStream sealing = bulla.sealing(target, CTX)) {
+      try (SealingStream sealing = Ops.sealing(bulla, target, CTX)) {
         source.transferTo(sealing);
         sealing.finish();
       }
@@ -747,14 +765,14 @@ class BodySignatureTest {
     void sealing_streamed_writes_the_trailer_after_the_final_frame() throws IOException {
       var bulla = signed(BodyForgery.CHACHA);
       var out = new ByteArrayOutputStream();
-      try (var sealing = bulla.sealing(out, CTX)) {
+      try (var sealing = Ops.sealing(bulla, out, CTX)) {
         sealing.write(plaintext(THREE_FRAMES));
         sealing.finish();
       }
       byte[] envelope = out.toByteArray();
 
       assertThat(Envelopes.trailer(envelope)).hasSize(2 + 3309 + 16);
-      assertThat(bulla.open(Envelope.fromBytes(envelope), CTX).value())
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), CTX).value())
           .isEqualTo(plaintext(THREE_FRAMES));
     }
   }
@@ -763,56 +781,39 @@ class BodySignatureTest {
   class Re_signing {
 
     private final Bulla bulla = signed(BodyForgery.AES_GCM);
-    private final byte[] envelope = bulla.seal(plaintext(THREE_FRAMES), CTX).bytes();
+    private final byte[] envelope = Ops.seal(bulla, plaintext(THREE_FRAMES), CTX).bytes();
     private final byte[] forged = BodyForgery.reBody(envelope, CTX, KEY, other(THREE_FRAMES));
 
     @Test
-    void resign_refuses_a_forged_body() {
+    void a_refresh_refuses_a_forged_body() {
+      Refresher<Context> refresher = bulla.refresher(Kind.raw());
       Envelope forgedEnv = Envelope.fromBytes(forged);
-      assertGeneric(() -> bulla.resign(forgedEnv, CTX).bytes());
+
+      assertGeneric(() -> refresher.refresh(CTX, forgedEnv, RefreshOption.ALWAYS_REWRAP));
     }
 
     @Test
-    void recontext_refuses_a_forged_body() {
+    void a_move_off_a_previous_context_refuses_a_forged_body() {
       Context next = Context.of("table", "patients", "id", "43");
-
+      Refresher<Context> refresher = bulla.refresher(Kind.raw().previously(_ -> CTX));
       Envelope forgedEnv = Envelope.fromBytes(forged);
-      assertGeneric(() -> bulla.recontext(forgedEnv, CTX, next).bytes());
+
+      assertGeneric(() -> refresher.refresh(next, forgedEnv));
     }
 
     @Test
-    void reencrypt_refuses_a_forged_body() {
-      Envelope forgedEnv = Envelope.fromBytes(forged);
-      assertGeneric(() -> bulla.reencrypt(forgedEnv, CTX).bytes());
-    }
-
-    @Test
-    void each_re_signs_a_genuine_body_over_its_real_hash() {
+    void each_refresh_of_a_genuine_body_opens() {
       Context next = Context.of("table", "patients", "id", "43");
+      Envelope genuine = Envelope.fromBytes(envelope);
 
-      assertThat(
-              bulla
-                  .open(
-                      Envelope.fromBytes(bulla.resign(Envelope.fromBytes(envelope), CTX).bytes()),
-                      CTX)
-                  .value())
-          .isEqualTo(plaintext(THREE_FRAMES));
-      assertThat(
-              bulla
-                  .open(
-                      Envelope.fromBytes(
-                          bulla.recontext(Envelope.fromBytes(envelope), CTX, next).bytes()),
-                      next)
-                  .value())
-          .isEqualTo(plaintext(THREE_FRAMES));
-      assertThat(
-              bulla
-                  .open(
-                      Envelope.fromBytes(
-                          bulla.reencrypt(Envelope.fromBytes(envelope), CTX).bytes()),
-                      CTX)
-                  .value())
-          .isEqualTo(plaintext(THREE_FRAMES));
+      Envelope rewrapped =
+          Ops.updated(
+              bulla.refresher(Kind.raw()).refresh(CTX, genuine, RefreshOption.ALWAYS_REWRAP));
+      Envelope moved =
+          Ops.updated(bulla.refresher(Kind.raw().previously(_ -> CTX)).refresh(next, genuine));
+
+      assertThat(Ops.open(bulla, rewrapped, CTX).value()).isEqualTo(plaintext(THREE_FRAMES));
+      assertThat(Ops.open(bulla, moved, next).value()).isEqualTo(plaintext(THREE_FRAMES));
     }
   }
 }

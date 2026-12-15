@@ -131,8 +131,8 @@ store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`), never from a 
 Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
 Context ctx = Context.of("table", "patients", "id", patientId);
-Envelope envelope = bulla.seal(patientRecord, ctx);
-byte[] opened = bulla.open(envelope, ctx).value();
+Envelope envelope = bulla.sealer(Kind.raw()).seal(ctx, patientRecord);
+byte[] opened = bulla.opener(Kind.raw()).open(ctx, envelope);
 ```
 
 The envelope opens only under the same context: copied into another patient's row, it

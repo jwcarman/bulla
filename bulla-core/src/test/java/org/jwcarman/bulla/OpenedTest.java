@@ -94,7 +94,8 @@ class OpenedTest {
     void they_carry_the_key_name_and_version() {
       var bulla = builder().key(ConfigFixtures.local("a")).build();
 
-      var opened = bulla.open(Envelope.fromBytes(bulla.seal(new byte[] {1}, CTX).bytes()), CTX);
+      var opened =
+          Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, new byte[] {1}, CTX).bytes()), CTX);
 
       assertThat(opened.openedBy().keyName()).isEqualTo("a");
       assertThat(opened.openedBy().keyVersion()).isEmpty();
@@ -106,7 +107,8 @@ class OpenedTest {
       var bulla =
           builder().key(key).keyWrapper(new ScriptedKeyWrapper().versions("1", "7")).build();
 
-      var opened = bulla.open(Envelope.fromBytes(bulla.seal(new byte[] {1}, CTX).bytes()), CTX);
+      var opened =
+          Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, new byte[] {1}, CTX).bytes()), CTX);
 
       assertThat(opened.openedBy()).isEqualTo(new OpenedBy("s", Optional.of("7")));
     }
@@ -127,7 +129,8 @@ class OpenedTest {
       var sealer = builder().key(ConfigFixtures.local("a")).build();
       var opener = builder().key(ConfigFixtures.local("a")).openOnly().build();
 
-      var opened = opener.open(Envelope.fromBytes(sealer.seal(new byte[] {1}, CTX).bytes()), CTX);
+      var opened =
+          Ops.open(opener, Envelope.fromBytes(Ops.seal(sealer, new byte[] {1}, CTX).bytes()), CTX);
 
       assertThat(opened.staleness()).isEqualTo(new Staleness.Unmeasured());
     }

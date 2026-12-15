@@ -44,11 +44,11 @@ import org.jwcarman.bulla.spi.KeyWrapper;
  * level above {@code INFO}; nothing is computed then.
  *
  * <p>The text is rendered from a {@link ConfigurationSummary}, the same redacted model {@link
- * Bulla#configurationSummary()} returns, so neither can show something the other leaves out. It
- * never shows a secret or anything derived from one. The model holds raw strings; only this
- * rendering escapes them. Free text is escaped so that no value can start a line of its own, and
- * every name, {@code sid}, deployment and wrapper description is quoted, with its own quotes
- * escaped, so that no value can forge a field.
+ * Bulla#summary()} returns, so neither can show something the other leaves out. It never shows a
+ * secret or anything derived from one. The model holds raw strings; only this rendering escapes
+ * them. Free text is escaped so that no value can start a line of its own, and every name, {@code
+ * sid}, deployment and wrapper description is quoted, with its own quotes escaped, so that no value
+ * can forge a field.
  */
 final class StartupSummary {
 
@@ -79,8 +79,8 @@ final class StartupSummary {
 
   /**
    * The model of a build, computed on first use and then shared: by the startup summary and by
-   * every call to {@link Bulla#configurationSummary()}. The configuration never changes, so each
-   * wrapper is asked for its description once.
+   * every call to {@link Bulla#summary()}. The configuration never changes, so each wrapper is
+   * asked for its description once.
    */
   static Supplier<ConfigurationSummary> lazy(Built built) {
     return new Lazy(built);

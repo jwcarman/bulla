@@ -139,7 +139,7 @@ final class EngineFixtures {
           .hasNoCause();
       return false;
     }
-    assertThatThrownBy(() -> bulla.open(parsed, ctx))
+    assertThatThrownBy(() -> Ops.open(bulla, parsed, ctx))
         .isExactlyInstanceOf(RefusedException.class)
         .hasMessage(OPEN_FAILURE)
         .hasNoCause();

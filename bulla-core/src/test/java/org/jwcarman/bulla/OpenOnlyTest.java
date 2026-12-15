@@ -23,7 +23,6 @@ import static org.jwcarman.bulla.EngineFixtures.DEPLOYMENT;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65_OTHER;
 import static org.jwcarman.bulla.EngineFixtures.KEM_768;
-import static org.jwcarman.bulla.EngineFixtures.OTHER_CTX;
 import static org.jwcarman.bulla.EngineFixtures.assertOpenFails;
 import static org.jwcarman.bulla.EngineFixtures.builder;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
@@ -62,7 +61,6 @@ import org.jwcarman.bulla.spi.SuiteHash;
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class OpenOnlyTest {
 
-  private static final String OPEN_ONLY = "this Bulla instance is open-only";
   private static final String KEM_ALG = "ML-KEM-768-SHA256";
   private static final String WRITER = "writer";
   private static final String WRITER_SID = "writer-sid";
@@ -139,11 +137,11 @@ class OpenOnlyTest {
     @Test
     void no_key_needs_to_be_active() {
       var key = withState(LOCAL, KeyState.DECRYPT_ONLY);
-      byte[] envelope = builder().key(LOCAL).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(LOCAL).build(), PLAINTEXT, CTX).bytes();
 
       var reader = Bulla.builder().openOnly().key(key).build();
 
-      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(reader, Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -315,11 +313,11 @@ class OpenOnlyTest {
     @Test
     void one_key_that_can_open_is_enough() {
       var other = ConfigFixtures.local("b");
-      byte[] envelope = builder().key(other).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(other).build(), PLAINTEXT, CTX).bytes();
 
       var reader = openOnlyLocal().key(other).forbidKid("a-kid").build();
 
-      assertThat(reader.open(Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(reader, Envelope.fromBytes(envelope), CTX).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
@@ -345,12 +343,12 @@ class OpenOnlyTest {
     @Test
     void the_default_seal_cipher_may_be_left_out_of_allow_ciphers_since_nothing_seals() {
       var sealer = builder().key(LOCAL).sealCipher(Ciphers.CHACHA20_POLY1305).build();
-      byte[] chacha = sealer.seal(PLAINTEXT, CTX).bytes();
-      byte[] gcm = builder().key(LOCAL).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] chacha = Ops.seal(sealer, PLAINTEXT, CTX).bytes();
+      byte[] gcm = Ops.seal(builder().key(LOCAL).build(), PLAINTEXT, CTX).bytes();
 
       var reader = openOnlyLocal().allowCipher(Ciphers.CHACHA20_POLY1305).build();
 
-      assertThat(reader.open(Envelope.fromBytes(chacha), CTX).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.open(reader, Envelope.fromBytes(chacha), CTX).value()).isEqualTo(PLAINTEXT);
       assertOpenFails(reader, gcm, CTX);
     }
 
@@ -365,9 +363,9 @@ class OpenOnlyTest {
 
     @Test
     void opens_a_signed_envelope_from_a_separate_writer() {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
 
-      Opened<byte[]> opened = reader().open(Envelope.fromBytes(envelope), CTX);
+      Opened<byte[]> opened = Ops.open(reader(), Envelope.fromBytes(envelope), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(new Writer.Signed("writer", WRITER_SID, DSA_ALG));
@@ -377,9 +375,9 @@ class OpenOnlyTest {
     @Test
     void the_writer_cannot_open_what_it_sealed() {
       var writer = writer();
-      Envelope envelope = writer.seal(PLAINTEXT, CTX);
+      Envelope envelope = Ops.seal(writer, PLAINTEXT, CTX);
 
-      assertThatThrownBy(() -> writer.open(envelope, CTX))
+      assertThatThrownBy(() -> Ops.open(writer, envelope, CTX))
           .isExactlyInstanceOf(KeyUnusableException.class);
     }
 
@@ -387,7 +385,7 @@ class OpenOnlyTest {
     void refuses_an_unsigned_envelope() {
       var unsignedWriter =
           builder().key(withSignatures(WRITER_KEY, SignaturePolicy.OPTIONAL)).build();
-      byte[] envelope = unsignedWriter.seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(unsignedWriter, PLAINTEXT, CTX).bytes();
 
       assertOpenFails(reader(), envelope, CTX);
     }
@@ -406,50 +404,50 @@ class OpenOnlyTest {
     @MethodSource("forgers")
     void refuses_an_envelope_forged_with_the_public_key(Identity forger) {
       var forgery = builder().key(WRITER_KEY).signer(forger).sealSigner(WRITER).build();
-      byte[] envelope = forgery.seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(forgery, PLAINTEXT, CTX).bytes();
 
       assertOpenFails(reader(), envelope, CTX);
     }
 
     @Test
     void opens_detached_envelopes() {
-      DetachedEnvelope detached = writer().sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = Ops.sealDetached(writer(), PLAINTEXT, CTX);
 
-      Opened<byte[]> opened = reader().openDetached(detached.header(), detached.body(), CTX);
+      Opened<byte[]> opened = Ops.openDetached(reader(), detached.header(), detached.body(), CTX);
 
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
     void opens_streams() throws IOException {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
 
-      try (InputStream in = reader().opening(new ByteArrayInputStream(envelope), CTX)) {
+      try (InputStream in = Ops.opening(reader(), new ByteArrayInputStream(envelope), CTX)) {
         assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
       }
     }
 
     @Test
     void opens_detached_streams() throws IOException {
-      DetachedEnvelope detached = writer().sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = Ops.sealDetached(writer(), PLAINTEXT, CTX);
       var body = new ByteArrayInputStream(detached.body());
 
-      try (InputStream in = reader().openingDetached(detached.header(), body, CTX)) {
+      try (InputStream in = Ops.openingDetached(reader(), detached.header(), body, CTX)) {
         assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
       }
     }
 
     @Test
     void opens_verified() {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
       var source = new ByteArrayInputStream(envelope);
 
-      assertThat(reader().openVerified(source, CTX, 1024).value()).isEqualTo(PLAINTEXT);
+      assertThat(Ops.openVerified(reader(), source, CTX, 1024).value()).isEqualTo(PLAINTEXT);
     }
 
     @Test
     void the_header_view_works_unchanged() {
-      byte[] envelope = writer().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(writer(), PLAINTEXT, CTX).bytes();
 
       assertThat(Envelopes.view(envelope).slots())
           .extracting(HeaderView.SlotView::kid)
@@ -460,73 +458,52 @@ class OpenOnlyTest {
     void
         reports_staleness_as_unmeasured_since_there_is_no_seal_configuration_to_measure_it_against() {
       Opened<byte[]> opened =
-          reader().open(Envelope.fromBytes(writer().seal(PLAINTEXT, CTX).bytes()), CTX);
+          Ops.open(reader(), Envelope.fromBytes(Ops.seal(writer(), PLAINTEXT, CTX).bytes()), CTX);
 
       assertThat(opened.staleness()).isEqualTo(new Staleness.Unmeasured());
     }
   }
 
   @Nested
-  class Every_operation_that_produces_an_envelope {
+  class Everything_that_produces_an_envelope {
 
-    static Stream<Named<Function<Bulla, Object>>> operations() {
-      var writer = writer();
-      Envelope envelope = writer.seal(PLAINTEXT, CTX);
-      DetachedEnvelope detached = writer.sealDetached(PLAINTEXT, CTX);
-      DetachedHeader header = detached.header();
-      var body = new ByteArrayInputStream(detached.body());
+    static Stream<Arguments> creators() {
+      Kind<String, byte[]> files = Kind.ofBytes("files", String.class);
       return Stream.of(
-          named("seal", b -> b.seal(PLAINTEXT, CTX)),
-          named("sealDetached", b -> b.sealDetached(PLAINTEXT, CTX)),
-          named("rewrap", b -> b.rewrap(envelope, CTX)),
-          named("rewrap with options", b -> b.rewrap(envelope, CTX, RewrapOption.VERIFY_BODY)),
-          named("rewrapHeader", b -> b.rewrapHeader(header, CTX)),
-          named(
-              "rewrapHeader with options",
-              b -> b.rewrapHeader(header, CTX, RewrapOption.DROP_FOREIGN)),
-          named(
-              "rewrapHeader with a body",
-              b -> b.rewrapHeader(header, body, CTX, RewrapOption.VERIFY_BODY)),
-          named("recontext", b -> b.recontext(envelope, CTX, OTHER_CTX)),
-          named("reencrypt", b -> b.reencrypt(envelope, CTX)),
-          named(
-              "reencrypt with options", b -> b.reencrypt(envelope, CTX, RewrapOption.DROP_FOREIGN)),
-          named("resign", b -> b.resign(envelope, CTX)),
-          named("attest", b -> b.attest(envelope, CTX, "checked by hand")));
+          Arguments.of(
+              named("sealer", (Function<Bulla, Object>) b -> b.sealer(Kind.raw())), "a sealer"),
+          Arguments.of(
+              named("sealer for a kind", (Function<Bulla, Object>) b -> b.sealer(files)),
+              "a sealer"),
+          Arguments.of(
+              named("stream sealer", (Function<Bulla, Object>) b -> b.streamSealer(Kind.raw())),
+              "a sealer"),
+          Arguments.of(
+              named(
+                  "stream sealer for a kind", (Function<Bulla, Object>) b -> b.streamSealer(files)),
+              "a sealer"),
+          Arguments.of(
+              named("refresher", (Function<Bulla, Object>) b -> b.refresher(Kind.raw())),
+              "a refresher"),
+          Arguments.of(
+              named("refresher for a kind", (Function<Bulla, Object>) b -> b.refresher(files)),
+              "a refresher"),
+          Arguments.of(
+              named(
+                  "reader refresher",
+                  (Function<Bulla, Object>) b -> b.readerRefresher(Kind.raw().writtenBy(WRITER))),
+              "a reader refresher"));
     }
 
     @ParameterizedTest
-    @MethodSource("operations")
-    void is_refused(Function<Bulla, Object> operation) {
+    @MethodSource("creators")
+    void cannot_be_created(Function<Bulla, Object> creator, String what) {
       var reader = reader();
 
-      assertThatThrownBy(() -> operation.apply(reader))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(OPEN_ONLY);
-    }
-
-    @Test
-    void sealing_a_stream_is_refused_and_closes_the_target() {
-      var reader = reader();
-      var target = new ClosableSink();
-
-      assertThatThrownBy(() -> reader.sealing(target, CTX))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(OPEN_ONLY);
-      assertThat(target.closed()).isTrue();
-      assertThat(target.size()).isZero();
-    }
-
-    @Test
-    void sealing_a_detached_stream_is_refused_and_closes_the_target() {
-      var reader = reader();
-      var target = new ClosableSink();
-
-      assertThatThrownBy(() -> reader.sealingDetached(target, CTX))
-          .isExactlyInstanceOf(IllegalStateException.class)
-          .hasMessage(OPEN_ONLY);
-      assertThat(target.closed()).isTrue();
-      assertThat(target.size()).isZero();
+      assertThatThrownBy(() -> creator.apply(reader))
+          .isExactlyInstanceOf(ConfigurationException.class)
+          .hasMessageStartingWith("kind '")
+          .hasMessageEndingWith(what + " cannot be created on an open-only Bulla");
     }
   }
 }

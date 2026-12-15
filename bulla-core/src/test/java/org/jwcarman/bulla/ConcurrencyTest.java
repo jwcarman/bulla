@@ -56,7 +56,7 @@ class ConcurrencyTest {
             .build();
     var sharedContext = Context.of("shared", "yes");
     byte[] sharedPlaintext = "shared".getBytes(UTF_8);
-    byte[] shared = bulla.seal(sharedPlaintext, sharedContext).bytes();
+    byte[] shared = Ops.seal(bulla, sharedPlaintext, sharedContext).bytes();
     var start = new CountDownLatch(1);
     List<Callable<Integer>> tasks = new ArrayList<>();
     for (int t = 0; t < THREADS; t++) {
@@ -68,8 +68,8 @@ class ConcurrencyTest {
           var ctx = Context.of("thread", thread, "round", Integer.toString(round));
           byte[] plaintext = ("value " + thread + "/" + round).getBytes(UTF_8);
           Opened<byte[]> own =
-              bulla.open(Envelope.fromBytes(bulla.seal(plaintext, ctx).bytes()), ctx);
-          Opened<byte[]> common = bulla.open(Envelope.fromBytes(shared), sharedContext);
+              Ops.open(bulla, Envelope.fromBytes(Ops.seal(bulla, plaintext, ctx).bytes()), ctx);
+          Opened<byte[]> common = Ops.open(bulla, Envelope.fromBytes(shared), sharedContext);
           if (Arrays.equals(own.value(), plaintext)
               && Arrays.equals(common.value(), sharedPlaintext)
               && own.staleness() instanceof Staleness.Current

@@ -104,7 +104,7 @@ class HeaderViewTest {
 
     @Test
     void reads_without_keys() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
 
       HeaderView view = Envelopes.view(envelope);
 
@@ -127,7 +127,7 @@ class HeaderViewTest {
 
     @Test
     void reads_a_detached_header() {
-      DetachedEnvelope detached = builder().key(A).build().sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
 
       HeaderView view = detached.header().header();
 
@@ -137,7 +137,7 @@ class HeaderViewTest {
 
     @Test
     void reads_the_bytes_of_a_text_form() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
       Envelope decoded = Envelope.fromText(Envelope.fromBytes(envelope).text());
 
       assertThat(decoded.header()).isEqualTo(Envelopes.view(envelope));
@@ -146,7 +146,7 @@ class HeaderViewTest {
     @Test
     void lists_slots_in_order() {
       var bulla = builder().key(A).key(B).key(C).sealKeys("c", "a", "b").build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, PLAINTEXT, CTX).bytes();
 
       HeaderView view = Envelopes.view(envelope);
 
@@ -156,7 +156,7 @@ class HeaderViewTest {
     @Test
     void reports_signer_without_decrypting() {
       var bulla = builder().key(A).signer(writer()).sealSigner("writer").build();
-      byte[] envelope = bulla.seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(bulla, PLAINTEXT, CTX).bytes();
 
       HeaderView view = Envelopes.view(envelope);
 
@@ -179,7 +179,7 @@ class HeaderViewTest {
 
     @Test
     void does_not_touch_the_input() {
-      byte[] envelope = builder().key(A).build().seal(PLAINTEXT, CTX).bytes();
+      byte[] envelope = Ops.seal(builder().key(A).build(), PLAINTEXT, CTX).bytes();
       byte[] copy = envelope.clone();
 
       Envelopes.view(envelope);

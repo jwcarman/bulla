@@ -47,7 +47,7 @@ final class FuzzChecks {
   private static final Fixture DETACHED = Fixture.load("aes256gcm-mlkem768-signed-detached.vec");
 
   /**
-   * Attest refuses unless the audit logger records INFO. Held here because {@link Logger} keeps
+   * Vouching refuses unless the audit logger records INFO. Held here because {@link Logger} keeps
    * only weak references to its loggers, which would drop the level.
    */
   private static final Logger AUDIT = auditAtInfo();
@@ -69,13 +69,13 @@ final class FuzzChecks {
 
   /**
    * Feeds arbitrary bytes to every key-less or keyed entry point that parses untrusted input:
-   * {@link Envelope#header}, {@link Bulla#open} and {@link Envelope#fromText}.
+   * {@link Envelope#header}, opening and {@link Envelope#fromText}.
    */
   static void decodeArbitraryBytes(byte[] input) {
     allowGenericFailure(() -> Envelopes.view(input));
     parseEnvelope(input)
-        .ifPresent(
-            envelope -> allowGenericFailure(() -> ATTACHED.bulla.open(envelope, ATTACHED.ctx)));
+        .ifPresent(envelope ->
+            allowGenericFailure(() -> Ops.open(ATTACHED.bulla, envelope, ATTACHED.ctx)));
     allowGenericFailure(() -> TextForm.decode(new String(input, StandardCharsets.ISO_8859_1)));
   }
 
@@ -92,7 +92,7 @@ final class FuzzChecks {
           check(
               ATTACHED.envelope,
               mutate(ATTACHED.envelope, data),
-              bytes -> ATTACHED.bulla.open(Envelope.fromBytes(bytes), ATTACHED.ctx).value(),
+              bytes -> Ops.open(ATTACHED.bulla, Envelope.fromBytes(bytes), ATTACHED.ctx).value(),
               ATTACHED.plaintext);
       case STREAMED ->
           check(
@@ -107,7 +107,7 @@ final class FuzzChecks {
             mutate(text, data),
             bytes -> {
               Envelope decoded = Envelope.fromText(new String(bytes, StandardCharsets.ISO_8859_1));
-              return ATTACHED.bulla.open(decoded, ATTACHED.ctx).value();
+              return Ops.open(ATTACHED.bulla, decoded, ATTACHED.ctx).value();
             },
             ATTACHED.plaintext);
       }
@@ -116,9 +116,11 @@ final class FuzzChecks {
               DETACHED.header,
               mutate(DETACHED.header, data),
               bytes ->
-                  DETACHED
-                      .bulla
-                      .openDetached(DetachedHeader.fromBytes(bytes), DETACHED.body, DETACHED.ctx)
+                  Ops.openDetached(
+                          DETACHED.bulla,
+                          DetachedHeader.fromBytes(bytes),
+                          DETACHED.body,
+                          DETACHED.ctx)
                       .value(),
               DETACHED.plaintext);
       case DETACHED_BODY ->
@@ -126,9 +128,11 @@ final class FuzzChecks {
               DETACHED.body,
               mutate(DETACHED.body, data),
               bytes ->
-                  DETACHED
-                      .bulla
-                      .openDetached(DetachedHeader.fromBytes(DETACHED.header), bytes, DETACHED.ctx)
+                  Ops.openDetached(
+                          DETACHED.bulla,
+                          DetachedHeader.fromBytes(DETACHED.header),
+                          bytes,
+                          DETACHED.ctx)
                       .value(),
               DETACHED.plaintext);
       case TRAILER ->
@@ -170,7 +174,7 @@ final class FuzzChecks {
    */
   static void reachEveryEntryPoint(byte[] input) {
     if (!AUDIT.isLoggable(Level.INFO)) {
-      throw new IllegalStateException("the audit logger must record INFO for attest");
+      throw new IllegalStateException("the audit logger must record INFO to vouch");
     }
     reachDetachedOpens(input);
     reachAttachedOperations(input);
@@ -181,50 +185,45 @@ final class FuzzChecks {
     Bulla bulla = DETACHED.bulla;
     Context ctx = DETACHED.ctx;
     DetachedHeader own = DetachedHeader.fromBytes(DETACHED.header);
-    allowGenericFailure(() -> bulla.openDetached(own, input, ctx));
-    allowGenericFailure(() -> readAll(bulla.openingDetached(own, stream(input), ctx)));
+    allowGenericFailure(() -> Ops.openDetached(bulla, own, input, ctx));
+    allowGenericFailure(() -> readAll(Ops.openingDetached(bulla, own, stream(input), ctx)));
     parseHeader(input)
         .ifPresent(header -> {
-          allowGenericFailure(() -> bulla.openDetached(header, DETACHED.body, ctx));
+          allowGenericFailure(() -> Ops.openDetached(bulla, header, DETACHED.body, ctx));
           allowGenericFailure(
-              () -> readAll(bulla.openingDetached(header, stream(DETACHED.body), ctx)));
+              () -> readAll(Ops.openingDetached(bulla, header, stream(DETACHED.body), ctx)));
         });
   }
 
   private static void reachAttachedOperations(byte[] input) {
     Bulla bulla = ATTACHED.bulla;
     Context ctx = ATTACHED.ctx;
-    allowGenericFailure(() -> readAll(bulla.opening(stream(input), ctx)));
+    allowGenericFailure(() -> readAll(Ops.opening(bulla, stream(input), ctx)));
     parseEnvelope(input)
         .ifPresent(envelope -> {
-          allowGenericFailure(() -> bulla.open(envelope, ctx));
-          allowGenericFailure(() -> bulla.rewrap(envelope, ctx).bytes());
+          allowGenericFailure(() -> Ops.open(bulla, envelope, ctx));
+          Refresher<Context> refresher = bulla.refresher(Kind.raw());
+          allowGenericFailure(() -> refresher.refresh(ctx, envelope));
           allowGenericFailure(() ->
-              bulla
-                  .rewrap(envelope, ctx, RewrapOption.VERIFY_BODY, RewrapOption.DROP_FOREIGN)
-                  .bytes());
-          allowGenericFailure(() -> bulla.recontext(envelope, ctx, OTHER_CTX).bytes());
-          allowGenericFailure(() -> bulla.reencrypt(envelope, ctx).bytes());
-          allowGenericFailure(() -> bulla.resign(envelope, ctx).bytes());
-          allowGenericFailure(() -> bulla.attest(envelope, ctx, REASON).bytes());
+              refresher.refresh(
+                  ctx, envelope, RefreshOption.DROP_FOREIGN_SLOTS, RefreshOption.ALWAYS_REWRAP));
+          allowGenericFailure(
+              () -> bulla.refresher(Kind.raw().previously(_ -> ctx)).refresh(OTHER_CTX, envelope));
+          allowGenericFailure(() -> bulla.sealer(Kind.raw()).vouch(ctx, envelope, REASON));
         });
   }
 
   private static void reachHeaderOperations(byte[] input) {
-    Bulla bulla = DETACHED.bulla;
+    Refresher<Context> refresher = DETACHED.bulla.refresher(Kind.raw());
     Context ctx = DETACHED.ctx;
     DetachedHeader own = DetachedHeader.fromBytes(DETACHED.header);
-    allowGenericFailure(
-        () -> bulla.rewrapHeader(own, stream(input), ctx, RewrapOption.VERIFY_BODY).bytes());
+    allowGenericFailure(() -> refresher.refreshHeader(ctx, own, stream(input)));
     parseHeader(input)
         .ifPresent(header -> {
-          allowGenericFailure(() -> bulla.rewrapHeader(header, ctx).bytes());
+          allowGenericFailure(() -> refresher.refreshHeader(ctx, header));
           allowGenericFailure(
-              () -> bulla.rewrapHeader(header, ctx, RewrapOption.DROP_FOREIGN).bytes());
-          allowGenericFailure(() ->
-              bulla
-                  .rewrapHeader(header, stream(DETACHED.body), ctx, RewrapOption.VERIFY_BODY)
-                  .bytes());
+              () -> refresher.refreshHeader(ctx, header, RefreshOption.DROP_FOREIGN_SLOTS));
+          allowGenericFailure(() -> refresher.refreshHeader(ctx, header, stream(DETACHED.body)));
         });
   }
 
@@ -269,7 +268,7 @@ final class FuzzChecks {
 
   /** Opens an attached envelope as a stream and reads it to the end. */
   private static byte[] streamed(byte[] envelope) {
-    try (InputStream in = ATTACHED.bulla.opening(stream(envelope), ATTACHED.ctx)) {
+    try (InputStream in = Ops.opening(ATTACHED.bulla, stream(envelope), ATTACHED.ctx)) {
       return in.readAllBytes();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -278,7 +277,7 @@ final class FuzzChecks {
 
   private static byte[] openVerified(byte[] bytes) {
     try (InputStream in = new ByteArrayInputStream(bytes)) {
-      return ATTACHED.bulla.openVerified(in, ATTACHED.ctx, MAX_PLAINTEXT).value();
+      return Ops.openVerified(ATTACHED.bulla, in, ATTACHED.ctx, MAX_PLAINTEXT).value();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -172,10 +172,10 @@ public final class BullaBuilder {
    * #verifier(Identity) verifiers}. Every key must be able to open (a writer-only key is refused),
    * and at least one key must not be forbidden. Every other check is unchanged.
    *
-   * <p>On the instance built, every operation that produces an envelope (seal in each form, rewrap,
-   * re-context, reencrypt, resign and attest) throws {@link IllegalStateException}. Every open
-   * works as usual, and what it opens reports {@link Staleness.Unmeasured}, since staleness is
-   * measured against seal configuration.
+   * <p>On the instance built, creating anything that produces an envelope (a sealer, a stream
+   * sealer or a refresher) throws {@link ConfigurationException}. Every open works as usual, and
+   * what it opens reports {@link Staleness.Unmeasured}, since staleness is measured against seal
+   * configuration.
    *
    * @return this builder
    */
@@ -317,8 +317,8 @@ public final class BullaBuilder {
    * Validates the configuration and builds an instance. On success it logs one {@code INFO} record
    * on the {@code org.jwcarman.bulla.config} logger summarizing what the instance uses (mode,
    * cipher, keys, signers, policy and non-secret backend details, never a secret); raise that
-   * logger's level to silence it. {@link Bulla#configurationSummary()} returns the same summary as
-   * a {@link ConfigurationSummary}.
+   * logger's level to silence it. {@link Bulla#summary()} returns the same summary as a {@link
+   * ConfigurationSummary}.
    *
    * @return the instance
    * @throws ConfigurationException naming the entry and setting at fault

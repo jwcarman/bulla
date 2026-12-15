@@ -20,6 +20,7 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Objects;
 import org.jwcarman.bulla.internal.engine.Engine;
+import org.jwcarman.bulla.internal.engine.Handoff;
 import org.jwcarman.bulla.internal.engine.OpenResult;
 import org.jwcarman.bulla.internal.engine.StreamOpening;
 
@@ -66,7 +67,7 @@ public final class StreamOpener<R> {
   public OpeningStream opening(R ref, InputStream source) {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(source, "source");
-    List<Context> candidates = StreamCalls.closingOnFailure(source, () -> binding.candidates(ref));
+    List<Context> candidates = Handoff.closingOnFailure(source, () -> binding.candidates(ref));
     return stream(engine.opening(source, candidates, binding.rule()));
   }
 
@@ -90,7 +91,7 @@ public final class StreamOpener<R> {
     Objects.requireNonNull(ref, "ref");
     Objects.requireNonNull(header, "header");
     Objects.requireNonNull(body, "body");
-    List<Context> candidates = StreamCalls.closingOnFailure(body, () -> binding.candidates(ref));
+    List<Context> candidates = Handoff.closingOnFailure(body, () -> binding.candidates(ref));
     return stream(engine.openingDetached(header.bytes(), body, candidates, binding.rule()));
   }
 

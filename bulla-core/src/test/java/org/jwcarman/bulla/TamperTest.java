@@ -102,7 +102,7 @@ class TamperTest {
       }
       // the loop must not shrink to parse-only refusals: most header bytes still parse
       assertThat(reachedOpen).isGreaterThan(bodyOffset / 2);
-      assertThat(bulla.open(Envelope.fromBytes(envelope), ctx).value())
+      assertThat(Ops.open(bulla, Envelope.fromBytes(envelope), ctx).value())
           .isEqualTo(twoSlot.hex("plaintext"));
     }
 
@@ -214,8 +214,10 @@ class TamperTest {
               .forge(envelope, h.data(), h.slots().getFirst().fields(), Envelopes.body(envelope));
 
       assertThat(
-              Vectors.opener(unsigned)
-                  .open(Envelope.fromBytes(forged), Vectors.context(unsigned))
+              Ops.open(
+                      Vectors.opener(unsigned),
+                      Envelope.fromBytes(forged),
+                      Vectors.context(unsigned))
                   .value())
           .isEqualTo(unsigned.hex("plaintext"));
     }
@@ -232,8 +234,10 @@ class TamperTest {
 
       assertThat(Envelopes.header(forged).slots()).hasSize(8);
       assertThat(
-              Vectors.opener(unsigned)
-                  .open(Envelope.fromBytes(forged), Vectors.context(unsigned))
+              Ops.open(
+                      Vectors.opener(unsigned),
+                      Envelope.fromBytes(forged),
+                      Vectors.context(unsigned))
                   .value())
           .isEqualTo(unsigned.hex("plaintext"));
     }

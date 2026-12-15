@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jwcarman.bulla.EngineFixtures.CTX;
 import static org.jwcarman.bulla.EngineFixtures.DSA_44;
+import static org.jwcarman.bulla.EngineFixtures.DSA_65;
 import static org.jwcarman.bulla.EngineFixtures.DSA_65_OTHER;
 import static org.jwcarman.bulla.EngineFixtures.KEM_768;
 import static org.jwcarman.bulla.EngineFixtures.OPEN_FAILURE;
@@ -30,8 +31,10 @@ import static org.jwcarman.bulla.EngineFixtures.plaintext;
 import static org.jwcarman.bulla.EngineFixtures.withSignatures;
 import static org.jwcarman.bulla.EngineFixtures.writer;
 
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -49,6 +52,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jwcarman.bulla.internal.crypto.Sha256;
 import org.jwcarman.bulla.internal.format.Hex;
 import org.jwcarman.bulla.internal.header.Containers;
+import org.jwcarman.bulla.internal.header.Slot;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class VouchTest {
@@ -160,9 +164,10 @@ class VouchTest {
     private final Sealer<Context, byte[]> sealer = vouching.sealer(Kind.raw());
 
     @Test
-    void signs_an_unsigned_value_and_logs_without_context() {
+    void signs_an_unsigned_value_and_logs_without_context() throws GeneralSecurityException {
       byte[] vouched = sealer.vouch(CTX, env(unsigned), REASON).bytes();
 
+      assertThat(Envelopes.signatureVerifies(vouched, A, CTX, DSA_65.getPublic())).isTrue();
       Opened<byte[]> opened = vouching.opener(Kind.raw()).openDetailed(CTX, env(vouched));
       assertThat(opened.value()).isEqualTo(PLAINTEXT);
       assertThat(opened.writer()).isEqualTo(signedAs("writer", "writer-sid"));
@@ -260,6 +265,82 @@ class VouchTest {
     }
 
     @Test
+    void refuses_a_signed_body_shorter_than_its_signature() {
+      byte[] signed = sealRaw(vouching, CTX);
+      Envelope tooShort = env(Envelopes.withBody(signed, new byte[100]));
+
+      assertGeneric(() -> sealer.vouch(CTX, tooShort, REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void still_checks_every_frame() {
+      Envelope badLastFrame = env(Envelopes.flip(unsigned, unsigned.length - 1));
+      Envelope truncated = env(Arrays.copyOf(unsigned, unsigned.length - 1));
+
+      assertGeneric(() -> sealer.vouch(CTX, badLastFrame, REASON));
+      assertGeneric(() -> sealer.vouch(CTX, truncated, REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void refuses_a_tampered_header_and_a_value_for_no_key_here() {
+      Envelope tampered = env(Envelopes.tamperedNonce(unsigned));
+      Envelope unsignedEnv = env(unsigned);
+      var stranger =
+          builder()
+              .key(ConfigFixtures.local("x"))
+              .signer(writer())
+              .sealSigner("writer")
+              .build()
+              .sealer(Kind.raw());
+
+      assertGeneric(() -> sealer.vouch(CTX, tampered, REASON));
+      assertGeneric(() -> stranger.vouch(CTX, unsignedEnv, REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void calls_no_key_service_for_a_new_key() {
+      var backend = new ScriptedKeyWrapper();
+      var scripted = ScriptedKeyWrapper.key("s");
+      byte[] sealed = sealRaw(builder().key(scripted).keyWrapper(backend).build(), CTX);
+      var withBackend =
+          builder().key(scripted).keyWrapper(backend).signer(writer()).sealSigner("writer").build();
+      int sealCalls = backend.newKwkCalls();
+
+      byte[] vouched = withBackend.sealer(Kind.raw()).vouch(CTX, env(sealed), REASON).bytes();
+
+      assertThat(backend.newKwkCalls()).isEqualTo(sealCalls);
+      assertThat(Envelopes.header(vouched).slots()).isEqualTo(Envelopes.header(sealed).slots());
+    }
+
+    @Test
+    void then_a_refresh_moves_an_unsigned_value_onto_a_key_that_requires_signatures() {
+      var bulla =
+          builder()
+              .key(A)
+              .key(KEM)
+              .sealKeys("a", "k")
+              .signer(writer())
+              .sealSigner("writer")
+              .build();
+      var kemReader = builder().key(KEM).signer(writer()).sealSigner("writer").build();
+      byte[] vouched = bulla.sealer(Kind.raw()).vouch(CTX, env(unsigned), REASON).bytes();
+
+      byte[] moved = Ops.updated(bulla.refresher(Kind.raw()).refresh(CTX, env(vouched))).bytes();
+
+      assertThat(Envelopes.header(moved).slots())
+          .extracting(Slot::kid)
+          .containsExactly("a-kid", "k-kid");
+      assertThat(Envelopes.frames(moved)).isEqualTo(Envelopes.body(unsigned));
+      Opened<byte[]> opened = kemReader.opener(Kind.raw()).openDetailed(CTX, env(moved));
+      assertThat(opened.value()).isEqualTo(PLAINTEXT);
+      assertThat(opened.writer()).isEqualTo(signedAs("writer", "writer-sid"));
+      assertThat(audit.records).hasSize(1);
+    }
+
+    @Test
     void keeps_the_data_slots_and_frames() {
       byte[] vouched = sealer.vouch(CTX, env(unsigned), REASON).bytes();
 
@@ -319,6 +400,11 @@ class VouchTest {
     private final Bulla forgetting = signedBy(OTHER, "other");
 
     @Test
+    void a_forgery_under_a_trusted_signer_does_not_open_to_begin_with() {
+      assertOpenFails(trusting, forged, CTX);
+    }
+
+    @Test
     void a_forgery_under_a_trusted_signer_is_refused() {
       Envelope forgedEnv = env(forged);
       var sealer = trusting.sealer(Kind.raw());
@@ -375,6 +461,15 @@ class VouchTest {
     }
 
     @Test
+    void a_trusted_signer_whose_signature_length_differs_is_refused_not_dropped() {
+      Envelope toySigned = env(sealRaw(toySigner(64), CTX));
+      var longer = toySigner(100).sealer(Kind.raw());
+
+      assertGeneric(() -> longer.vouch(CTX, toySigned, REASON));
+      assertThat(audit.records).isEmpty();
+    }
+
+    @Test
     void a_trusted_signer_named_with_another_algorithm_is_refused_not_dropped() {
       var renamed = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-44", DSA_44);
       var bulla = builder().key(A).signer(renamed).signer(OTHER).sealSigner("other").build();
@@ -384,6 +479,19 @@ class VouchTest {
       assertGeneric(() -> sealer.vouch(CTX, envelopeEnv, REASON));
       assertThat(audit.records).isEmpty();
     }
+  }
+
+  /** Seals and vouches as {@code toy-sid}, a toy scheme whose signatures are {@code length}. */
+  private static Bulla toySigner(int length) {
+    byte[] key = new byte[32];
+    return builder()
+        .key(A)
+        .signatureScheme(new ToyScheme("TOY", length))
+        .signer(
+            Identity.of(
+                "toy", new IdentityKey("toy-sid", "TOY", key, Optional.of(key), Optional.empty())))
+        .sealSigner("toy")
+        .build();
   }
 
   @Nested
@@ -477,7 +585,11 @@ class VouchTest {
         strings = {
           "two\nlines",
           "carriage\rreturn",
+          "tab\there",
           "nul\u0000",
+          "next\u0085line",
+          "ok\u2029paragraph",
+          "bom\uFEFF",
           "ok vouch kind=raw",
           "bidi‮override",
           "zero​width"
@@ -488,6 +600,29 @@ class VouchTest {
           .hasMessage("reason must be one line without control, format or separator characters")
           .hasNoCause();
       assertThat(audit.records).isEmpty();
+    }
+
+    @Test
+    void a_reason_that_imitates_fields_comes_last_and_quoted() {
+      String spoof = "ok header=" + "0".repeat(64) + " sid=someone-else";
+      byte[] in = unsigned.bytes();
+
+      byte[] vouched = sealer.vouch(CTX, unsigned, spoof).bytes();
+
+      String line = audit.records.getFirst().getMessage();
+      assertThat(line)
+          .isEqualTo(
+              "vouch kind=\"raw\" sid=writer-sid previous=unsigned header="
+                  + digest(in)
+                  + " out="
+                  + digest(vouched)
+                  + " reason=\""
+                  + spoof
+                  + "\"");
+      assertThat(line.substring(line.indexOf("header=") + 7, line.indexOf(" out=")))
+          .isEqualTo(digest(in));
+      assertThat(line.substring(line.indexOf(" sid=") + 5, line.indexOf(" previous=")))
+          .isEqualTo("writer-sid");
     }
 
     @Test
@@ -534,6 +669,19 @@ class VouchTest {
 
   @Nested
   class Nothing_calls_it_automatically {
+
+    @Test
+    void opening_a_stale_unsigned_value_never_vouches() {
+      var strict =
+          builder().key(A).key(KEM).sealKeys("k").signer(writer()).sealSigner("writer").build();
+      byte[] unsigned = sealRaw(builder().key(A).build(), CTX);
+
+      Opened<byte[]> opened = strict.opener(Kind.raw()).openDetailed(CTX, env(unsigned));
+
+      assertThat(opened.staleness()).isInstanceOf(Staleness.Stale.class);
+      assertThat(opened.writer()).isEqualTo(new Writer.Unsigned());
+      assertThat(audit.records).isEmpty();
+    }
 
     @Test
     void refresh_never_vouches() {

@@ -344,7 +344,7 @@ class CbomTest {
           .isEqualTo(RelatedCryptoMaterialType.PRIVATE_KEY);
       var writer = component(bom, "signer:writer-sid");
       assertThat(property(writer, "bulla:public-key"))
-          .containsExactly(bulla.configurationSummary().signers().getFirst().publicKey());
+          .containsExactly(bulla.summary().signers().getFirst().publicKey());
       assertThat(property(writer, "bulla:custody")).containsExactly("local");
       assertThat(material(writer).getId()).isEqualTo("writer-sid");
     }

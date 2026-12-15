@@ -157,12 +157,11 @@ public interface KeyWrapper {
 
   /**
    * Describes a configured key for the configuration summary: the startup summary that core logs at
-   * {@code INFO} after a successful build, and {@code Bulla.configurationSummary()}, which Spring
-   * Boot's {@code bulla} actuator endpoint shows. It is the key's {@code description}, after its
-   * name, role, alg and signature policy. The default is empty, so a backend that does not override
-   * it never shows its key ids. Override it to show the {@code kid} and backend details that are
-   * not secret, such as where the key lives; leave out a {@code kid} that should not be shown in
-   * full.
+   * {@code INFO} after a successful build, and {@code Bulla.summary()}, which Spring Boot's {@code
+   * bulla} actuator endpoint shows. It is the key's {@code description}, after its name, role, alg
+   * and signature policy. The default is empty, so a backend that does not override it never shows
+   * its key ids. Override it to show the {@code kid} and backend details that are not secret, such
+   * as where the key lives; leave out a {@code kid} that should not be shown in full.
    *
    * <p>The text must never contain key material, a credential (token, password, secret id, role
    * id), anything derived from one (a hash or fingerprint of a secret), or a value that identifies

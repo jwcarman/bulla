@@ -31,7 +31,7 @@ import java.io.OutputStream;
  * {@code finish()} is called only once the whole value is written:
  *
  * <pre>{@code
- * try (SealingStream out = bulla.sealing(Files.newOutputStream(path), ctx)) {
+ * try (SealingStream out = files.sealing(ref, Files.newOutputStream(path))) {
  *   value.transferTo(out);
  *   out.finish();
  * }

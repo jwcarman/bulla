@@ -33,7 +33,9 @@ import static org.jwcarman.bulla.EngineFixtures.writer;
 import static org.jwcarman.bulla.EngineFixtures.writerVerifier;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -153,13 +155,53 @@ class RefreshHeaderTest {
   }
 
   private static Opened<byte[]> open(Bulla bulla, DetachedHeader header, byte[] body, Context ctx) {
-    return bulla.openDetached(header, body, ctx);
+    return Ops.openDetached(bulla, header, body, ctx);
+  }
+
+  /** A body whose reads fail. */
+  private static final class FailingStream extends InputStream {
+
+    @Override
+    public int read() throws IOException {
+      throw new IOException("disk on fire");
+    }
+
+    @Override
+    public void close() {
+      // Nothing to release.
+    }
+  }
+
+  /** A body that serves its first {@code limit} bytes, then fails. */
+  private static final class FailingAfter extends InputStream {
+
+    private final ByteArrayInputStream in;
+    private int left;
+
+    FailingAfter(byte[] data, int limit) {
+      in = new ByteArrayInputStream(data);
+      left = limit;
+    }
+
+    @Override
+    public int read() throws IOException {
+      if (left == 0) {
+        throw new IOException("disk on fire");
+      }
+      left--;
+      return in.read();
+    }
+
+    @Override
+    public void close() {
+      // Nothing to release.
+    }
   }
 
   @Nested
   class Rewraps {
 
-    private final DetachedEnvelope detached = signedLocal().sealDetached(PLAINTEXT, CTX);
+    private final DetachedEnvelope detached = Ops.sealDetached(signedLocal(), PLAINTEXT, CTX);
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").signer(writer()).build();
 
     @Test
@@ -190,7 +232,7 @@ class RefreshHeaderTest {
 
     @Test
     void a_current_header_is_unchanged_either_way() {
-      var current = bulla.sealDetached(PLAINTEXT, CTX);
+      var current = Ops.sealDetached(bulla, PLAINTEXT, CTX);
       var refresher = raw(bulla);
 
       assertThat(refresh(refresher, CTX, current, false)).isEqualTo(new Refreshed.Unchanged<>());
@@ -205,22 +247,26 @@ class RefreshHeaderTest {
     private final Bulla service =
         builder().key(A).key(intake).sealKeys("a").signer(writer()).build();
     private final DetachedEnvelope genuine =
-        builder()
-            .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
-            .signer(writer())
-            .sealSigner("writer")
-            .build()
-            .sealDetached(PLAINTEXT, CTX);
+        Ops.sealDetached(
+            builder()
+                .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
+                .signer(writer())
+                .sealSigner("writer")
+                .build(),
+            PLAINTEXT,
+            CTX);
 
     /** Someone who holds only intake's public key and fakes the writer's signature. */
     private DetachedEnvelope forged() {
       var impostor = ConfigFixtures.signer("writer", "writer-sid", "ML-DSA-65", DSA_65_OTHER);
-      return builder()
-          .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
-          .signer(impostor)
-          .sealSigner("writer")
-          .build()
-          .sealDetached(PLAINTEXT, CTX);
+      return Ops.sealDetached(
+          builder()
+              .key(kemWriterOnly("intake", "ML-KEM-768-SHA256", KEM_768))
+              .signer(impostor)
+              .sealSigner("writer")
+              .build(),
+          PLAINTEXT,
+          CTX);
     }
 
     @Test
@@ -246,9 +292,20 @@ class RefreshHeaderTest {
     }
 
     @Test
-    void a_forged_signature_is_never_moved_without_the_body() {
+    void a_forged_signature_is_never_rewrapped_without_the_body() {
       assertThat(raw(service).refreshHeader(CTX, forged().header()))
           .isEqualTo(blocked(remaining(Reason.SLOT_SET, BODY)));
+    }
+
+    @Test
+    void no_body_is_needed_when_every_sealing_key_requires_signatures() {
+      var strict =
+          builder().key(intake).sealKeys("intake").signer(writer()).sealSigner("writer").build();
+
+      DetachedHeader refreshed =
+          updated(raw(strict).refreshHeader(CTX, forged().header(), RefreshOption.ALWAYS_REWRAP));
+
+      assertThat(kids(refreshed)).containsExactly("intake-kid");
     }
   }
 
@@ -256,13 +313,10 @@ class RefreshHeaderTest {
   class Needs_reseal {
 
     private DetachedEnvelope sealedWith(String cipher, Context ctx) {
-      return builder()
-          .key(A)
-          .sealCipher(cipher)
-          .signer(writer())
-          .sealSigner("writer")
-          .build()
-          .sealDetached(PLAINTEXT, ctx);
+      return Ops.sealDetached(
+          builder().key(A).sealCipher(cipher).signer(writer()).sealSigner("writer").build(),
+          PLAINTEXT,
+          ctx);
     }
 
     @Test
@@ -279,11 +333,8 @@ class RefreshHeaderTest {
     @Test
     void for_a_cipher_change_of_an_unsigned_value() {
       var detached =
-          builder()
-              .key(A)
-              .sealCipher(Ciphers.CHACHA20_POLY1305)
-              .build()
-              .sealDetached(PLAINTEXT, CTX);
+          Ops.sealDetached(
+              builder().key(A).sealCipher(Ciphers.CHACHA20_POLY1305).build(), PLAINTEXT, CTX);
 
       assertThat(raw(builder().key(A).build()).refreshHeader(CTX, detached.header()))
           .isEqualTo(blocked(remaining(Reason.CIPHER, RESEAL)));
@@ -372,7 +423,7 @@ class RefreshHeaderTest {
   class Unsigned_moves {
 
     private final DetachedEnvelope detached =
-        builder().key(A).build().sealDetached(PLAINTEXT, OTHER_CTX);
+        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, OTHER_CTX);
 
     @Test
     void apply_to_the_header_alone_either_way() {
@@ -409,14 +460,11 @@ class RefreshHeaderTest {
             .build();
     private final Refresher<Context> writtenByWriter =
         bulla.refresher(Kind.raw().writtenBy("writer"));
-    private final DetachedEnvelope unsigned = builder().key(A).build().sealDetached(PLAINTEXT, CTX);
+    private final DetachedEnvelope unsigned =
+        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
     private final DetachedEnvelope partners =
-        builder()
-            .key(A)
-            .signer(partner())
-            .sealSigner("partner")
-            .build()
-            .sealDetached(PLAINTEXT, CTX);
+        Ops.sealDetached(
+            builder().key(A).signer(partner()).sealSigner("partner").build(), PLAINTEXT, CTX);
 
     @Test
     void are_not_checked_without_the_body_even_for_an_unsigned_value() {
@@ -459,7 +507,7 @@ class RefreshHeaderTest {
 
     @Test
     void an_accepted_writer_is_refreshed_with_the_body() {
-      var detached = signedLocal().sealDetached(PLAINTEXT, CTX);
+      var detached = Ops.sealDetached(signedLocal(), PLAINTEXT, CTX);
 
       DetachedHeader refreshed = updated(refresh(writtenByWriter, CTX, detached, true));
 
@@ -472,7 +520,7 @@ class RefreshHeaderTest {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
     private final DetachedEnvelope twoSlots =
-        builder().key(A).key(X).sealKeys("a", "x").build().sealDetached(PLAINTEXT, CTX);
+        Ops.sealDetached(builder().key(A).key(X).sealKeys("a", "x").build(), PLAINTEXT, CTX);
 
     @Test
     void foreign_slots_are_kept_unless_dropped_either_way() {
@@ -490,12 +538,14 @@ class RefreshHeaderTest {
     void always_rewrap_rewraps_a_current_header_either_way() {
       var backend = new ScriptedKeyWrapper().versions("v2", "v1");
       var detached =
-          builder()
-              .key(SCRIPTED)
-              .sealKeys("s")
-              .keyWrapper(new ScriptedKeyWrapper().versions("v1", "v1"))
-              .build()
-              .sealDetached(PLAINTEXT, CTX);
+          Ops.sealDetached(
+              builder()
+                  .key(SCRIPTED)
+                  .sealKeys("s")
+                  .keyWrapper(new ScriptedKeyWrapper().versions("v1", "v1"))
+                  .build(),
+              PLAINTEXT,
+              CTX);
       var refresher = raw(builder().key(SCRIPTED).sealKeys("s").keyWrapper(backend).build());
 
       for (boolean withBody : List.of(false, true)) {
@@ -515,14 +565,15 @@ class RefreshHeaderTest {
   class Bodies {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final DetachedEnvelope detached = builder().key(A).build().sealDetached(PLAINTEXT, CTX);
+    private final DetachedEnvelope detached =
+        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
 
     static Stream<Named<byte[]>> wrongBodies() {
       Bulla sealer = builder().key(A).build();
-      DetachedEnvelope detached = sealer.sealDetached(PLAINTEXT, CTX);
+      DetachedEnvelope detached = Ops.sealDetached(sealer, PLAINTEXT, CTX);
       return Stream.of(
-          named("a body from another envelope", sealer.sealDetached(PLAINTEXT, CTX).body()),
-          named("an attached envelope", sealer.seal(PLAINTEXT, CTX).bytes()),
+          named("a body from another envelope", Ops.sealDetached(sealer, PLAINTEXT, CTX).body()),
+          named("an attached envelope", Ops.seal(sealer, PLAINTEXT, CTX).bytes()),
           named("an empty body", new byte[0]),
           named("a tampered body", Envelopes.flip(detached.body(), detached.body().length - 1)));
     }
@@ -538,17 +589,43 @@ class RefreshHeaderTest {
     }
 
     @Test
+    void a_failing_body_prefix_read_is_unchecked() {
+      var refresher = raw(bulla);
+      var header = detached.header();
+
+      try (var body = new FailingStream()) {
+        assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, body))
+            .isExactlyInstanceOf(UncheckedIOException.class)
+            .hasRootCauseMessage("disk on fire");
+      }
+    }
+
+    @Test
+    void a_body_read_failing_mid_frames_is_unchecked() {
+      var refresher = raw(bulla);
+      var header = detached.header();
+
+      try (var body = new FailingAfter(detached.body(), 100)) {
+        assertThatThrownBy(() -> refresher.refreshHeader(CTX, header, body))
+            .isExactlyInstanceOf(UncheckedIOException.class)
+            .hasRootCauseMessage("disk on fire");
+      }
+    }
+
+    @Test
     void the_body_is_read_through_a_single_unwrap() {
       var backend = new ScriptedKeyWrapper();
       var onScripted =
-          builder()
-              .key(SCRIPTED)
-              .sealKeys("s")
-              .keyWrapper(new ScriptedKeyWrapper())
-              .signer(writer())
-              .sealSigner("writer")
-              .build()
-              .sealDetached(PLAINTEXT, CTX);
+          Ops.sealDetached(
+              builder()
+                  .key(SCRIPTED)
+                  .sealKeys("s")
+                  .keyWrapper(new ScriptedKeyWrapper())
+                  .signer(writer())
+                  .sealSigner("writer")
+                  .build(),
+              PLAINTEXT,
+              CTX);
       var counting =
           builder().key(SCRIPTED).key(B).sealKeys("b").keyWrapper(backend).signer(writer()).build();
 
@@ -562,7 +639,8 @@ class RefreshHeaderTest {
   class Refusals {
 
     private final Bulla bulla = builder().key(A).key(B).sealKeys("b").build();
-    private final DetachedEnvelope detached = builder().key(A).build().sealDetached(PLAINTEXT, CTX);
+    private final DetachedEnvelope detached =
+        Ops.sealDetached(builder().key(A).build(), PLAINTEXT, CTX);
 
     @Test
     void a_wrong_reference_throws_the_single_refusal_either_way() {
@@ -578,12 +656,8 @@ class RefreshHeaderTest {
     void an_unknown_signer_throws_the_single_refusal() {
       var stranger = ConfigFixtures.signer("other", "other-sid", "ML-DSA-65", DSA_65_OTHER);
       var header =
-          builder()
-              .key(A)
-              .signer(stranger)
-              .sealSigner("other")
-              .build()
-              .sealDetached(PLAINTEXT, CTX)
+          Ops.sealDetached(
+                  builder().key(A).signer(stranger).sealSigner("other").build(), PLAINTEXT, CTX)
               .header();
       var refresher = raw(bulla);
 

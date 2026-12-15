@@ -32,7 +32,7 @@ class DetachedEnvelopeTest {
 
   @Test
   void body_is_copied_in_and_out() {
-    DetachedEnvelope sealed = bulla.sealDetached(plaintext(10), CTX);
+    DetachedEnvelope sealed = Ops.sealDetached(bulla, plaintext(10), CTX);
     byte[] input = sealed.body();
     DetachedEnvelope pair = new DetachedEnvelope(sealed.header(), input);
 
@@ -45,7 +45,7 @@ class DetachedEnvelopeTest {
 
   @Test
   void equality_is_by_content() {
-    DetachedEnvelope sealed = bulla.sealDetached(plaintext(10), CTX);
+    DetachedEnvelope sealed = Ops.sealDetached(bulla, plaintext(10), CTX);
     DetachedEnvelope same = new DetachedEnvelope(sealed.header(), sealed.body());
     byte[] other = sealed.body();
     other[other.length - 1] ^= 1;
@@ -56,7 +56,7 @@ class DetachedEnvelopeTest {
 
   @Test
   void to_string_hides_the_bytes() {
-    DetachedEnvelope sealed = bulla.sealDetached(plaintext(10), CTX);
+    DetachedEnvelope sealed = Ops.sealDetached(bulla, plaintext(10), CTX);
 
     assertThat(sealed.toString()).startsWith("DetachedEnvelope[").doesNotContain("bulla1.");
     assertThat(sealed.toString()).contains(sealed.body().length + " bytes");
@@ -64,7 +64,7 @@ class DetachedEnvelopeTest {
 
   @Test
   void nulls_are_rejected() {
-    DetachedHeader header = bulla.sealDetached(plaintext(10), CTX).header();
+    DetachedHeader header = Ops.sealDetached(bulla, plaintext(10), CTX).header();
 
     assertThatThrownBy(() -> new DetachedEnvelope(null, new byte[0]))
         .isInstanceOf(NullPointerException.class);

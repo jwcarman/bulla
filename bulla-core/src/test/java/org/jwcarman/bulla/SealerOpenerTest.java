@@ -141,7 +141,7 @@ class SealerOpenerTest {
       var envelope = bulla.sealer(Kind.raw()).seal(RAW_CTX, value);
 
       assertThat(bulla.opener(Kind.raw()).open(RAW_CTX, envelope)).containsExactly(7, 8);
-      assertThat(bulla.open(envelope, RAW_CTX).value()).containsExactly(7, 8);
+      assertThat(Ops.open(bulla, envelope, RAW_CTX).value()).containsExactly(7, 8);
     }
 
     @Test
@@ -150,7 +150,7 @@ class SealerOpenerTest {
 
       var envelope = bulla.sealer(TOKEN).seal(ACCOUNT, SECRET);
 
-      assertThat(bulla.open(envelope, TOKEN_CTX).value()).isEqualTo(SECRET.getBytes(UTF_8));
+      assertThat(Ops.open(bulla, envelope, TOKEN_CTX).value()).isEqualTo(SECRET.getBytes(UTF_8));
     }
 
     @Test
@@ -586,7 +586,7 @@ class SealerOpenerTest {
     private final Bulla bulla = builder().key(SCRIPTED).keyWrapper(backend).build();
 
     private Envelope sealedUnder(Context context) {
-      return bulla.seal(SECRET.getBytes(UTF_8), context);
+      return Ops.seal(bulla, SECRET.getBytes(UTF_8), context);
     }
 
     @Test
@@ -774,7 +774,8 @@ class SealerOpenerTest {
     @Test
     void a_decoder_that_throws_is_a_codec_exception_without_the_cause() {
       var envelope =
-          bulla.seal(SECRET.getBytes(UTF_8), Context.of("purpose", "coded", "id", ID.toString()));
+          Ops.seal(
+              bulla, SECRET.getBytes(UTF_8), Context.of("purpose", "coded", "id", ID.toString()));
       var opener = bulla.opener(kind(new Recording("bad input: ", false)));
 
       assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))
@@ -789,7 +790,8 @@ class SealerOpenerTest {
     @Test
     void a_decoder_that_returns_null_is_a_codec_exception() {
       var envelope =
-          bulla.seal(SECRET.getBytes(UTF_8), Context.of("purpose", "coded", "id", ID.toString()));
+          Ops.seal(
+              bulla, SECRET.getBytes(UTF_8), Context.of("purpose", "coded", "id", ID.toString()));
       var codec = new Recording(null, true);
       var opener = bulla.opener(kind(codec));
 
@@ -834,7 +836,8 @@ class SealerOpenerTest {
       var codec = new Recording(null, false);
       var coded = kind(codec);
       var envelope =
-          writerBulla.seal(SECRET.getBytes(UTF_8), Context.of("purpose", "coded", "id", "other"));
+          Ops.seal(
+              writerBulla, SECRET.getBytes(UTF_8), Context.of("purpose", "coded", "id", "other"));
       var opener = reader.opener(coded);
 
       assertThatThrownBy(() -> opener.open(ACCOUNT, envelope))

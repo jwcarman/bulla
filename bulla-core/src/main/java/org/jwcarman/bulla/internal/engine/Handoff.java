@@ -20,10 +20,11 @@ import org.jwcarman.bulla.RefusedException;
 
 /**
  * Hands a resource to whatever {@code action} builds, closing it if the build fails. The streaming
- * factories take a caller's stream (and their own frame parameters) and must not leak either when
- * they throw, for example on a refused header.
+ * factories, the engine's and the public stream sealer's and opener's, take a caller's stream (and
+ * their own frame parameters) and must not leak either when they throw, for example on a refused
+ * header or a failing context function.
  */
-final class Handoff {
+public final class Handoff {
 
   private Handoff() {}
 
@@ -31,8 +32,13 @@ final class Handoff {
    * Returns what {@code action} builds; if it throws, closes {@code resource} and rethrows. A
    * failure to close is added as suppressed, except on the generic {@link RefusedException}, which
    * must carry nothing; there it is dropped.
+   *
+   * @param resource what {@code action} takes over
+   * @param action what builds the result
+   * @param <T> the result type
+   * @return what {@code action} builds
    */
-  static <T> T closingOnFailure(AutoCloseable resource, Supplier<T> action) {
+  public static <T> T closingOnFailure(AutoCloseable resource, Supplier<T> action) {
     try {
       return action.get();
     } catch (RuntimeException e) {
