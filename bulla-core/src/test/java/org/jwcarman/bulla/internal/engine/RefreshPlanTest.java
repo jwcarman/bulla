@@ -99,7 +99,7 @@ class RefreshPlanTest {
       return this;
     }
 
-    /** Detached, and a rewrap must verify the body, which wasn't passed. */
+    /** Header only, and a rewrap must verify the body, which wasn't passed. */
     Facts withoutBody() {
       detached = true;
       bodyRequired = true;
@@ -300,7 +300,7 @@ class RefreshPlanTest {
   }
 
   @Nested
-  class Detached {
+  class Header_only {
 
     @Test
     void a_cipher_change_needs_a_reseal() {

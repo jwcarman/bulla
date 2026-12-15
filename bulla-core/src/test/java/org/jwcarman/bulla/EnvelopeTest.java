@@ -170,16 +170,16 @@ class EnvelopeTest {
   class Refusals {
 
     @Test
-    void a_detached_header_is_refused() {
-      DetachedEnvelope detached = Ops.sealDetached(bulla, plaintext(10), CTX);
+    void a_stored_header_is_refused() {
+      Ops.Stored stored = Ops.sealBody(bulla, plaintext(10), CTX);
 
-      assertRefused(() -> Envelope.fromBytes(detached.header().bytes()));
-      assertRefused(() -> Envelope.fromText(detached.header().text()));
+      assertRefused(() -> Envelope.fromBytes(stored.header().bytes()));
+      assertRefused(() -> Envelope.fromText(stored.header().text()));
     }
 
     @Test
-    void a_detached_body_is_refused() {
-      byte[] body = Ops.sealDetached(bulla, plaintext(10), CTX).body();
+    void a_stored_body_is_refused() {
+      byte[] body = Ops.sealBody(bulla, plaintext(10), CTX).body();
 
       assertRefused(() -> Envelope.fromBytes(body));
     }

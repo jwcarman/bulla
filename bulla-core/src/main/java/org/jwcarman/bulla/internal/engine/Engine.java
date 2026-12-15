@@ -29,22 +29,20 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.function.Supplier;
+import org.jwcarman.bulla.BodyReader;
+import org.jwcarman.bulla.BodyWriter;
 import org.jwcarman.bulla.BullaException;
 import org.jwcarman.bulla.ConfigurationException;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.DetachedEnvelope;
-import org.jwcarman.bulla.DetachedHeader;
-import org.jwcarman.bulla.DetachedSealing;
 import org.jwcarman.bulla.KeyConfig;
 import org.jwcarman.bulla.KeyServiceUnavailableException;
 import org.jwcarman.bulla.KeyUnusableException;
+import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.OpenedBy;
 import org.jwcarman.bulla.Provenance;
 import org.jwcarman.bulla.RefreshOption;
 import org.jwcarman.bulla.RefreshOutcome;
 import org.jwcarman.bulla.RefusedException;
-import org.jwcarman.bulla.SealingStream;
 import org.jwcarman.bulla.SignaturePolicy;
 import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.Staleness.Reason;
@@ -105,9 +103,12 @@ import org.jwcarman.bulla.spi.SignatureScheme;
  * KeyUnusableException} when no slot failed generically.
  *
  * <p>Every open path, streamed or not, authenticates the whole header before any frame is read: a
- * stream is returned only after the header MAC, commitment and the signer allowlist pass, and holds
- * no secret but the frame key and, for a signed envelope, the signature box key, which it owns and
- * wipes on close. It releases the final frame only after the signature over every frame verifies.
+ * streamed open hands plaintext to the caller's reader only after the header MAC, commitment and
+ * the signer allowlist pass, holding no secret but the frame key and, for a signed envelope, the
+ * signature box key, which it wipes once the body is read. It releases the final frame only after
+ * the signature over every frame verifies, and it reads and checks whatever the reader left unread
+ * before it returns. A writer the rule does not accept never reaches the reader: the body is
+ * verified first, then the writer is named.
  *
  * <p>A refresh authenticates the header exactly as open does (slot unwrap, header MAC, commitment,
  * signature policy) and plans its fixes from it before it changes anything. Whatever rewrites a
@@ -221,96 +222,75 @@ public final class Engine {
   }
 
   /**
-   * Seals a value into a detached header and body, signed as {@code signAs} says.
+   * Seals a value as {@code writer} writes it, into a whole envelope written to {@code out}, signed
+   * as {@code signAs} says. The header is built first (every key service call happens here), and
+   * written just before the first sealed frame, so nothing reaches {@code out} before then. The
+   * envelope is finished only once {@code writer} returns: the final frame, then the signature. If
+   * {@code writer} throws, the body is abandoned (no final frame, no signature), the keys are
+   * wiped, and the exception propagates; what reached {@code out} never opens. {@code out} is
+   * flushed on success and never closed.
    *
-   * @param plaintext the value
    * @param ctx the context to bind
+   * @param out where the envelope goes; never closed
    * @param signAs whether, and as which signer identity of this service, to sign
-   * @return the detached header and body
+   * @param writer writes the plaintext
+   * @return the header, in its stored form
    * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
    *     identity of this service
+   * @throws IOException if {@code writer} or writing to {@code out} fails
    */
-  public DetachedEnvelope sealDetached(byte[] plaintext, Context ctx, SignAs signAs) {
-    return sealDetached(plaintext, ctx, signingChecked(signAs));
-  }
-
-  private DetachedEnvelope sealDetached(byte[] plaintext, Context ctx, Signing signing) {
-    return sealWith(
-        ctx,
-        signing,
-        (headerBytes, params, trailer) -> {
-          try (params;
-              trailer) {
-            return new DetachedEnvelope(
-                DetachedHeader.fromBytes(Containers.detachedHeader(headerBytes)),
-                Containers.detachedBody(
-                    DATA_VERSION, FrameSealer.sealAll(params, plaintext, trailer)));
-          }
-        });
+  public byte[] seal(Context ctx, OutputStream out, SignAs signAs, BodyWriter writer)
+      throws IOException {
+    return sealStreamed(ctx, out, signAs, writer, true);
   }
 
   /**
-   * Starts sealing an attached envelope to {@code target}, signed as {@code signAs} says. The
-   * header is built now (every backend call happens here) and written just before the first frame;
-   * the returned stream owns the frame key and wipes it on finish or close, and only finish
-   * completes the envelope.
+   * As {@link #seal(Context, OutputStream, SignAs, BodyWriter)}, writing only the body, in its
+   * stored form, to {@code bodyOut}; the header comes back to be stored apart.
    *
-   * @param target where the envelope goes; closed when the returned stream is closed, or at once if
-   *     this throws
    * @param ctx the context to bind
+   * @param bodyOut where the stored body goes; never closed
    * @param signAs whether, and as which signer identity of this service, to sign
-   * @return the stream to write the value to
+   * @param writer writes the plaintext
+   * @return the header, in its stored form
    * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
    *     identity of this service
+   * @throws IOException if {@code writer} or writing to {@code bodyOut} fails
    */
-  public SealingStream sealing(OutputStream target, Context ctx, SignAs signAs) {
-    return sealing(target, ctx, () -> signingChecked(signAs));
+  public byte[] sealBody(Context ctx, OutputStream bodyOut, SignAs signAs, BodyWriter writer)
+      throws IOException {
+    return sealStreamed(ctx, bodyOut, signAs, writer, false);
   }
 
-  private SealingStream sealing(OutputStream target, Context ctx, Supplier<Signing> signing) {
-    return Handoff.closingOnFailure(
-        target,
-        () ->
-            sealWith(
-                ctx,
-                signing.get(),
-                (headerBytes, params, trailer) ->
-                    framing(target, params, Containers.attached(headerBytes, NO_BYTES), trailer)));
+  private byte[] sealStreamed(
+      Context ctx, OutputStream out, SignAs signAs, BodyWriter writer, boolean envelope)
+      throws IOException {
+    Signing signing = signingChecked(signAs);
+    Sealing sealing =
+        sealWith(
+            ctx,
+            signing,
+            (headerBytes, params, trailer) ->
+                new Sealing(
+                    headerBytes,
+                    framing(
+                        new BorrowedOutputStream(out),
+                        params,
+                        envelope
+                            ? Containers.attached(headerBytes, NO_BYTES)
+                            : Containers.detachedBodyPrefix(DATA_VERSION),
+                        trailer)));
+    // Closing without finish abandons the body: a writer that throws leaves nothing that opens.
+    try (FramingOutputStream body = sealing.body()) {
+      writer.write(new BorrowedOutputStream(body));
+      body.finish();
+    }
+    out.flush();
+    return Containers.detachedHeader(sealing.headerBytes());
   }
 
-  /**
-   * Starts sealing a detached envelope, signed as {@code signAs} says: the header is returned at
-   * once, the body is streamed to {@code bodyTarget}.
-   *
-   * @param bodyTarget where the detached body goes; closed when the body stream is closed, or at
-   *     once if this throws
-   * @param ctx the context to bind
-   * @param signAs whether, and as which signer identity of this service, to sign
-   * @return the header and the stream to write the value to
-   * @throws IllegalStateException if this engine is open-only, or {@code signAs} names no signer
-   *     identity of this service
-   */
-  public DetachedSealing sealingDetached(OutputStream bodyTarget, Context ctx, SignAs signAs) {
-    return sealingDetached(bodyTarget, ctx, () -> signingChecked(signAs));
-  }
-
-  private DetachedSealing sealingDetached(
-      OutputStream bodyTarget, Context ctx, Supplier<Signing> signing) {
-    return Handoff.closingOnFailure(
-        bodyTarget,
-        () ->
-            sealWith(
-                ctx,
-                signing.get(),
-                (headerBytes, params, trailer) ->
-                    new DetachedSealing(
-                        DetachedHeader.fromBytes(Containers.detachedHeader(headerBytes)),
-                        framing(
-                            bodyTarget,
-                            params,
-                            Containers.detachedBodyPrefix(DATA_VERSION),
-                            trailer))));
-  }
+  /** A header built for a streamed seal, with the stream that seals its body. */
+  private record Sealing(byte[] headerBytes, FramingOutputStream body) {}
 
   /**
    * Opens and fully verifies an attached envelope that may have been sealed under any of {@code
@@ -335,95 +315,117 @@ public final class Engine {
     Parsed parsed = Containers.parse(envelope);
     require(parsed, Form.ATTACHED);
     byte[] body = Arrays.copyOfRange(envelope, parsed.bodyOffset(), envelope.length);
-    return opened(parsed, candidates, rule, Long.MAX_VALUE, _ -> body);
+    return opened(parsed, candidates, rule, body);
   }
 
   /**
-   * As {@link #open(byte[], List, WriterRule)}, for a detached header and body.
+   * Opens a whole envelope read from {@code envelope}, handing its plaintext to {@code reader} as
+   * it streams past (spec "The streamed API"). The header is read and authenticated under the first
+   * of {@code candidates} its MAC verifies under, as {@link #open(byte[], List, WriterRule)} does,
+   * before any body byte is read. Each frame is authenticated before {@code reader} sees it; once
+   * {@code reader} returns, the rest of the body is read and discarded, its end and the signature
+   * verified, and only then is the result returned.
    *
-   * @param header the detached header
-   * @param body the detached body
+   * <p>{@code rule} is applied to the writer the header claims before {@code reader} is called. A
+   * writer it does not accept never reaches {@code reader}: the body is read to its end and
+   * verified, and only then is the writer named, with {@link WriterNotAccepted}, so the answer is
+   * what an in-memory open gives: a forgery is refused, a genuine writer the rule does not accept
+   * is named.
+   *
+   * @param envelope the whole envelope; read to its end, never closed
    * @param candidates the contexts to try, the current one first
    * @param rule the writers to accept
-   * @return the verified result, whose plaintext the caller owns
+   * @param reader reads the plaintext
+   * @param <T> what {@code reader} computes
+   * @return the value {@code reader} computed, with the verified writer, staleness and opening key
+   * @throws RefusedException for any malformed, unauthentic or refused envelope, truncated or with
+   *     bytes after its end, possibly after {@code reader} returned
+   * @throws WriterNotAccepted if the envelope verified in full but {@code rule} does not accept its
+   *     writer; {@code reader} was not called
+   * @throws NullPointerException if {@code reader} returns {@code null}
+   * @throws IOException if reading fails, or {@code reader} throws it
    */
-  public OpenResult openDetached(
-      byte[] header, byte[] body, List<Context> candidates, WriterRule rule) {
-    Parsed parsedHeader = Containers.parse(header);
-    require(parsedHeader, Form.DETACHED_HEADER);
-    Parsed parsedBody = Containers.parse(body);
-    requireBodyOf(parsedHeader, parsedBody);
-    byte[] frames = Arrays.copyOfRange(body, parsedBody.bodyOffset(), body.length);
-    return opened(parsedHeader, candidates, rule, Long.MAX_VALUE, _ -> frames);
+  public <T> Opened<T> open(
+      InputStream envelope, List<Context> candidates, WriterRule rule, BodyReader<T> reader)
+      throws IOException {
+    Parsed parsed = headerOf(envelope);
+    require(parsed, Form.ATTACHED);
+    return openedStream(parsed, envelope, candidates, rule, reader);
   }
 
   /**
-   * Reads and authenticates an attached envelope's header from {@code source}, then returns a
-   * stream of its plaintext, released frame by frame; nothing is returned unless the header
-   * authenticates, and truncation and trailing bytes surface from the last read. Candidate contexts
-   * work as {@link #open(byte[], List, WriterRule)} does them: the slot is unwrapped once, and the
-   * header MAC is checked under each candidate in order, skipping one equal to an earlier one. The
-   * writer rule does not: the signature is only verified at the end of the stream, so a writer the
-   * rule refuses is refused generically from the header, before any slot is tried, and is never
-   * named.
+   * As {@link #open(InputStream, List, WriterRule, BodyReader)}, for a header stored apart from its
+   * body.
    *
-   * @param source the envelope; closed when the returned stream is closed, or at once if this
-   *     throws
+   * @param header the stored header
+   * @param body the body: its stored form, which must belong to the header, or, with {@code
+   *     rawBody}, the rest of a whole envelope whose header was just read off it; read to its end,
+   *     never closed
+   * @param rawBody whether {@code body} is the raw rest of a whole envelope
    * @param candidates the contexts to try, the current one first
    * @param rule the writers to accept
-   * @return the plaintext stream, which owns the frame key and wipes it on close, with what a read
-   *     to its end reports
-   * @throws RefusedException for any malformed, unauthentic or refused header, or one that
-   *     authenticates under no candidate
-   * @throws UncheckedIOException if reading the header fails
+   * @param reader reads the plaintext
+   * @param <T> what {@code reader} computes
+   * @return the value {@code reader} computed, with the verified writer, staleness and opening key
+   * @throws RefusedException as for {@link #open(InputStream, List, WriterRule, BodyReader)}, and
+   *     for a stored body that does not belong to the header
+   * @throws WriterNotAccepted as for {@link #open(InputStream, List, WriterRule, BodyReader)}
+   * @throws NullPointerException if {@code reader} returns {@code null}
+   * @throws IOException if reading fails, or {@code reader} throws it
    */
-  public StreamOpening opening(InputStream source, List<Context> candidates, WriterRule rule) {
-    return Handoff.closingOnFailure(
-        source,
-        () -> {
-          Parsed parsed = Containers.parseHeaderPrefix(source);
-          require(parsed, Form.ATTACHED);
-          return streamOpening(source, parsed, candidates, rule);
-        });
+  public <T> Opened<T> openBody(
+      byte[] header,
+      InputStream body,
+      boolean rawBody,
+      List<Context> candidates,
+      WriterRule rule,
+      BodyReader<T> reader)
+      throws IOException {
+    Parsed parsed = Containers.parse(header);
+    require(parsed, Form.DETACHED_HEADER);
+    if (!rawBody) {
+      requireBodyOf(parsed, headerOf(body));
+    }
+    return openedStream(parsed, body, candidates, rule, reader);
   }
 
   /**
-   * As {@link #opening(InputStream, List, WriterRule)}, for a detached header and a streamed
-   * detached body.
-   *
-   * @param header the detached header
-   * @param body the detached body; closed when the returned stream is closed, or at once if this
-   *     throws
-   * @param candidates the contexts to try, the current one first
-   * @param rule the writers to accept
-   * @return the plaintext stream, with what a read to its end reports
-   * @throws RefusedException for any malformed, unauthentic, mismatched or refused envelope
-   * @throws UncheckedIOException if reading the body's prefix fails
+   * Authenticates a header, then streams its body ({@code frames}, from the first frame) past
+   * {@code reader} and verifies the rest; the data key is wiped before any frame is read.
    */
-  public StreamOpening openingDetached(
-      byte[] header, InputStream body, List<Context> candidates, WriterRule rule) {
-    return Handoff.closingOnFailure(
-        body,
-        () -> {
-          Parsed parsedHeader = Containers.parse(header);
-          require(parsedHeader, Form.DETACHED_HEADER);
-          requireBodyOf(parsedHeader, Containers.parseHeaderPrefix(body));
-          return streamOpening(body, parsedHeader, candidates, rule);
-        });
-  }
-
-  /**
-   * Authenticates a header, then hands its body keys to a stream over {@code source}; the data key
-   * is wiped before this returns.
-   */
-  private StreamOpening streamOpening(
-      InputStream source, Parsed parsed, List<Context> candidates, WriterRule rule) {
-    try (Authenticated authenticated = authenticate(parsed, candidates, rule)) {
+  private <T> Opened<T> openedStream(
+      Parsed parsed,
+      InputStream frames,
+      List<Context> candidates,
+      WriterRule rule,
+      BodyReader<T> reader)
+      throws IOException {
+    Provenance writer;
+    Staleness staleness;
+    OpenedBy openedBy;
+    InputStream plaintext;
+    try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      Staleness staleness = staleness(unwrapped, authenticated.candidate());
-      var openedBy = new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion());
-      return new StreamOpening(
-          framing(source, bodyKeys(unwrapped)), unwrapped.provenance(), staleness, openedBy);
+      writer = unwrapped.provenance();
+      staleness = staleness(unwrapped, authenticated.candidate());
+      openedBy = new OpenedBy(unwrapped.openedWith().name(), unwrapped.keyVersion());
+      plaintext = framing(new BorrowedStream(frames), bodyKeys(unwrapped));
+    }
+    try (plaintext) {
+      if (!accepts(rule, writer)) {
+        // The writer is the header's claim until the signature verifies: it is named only after
+        // the whole body has, and the reader never sees a byte of it.
+        discard(plaintext);
+        throw new WriterNotAccepted(writer);
+      }
+      T value = reader.read(new BorrowedStream(plaintext));
+      if (value == null) {
+        throw new NullPointerException(
+            "the reader returned null; return what it computed, or the byte count from"
+                + " body.transferTo(out)");
+      }
+      discard(plaintext);
+      return new Opened<>(value, writer, staleness, openedBy);
     }
   }
 
@@ -437,37 +439,23 @@ public final class Engine {
    * Builds a sealing stream that owns {@code params} and {@code trailer}, wiping {@code params} if
    * it cannot be built ({@link #sealWith} wipes the trailer).
    */
-  private static SealingStream framing(
+  private static FramingOutputStream framing(
       OutputStream target, FrameParams params, byte[] preamble, TrailerSealer trailer) {
     return Handoff.closingOnFailure(
         params, () -> new FramingOutputStream(target, params, preamble, trailer));
   }
 
-  /**
-   * Reads a whole attached envelope from {@code source}, verifies all of it and only then returns
-   * the result, under candidate contexts and a writer rule as {@link #open(byte[], List,
-   * WriterRule)} does. {@code source} is read up to the end of the envelope, or less: reading stops
-   * as soon as the body is certainly too long or a read fails. It is never closed.
-   *
-   * @param source the envelope
-   * @param candidates the contexts to try, the current one first
-   * @param rule the writers to accept
-   * @param maxBytes the largest plaintext accepted, never more than the largest array
-   * @return the verified result, whose plaintext the caller owns
-   */
-  public OpenResult openVerified(
-      InputStream source, List<Context> candidates, WriterRule rule, long maxBytes) {
-    Parsed parsed = Containers.parseHeaderPrefix(source);
-    require(parsed, Form.ATTACHED);
-    return opened(
-        parsed,
-        candidates,
-        rule,
-        maxBytes,
-        keys ->
-            readBody(
-                source,
-                FrameOpener.maxBodyLength(keys.params(), maxBytes, keys.trailer().length())));
+  /** Reads an opening stream to its end, which verifies the rest of the body and its signature. */
+  private static void discard(InputStream plaintext) throws IOException {
+    byte[] chunk = new byte[DRAIN_CHUNK];
+    try {
+      int read;
+      do {
+        read = plaintext.read(chunk);
+      } while (read >= 0);
+    } finally {
+      Arrays.fill(chunk, (byte) 0);
+    }
   }
 
   /**
@@ -1007,24 +995,22 @@ public final class Engine {
   }
 
   /**
-   * As {@link #refresh}, for a detached header (spec "Refreshing a detached header"). The result is
-   * always a detached header, and the body is never rewritten, so a fix that changes the body (a
-   * re-encrypt, a re-sign, the move of a signed value) is {@code NeedsBody}; a signed value under a
-   * previous context is rewrapped under that context.
+   * As {@link #refresh}, for a header stored apart from its body, without the body (spec
+   * "Refreshing a detached header"). The result is always a stored header, and the body is never
+   * read or rewritten, so a fix that changes the body (a re-encrypt, a re-sign, the move of a
+   * signed value) is {@code NeedsBody}; a signed value under a previous context is rewrapped under
+   * that context.
    *
    * <p>Without the body, the signature can't be verified, so {@code rule} isn't checked and nothing
    * is ever refused for its writer: a rewrap carries the signature section over unchanged and
    * unverified, for every reader to check on open, and a rewrap that must verify the body first
    * ({@link #mustVerifyBody}) is {@code NeedsBody}. An unsigned value's move changes only the
-   * header MAC, so it applies.
+   * header MAC, so it applies. {@link #refreshBody} applies every fix.
    *
-   * <p>{@link #refreshHeader(byte[], InputStream, List, WriterRule, Set)} reads the body too.
-   *
-   * @param header the detached header
+   * @param header the stored header
    * @param candidates the contexts to try, the current one first
-   * @param rule the writers the kind accepts, applied only with the body
    * @param options the refresh options
-   * @return what the refresh did, the value a detached header
+   * @return what the refresh did, the value a stored header
    * @throws RefusedException for any malformed, unauthentic or refused header
    * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
    *     not what the plan left
@@ -1032,57 +1018,13 @@ public final class Engine {
    * @throws KeyUnusableException if a key cannot be used
    */
   public RefreshOutcome<byte[]> refreshHeader(
-      byte[] header, List<Context> candidates, WriterRule rule, Set<RefreshOption> options) {
-    return refreshDetached(header, new Body.HeaderOnly(), candidates, rule, options);
-  }
-
-  /**
-   * As {@link #refreshHeader(byte[], List, WriterRule, Set)}, reading the body: it is checked to
-   * belong to the header and every frame and the signature after them are verified as it streams
-   * past, before anything else; then {@code rule} is applied as for attached envelopes, and every
-   * rewrap applies. The body is read to its end and never closed.
-   *
-   * @param header the detached header
-   * @param body the detached body
-   * @param candidates the contexts to try, the current one first
-   * @param rule the writers the kind accepts
-   * @param options the refresh options
-   * @return what the refresh did, the value a detached header
-   * @throws RefusedException for any malformed, unauthentic or refused header, or a body that does
-   *     not belong to it or does not verify
-   * @throws WriterNotAccepted if the body verified but {@code rule} does not accept its writer;
-   *     nothing was applied
-   * @throws IllegalStateException if this engine is open-only, or (a bug) the result's staleness is
-   *     not what the plan left
-   * @throws UncheckedIOException if reading the body fails
-   * @throws KeyServiceUnavailableException if a key service is unavailable (retryable)
-   * @throws KeyUnusableException if a key cannot be used
-   */
-  public RefreshOutcome<byte[]> refreshHeader(
-      byte[] header,
-      InputStream body,
-      List<Context> candidates,
-      WriterRule rule,
-      Set<RefreshOption> options) {
-    return refreshDetached(header, new Body.WithBody(body), candidates, rule, options);
-  }
-
-  private RefreshOutcome<byte[]> refreshDetached(
-      byte[] header,
-      Body body,
-      List<Context> candidates,
-      WriterRule rule,
-      Set<RefreshOption> options) {
+      byte[] header, List<Context> candidates, Set<RefreshOption> options) {
     policy.requireSealing();
     Parsed parsed = Containers.parse(header);
     require(parsed, Form.DETACHED_HEADER);
     try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED)) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      if (body instanceof Body.WithBody(InputStream stream)) {
-        verifyBody(parsed, stream, unwrapped);
-        requireAccepted(rule, unwrapped.provenance());
-      }
-      boolean bodyRequired = body instanceof Body.HeaderOnly && mustVerifyBody(unwrapped);
+      boolean bodyRequired = mustVerifyBody(unwrapped);
       return switch (decide(unwrapped, authenticated.candidate(), options, true, bodyRequired)) {
         case Decision.Settled(var outcome) -> outcome;
         case Decision.Planned planned -> {
@@ -1097,19 +1039,6 @@ public final class Engine {
         }
       };
     }
-  }
-
-  /** What a header refresh holds of a value's body, which it never rewrites. */
-  private sealed interface Body {
-
-    /** A detached header refreshed alone: its body was never passed, so nothing verified it. */
-    record HeaderOnly() implements Body {}
-
-    /**
-     * A detached header refreshed with its body, which is verified (and read past) before anything
-     * else.
-     */
-    record WithBody(InputStream stream) implements Body {}
   }
 
   /** Whether a refresh changes anything, and if so what. */
@@ -1366,15 +1295,6 @@ public final class Engine {
             policy.matchSlot(slot.alg(), slot.kid()).isEmpty()
                 && !policy.slotForbidden(slot.alg(), slot.kid()))
         .toList();
-  }
-
-  /**
-   * Streams a detached body past the frame opener, which authenticates every frame, the end of the
-   * body and the signature after it, if any; the caller's stream is read but never closed.
-   */
-  private void verifyBody(Parsed header, InputStream body, Unwrapped unwrapped) {
-    requireBodyOf(header, Containers.parseHeaderPrefix(body));
-    drain(body, unwrapped);
   }
 
   /**
@@ -1639,18 +1559,12 @@ public final class Engine {
         encKey -> new FrameParams(cipher, encKey, data.noncePrefix(), data.frameSize(), dataAad));
   }
 
-  /** Authenticates the header, then opens the body {@code bodyFor} gives under its keys. */
-  private OpenResult opened(
-      Parsed parsed,
-      List<Context> candidates,
-      WriterRule rule,
-      long maxBytes,
-      Function<BodyKeys, byte[]> bodyFor) {
+  /** Authenticates the header, then opens {@code body}, its frames, under its keys. */
+  private OpenResult opened(Parsed parsed, List<Context> candidates, WriterRule rule, byte[] body) {
     try (Authenticated authenticated = authenticate(parsed, candidates, ANY_TRUSTED);
         BodyKeys keys = bodyKeys(authenticated.unwrapped())) {
       Unwrapped unwrapped = authenticated.unwrapped();
-      byte[] plaintext =
-          FrameOpener.openAll(keys.params(), bodyFor.apply(keys), maxBytes, keys.trailer());
+      byte[] plaintext = FrameOpener.openAll(keys.params(), body, Long.MAX_VALUE, keys.trailer());
       // Once handed over, the array is the caller's, who owns it: it is zeroed here only if
       // something fails before then.
       boolean handedOver = false;
@@ -1706,23 +1620,6 @@ public final class Engine {
     if (body.dataVersion() != header.dataVersion()) {
       throw new RefusedException();
     }
-  }
-
-  /**
-   * Reads the rest of {@code source}, refusing as soon as it is longer than {@code maxLength},
-   * which is at most the largest array.
-   */
-  private static byte[] readBody(InputStream source, long maxLength) {
-    byte[] body;
-    try {
-      body = source.readNBytes((int) maxLength + 1);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-    if (body.length > maxLength) {
-      throw new IllegalStateException("envelope exceeds maxBytes");
-    }
-    return body;
   }
 
   private byte[] random(int length) {

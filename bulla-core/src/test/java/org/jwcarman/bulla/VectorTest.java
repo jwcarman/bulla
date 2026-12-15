@@ -115,11 +115,11 @@ class VectorTest {
     @MethodSource("reproducibleVectors")
     void reseal_to_exactly_the_same_bytes(VectorFile vector) {
       if (vector.has("header")) {
-        DetachedEnvelope detached = Vectors.resealDetached(vector);
+        Ops.Stored detached = Vectors.resealStored(vector);
         assertThat(detached.header().bytes()).isEqualTo(vector.hex("header"));
         assertThat(detached.body()).isEqualTo(vector.hex("body"));
       } else if (vector.has("header-text")) {
-        DetachedEnvelope detached = Vectors.resealDetached(vector);
+        Ops.Stored detached = Vectors.resealStored(vector);
         assertThat(TextForm.encode(detached.header().bytes())).isEqualTo(vector.get("header-text"));
         assertThat(TextForm.encode(detached.body())).isEqualTo(vector.get("body-text"));
       } else if (vector.has("text")) {

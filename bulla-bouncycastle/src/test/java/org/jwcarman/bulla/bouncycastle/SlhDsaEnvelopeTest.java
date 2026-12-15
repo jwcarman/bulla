@@ -28,10 +28,11 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.BodyReader;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.DetachedHeader;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Header;
 import org.jwcarman.bulla.Identity;
 import org.jwcarman.bulla.IdentityKey;
 import org.jwcarman.bulla.KeyConfig;
@@ -165,15 +166,15 @@ class SlhDsaEnvelopeTest {
   }
 
   @Test
-  void the_signature_trailer_is_padded_to_the_maximum_length() {
+  void the_sealed_signature_is_padded_to_the_maximum_length() throws IOException {
     var unsigned =
         Bulla.builder()
             .deployment("test")
             .key(KeyConfig.local("local", "local-kid", secret()))
             .build();
 
-    int signed = BULLA.streamSealer(Kind.raw()).sealDetached(CTX, new byte[0]).body().length;
-    int plain = unsigned.streamSealer(Kind.raw()).sealDetached(CTX, new byte[0]).body().length;
+    int signed = storedBody(BULLA, new byte[0]).body().length;
+    int plain = storedBody(unsigned, new byte[0]).body().length;
 
     // The encrypted signature: a 2-byte length, the signature padded to 49,856 bytes, a 16-byte
     // tag.
@@ -181,10 +182,17 @@ class SlhDsaEnvelopeTest {
   }
 
   @Test
-  void a_detached_envelope_opens() {
-    var detached = BULLA.streamSealer(Kind.raw()).sealDetached(CTX, PLAINTEXT);
+  void a_header_stored_apart_from_its_body_opens() throws IOException {
+    Stored stored = storedBody(BULLA, PLAINTEXT);
 
-    var opened = BULLA.streamOpener(Kind.raw()).openDetached(CTX, detached);
+    var opened =
+        BULLA
+            .opener(Kind.raw())
+            .openBody(
+                CTX,
+                stored.header(),
+                new ByteArrayInputStream(stored.body()),
+                InputStream::readAllBytes);
 
     assertThat(opened.value()).isEqualTo(PLAINTEXT);
     assertThat(opened.provenance()).isEqualTo(SIGNED);
@@ -193,35 +201,15 @@ class SlhDsaEnvelopeTest {
   @Test
   void a_streamed_envelope_opens_as_a_stream() throws IOException {
     var target = new ByteArrayOutputStream();
-    try (var sealing = BULLA.streamSealer(Kind.raw()).sealing(CTX, target)) {
-      sealing.write(PLAINTEXT);
-      sealing.finish();
-    }
+    BULLA.sealer(Kind.raw()).seal(CTX, target, body -> body.write(PLAINTEXT));
 
-    try (InputStream in =
+    var opened =
         BULLA
-            .streamOpener(Kind.raw())
-            .opening(CTX, new ByteArrayInputStream(target.toByteArray()))) {
-      assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
-    }
-  }
+            .opener(Kind.raw())
+            .open(CTX, new ByteArrayInputStream(target.toByteArray()), InputStream::readAllBytes);
 
-  @Test
-  void a_detached_stream_opens_as_a_stream() throws IOException {
-    var body = new ByteArrayOutputStream();
-    DetachedHeader header;
-    try (var sealing = BULLA.streamSealer(Kind.raw()).sealingDetached(CTX, body)) {
-      header = sealing.header();
-      sealing.body().write(PLAINTEXT);
-      sealing.body().finish();
-    }
-
-    try (InputStream in =
-        BULLA
-            .streamOpener(Kind.raw())
-            .openingDetached(CTX, header, new ByteArrayInputStream(body.toByteArray()))) {
-      assertThat(in.readAllBytes()).isEqualTo(PLAINTEXT);
-    }
+    assertThat(opened.value()).isEqualTo(PLAINTEXT);
+    assertThat(opened.provenance()).isEqualTo(SIGNED);
   }
 
   @Test
@@ -230,13 +218,13 @@ class SlhDsaEnvelopeTest {
     byte[] envelope = BULLA.sealer(Kind.raw()).seal(CTX, PLAINTEXT).bytes();
     envelope[envelope.length - 1] ^= 1;
     var delivered = new ByteArrayOutputStream();
+    var opener = BULLA.opener(Kind.raw());
+    var source = new ByteArrayInputStream(envelope);
+    BodyReader<Long> reader = in -> drain(in, delivered);
 
-    try (InputStream in =
-        BULLA.streamOpener(Kind.raw()).opening(CTX, new ByteArrayInputStream(envelope))) {
-      assertThatThrownBy(() -> drain(in, delivered))
-          .isExactlyInstanceOf(RefusedException.class)
-          .hasMessage("envelope could not be opened");
-    }
+    assertThatThrownBy(() -> opener.open(CTX, source, reader))
+        .isExactlyInstanceOf(RefusedException.class)
+        .hasMessage("envelope could not be opened");
     assertThat(delivered.size()).isLessThanOrEqualTo(PLAINTEXT.length - FINAL_FRAME);
   }
 
@@ -253,10 +241,22 @@ class SlhDsaEnvelopeTest {
         .hasNoCause();
   }
 
-  private static void drain(InputStream in, ByteArrayOutputStream out) throws IOException {
+  private static long drain(InputStream in, ByteArrayOutputStream out) throws IOException {
+    long total = 0;
     byte[] buffer = new byte[4096];
     for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
       out.write(buffer, 0, n);
+      total += n;
     }
+    return total;
+  }
+
+  /** A header and the body stored apart from it. */
+  private record Stored(Header header, byte[] body) {}
+
+  private static Stored storedBody(Bulla bulla, byte[] plaintext) throws IOException {
+    var body = new ByteArrayOutputStream();
+    Header header = bulla.sealer(Kind.raw()).sealBody(CTX, body, out -> out.write(plaintext));
+    return new Stored(header, body.toByteArray());
   }
 }

@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -82,6 +83,42 @@ record Binding<R, V>(
     } catch (WriterNotAccepted e) {
       throw new RejectedWriterException(label, e.provenance());
     }
+  }
+
+  /**
+   * As {@link #opening(Supplier)}, for a streamed open, refresh or endorse.
+   *
+   * @throws RejectedWriterException if it authenticated in full but the writer is not accepted
+   * @throws IOException if reading or writing a caller's stream fails
+   */
+  <T> T streaming(Streamed<T> open) throws IOException {
+    try {
+      return open.run();
+    } catch (WriterNotAccepted e) {
+      throw new RejectedWriterException(label, e.provenance());
+    }
+  }
+
+  /**
+   * Refuses a streamed seal or open of a kind whose codec is not {@link ValueCodec#bytes()}, before
+   * anything is read or written: streaming hands bytes to the caller and bypasses the codec.
+   *
+   * @throws IllegalStateException if the codec is any other
+   */
+  void requireBytes() {
+    if (!ValueCodec.bytes().equals(codec)) {
+      throw new IllegalStateException(
+          "kind '"
+              + label
+              + "' encodes values with its codec, which streaming bypasses; stream with a RawKind"
+              + " or a kind built with ValueCodec.bytes()");
+    }
+  }
+
+  /** A streamed operation, which may fail reading or writing a caller's stream. */
+  @FunctionalInterface
+  interface Streamed<T> {
+    T run() throws IOException;
   }
 
   /**

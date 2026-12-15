@@ -15,6 +15,9 @@
  */
 package org.jwcarman.bulla;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -99,14 +102,11 @@ final class Vectors {
       return Ops.open(bulla, Envelope.fromText(v.get("text")), ctx);
     }
     if (v.has("header-text")) {
-      return Ops.openDetached(
-          bulla,
-          DetachedHeader.fromText(v.get("header-text")),
-          TextForm.decode(v.get("body-text")),
-          ctx);
+      return Ops.openBody(
+          bulla, Header.fromText(v.get("header-text")), TextForm.decode(v.get("body-text")), ctx);
     }
     if (v.has("header")) {
-      return Ops.openDetached(bulla, DetachedHeader.fromBytes(v.hex("header")), v.hex("body"), ctx);
+      return Ops.openBody(bulla, Header.fromBytes(v.hex("header")), v.hex("body"), ctx);
     }
     return Ops.open(bulla, Envelope.fromBytes(v.hex("envelope")), ctx);
   }
@@ -117,10 +117,18 @@ final class Vectors {
     return reseal.check(reseal.engine.seal(v.hex("plaintext"), context(v), reseal.signAs));
   }
 
-  /** Re-seals a reproducible vector as a detached header and body. */
-  static DetachedEnvelope resealDetached(VectorFile v) {
+  /** Re-seals a reproducible vector as a header and a body stored apart. */
+  static Ops.Stored resealStored(VectorFile v) {
     Reseal reseal = new Reseal(v);
-    return reseal.check(reseal.engine.sealDetached(v.hex("plaintext"), context(v), reseal.signAs));
+    byte[] plaintext = v.hex("plaintext");
+    var body = new ByteArrayOutputStream();
+    byte[] header;
+    try {
+      header = reseal.engine.sealBody(context(v), body, reseal.signAs, out -> out.write(plaintext));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return reseal.check(new Ops.Stored(Header.fromBytes(header), body.toByteArray()));
   }
 
   /**

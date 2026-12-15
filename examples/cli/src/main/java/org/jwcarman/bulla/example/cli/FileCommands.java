@@ -27,8 +27,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Context;
-import org.jwcarman.bulla.SealingStream;
-import org.jwcarman.bulla.StreamSealer;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Sealer;
 
 /**
  * {@code seal-file} and {@code open-file}: files of any size, sealed and opened as streams in
@@ -53,17 +53,10 @@ final class FileCommands {
   void seal(String argument) throws IOException {
     Paths paths = paths(argument, "seal-file <file> <sealed file>");
     Bulla bulla = ws.bulla();
-    StreamSealer<Context> sealer = ws.streamSealer();
+    Sealer<Context, byte[]> sealer = ws.sealer();
     Context ctx = context(paths.target());
     try (InputStream source = Files.newInputStream(paths.source())) {
-      replace(
-          paths.target(),
-          file -> {
-            try (SealingStream sealing = sealer.sealing(ctx, file)) {
-              source.transferTo(sealing);
-              sealing.finish();
-            }
-          });
+      replace(paths.target(), file -> sealer.seal(ctx, file, source::transferTo));
     }
     out.println(
         paint.green("  sealed " + paths.source() + " into " + paths.target())
@@ -78,9 +71,10 @@ final class FileCommands {
 
   void open(String argument) throws IOException {
     Paths paths = paths(argument, "open-file <sealed file> <file>");
-    try (InputStream file = Files.newInputStream(paths.source());
-        InputStream opening = ws.streamOpener().opening(context(paths.source()), file)) {
-      replace(paths.target(), opening::transferTo);
+    Opener<Context, byte[]> opener = ws.opener();
+    Context ctx = context(paths.source());
+    try (InputStream file = Files.newInputStream(paths.source())) {
+      replace(paths.target(), target -> opener.open(ctx, file, body -> body.transferTo(target)));
     }
     out.println(
         paint.green("  opened " + paths.source() + " into " + paths.target())

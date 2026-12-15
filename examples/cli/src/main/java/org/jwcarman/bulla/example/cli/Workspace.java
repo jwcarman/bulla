@@ -43,8 +43,6 @@ import org.jwcarman.bulla.RawKind;
 import org.jwcarman.bulla.Refresher;
 import org.jwcarman.bulla.Sealer;
 import org.jwcarman.bulla.StaleListener;
-import org.jwcarman.bulla.StreamOpener;
-import org.jwcarman.bulla.StreamSealer;
 import org.jwcarman.bulla.example.cli.Setup.Retirement;
 
 /**
@@ -233,16 +231,6 @@ final class Workspace {
   /** Brings records onto the current setup. */
   Refresher<Context> refresher() {
     return bulla.refresher(RAW);
-  }
-
-  /** Seals files as streams. */
-  StreamSealer<Context> streamSealer() {
-    return bulla.streamSealer(RAW);
-  }
-
-  /** Opens sealed files as streams. */
-  StreamOpener<Context> streamOpener() {
-    return bulla.streamOpener(RAW);
   }
 
   /**
