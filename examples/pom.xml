@@ -50,5 +50,6 @@
         <module>cli</module>
         <module>pq-intake</module>
         <module>agility</module>
+        <module>hibernate</module>
     </modules>
 </project>

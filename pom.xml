@@ -371,6 +371,7 @@ limitations under the License.]]></inlineHeader>
                                 <excludeArtifact>bulla-example-cli</excludeArtifact>
                                 <excludeArtifact>bulla-example-pq-intake</excludeArtifact>
                                 <excludeArtifact>bulla-example-agility</excludeArtifact>
+                                <excludeArtifact>bulla-example-hibernate</excludeArtifact>
                             </excludeArtifacts>
                         </configuration>
                     </plugin>

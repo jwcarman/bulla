@@ -1,0 +1,75 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.example.hibernate;
+
+import jakarta.persistence.EntityManager;
+import java.util.Optional;
+import java.util.UUID;
+import org.jwcarman.bulla.hibernate.BullaHibernate;
+import org.jwcarman.bulla.hibernate.RefreshBatch;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Admits and finds patients, and refreshes their sealed SSNs after a key rotation. */
+@Service
+public class PatientService {
+
+  private static final int BATCH = 500;
+
+  private final PatientRepository patients;
+  private final EntityManager em;
+  private final BullaHibernate sealed;
+
+  PatientService(PatientRepository patients, EntityManager em, BullaHibernate sealed) {
+    this.patients = patients;
+    this.em = em;
+    this.sealed = sealed;
+  }
+
+  /**
+   * Admits a patient to the current clinic.
+   *
+   * @param patient the patient
+   * @return the admitted patient
+   */
+  @Transactional
+  public PatientView admit(NewPatient patient) {
+    return PatientView.of(patients.save(new Patient(patient.name(), patient.ssn())));
+  }
+
+  /**
+   * Finds a patient of the current clinic.
+   *
+   * @param id the patient's id
+   * @return the patient, if the current clinic has it
+   */
+  @Transactional(readOnly = true)
+  public Optional<PatientView> find(UUID id) {
+    return patients.findById(id).map(PatientView::of);
+  }
+
+  /**
+   * Refreshes one batch of the current clinic's sealed SSNs. A real service would run every batch
+   * of every clinic from a scheduled job; this one leaves the sweep to whoever calls the endpoint.
+   *
+   * @param offset the first patient, in id order
+   * @return what the batch did
+   */
+  @Transactional
+  public RefreshBatch refresh(int offset) {
+    return sealed.refresh(em, Patient.class, offset, BATCH);
+  }
+}
