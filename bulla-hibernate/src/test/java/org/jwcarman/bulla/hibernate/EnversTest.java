@@ -1,0 +1,75 @@
+/*
+ * Copyright © 2026 James Carman
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.jwcarman.bulla.hibernate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.Map;
+import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.error.ConfigurationException;
+import org.jwcarman.bulla.hibernate.support.AuditedCustomer;
+import org.jwcarman.bulla.hibernate.support.AuditedLine;
+import org.jwcarman.bulla.hibernate.support.Databases;
+import org.jwcarman.bulla.hibernate.support.Throwables;
+import org.jwcarman.bulla.test.TestBulla;
+
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class EnversTest {
+
+  @Test
+  void audit_rows_hold_envelopes_that_open_with_the_entity_kind() {
+    try (var db =
+        Databases.open(
+            TestBulla.create().bulla(),
+            Map.of("org.hibernate.envers.store_data_at_delete", "true"),
+            AuditedCustomer.class)) {
+      var customer = new AuditedCustomer("123-45-6789");
+      db.runInTenant("acme", s -> s.persist(customer));
+      db.runInTenant("acme", s -> s.find(AuditedCustomer.class, customer.id()).rename("Bea"));
+      db.runInTenant(
+          "acme", s -> s.find(AuditedCustomer.class, customer.id()).changeSsn("999-99-9999"));
+      db.runInTenant("acme", s -> s.remove(s.find(AuditedCustomer.class, customer.id())));
+      var values =
+          db.queryStrings(
+              "select ssn from AuditedCustomer_AUD where id = ? order by REV", customer.id());
+      assertThat(values).hasSize(4);
+      assertThat(values)
+          .allSatisfy(
+              v -> assertThat(v).startsWith("bulla").doesNotContain("123-45-6789", "999-99-9999"));
+      var kind = db.bullaHibernate().kind(AuditedCustomer.class, "ssn");
+      var key = db.bullaHibernate().rowKey(AuditedCustomer.class, customer.id(), "acme");
+      var opener = db.bulla().opener(kind);
+      assertThat(values.stream().map(v -> opener.open(key, Envelope.fromText(v)).value()))
+          .containsExactly("123-45-6789", "123-45-6789", "999-99-9999", "999-99-9999");
+    }
+  }
+
+  @Test
+  void an_audited_entity_with_a_composite_id_is_refused() {
+    var bulla = TestBulla.create().bulla();
+    assertThatThrownBy(() -> Databases.open(bulla, AuditedLine.class).close())
+        .satisfies(thrown ->
+            assertThat(Throwables.chain(thrown))
+                .filteredOn(ConfigurationException.class::isInstance)
+                .singleElement()
+                .satisfies(
+                    e -> assertThat(e.getMessage()).contains("AuditedLine", "composite id")));
+  }
+}

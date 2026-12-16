@@ -42,13 +42,15 @@ public final class SealingRegistry {
    * A sealed field, by its index in Hibernate's state arrays.
    *
    * @param index the index
+   * @param name its attribute name
    * @param purpose its purpose
    */
-  record SealedField(int index, String purpose) {}
+  record SealedField(int index, String name, String purpose) {}
 
   private final Bulla bulla;
   private final Map<String, Kind<RowKey, String>> kinds = new ConcurrentHashMap<>();
   private final Map<String, EntityPlan> plans = new HashMap<>();
+  private final Map<String, AuditPlan> audits = new HashMap<>();
   private final Map<String, List<SealedField>> fieldsByEntity = new ConcurrentHashMap<>();
 
   /**
@@ -61,7 +63,11 @@ public final class SealingRegistry {
   }
 
   void read(Metadata metadata, boolean tenantPerConnection) {
-    for (var plan : MetamodelReader.read(metadata, tenantPerConnection)) {
+    var read = MetamodelReader.read(metadata, tenantPerConnection);
+    for (var audit : MetamodelReader.readAudits(metadata, read)) {
+      audits.put(audit.entityName(), audit);
+    }
+    for (var plan : read) {
       plans.put(plan.entityName(), plan);
       for (var attribute : plan.binding().sealed()) {
         kinds.computeIfAbsent(attribute.purpose(), purpose -> kind(plan.binding(), attribute));
@@ -82,6 +88,11 @@ public final class SealingRegistry {
         : kind.writtenBy(attribute.writtenBy().toArray(String[]::new));
   }
 
+  boolean writesSealedFields(EntityPersister persister) {
+    return plans.containsKey(persister.getEntityName())
+        || audits.containsKey(persister.getEntityName());
+  }
+
   boolean hasSealedFields(EntityPersister persister) {
     return plans.containsKey(persister.getEntityName());
   }
@@ -93,7 +104,11 @@ public final class SealingRegistry {
           var names = Arrays.asList(persister.getPropertyNames());
           var fields = new ArrayList<SealedField>();
           for (var attribute : plans.get(name).binding().sealed()) {
-            fields.add(new SealedField(names.indexOf(attribute.attribute()), attribute.purpose()));
+            fields.add(
+                new SealedField(
+                    names.indexOf(attribute.attribute()),
+                    attribute.attribute(),
+                    attribute.purpose()));
           }
           return List.copyOf(fields);
         });
@@ -104,6 +119,10 @@ public final class SealingRegistry {
       Object id,
       Object entity,
       SharedSessionContractImplementor session) {
+    var audit = audits.get(persister.getEntityName());
+    if (audit != null) {
+      return audit.rowKey(id, entity, session.getTenantIdentifierValue());
+    }
     var plan = plans.get(persister.getEntityName());
     Object tenant = null;
     if (plan.binding().tenant()) {
@@ -116,6 +135,45 @@ public final class SealingRegistry {
       }
     }
     return plan.rowKey(id, tenant);
+  }
+
+  /**
+   * The kind that seals and opens one sealed field.
+   *
+   * @param entity the entity class
+   * @param field the sealed field's name
+   * @return its kind
+   * @throws IllegalArgumentException if that field isn't sealed
+   */
+  public Kind<RowKey, String> kind(Class<?> entity, String field) {
+    return plan(entity).binding().sealed().stream()
+        .filter(attribute -> attribute.attribute().equals(field))
+        .findFirst()
+        .map(attribute -> kinds.get(attribute.purpose()))
+        .orElseThrow(() ->
+            new IllegalArgumentException(
+                entity.getSimpleName() + "." + field + " is not a @Sealed field"));
+  }
+
+  /**
+   * The key a row's sealed values are bound to.
+   *
+   * @param entity the entity class
+   * @param id the row's id
+   * @param tenant the row's tenant, or null when the entity has none
+   * @return the key
+   */
+  public RowKey rowKey(Class<?> entity, Object id, Object tenant) {
+    return plan(entity).rowKey(id, tenant);
+  }
+
+  private EntityPlan plan(Class<?> entity) {
+    return plans.values().stream()
+        .filter(plan -> plan.type() == entity)
+        .findFirst()
+        .orElseThrow(() ->
+            new IllegalArgumentException(
+                entity.getSimpleName() + " has no @Sealed fields in this session factory"));
   }
 
   String seal(String purpose, RowKey key, String plaintext) {

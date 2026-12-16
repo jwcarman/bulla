@@ -22,6 +22,7 @@ import jakarta.persistence.Version;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ import org.hibernate.engine.OptimisticLockStyle;
 import org.hibernate.mapping.Component;
 import org.hibernate.mapping.PersistentClass;
 import org.hibernate.mapping.Property;
+import org.hibernate.type.CustomType;
 import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.hibernate.BindAs;
 import org.jwcarman.bulla.hibernate.Sealed;
@@ -83,6 +85,65 @@ public final class MetamodelReader {
     return plans;
   }
 
+  /**
+   * The Envers audit entities of entities with sealed fields: dynamic-map entities named after an
+   * entity with sealed fields, with a column of the sealed field type named after one of its sealed
+   * attributes. Their rows are bound like the audited entity's.
+   *
+   * @param metadata Hibernate's mapping
+   * @param plans the plans of the entities with sealed fields
+   * @return the audit plans
+   * @throws ConfigurationException if an audited entity has a composite id
+   */
+  static List<AuditPlan> readAudits(Metadata metadata, List<EntityPlan> plans) {
+    var audits = new ArrayList<AuditPlan>();
+    for (var entity : metadata.getEntityBindings()) {
+      if (entity.hasPojoRepresentation()) {
+        continue;
+      }
+      var original =
+          plans.stream()
+              .filter(plan -> auditOf(entity, plan))
+              .max(Comparator.comparing(plan -> plan.entityName().length()));
+      if (original.isEmpty()) {
+        continue;
+      }
+      var plan = original.get();
+      if (plan.binding().key().size() != 1 || plan.idAttribute() == null) {
+        throw refused(
+            plan.entityName(),
+            "it is audited and has a composite id; auditing sealed fields of entities with"
+                + " composite ids isn't supported yet");
+      }
+      for (var property : entity.getPropertyClosure()) {
+        if (property.getType() instanceof CustomType<?> custom
+            && custom.getUserType() instanceof SealedStringType type) {
+          plan.binding().sealed().stream()
+              .filter(attribute -> attribute.attribute().equals(property.getName()))
+              .findFirst()
+              .ifPresent(attribute -> type.adopt(attribute.purpose()));
+        }
+      }
+      audits.add(new AuditPlan(entity.getEntityName(), plan));
+    }
+    return audits;
+  }
+
+  private static boolean auditOf(PersistentClass audit, EntityPlan plan) {
+    if (!audit.getEntityName().startsWith(plan.entityName())) {
+      return false;
+    }
+    for (var property : audit.getPropertyClosure()) {
+      if (property.getType() instanceof CustomType<?> custom
+          && custom.getUserType() instanceof SealedStringType
+          && plan.binding().sealed().stream()
+              .anyMatch(attribute -> attribute.attribute().equals(property.getName()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static EntityPlan plan(PersistentClass entity, boolean tenantPerConnection) {
     var type = entity.getMappedClass();
     var name = entity.getEntityName();
@@ -121,8 +182,14 @@ public final class MetamodelReader {
     readKey(entity, key, keyParts);
     var tenant = tenantAttribute != null || tenantPerConnection;
     checkWidth(name, key.size() + (tenant ? 1 : 0));
+    var singleId = entity.getIdentifierMapper() == null ? entity.getIdentifierProperty() : null;
     return new EntityPlan(
-        name, new EntityBinding(name, key, tenant, sealed), keyParts, tenantAttribute);
+        type,
+        name,
+        new EntityBinding(name, key, tenant, sealed),
+        keyParts,
+        tenantAttribute,
+        singleId == null ? null : singleId.getName());
   }
 
   private static void readKey(

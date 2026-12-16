@@ -44,6 +44,18 @@ public final class SealedStringType implements AnnotationBasedUserType<Sealed, S
     this.purpose = sealed.value();
   }
 
+  /**
+   * Gives a copy of this type made without its annotation (Envers' audit columns) the purpose of
+   * the attribute it copies.
+   *
+   * @param purpose the audited attribute's purpose
+   */
+  void adopt(String purpose) {
+    if (this.purpose == null) {
+      this.purpose = purpose;
+    }
+  }
+
   @Override
   public int getSqlType() {
     return Types.VARCHAR;

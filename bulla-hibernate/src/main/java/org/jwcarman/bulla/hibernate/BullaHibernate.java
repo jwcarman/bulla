@@ -17,6 +17,7 @@ package org.jwcarman.bulla.hibernate;
 
 import org.hibernate.integrator.spi.Integrator;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.hibernate.internal.BullaIntegrator;
 import org.jwcarman.bulla.hibernate.internal.SealingRegistry;
 
@@ -47,6 +48,38 @@ public final class BullaHibernate {
    */
   public static BullaHibernate create(Bulla bulla) {
     return new BullaHibernate(bulla);
+  }
+
+  /**
+   * The kind that seals and opens one sealed field: for reading or writing its column outside
+   * Hibernate (native SQL, a report, an audit table). Available once the session factory is built.
+   *
+   * <pre>{@code
+   * var opener = bulla.opener(sealed.kind(Customer.class, "ssn"));
+   * String ssn = opener.open(sealed.rowKey(Customer.class, id, tenant), envelope).value();
+   * }</pre>
+   *
+   * @param entity the entity class
+   * @param field the sealed field's name
+   * @return its kind, the same instance the listeners use
+   * @throws IllegalArgumentException if that field isn't sealed
+   */
+  public Kind<RowKey, String> kind(Class<?> entity, String field) {
+    return registry.kind(entity, field);
+  }
+
+  /**
+   * The key a row's sealed values are bound to, built exactly as the listeners build it.
+   *
+   * @param entity the entity class
+   * @param id the row's id
+   * @param tenant the row's tenant, or null when the entity has none
+   * @return the key
+   * @throws IllegalArgumentException if the entity has no sealed fields, or an id part or the
+   *     tenant has no text form
+   */
+  public RowKey rowKey(Class<?> entity, Object id, Object tenant) {
+    return registry.rowKey(entity, id, tenant);
   }
 
   /**

@@ -17,6 +17,8 @@ package org.jwcarman.bulla.hibernate.support;
 
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -38,9 +40,12 @@ public final class Databases implements AutoCloseable {
   private final BullaHibernate bullaHibernate;
   private final Snooper snooper = new Snooper();
   private final Mimeo.Database db;
+  private final Bulla bulla;
 
-  private Databases(SessionFactory factory, BullaHibernate bullaHibernate, Mimeo.Database db) {
+  private Databases(
+      SessionFactory factory, BullaHibernate bullaHibernate, Mimeo.Database db, Bulla bulla) {
     this.factory = factory;
+    this.bulla = bulla;
     this.db = db;
     this.bullaHibernate = bullaHibernate;
     var registry =
@@ -77,11 +82,15 @@ public final class Databases implements AutoCloseable {
     configuration.setProperty("hibernate.hbm2ddl.auto", "create-drop");
     configuration.setProperty("hibernate.generate_statistics", "true");
     settings.apply(db).forEach((key, value) -> configuration.getProperties().put(key, value));
-    return new Databases(configuration.buildSessionFactory(), bullaHibernate, db);
+    return new Databases(configuration.buildSessionFactory(), bullaHibernate, db, bulla);
   }
 
   public SessionFactory factory() {
     return factory;
+  }
+
+  public Bulla bulla() {
+    return bulla;
   }
 
   public BullaHibernate bullaHibernate() {
@@ -145,6 +154,25 @@ public final class Databases implements AutoCloseable {
         rows.next();
         return rows.getString(1);
       }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** Every string from a query's first column, over plain JDBC. */
+  public List<String> queryStrings(String sql, Object... params) {
+    try (var connection = DriverManager.getConnection(db.url(), db.username(), db.password());
+        var statement = connection.prepareStatement(sql)) {
+      for (int i = 0; i < params.length; i++) {
+        statement.setObject(i + 1, params[i]);
+      }
+      var values = new ArrayList<String>();
+      try (var rows = statement.executeQuery()) {
+        while (rows.next()) {
+          values.add(rows.getString(1));
+        }
+      }
+      return values;
     } catch (SQLException e) {
       throw new IllegalStateException(e);
     }

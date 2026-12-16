@@ -15,6 +15,9 @@
  */
 package org.jwcarman.bulla.hibernate.internal;
 
+import java.util.StringJoiner;
+import org.hibernate.StatelessSession;
+import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.event.spi.PostInsertEvent;
 import org.hibernate.event.spi.PostInsertEventListener;
 import org.hibernate.event.spi.PostLoadEvent;
@@ -26,6 +29,9 @@ import org.hibernate.event.spi.PreInsertEventListener;
 import org.hibernate.event.spi.PreUpdateEvent;
 import org.hibernate.event.spi.PreUpdateEventListener;
 import org.hibernate.persister.entity.EntityPersister;
+import org.jwcarman.bulla.error.BullaException;
+import org.jwcarman.bulla.hibernate.RowKey;
+import org.jwcarman.bulla.hibernate.SealedFieldException;
 
 /**
  * Tells the sealed field type which row Hibernate is writing, and opens sealed columns into the
@@ -46,7 +52,8 @@ final class SealingListener
 
   @Override
   public boolean onPreInsert(PreInsertEvent event) {
-    if (registry.hasSealedFields(event.getPersister())) {
+    if (registry.writesSealedFields(event.getPersister())) {
+      refuseStateless(event.getSession());
       RowWrite.begin(
           new RowWrite(
               event.getSession(),
@@ -64,7 +71,8 @@ final class SealingListener
 
   @Override
   public boolean onPreUpdate(PreUpdateEvent event) {
-    if (registry.hasSealedFields(event.getPersister())) {
+    if (registry.writesSealedFields(event.getPersister())) {
+      refuseStateless(event.getSession());
       RowWrite.begin(
           new RowWrite(
               event.getSession(),
@@ -78,6 +86,29 @@ final class SealingListener
   @Override
   public void onPostUpdate(PostUpdateEvent event) {
     RowWrite.end();
+  }
+
+  private static String idText(RowKey key) {
+    var id = key.entries().get("id");
+    if (id != null) {
+      return id;
+    }
+    var parts = new StringJoiner(", ", "(", ")");
+    key.entries()
+        .forEach((name, value) -> {
+          if (name.startsWith("id.")) {
+            parts.add(name.substring(3) + "=" + value);
+          }
+        });
+    return parts.toString();
+  }
+
+  private static void refuseStateless(SharedSessionContractImplementor session) {
+    if (session instanceof StatelessSession) {
+      throw new UnsupportedOperationException(
+          "Entities with sealed fields can't be written through a StatelessSession: it never"
+              + " opens sealed values on load; use a regular Session");
+    }
   }
 
   @Override
@@ -97,7 +128,12 @@ final class SealingListener
     var snapshot = entry == null ? null : entry.getLoadedState();
     for (var field : registry.sealedFields(persister)) {
       if (persister.getValue(entity, field.index()) instanceof String envelope) {
-        var plaintext = registry.open(field.purpose(), key, envelope).value();
+        String plaintext;
+        try {
+          plaintext = registry.open(field.purpose(), key, envelope).value();
+        } catch (BullaException e) {
+          throw new SealedFieldException(persister.getEntityName(), field.name(), idText(key), e);
+        }
         persister.setValue(entity, field.index(), plaintext);
         if (snapshot != null) {
           snapshot[field.index()] = plaintext;

@@ -73,6 +73,7 @@ class CompositeIdTest {
       db.execute("update OrderLine set note = ? where orderId = ? and lineNo = 2", first, ORDER);
       var second = new OrderLineId(ORDER, 2);
       assertThatThrownBy(() -> db.run(s -> s.find(OrderLine.class, second)))
+          .hasMessageContaining("(lineNo=2, orderId=" + ORDER + ")")
           .satisfies(thrown ->
               assertThat(Throwables.chain(thrown))
                   .hasAtLeastOneElementOfType(RefusedException.class));

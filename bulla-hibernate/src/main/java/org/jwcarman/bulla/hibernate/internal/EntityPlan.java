@@ -26,16 +26,20 @@ import org.jwcarman.bulla.hibernate.binding.TextForms;
  * An entity with sealed fields: its binding, how to read the key parts from its id, and its
  * {@code @TenantId} attribute if it has one.
  *
+ * @param type the entity's class
  * @param entityName the entity's name
  * @param binding what its values are bound to
  * @param keyParts each key part's value, read from the id object, by context entry name
  * @param tenantAttribute the {@code @TenantId} attribute's name, or null
+ * @param idAttribute the id attribute's name, or null for an {@code @IdClass}
  */
 record EntityPlan(
+    Class<?> type,
     String entityName,
     EntityBinding binding,
     Map<String, Function<Object, Object>> keyParts,
-    String tenantAttribute) {
+    String tenantAttribute,
+    String idAttribute) {
 
   RowKey rowKey(Object id, Object tenant) {
     var entries = new TreeMap<String, String>();
