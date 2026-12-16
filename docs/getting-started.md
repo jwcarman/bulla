@@ -21,7 +21,7 @@ backend module only for a key management service you use; local keys and ML-KEM 
     <dependency>
       <groupId>org.jwcarman.bulla</groupId>
       <artifactId>bulla-bom</artifactId>
-      <version>0.2.0</version>
+      <version>0.3.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -40,7 +40,7 @@ backend module only for a key management service you use; local keys and ML-KEM 
 </dependency>
 ```
 
-With Gradle, use `implementation(platform("org.jwcarman.bulla:bulla-bom:0.2.0"))` and the
+With Gradle, use `implementation(platform("org.jwcarman.bulla:bulla-bom:0.3.0"))` and the
 same artifact ids without versions.
 
 Backends switch on by being on the classpath, found through `ServiceLoader`; the key-service

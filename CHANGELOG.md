@@ -9,6 +9,8 @@ version they introduce.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 Bulla's public API is replaced by kinds, sealers, openers and refreshers: one way in, for typed
 values and raw bytes alike, with four verbs (`seal`, `open`, `refresh`, `endorse`) that are the
 same in every size, and plain words for an envelope's two parts, its header and its body. The
@@ -168,6 +170,11 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
   SoftHSM token) by configuration alone, in three stages: add the new key and make the old one
   `decrypt-only`, rewrap every stale record, then forbid the old key and stop OpenBao. It runs
   with Docker alone (`docker compose up`), and its CBOM shows the custody change.
+- `examples/hibernate`: a Spring Boot patient service for several clinics whose SSNs are
+  `@Sealed` entity fields, bound to each patient's id and clinic. It corrects an SSN and reads its
+  Envers history opened while `patient_aud` holds only envelopes, reseals stale SSNs with the
+  refresh sweep after a key rotation, and checks its bindings file in a test. `spring-boot:run`
+  starts its Postgres with Docker Compose.
 
 ### Changed
 
@@ -668,6 +675,7 @@ releases until 1.0. The design and the code have not been independently audited.
   security providers is a `BullaConfigurationException` naming it, never the generic
   tampering error.
 
-[Unreleased]: https://github.com/jwcarman/bulla/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/jwcarman/bulla/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/jwcarman/bulla/releases/tag/0.3.0
 [0.2.0]: https://github.com/jwcarman/bulla/releases/tag/0.2.0
 [0.1.0]: https://github.com/jwcarman/bulla/releases/tag/0.1.0
