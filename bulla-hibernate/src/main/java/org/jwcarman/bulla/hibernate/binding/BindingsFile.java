@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Compares the current layout with the one committed in a bindings file. Values sealed under one
@@ -34,6 +35,8 @@ import java.util.Objects;
 public final class BindingsFile {
 
   private static final String SEPARATOR = "  ";
+
+  private static final Pattern SPLIT = Pattern.compile(" {2}");
 
   private BindingsFile() {}
 
@@ -166,11 +169,11 @@ public final class BindingsFile {
   }
 
   private static String purpose(String line) {
-    return line.split(SEPARATOR)[0];
+    return SPLIT.split(line)[0];
   }
 
   private static List<String> parts(String line) {
-    var fields = Arrays.asList(line.split(SEPARATOR));
+    var fields = Arrays.asList(SPLIT.split(line));
     return fields.subList(1, fields.size());
   }
 

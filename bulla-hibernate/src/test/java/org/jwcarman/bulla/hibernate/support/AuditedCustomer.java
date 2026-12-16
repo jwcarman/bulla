@@ -52,6 +52,10 @@ public class AuditedCustomer {
     return ssn;
   }
 
+  public String name() {
+    return name;
+  }
+
   public void rename(String name) {
     this.name = name;
   }

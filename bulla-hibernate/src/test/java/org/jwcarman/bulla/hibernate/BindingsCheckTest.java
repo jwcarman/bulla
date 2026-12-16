@@ -57,7 +57,7 @@ class BindingsCheckTest {
     try (var db = Databases.open(TestBulla.create().bulla(), Customer.class)) {
       db.bullaHibernate().assertBindingsUnchanged();
     }
-    assertThat(BullaHibernate.DEFAULT_BINDINGS_FILE)
-        .isEqualTo(Path.of("src", "test", "resources", "bulla-bindings.txt"));
+    assertThat(Path.of("src", "test", "resources", "bulla-bindings.txt"))
+        .isEqualTo(BullaHibernate.DEFAULT_BINDINGS_FILE);
   }
 }

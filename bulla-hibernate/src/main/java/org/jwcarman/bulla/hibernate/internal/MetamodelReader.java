@@ -19,6 +19,7 @@ import jakarta.persistence.Convert;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Version;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -150,13 +151,7 @@ public final class MetamodelReader {
                 property.getName(), annotation.value(), Arrays.asList(annotation.writtenBy())));
       }
     }
-    var idProperty = entity.getIdentifierProperty();
-    if (idProperty != null) {
-      var idField = field(type, idProperty.getName());
-      if (idField != null && idField.isAnnotationPresent(Sealed.class)) {
-        throw refused(name + "." + idProperty.getName(), "an @Id can't be @Sealed");
-      }
-    }
+    refuseSealedId(entity);
     if (sealed.isEmpty()) {
       return null;
     }
@@ -207,22 +202,31 @@ public final class MetamodelReader {
       var partName = "id." + (bindAs != null ? bindAs : part.getName());
       requireTextForm(name, "the id part " + part.getName(), partField.getType());
       key.add(new KeyPart(partName, partField.getType()));
-      keyParts.put(partName, id -> read(partField, id));
+      keyParts.put(partName, reader(partField));
     }
   }
 
   /**
-   * Reads an id part. The field was made accessible when it was found.
+   * Reads an id part through a {@link java.lang.invoke.VarHandle} on its field.
    *
    * @param field the id part's field
-   * @param id the id
-   * @return the part's value
+   * @return a function from the id to the part's value
+   * @throws ConfigurationException if bulla-hibernate isn't allowed to read the field
    */
-  static Object read(Field field, Object id) {
+  static Function<Object, Object> reader(Field field) {
     try {
-      return field.get(id);
+      var handle =
+          MethodHandles.privateLookupIn(field.getDeclaringClass(), MethodHandles.lookup())
+              .unreflectVarHandle(field);
+      return id -> handle.get(id);
     } catch (IllegalAccessException e) {
-      throw new IllegalStateException("can't read the id part " + field.getName(), e);
+      throw new ConfigurationException(
+          "bulla-hibernate can't read the id part "
+              + field.getDeclaringClass().getName()
+              + "."
+              + field.getName()
+              + ": open its package to bulla-hibernate",
+          e);
     }
   }
 
@@ -333,6 +337,17 @@ public final class MetamodelReader {
     }
   }
 
+  private static void refuseSealedId(PersistentClass entity) {
+    var idProperty = entity.getIdentifierProperty();
+    if (idProperty == null) {
+      return;
+    }
+    var idField = field(entity.getMappedClass(), idProperty.getName());
+    if (idField != null && idField.isAnnotationPresent(Sealed.class)) {
+      throw refused(entity.getEntityName() + "." + idProperty.getName(), "an @Id can't be @Sealed");
+    }
+  }
+
   private static boolean hasSealedType(Property property) {
     var userType = property.getType() instanceof CustomType<?> custom ? custom.getUserType() : null;
     return userType instanceof SealedStringType;
@@ -341,10 +356,8 @@ public final class MetamodelReader {
   private static Field field(Class<?> type, String name) {
     for (var current = type; current != null; current = current.getSuperclass()) {
       try {
-        var field = current.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-      } catch (NoSuchFieldException e) {
+        return current.getDeclaredField(name);
+      } catch (NoSuchFieldException _) {
         // look in the superclass
       }
     }

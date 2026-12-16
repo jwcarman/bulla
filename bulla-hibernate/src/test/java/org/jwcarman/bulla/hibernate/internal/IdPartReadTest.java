@@ -15,11 +15,13 @@
  */
 package org.jwcarman.bulla.hibernate.internal;
 
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.error.ConfigurationException;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class IdPartReadTest {
@@ -33,11 +35,16 @@ class IdPartReadTest {
   }
 
   @Test
-  void a_part_that_cant_be_read_fails_naming_it() throws NoSuchFieldException {
-    var field = Hidden.class.getDeclaredField("part");
-    var id = new Hidden();
-    assertThatIllegalStateException()
-        .isThrownBy(() -> MetamodelReader.read(field, id))
-        .withMessageContaining("part");
+  void a_private_part_is_read() throws NoSuchFieldException {
+    var reader = MetamodelReader.reader(Hidden.class.getDeclaredField("part"));
+    assertThat(reader.apply(new Hidden())).isEqualTo(7);
+  }
+
+  @Test
+  void a_part_in_a_package_that_isnt_open_is_refused_naming_it() throws NoSuchFieldException {
+    var field = String.class.getDeclaredField("value");
+    assertThatThrownBy(() -> MetamodelReader.reader(field))
+        .isInstanceOf(ConfigurationException.class)
+        .hasMessageContaining("java.lang.String.value");
   }
 }

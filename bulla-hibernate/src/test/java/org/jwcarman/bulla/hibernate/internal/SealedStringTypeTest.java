@@ -37,7 +37,7 @@ class SealedStringTypeTest {
   @Sealed("test.value")
   private String annotated;
 
-  private final SealedStringType type = new SealedStringType(sealed(), null);
+  private final SealedStringType type = new SealedStringType(sealed());
 
   private static Sealed sealed() {
     try {

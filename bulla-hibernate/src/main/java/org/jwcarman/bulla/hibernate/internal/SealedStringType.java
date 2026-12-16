@@ -55,9 +55,8 @@ public final class SealedStringType implements AnnotationBasedUserType<Sealed, S
    * and its own purpose: a container caches one instance per class, which every field would share.
    *
    * @param sealed the field's annotation
-   * @param context Hibernate's creation context
    */
-  public SealedStringType(Sealed sealed, UserTypeCreationContext context) {
+  public SealedStringType(Sealed sealed) {
     this.purpose = sealed.value();
   }
 

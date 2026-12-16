@@ -16,14 +16,19 @@
 package org.jwcarman.bulla.hibernate.internal;
 
 import jakarta.persistence.EntityManager;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 import org.hibernate.Session;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.error.BullaException;
 import org.jwcarman.bulla.hibernate.RefreshBatch;
+import org.jwcarman.bulla.hibernate.RowKey;
+import org.jwcarman.bulla.hibernate.binding.SealedAttribute;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
 
 /**
@@ -54,46 +59,92 @@ final class RefreshSweep {
             .getResultList();
     var sessionTenant =
         session.unwrap(SharedSessionContractImplementor.class).getTenantIdentifierValue();
-    int current = 0;
-    int replaced = 0;
-    int blocked = 0;
-    int skipped = 0;
-    var refused = new LinkedHashSet<Object>();
+    var tally = new Tally();
     var first = plan.tenantAttribute() != null ? 2 : 1;
     for (var row : rows) {
       var id = row[0];
-      var tenant = plan.tenantAttribute() != null ? row[1] : sessionTenant;
-      var key = plan.rowKey(id, tenant);
+      var key = plan.rowKey(id, plan.tenantAttribute() != null ? row[1] : sessionTenant);
       for (int i = 0; i < sealed.size(); i++) {
-        if (!(row[first + i] instanceof String envelope)) {
-          continue;
-        }
-        var purpose = sealed.get(i).purpose();
-        RefreshOutcome<Envelope> outcome;
-        try {
-          outcome = registry.refresh(purpose, key, Envelope.fromText(envelope));
-        } catch (BullaException e) {
-          // Moved, tampered with, or sealed under a key this Bulla doesn't hold: list the row and
-          // go on, so one bad row can't stop a key from being retired.
-          refused.add(id);
-          continue;
-        }
-        switch (outcome) {
-          case RefreshOutcome.Current<Envelope> c -> current++;
-          case RefreshOutcome.Blocked<Envelope> b -> blocked++;
-          case RefreshOutcome.Replaced<Envelope> r -> {
-            var field = sealed.get(i).attribute();
-            var swapped =
-                swap(session, plan.entityName(), field, id, envelope, r.replacement().text());
-            // One row or none: a value someone changed since it was read is skipped.
-            replaced += swapped;
-            skipped += 1 - swapped;
-          }
+        if (row[first + i] instanceof String envelope) {
+          tally.add(id, refresh(registry, session, plan, sealed.get(i), id, key, envelope));
         }
       }
     }
     var next = rows.size() == limit ? OptionalInt.of(offset + limit) : OptionalInt.empty();
-    return new RefreshBatch(current, replaced, blocked, skipped, List.copyOf(refused), next);
+    return tally.batch(next);
+  }
+
+  /** What happened to one sealed value. */
+  private enum Result {
+    CURRENT,
+    REPLACED,
+    BLOCKED,
+    SKIPPED,
+    REFUSED
+  }
+
+  /**
+   * A swap updates one row or none, and indexes this: none means someone changed the value since it
+   * was read, so it is skipped.
+   */
+  private static final Result[] BY_ROWS_SWAPPED = {Result.SKIPPED, Result.REPLACED};
+
+  private static Result refresh(
+      SealingRegistry registry,
+      Session session,
+      EntityPlan plan,
+      SealedAttribute attribute,
+      Object id,
+      RowKey key,
+      String envelope) {
+    RefreshOutcome<Envelope> outcome;
+    try {
+      outcome = registry.refresh(attribute.purpose(), key, Envelope.fromText(envelope));
+    } catch (BullaException _) {
+      // Moved, tampered with, or sealed under a key this Bulla doesn't hold: list the row and go
+      // on, so one bad row can't stop a key from being retired.
+      return Result.REFUSED;
+    }
+    return switch (outcome) {
+      case RefreshOutcome.Current<Envelope> _ -> Result.CURRENT;
+      case RefreshOutcome.Blocked<Envelope> _ -> Result.BLOCKED;
+      case RefreshOutcome.Replaced<Envelope> r ->
+          BY_ROWS_SWAPPED[
+              swap(
+                  session,
+                  plan.entityName(),
+                  attribute.attribute(),
+                  id,
+                  envelope,
+                  r.replacement().text())];
+    };
+  }
+
+  /** Counts a batch's results. */
+  private static final class Tally {
+    private final Map<Result, Integer> counts = new EnumMap<>(Result.class);
+    private final Set<Object> refused = new LinkedHashSet<>();
+
+    void add(Object id, Result result) {
+      counts.merge(result, 1, Integer::sum);
+      if (result == Result.REFUSED) {
+        refused.add(id);
+      }
+    }
+
+    RefreshBatch batch(OptionalInt next) {
+      return new RefreshBatch(
+          count(Result.CURRENT),
+          count(Result.REPLACED),
+          count(Result.BLOCKED),
+          count(Result.SKIPPED),
+          List.copyOf(refused),
+          next);
+    }
+
+    private int count(Result result) {
+      return counts.getOrDefault(result, 0);
+    }
   }
 
   /**
