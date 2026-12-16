@@ -63,6 +63,11 @@
             </dependency>
             <dependency>
                 <groupId>org.jwcarman.bulla</groupId>
+                <artifactId>bulla-hibernate</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jwcarman.bulla</groupId>
                 <artifactId>bulla-pkcs11</artifactId>
                 <version>${project.version}</version>
             </dependency>

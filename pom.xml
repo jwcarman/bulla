@@ -68,6 +68,7 @@
         <bcprov.version>1.87</bcprov.version>
 
         <!-- Test-scope CBOM validation and JSON parsing; used by bulla-core and the CLI example. -->
+        <mimeo.version>0.1.0</mimeo.version>
         <cyclonedx-core-java.version>13.5.0</cyclonedx-core-java.version>
 
         <!-- Build plugin versions -->
@@ -117,6 +118,7 @@
         <module>bulla-pkcs11</module>
         <module>bulla-bouncycastle</module>
         <module>bulla-test</module>
+        <module>bulla-hibernate</module>
         <module>bulla-autoconfigure</module>
         <module>bulla-spring-boot-starter</module>
         <module>examples</module>
@@ -130,6 +132,11 @@
                 <version>${spring-boot.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.jwcarman.mimeo</groupId>
+                <artifactId>mimeo</artifactId>
+                <version>${mimeo.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.bouncycastle</groupId>
