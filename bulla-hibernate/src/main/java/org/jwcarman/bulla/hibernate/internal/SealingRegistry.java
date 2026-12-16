@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.hibernate.internal;
 
+import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -28,9 +29,11 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.hibernate.RefreshBatch;
 import org.jwcarman.bulla.hibernate.RowKey;
 import org.jwcarman.bulla.hibernate.binding.EntityBinding;
 import org.jwcarman.bulla.hibernate.binding.SealedAttribute;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
 
 /**
  * Everything one {@code BullaHibernate} knows: the kind of each purpose, and which fields of which
@@ -167,13 +170,30 @@ public final class SealingRegistry {
     return plan(entity).rowKey(id, tenant);
   }
 
-  private EntityPlan plan(Class<?> entity) {
+  EntityPlan plan(Class<?> entity) {
     return plans.values().stream()
         .filter(plan -> plan.type() == entity)
         .findFirst()
         .orElseThrow(() ->
             new IllegalArgumentException(
                 entity.getSimpleName() + " has no @Sealed fields in this session factory"));
+  }
+
+  RefreshOutcome<Envelope> refresh(String purpose, RowKey key, Envelope envelope) {
+    return bulla.refresher(kinds.get(purpose)).refresh(key, envelope);
+  }
+
+  /**
+   * Refreshes one batch of an entity's sealed values.
+   *
+   * @param em a tenant-scoped entity manager, in a transaction
+   * @param entity the entity class
+   * @param offset the first row, in id order
+   * @param limit the most rows
+   * @return what the batch did
+   */
+  public RefreshBatch refresh(EntityManager em, Class<?> entity, int offset, int limit) {
+    return RefreshSweep.refresh(this, em, entity, offset, limit);
   }
 
   String seal(String purpose, RowKey key, String plaintext) {

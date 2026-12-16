@@ -15,6 +15,7 @@
  */
 package org.jwcarman.bulla.hibernate;
 
+import jakarta.persistence.EntityManager;
 import org.hibernate.integrator.spi.Integrator;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Kind;
@@ -80,6 +81,31 @@ public final class BullaHibernate {
    */
   public RowKey rowKey(Class<?> entity, Object id, Object tenant) {
     return registry.rowKey(entity, id, tenant);
+  }
+
+  /**
+   * Refreshes one batch of an entity's sealed values: a stale value is replaced with a current one,
+   * sealed under the current key; current values are left alone. Run it in a transaction you own,
+   * with an entity manager scoped to the tenant to sweep, batch after batch until {@code next} is
+   * empty. A value someone changed meanwhile is skipped, never overwritten.
+   *
+   * <pre>{@code
+   * OptionalInt next = OptionalInt.of(0);
+   * while (next.isPresent()) {
+   *   int offset = next.getAsInt();
+   *   next = transactions.execute(tx -> sealed.refresh(em, Customer.class, offset, 500)).next();
+   * }
+   * }</pre>
+   *
+   * @param em an entity manager scoped to the tenant to sweep, in a transaction
+   * @param entity the entity class
+   * @param offset the first row, in id order
+   * @param limit the most rows in this batch
+   * @return what the batch did, and where the next one starts
+   * @throws IllegalArgumentException if the entity has no sealed fields
+   */
+  public RefreshBatch refresh(EntityManager em, Class<?> entity, int offset, int limit) {
+    return registry.refresh(em, entity, offset, limit);
   }
 
   /**

@@ -22,6 +22,7 @@ import java.sql.Types;
 import org.hibernate.type.descriptor.WrapperOptions;
 import org.hibernate.usertype.AnnotationBasedUserType;
 import org.hibernate.usertype.UserTypeCreationContext;
+import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.hibernate.Sealed;
 
 /**
@@ -82,6 +83,11 @@ public final class SealedStringType implements AnnotationBasedUserType<Sealed, S
     var write = options == null ? null : RowWrite.current(options.getSession());
     if (write == null) {
       throw new IllegalArgumentException(PLAINTEXT_REFUSED);
+    }
+    if (write.key() == null) {
+      Envelope.fromText(value);
+      st.setString(position, value);
+      return;
     }
     st.setString(position, write.registry().seal(purpose, write.key(), value));
   }

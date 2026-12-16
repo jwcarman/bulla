@@ -24,9 +24,12 @@ import org.jwcarman.bulla.hibernate.RowKey;
  * type seals with this row's key. A value bound with no row being written is a query parameter or a
  * bulk update, and is refused.
  *
+ * <p>The refresh sweep writes envelopes it already holds: it records a write with no key, and the
+ * type then binds envelopes as they are.
+ *
  * @param session the session writing the row
  * @param registry the registry whose kinds seal it
- * @param key the row's key
+ * @param key the row's key, or null when the values bound are envelopes already
  */
 record RowWrite(SharedSessionContractImplementor session, SealingRegistry registry, RowKey key) {
 
