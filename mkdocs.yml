@@ -139,18 +139,21 @@ plugins:
 
 nav:
   - Home: index.md
-  - Getting Started: getting-started.md
-  - Spring Boot: spring-boot.md
-  - Examples: examples.md
-  - Testing: testing.md
-  - Hibernate: hibernate.md
+  - Get Started:
+      - Getting Started: getting-started.md
+      - Examples: examples.md
+      - Migrating from 0.2: migrating-from-0.2.md
+  - Integrations:
+      - Spring Boot: spring-boot.md
+      - Hibernate: hibernate.md
+      - Testing: testing.md
   - Guides:
       - Your Own Data: guides/own-data.md
       - One Writer, Other Readers: guides/writer-and-readers.md
       - Bytes and Streams: guides/bytes-and-streams.md
       - Keeping Values Current: guides/keeping-values-current.md
       - Changing a Kind's Context: guides/changing-context.md
-  - Migrating from 0.2: migrating-from-0.2.md
+      - Operations: operations.md
   - Concepts:
       - concepts/index.md
       - Envelopes: concepts/envelopes.md
@@ -158,24 +161,24 @@ nav:
       - Context: concepts/context.md
       - Key Rotation: concepts/key-rotation.md
       - Writer Signatures: concepts/signatures.md
-  - Configuration: configuration.md
-  - CNSA 2.0 Profile: cnsa.md
-  - Where Secrets Live: secrets.md
-  - Key Backends:
-      - backends/index.md
-      - Local Keys: backends/local.md
-      - ML-KEM: backends/ml-kem.md
-      - AWS KMS: backends/aws-kms.md
-      - Google Cloud KMS: backends/gcp-kms.md
-      - Azure Key Vault: backends/azure-keyvault.md
-      - OpenBao Transit: backends/openbao.md
-      - PKCS#11 (HSMs): backends/pkcs11.md
-      - Bouncy Castle: bouncycastle.md
-  - Operations: operations.md
+  - Configuration:
+      - Configuration: configuration.md
+      - CNSA 2.0 Profile: cnsa.md
+      - Where Secrets Live: secrets.md
+      - Key Backends:
+          - backends/index.md
+          - Local Keys: backends/local.md
+          - ML-KEM: backends/ml-kem.md
+          - AWS KMS: backends/aws-kms.md
+          - Google Cloud KMS: backends/gcp-kms.md
+          - Azure Key Vault: backends/azure-keyvault.md
+          - OpenBao Transit: backends/openbao.md
+          - PKCS#11 (HSMs): backends/pkcs11.md
+          - Bouncy Castle: bouncycastle.md
   - Security:
       - Security Model and Limits: security.md
       - Format Specification: format/spec.md
       - Test Vectors: format/vectors.md
-  - FAQ: faq.md
   - Reference:
+      - FAQ: faq.md
       - Changelog: https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md
