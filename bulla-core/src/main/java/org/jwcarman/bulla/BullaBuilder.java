@@ -449,6 +449,8 @@ public final class BullaBuilder {
   private static boolean canOpen(KeyRef key, KeyWrapper wrapper) {
     try {
       return wrapper.canOpen(key);
+    } catch (ConfigurationException e) {
+      throw named(key.name(), e);
     } catch (RuntimeException _) {
       throw new ConfigurationException(KEY_PREFIX + key.name() + "': validation failed");
     }
@@ -471,10 +473,16 @@ public final class BullaBuilder {
             .allMatch(key -> policy.signaturesFor(key) == SignaturePolicy.REQUIRED)) {
       var names =
           openable.stream().map(key -> "'" + key.name() + "'").collect(Collectors.joining(", "));
+      var keysRequire =
+          openable.size() == 1 ? "key " + names + " requires" : "keys " + names + " require";
       throw new ConfigurationException(
-          "open-only: a verifier's public key must be configured because "
-              + (openable.size() == 1 ? "key " + names + " requires" : "keys " + names + " require")
-              + " signatures");
+          verifiers.isEmpty()
+              ? "open-only: a verifier's public key must be configured because "
+                  + keysRequire
+                  + " signatures"
+              : "open-only: "
+                  + keysRequire
+                  + " signatures, but every configured verifier key is forbidden");
     }
   }
 
@@ -649,13 +657,21 @@ public final class BullaBuilder {
       wrapper.validate(ref);
       return ref;
     } catch (ConfigurationException e) {
-      var message = Objects.requireNonNullElse(e.getMessage(), "validation failed");
-      var named = "'" + key.name() + "'";
-      throw new ConfigurationException(
-          message.contains(named) ? message : "key " + named + ": " + message, e.getCause());
+      throw named(key.name(), e);
     } catch (RuntimeException _) {
       throw new ConfigurationException(KEY_PREFIX + key.name() + "': validation failed");
     }
+  }
+
+  /**
+   * A wrapper's own refusal of a key, which is safe to show (it is a {@link ConfigurationException}
+   * the wrapper chose to throw), naming the key unless it already does.
+   */
+  private static ConfigurationException named(String keyName, ConfigurationException e) {
+    var message = Objects.requireNonNullElse(e.getMessage(), "validation failed");
+    var named = "'" + keyName + "'";
+    return new ConfigurationException(
+        message.contains(named) ? message : "key " + named + ": " + message, e.getCause());
   }
 
   private Stream<Identity> identities() {

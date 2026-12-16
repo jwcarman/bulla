@@ -200,8 +200,8 @@ class OpenOnlyTest {
 
       assertRefused(
           builder,
-          "open-only: a verifier's public key must be configured because key 'intake'"
-              + " requires signatures");
+          "open-only: key 'intake' requires signatures, but every configured verifier key is"
+              + " forbidden");
     }
 
     @Test
@@ -226,6 +226,19 @@ class OpenOnlyTest {
 
     @Test
     void a_wrapper_whose_can_open_throws_is_refused_naming_the_key() {
+      var builder = throwingCanOpen(new IllegalStateException("broken add-on"));
+
+      assertRefused(builder, "key 'odd': validation failed");
+    }
+
+    @Test
+    void a_wrapper_refusing_the_key_in_can_open_keeps_its_message() {
+      var builder = throwingCanOpen(new ConfigurationException("needs a vault address"));
+
+      assertRefused(builder, "key 'odd': needs a vault address");
+    }
+
+    private static BullaBuilder throwingCanOpen(RuntimeException failure) {
       var key =
           new KeyConfig(
               "odd",
@@ -235,15 +248,19 @@ class OpenOnlyTest {
               Optional.empty(),
               List.of(),
               KeySettings.of(Map.of()));
-      var builder = Bulla.builder().openOnly().keyWrapper(new ThrowingCanOpen()).key(key);
-
-      assertRefused(builder, "key 'odd': validation failed");
+      return Bulla.builder().openOnly().keyWrapper(new ThrowingCanOpen(failure)).key(key);
     }
 
     private static final String THROWING_ALG = "THROWING-CAN-OPEN";
 
     /** An add-on wrapper whose {@code canOpen} throws. */
     private static final class ThrowingCanOpen implements KeyWrapper {
+
+      private final RuntimeException failure;
+
+      ThrowingCanOpen(RuntimeException failure) {
+        this.failure = failure;
+      }
 
       @Override
       public String alg() {
@@ -257,7 +274,7 @@ class OpenOnlyTest {
 
       @Override
       public boolean canOpen(KeyRef key) {
-        throw new IllegalStateException("broken add-on");
+        throw failure;
       }
 
       @Override

@@ -30,9 +30,9 @@ Code:
 
 - [ ] A rewrap can exceed the 512 KiB header cap after KWKs are issued; it is refused only at encode (`Engine.java:1036`, `HeaderCodec.java:64`). Task 14 review
 - [x] A large value whose header is stored apart from its body had no way to be endorsed, moved to another context, re-encrypted or re-signed. Resolved in revision 8: the streamed `endorse` and `refreshBody` handle it. Task 15 ledger
-- [ ] The `canOpen` guard replaces a wrapper's `ConfigurationException` message with "validation failed" (`BullaBuilder.java:399-404`). Task 26a review
-- [ ] The forbidden-signer message: the open-only refusal says a signer "must be configured" even when one is configured but forbidden (`BullaBuilder.java:425`). Task 26a review
-- [ ] `examples/agility` `MigrationTest.every_record_opens_with_openbao_forbidden` fails intermittently: `POST /records` gets 404, which the app never returns, so something else answered (port clash with the test's own OpenBao container is the guess). Seen twice in revision 8 work
+- [x] The `canOpen` guard replaces a wrapper's `ConfigurationException` message with "validation failed" (`BullaBuilder.java:399-404`). Task 26a review. Fixed 2026-12-15: a wrapper's own `ConfigurationException` keeps its message.
+- [x] The forbidden-signer message: the open-only refusal says a signer "must be configured" even when one is configured but forbidden (`BullaBuilder.java:425`). Task 26a review. Fixed 2026-12-15: it now says every configured verifier key is forbidden.
+- [x] `examples/agility` `MigrationTest.every_record_opens_with_openbao_forbidden` fails intermittently: `POST /records` gets 404, which the app never returns, so something else answered (port clash with the test's own OpenBao container is the guess). Seen twice in revision 8 work. Fixed 2026-12-15: the test app binds 127.0.0.1, the address the client calls, so its random port can't coincide with one Docker forwards there.
 - [ ] Split `Engine.java` (~1,850 lines); `BodyRewrite` can leak a key if its constructor throws (OOM only). Revision 8 Task 4
 - [ ] `Containers.parseHeaderPrefix(in, true)` (the `requireEnd` branch) is reached only from tests; collapse it. Revision 8 final review
 - [ ] A stored header given the raw rest of an envelope fails while parsing the body prefix, before any key: that refusal could name the fix cheaply. Revision 8 final review

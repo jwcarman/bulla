@@ -105,6 +105,23 @@ under the same context. Pre-1.0, the old API is removed, not deprecated.
   `sealStale(kind, ref, value)` seals under a retired key, for testing refresh sweeps; and
   `RecordingStaleListener` remembers stale reads and refresh leftovers. It replaces
   `Bulla.forTests()`, which was briefly on this branch and never released: core has no test kit.
+- **`bulla-hibernate`**, sealed fields for Hibernate 7 entities. A `@Sealed("purpose")` `String`
+  field's column holds only an envelope, bound to the row's id (simple, `@IdClass` or
+  `@EmbeddedId`) and, with `@TenantId` or tenant-per-connection, its tenant. Values are sealed as
+  Hibernate binds them and opened on load, so the entity and Hibernate's snapshot hold plaintext
+  and dirty checking works as usual. A sealed field bound to anything but a row being written (a
+  query parameter, a bulk update) is refused, so a search by a sealed value fails loudly instead of
+  matching nothing. Envers audit rows are sealed like the entity's and opened when read back.
+  `BullaHibernate.refresh(em, Entity.class, offset, limit)` sweeps stale values in batches with
+  compare-and-set, returning a `RefreshBatch` that lists rows it couldn't open; `kind` and `rowKey`
+  give direct access for adopting existing data. `assertBindingsUnchanged()` checks each purpose's
+  binding against a committed `bulla-bindings.txt`, so a renamed id or tenant can't strand stored
+  values. Unsafe mappings are refused when the session factory is built, naming the entity and
+  field: database-generated ids, property access, a sealed field in an embeddable, the
+  second-level cache, `@OptimisticLocking` on all or dirty fields, a column too short for its
+  envelopes, one purpose bound two ways. A value that can't be opened fails the load with a
+  `SealedFieldException` naming the entity, field and row. `bulla-autoconfigure` installs it in
+  Spring Boot when the module is on the classpath. See [Hibernate](docs/hibernate.md).
 - **`readerRefresher`**, for a reader meant to refresh a kind someone else writes, such as an
   ML-KEM reader holding the private key; its sealing keys and cipher must be the writer's, which
   it logs at creation.

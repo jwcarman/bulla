@@ -213,6 +213,10 @@ class MigrationTest {
    */
   private Stage stage(String profile, List<String> openbao) {
     List<String> args = new ArrayList<>();
+    // Bound to the address the client calls: on all interfaces, the random port can match one
+    // Docker forwards on 127.0.0.1 for an OpenBao container, and a call meant for the app reaches
+    // OpenBao instead (it answers 404).
+    args.add("--server.address=127.0.0.1");
     args.add("--server.port=0");
     args.add("--spring.profiles.active=" + profile);
     args.add("--agility.data=" + data);
@@ -235,7 +239,7 @@ class MigrationTest {
       this.app = app;
       this.http =
           RestTestClient.bindToServer()
-              .baseUrl("http://localhost:" + app.getEnvironment().getProperty("local.server.port"))
+              .baseUrl("http://127.0.0.1:" + app.getEnvironment().getProperty("local.server.port"))
               .build();
     }
 
