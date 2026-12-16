@@ -13,7 +13,7 @@ correct when written; search for the name if the code has moved.
 - [ ] Schedule deletion of the test KMS key `mrk-20ed727b…` in us-east-2. Task 25 live run
 - [ ] Scorecard process alerts CodeReview, Maintained and BranchProtection are still open. Task 23 ledger
 - [ ] Roadmap: a per-family provider-override hook, plus HKDF and RNG seams. Planned for 0.2.0 but not in it: the approved 0.2.0 design lists provider overrides as out of scope. BC-FIPS spike
-- [ ] Roadmap: `bulla-bouncycastle-fips`, once BC-FIPS ships certified PQC; not in 0.3.0, which shipped before it did. BC-FIPS spike
+- [ ] 0.4.0: `bulla-bouncycastle-fips`, FIPS 140-3 support on BC-FIPS, with the core seams it needs (provider routing for RNG, HKDF, HMAC, AES-GCM, ML-KEM, ML-DSA). Design under way, branch `claude/fips-6e24cf`. BC-FIPS spike
 - [x] Move `Bulla.forTests()` out of core into a test SDK (`bulla-test`, test scope: zero-config Bulla, a signing test kit for `writtenBy` kinds and `endorse`, stale values for sweeps, a recording `StaleListener`). Must land before 0.3.0 is released, so `forTests()` never ships in core. Decided 2026-12-15
 - [ ] A `module-info` exporting only `org.jwcarman.bulla`, `.refresh`, `.error`, `.config` and `.spi`, which would also hide `internal.ErrorAccess`. Before 1.0. Revision 8 final review
 
