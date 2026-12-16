@@ -126,24 +126,28 @@ dependencies {
 
 ## Quick start (plain Java)
 
-One local key, and a context per record that binds each envelope to the record it belongs
-to. `masterKey` is 32 random bytes in base64 (`openssl rand -base64 32`), from a secret
-store or the environment (say `System.getenv("BULLA_LOCAL_KEY")`), never from a literal
+Declare each kind of value once: what it is (its purpose) and what it belongs to (its
+reference). Then seal and open it with one local key. `masterKey` is 32 random bytes in base64
+(`openssl rand -base64 32`), from a secret store or the environment (say
+`System.getenv("BULLA_LOCAL_KEY")`), never from a literal
 ([where secrets live](https://jwcarman.github.io/bulla/secrets/)):
 
 ```java
+// Declared once: a customer's SSN, bound to the customer it belongs to.
+static final Kind<UUID, String> SSN =
+    Kind.ofString("acme.customer-ssn", UUID.class).contextUuid("customer", id -> id);
+
 // "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
 // envelope, so it never changes.
 Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
-Context ctx = Context.of("table", "patients", "id", patientId);
-Envelope envelope = bulla.sealer(Kind.raw()).seal(ctx, patientRecord);
-byte[] opened = bulla.opener(Kind.raw()).open(ctx, envelope).value();
+String column = bulla.sealer(SSN).seal(customerId, "123-45-6789").text(); // store this
+String ssn = bulla.opener(SSN).open(customerId, Envelope.fromText(column)).value();
 ```
 
-The envelope opens only under the same context: copied into another patient's row, it
-refuses to open. Every failed check is one `RefusedException` with one message. `Kind.raw()`
-takes a context you build yourself; a typed kind builds it from a reference, as below.
+The column holds only the envelope's text. Copied into another customer's row, or opened as a
+different kind, it refuses to open. Every failed check is one `RefusedException` with one
+message.
 See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for kinds, ML-KEM
 keys, signers and policy.
 
