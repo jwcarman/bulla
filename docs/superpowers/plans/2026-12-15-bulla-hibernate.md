@@ -10,6 +10,12 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-15-bulla-hibernate-design.md`. Spike for inspiration only: `.superpowers/spike-jpa` (its lookup is keyed by text, which is wrong; see the spec).
 
+> **Revised 2026-12-15:** the spec's custom type changed to the conventional design (plaintext in
+> Hibernate's snapshot, sealed at JDBC bind with the row key the pre/post insert/update hooks record).
+> Wherever a task below mentions the envelope lookup, identity `equals`, `deepCopy` identity, the
+> delete scrub, or refusing Hibernate core `@Audited`, follow the spec instead; entities in the
+> second-level cache are refused.
+
 ## Global Constraints
 
 - `bulla-core` stays dependency-free; everything here lives in `bulla-hibernate` (plus `bulla-autoconfigure`, the BOM, docs and an example).

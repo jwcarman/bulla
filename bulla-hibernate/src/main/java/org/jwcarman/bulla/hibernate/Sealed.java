@@ -19,6 +19,8 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import org.hibernate.annotations.Type;
+import org.jwcarman.bulla.hibernate.internal.SealedStringType;
 
 /**
  * Seals an entity's {@code String} field: the entity holds plaintext, the column holds an envelope
@@ -32,6 +34,7 @@ import java.lang.annotation.Target;
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.FIELD)
+@Type(SealedStringType.class)
 public @interface Sealed {
 
   /**
