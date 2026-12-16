@@ -29,6 +29,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.autoconfigure.hibernate.Letter;
 import org.jwcarman.bulla.autoconfigure.hibernate.Note;
 import org.jwcarman.bulla.hibernate.BullaHibernate;
 import org.jwcarman.mimeo.Mimeo;
@@ -130,6 +131,36 @@ class BullaHibernateAutoConfigurationTest {
             }
           }
           assertThat(context.getBean(Bulla.class)).isNotNull();
+        });
+  }
+
+  @Test
+  void every_sealed_field_of_every_entity_round_trips_under_spring() {
+    var db = Mimeo.newDatabase();
+    runner
+        .withConfiguration(
+            AutoConfigurations.of(
+                DataSourceAutoConfiguration.class, HibernateJpaAutoConfiguration.class))
+        .withUserConfiguration(Entities.class)
+        .withPropertyValues(
+            "spring.datasource.url=" + db.url(),
+            "spring.datasource.username=" + db.username(),
+            "spring.datasource.password=" + db.password(),
+            "spring.jpa.hibernate.ddl-auto=create-drop")
+        .run(context -> {
+          var em = context.getBean(EntityManagerFactory.class).createEntityManager();
+          var note = new Note("hello");
+          var letter = new Letter("greetings", "dear reader");
+          em.getTransaction().begin();
+          em.persist(note);
+          em.persist(letter);
+          em.getTransaction().commit();
+          em.clear();
+          assertThat(em.find(Note.class, note.id()).text()).isEqualTo("hello");
+          var loaded = em.find(Letter.class, letter.id());
+          assertThat(loaded.subject()).isEqualTo("greetings");
+          assertThat(loaded.body()).isEqualTo("dear reader");
+          em.close();
         });
   }
 }

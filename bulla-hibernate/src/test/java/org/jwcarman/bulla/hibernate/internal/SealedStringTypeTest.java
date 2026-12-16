@@ -27,13 +27,25 @@ import org.hibernate.type.descriptor.WrapperOptions;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.hibernate.Sealed;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class SealedStringTypeTest {
 
   private static final WrapperOptions NO_OPTIONS = null;
 
-  private final SealedStringType type = new SealedStringType();
+  @Sealed("test.value")
+  private String annotated;
+
+  private final SealedStringType type = new SealedStringType(sealed(), null);
+
+  private static Sealed sealed() {
+    try {
+      return SealedStringTypeTest.class.getDeclaredField("annotated").getAnnotation(Sealed.class);
+    } catch (NoSuchFieldException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 
   @Test
   void binding_a_value_with_no_row_being_written_is_refused_without_naming_it() {
