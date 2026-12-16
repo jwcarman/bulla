@@ -52,8 +52,10 @@ class Customer extends BaseEntity {          // jpa-utils: UUID id assigned befo
 ## Anti-goals (a failure even if it works)
 
 - Plaintext reaching the database (as a column value or a query parameter), an audit table, an
-  exception message or a cache. (Hibernate's own debug logging of entities is the one exception the
-  module can't prevent; see Logging.)
+  exception message or a cache. Known exceptions the module can't prevent, each documented: Hibernate's
+  debug logging of entities (see Logging), a plaintext parameter compared with a function of a sealed
+  field or a plaintext literal in query text (see Queries), and the old state after a read-only
+  entity is made writable and then changed (see Logging).
 - A read causing a write.
 - A rename in the IDE silently making old rows unreadable.
 - Every flush re-sealing unchanged values (needless writes, version bumps, optimistic-lock conflicts).
@@ -140,10 +142,18 @@ changes nothing (proven in the spike).
     across the entity's snapshot for loads, cache hits, inserts and updates
     (`EntityInitializerImpl` `setValues`/`addEntry`, `CacheLoadHelper`, `AbstractEntityInsertAction`,
     `EntityEntryImpl.postUpdate`), so identity is enough.
+  - **Identity first.** `equals(x, y)` returns true when `x == y`, before any lookup, and the type's
+    `deepCopy` returns the same instance (it is immutable). Hibernate compares a deleted entity's
+    state with itself (`DefaultFlushEntityEventListener.performDirtyCheck` on `getDeletedState()`) and
+    copies state with `deepCopy` in `createDeletedState` and `setReadOnly`; without the shortcut those
+    comparisons miss, and a delete is preceded by a needless UPDATE carrying plaintext old state.
   - **A miss answers "changed".** A rare miss is still possible (a serialized session, a lazily loaded
     attribute, an entity made writable again). It costs one needless re-seal and a version bump, never
     a lost edit or a leak. Accepted for version 1. If identity keys prove unreliable, the fallback is
     per-session state attached to Hibernate's entity entries (no misses, a larger build).
+  - **Concurrency:** the lookup is JVM-global, so it is a concurrent weak identity map. The JDK has
+    none; the builder writes one (weak references with identity hashing, purged from a reference
+    queue).
   - **Second-level cache:** with a by-reference cache, the cache entry holds the envelope string, so
     the lookup (and the plaintext it maps to) lives as long as the cache entry. Document it.
 - **Refuses plaintext.** Anything bound through a sealed field that isn't an envelope is refused, with
@@ -152,7 +162,10 @@ changes nothing (proven in the spike).
 
 **Testing the type honestly.** Embedded H2 hands back the very string object that was bound, so every
 session shares one and the lookup bug above stays hidden. The module's tests run against a networked
-database (Postgres via Testcontainers), and the H2 tests force string copies; tests that depend on the
+Postgres using the user's own `org.jwcarman.mimeo:mimeo` (test scope): one Postgres for the whole run,
+a template copy per test in milliseconds (`Mimeo.newDatabase()` for plain Hibernate tests,
+`@MimeoDatabase` for Spring tests; Spring apps migrate with Liquibase). Any H2 tests force string
+copies; tests that depend on the
 lookup force a garbage collection. The first task of the plan proves the identity-keyed lookup under
 those conditions before anything else is built.
 
@@ -160,12 +173,16 @@ those conditions before anything else is built.
 
 - **Insert:** seal each non-null sealed field; null stays null. The new envelope is recorded in the
   type's lookup.
-- **Update:** for each sealed field, if the envelope in the old state opened to the field's current
+- **Update:** any sealed value in the old state that isn't an envelope (possible after a read-only
+  entity is made writable, below) is replaced with null before later listeners see it. Then for each
+  sealed field, if the envelope in the old state opened to the field's current
   plaintext and wasn't stale, write that envelope, byte for byte. Otherwise seal anew. So an unchanged
   value is never re-sealed, and a stale one is fixed on the row's next write.
 - There is no post-insert or post-update work: Hibernate's snapshot keeps the envelopes it wrote.
-- **Delete:** a pre-delete hook replaces sealed values in the deleted state with null, so later
-  listeners (Envers' store-data-at-delete included) record no value for them. Needed because a
+- **Delete:** a pre-delete hook replaces any sealed value in the deleted state that isn't an envelope
+  with null, so later listeners (Envers' store-data-at-delete included) never see plaintext; envelopes
+  are kept. Nulling there is safe: the deleted state is a private array shared only by the delete
+  events, and the DELETE binds only id, version and tenant (version-less locking is refused). Needed because a
   read-only entity has no snapshot, and Hibernate then takes the deleted state from the entity, which
   holds plaintext (reproduced).
 
@@ -259,6 +276,8 @@ Each with a message naming the entity and field and what to change:
 - an entity with version-less optimistic locking (`@OptimisticLocking` `ALL` or `DIRTY`), which would
   put plaintext in the UPDATE's `WHERE` clause;
 - a purpose used by two entities with different bindings;
+- an entity audited by Hibernate core's own auditing (not Envers), whose delete path reads the loaded
+  state directly (`DeleteCoordinatorAudit`) and would bypass the delete scrub;
 - a column known to be too short (see Columns).
 
 A `StatelessSession` write of a sealed entity fails loudly: stateless sessions fire the insert and
@@ -269,9 +288,10 @@ update hooks but never post-load, so values couldn't be opened.
 Plaintext lives in the entity, so Hibernate's flush-time entity logging (`EntityPrinter`, at debug)
 prints it. The module can't prevent that; the docs name the logger to keep off in production.
 
-Also documented as a known leak: making a read-only entity writable again
-(`session.setReadOnly(entity, false)`) rebuilds Hibernate's snapshot from the entity, so it holds
-plaintext and later listeners see it in the old state of the next update.
+Making a read-only entity writable again (`session.setReadOnly(entity, false)`) rebuilds Hibernate's
+snapshot from the entity, so it holds plaintext. With the identity shortcut an untouched entity isn't
+updated; a changed one is, and the pre-update hook nulls plaintext in the old state, but the snapshot
+itself holds plaintext in memory until the session ends. Documented.
 
 ### Columns
 
