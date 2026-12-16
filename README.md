@@ -74,7 +74,7 @@ Maven:
     <dependency>
       <groupId>org.jwcarman.bulla</groupId>
       <artifactId>bulla-bom</artifactId>
-      <version>0.3.0</version>
+      <version>0.3.1</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -93,7 +93,7 @@ Gradle (Kotlin DSL):
 
 ```kotlin
 dependencies {
-    implementation(platform("org.jwcarman.bulla:bulla-bom:0.3.0"))
+    implementation(platform("org.jwcarman.bulla:bulla-bom:0.3.1"))
     implementation("org.jwcarman.bulla:bulla-core") // or bulla-spring-boot-starter
 }
 ```

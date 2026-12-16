@@ -9,6 +9,21 @@ version they introduce.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
+### Fixed
+
+- `bulla-hibernate`: with more than one `@Sealed` field, an application whose Hibernate setup uses a
+  bean container for custom types (Spring Boot does, through `SpringBeanContainer` and
+  `hibernate.cdi.extensions`) sealed every field under the purpose of the last `@Sealed` field
+  Hibernate set up, but opened each under its own, so rows failed to load right after they were
+  saved, and two sealed columns of one row shared a purpose (an envelope copied between them would
+  open). Each `@Sealed` field now gets its own type, whose purpose is fixed when it is created.
+  Values written by 0.3.0 in an affected application were sealed under another field's purpose, so
+  they don't open as their own field after the upgrade: open each with the kind of the field
+  Hibernate set up last (`BullaHibernate.kind(entity, field)`) and save it again. Applications with a single
+  `@Sealed` field, or that bootstrap Hibernate without a bean container, were not affected.
+
 ## [0.3.0] - 2026-12-15
 
 Bulla's public API is replaced by kinds, sealers, openers and refreshers: one way in, for typed
@@ -675,7 +690,8 @@ releases until 1.0. The design and the code have not been independently audited.
   security providers is a `BullaConfigurationException` naming it, never the generic
   tampering error.
 
-[Unreleased]: https://github.com/jwcarman/bulla/compare/0.3.0...HEAD
+[Unreleased]: https://github.com/jwcarman/bulla/compare/0.3.1...HEAD
+[0.3.1]: https://github.com/jwcarman/bulla/releases/tag/0.3.1
 [0.3.0]: https://github.com/jwcarman/bulla/releases/tag/0.3.0
 [0.2.0]: https://github.com/jwcarman/bulla/releases/tag/0.2.0
 [0.1.0]: https://github.com/jwcarman/bulla/releases/tag/0.1.0

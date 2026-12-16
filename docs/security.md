@@ -170,8 +170,8 @@ CycloneDX SBOM, `<module>-<version>-cyclonedx.json`, is on Maven Central next to
 the GitHub release. To check a jar:
 
 ```bash
-gh attestation verify bulla-core-0.3.0.jar --repo jwcarman/bulla   # build provenance
-gpg --verify bulla-core-0.3.0.jar.asc bulla-core-0.3.0.jar          # GPG signature
+gh attestation verify bulla-core-0.3.1.jar --repo jwcarman/bulla   # build provenance
+gpg --verify bulla-core-0.3.1.jar.asc bulla-core-0.3.1.jar          # GPG signature
 ```
 
 See [SECURITY.md](https://github.com/jwcarman/bulla/blob/main/SECURITY.md#verifying-a-release).
