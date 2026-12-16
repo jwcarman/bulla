@@ -47,8 +47,14 @@ You need Docker, for the tests and for the service's database.
 ../../mvnw verify
 ```
 
+Make the service's key once, in the shell you'll run it from, then start it:
+
 ```bash
-BULLA_MAIN_SECRET=$(openssl rand -base64 32) ../../mvnw spring-boot:run
+export BULLA_MAIN_SECRET=$(openssl rand -base64 32)
+```
+
+```bash
+../../mvnw spring-boot:run
 ```
 
 `spring-boot:run` starts Postgres from [`compose.yaml`](compose.yaml) and points the service at
@@ -60,8 +66,10 @@ it. Postgres keeps running after the service stops, so you can look at the table
 | User | `patients` |
 | Password | `patients` |
 
-`docker compose down`, in this directory, stops it. The tests ignore it and use their own
-throwaway databases.
+Rows are sealed under that key. Start the service with a different key (from a new shell, say)
+and they won't open: that's Bulla refusing values it has no key for. `docker compose down`, in
+this directory, stops Postgres and deletes its data, for a fresh start. The tests ignore it and
+use their own throwaway databases.
 
 Admit a patient, correct the SSN, and read the history:
 
