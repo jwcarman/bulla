@@ -16,8 +16,10 @@
 package org.jwcarman.bulla.example.hibernate;
 
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.envers.AuditReaderFactory;
 import org.jwcarman.bulla.hibernate.BullaHibernate;
 import org.jwcarman.bulla.hibernate.RefreshBatch;
 import org.springframework.stereotype.Service;
@@ -59,6 +61,49 @@ public class PatientService {
   @Transactional(readOnly = true)
   public Optional<PatientView> find(UUID id) {
     return patients.findById(id).map(PatientView::of);
+  }
+
+  /**
+   * Corrects the SSN of a patient of the current clinic.
+   *
+   * @param id the patient's id
+   * @param ssn the corrected SSN
+   * @return the patient, if the current clinic has it
+   */
+  @Transactional
+  public Optional<PatientView> correctSsn(UUID id, String ssn) {
+    return patients
+        .findById(id)
+        .map(patient -> {
+          patient.correctSsn(ssn);
+          return PatientView.of(patient);
+        });
+  }
+
+  /**
+   * The history of a patient of the current clinic, oldest first, with each SSN opened.
+   *
+   * @param id the patient's id
+   * @return the revisions, if the current clinic has the patient
+   */
+  @Transactional(readOnly = true)
+  public Optional<List<PatientRevision>> history(UUID id) {
+    // Checked through the repository, which only sees the current clinic's patients.
+    if (!patients.existsById(id)) {
+      return Optional.empty();
+    }
+    var reader = AuditReaderFactory.get(em);
+    return Optional.of(
+        reader.getRevisions(Patient.class, id).stream()
+            .map(revision -> {
+              var patient = reader.find(Patient.class, id, revision);
+              return new PatientRevision(
+                  revision,
+                  reader.getRevisionDate(revision).toInstant(),
+                  patient.getName(),
+                  patient.getSsn());
+            })
+            .toList());
   }
 
   /**

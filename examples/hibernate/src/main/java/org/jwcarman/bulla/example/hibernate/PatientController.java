@@ -15,12 +15,15 @@
  */
 package org.jwcarman.bulla.example.hibernate;
 
+import java.util.List;
 import java.util.UUID;
 import org.jwcarman.bulla.hibernate.RefreshBatch;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -57,6 +60,29 @@ public class PatientController {
   @GetMapping("/{id}")
   public ResponseEntity<PatientView> find(@PathVariable UUID id) {
     return ResponseEntity.of(service.find(id));
+  }
+
+  /**
+   * Corrects a patient's SSN.
+   *
+   * @param id the patient's id
+   * @param ssn the corrected SSN, as plain text
+   * @return the patient, or 404 if the clinic has none with that id
+   */
+  @PutMapping(path = "/{id}/ssn", consumes = MediaType.TEXT_PLAIN_VALUE)
+  public ResponseEntity<PatientView> correctSsn(@PathVariable UUID id, @RequestBody String ssn) {
+    return ResponseEntity.of(service.correctSsn(id, ssn));
+  }
+
+  /**
+   * A patient's history, from Envers, with each SSN opened.
+   *
+   * @param id the patient's id
+   * @return the revisions, oldest first, or 404 if the clinic has no patient with that id
+   */
+  @GetMapping("/{id}/history")
+  public ResponseEntity<List<PatientRevision>> history(@PathVariable UUID id) {
+    return ResponseEntity.of(service.history(id));
   }
 
   /**

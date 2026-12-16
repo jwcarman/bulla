@@ -28,3 +28,29 @@ databaseChangeLog:
               - column: {name: name, type: varchar(255)}
               # A sealed SSN is an envelope of a few hundred characters, never the SSN itself.
               - column: {name: ssn, type: varchar(1000)}
+  - changeSet:
+      id: 2
+      author: bulla-example
+      comment: Envers history for patients
+      changes:
+        - createTable:
+            tableName: revinfo
+            columns:
+              - column: {name: rev, type: integer, constraints: {primaryKey: true}}
+              - column: {name: revtstmp, type: bigint}
+        # Hibernate's default for revision numbers on Postgres: a sequence that steps by 50.
+        - createSequence: {sequenceName: revinfo_seq, startValue: 1, incrementBy: 50}
+        - createTable:
+            tableName: patient_aud
+            columns:
+              - column: {name: id, type: uuid, constraints: {nullable: false}}
+              - column:
+                  name: rev
+                  type: integer
+                  constraints: {nullable: false, foreignKeyName: fk_patient_aud_rev, references: revinfo(rev)}
+              - column: {name: revtype, type: smallint}
+              - column: {name: clinic, type: varchar(64)}
+              - column: {name: name, type: varchar(255)}
+              # Sealed like patient.ssn, with the same binding: only envelopes, never an SSN.
+              - column: {name: ssn, type: varchar(1000)}
+        - addPrimaryKey: {tableName: patient_aud, columnNames: "id, rev"}

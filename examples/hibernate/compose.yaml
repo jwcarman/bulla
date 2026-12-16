@@ -15,9 +15,10 @@
 #
 
 # The Postgres database the service runs against. `../../mvnw spring-boot:run` starts it (through
-# spring-boot-docker-compose), points the service at it, and stops it when the service stops; the
-# tests ignore it and use their own throwaway databases. To start it on its own:
-#   docker compose -f examples/hibernate/compose.yaml up -d
+# spring-boot-docker-compose) and points the service at it; it keeps running after the service
+# stops, so an IDE can stay connected: jdbc:postgresql://localhost:15432/patients, user and
+# password patients. `docker compose down` (in this directory) stops it. The tests ignore it and
+# use their own throwaway databases.
 # DEV ONLY: the password is the fixed value below.
 services:
   postgres:
@@ -27,4 +28,4 @@ services:
       POSTGRES_USER: patients
       POSTGRES_PASSWORD: patients   # DEV ONLY
     ports:
-      - "127.0.0.1::5432"
+      - "127.0.0.1:15432:5432"   # off 5432, so a Postgres you already run doesn't clash

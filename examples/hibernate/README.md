@@ -6,6 +6,7 @@ application reads and writes plain strings.
 
 ```java
 @Entity
+@Audited
 public class Patient extends BaseEntity {
 
   @TenantId private String clinic;
@@ -28,6 +29,12 @@ What to look at:
 - [`PatientService.refresh`](src/main/java/org/jwcarman/bulla/example/hibernate/PatientService.java):
   after a key rotation (`application-rotated.yml`), one batch of the refresh sweep reseals stale
   SSNs under the current key.
+- [`PatientService.history`](src/main/java/org/jwcarman/bulla/example/hibernate/PatientService.java):
+  `Patient` is `@Audited`, so Envers keeps every version in `patient_aud`. bulla-hibernate seals
+  its `ssn` column with the same binding as the patient's and opens it when Envers reads it back,
+  so the history shows each SSN while the table holds only envelopes. The refresh sweep reseals
+  only `patient`: history stays sealed under the key that wrote it, so keep old keys as
+  decrypt-only for as long as you keep history.
 - [`bulla-bindings.txt`](src/test/resources/bulla-bindings.txt): what each sealed field is bound
   to. `PatientTest.sealed_bindings_are_unchanged` fails if a change would leave existing rows
   unreadable.
@@ -44,10 +51,27 @@ You need Docker, for the tests and for the service's database.
 BULLA_MAIN_SECRET=$(openssl rand -base64 32) ../../mvnw spring-boot:run
 ```
 
-`spring-boot:run` starts Postgres from [`compose.yaml`](compose.yaml), points the service at it,
-and stops it when the service stops. The tests ignore it and use their own throwaway databases.
+`spring-boot:run` starts Postgres from [`compose.yaml`](compose.yaml) and points the service at
+it. Postgres keeps running after the service stops, so you can look at the tables from your IDE:
+
+| Setting | Value |
+|---|---|
+| URL | `jdbc:postgresql://localhost:15432/patients` |
+| User | `patients` |
+| Password | `patients` |
+
+`docker compose down`, in this directory, stops it. The tests ignore it and use their own
+throwaway databases.
+
+Admit a patient, correct the SSN, and read the history:
 
 ```bash
 curl -H 'X-Clinic: north' -H 'Content-Type: application/json' \
   -d '{"name":"Ann","ssn":"123-45-6789"}' localhost:8080/patients
+curl -X PUT -H 'X-Clinic: north' -H 'Content-Type: text/plain' \
+  -d '987-65-4321' localhost:8080/patients/<id>/ssn
+curl -H 'X-Clinic: north' localhost:8080/patients/<id>/history
 ```
+
+Then compare with the tables: `select ssn from patient` and `select ssn from patient_aud` show
+only `bulla1.` envelopes.

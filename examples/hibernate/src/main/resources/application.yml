@@ -17,6 +17,9 @@
 spring:
   application:
     name: patients
+  docker:
+    compose:
+      lifecycle-management: start-only  # leave compose.yaml's Postgres running for your IDE
   jpa:
     hibernate:
       ddl-auto: validate              # Liquibase owns the schema

@@ -18,6 +18,7 @@ package org.jwcarman.bulla.example.hibernate;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import org.hibernate.annotations.TenantId;
+import org.hibernate.envers.Audited;
 import org.jwcarman.bulla.hibernate.Sealed;
 import org.jwcarman.jpa.entity.BaseEntity;
 
@@ -27,6 +28,7 @@ import org.jwcarman.jpa.entity.BaseEntity;
  * characters.
  */
 @Entity
+@Audited
 public class Patient extends BaseEntity {
 
   @TenantId private String clinic;
@@ -67,5 +69,14 @@ public class Patient extends BaseEntity {
    */
   public String getSsn() {
     return ssn;
+  }
+
+  /**
+   * Corrects the patient's SSN; Envers keeps the old one in the patient's history, sealed.
+   *
+   * @param ssn the corrected SSN
+   */
+  public void correctSsn(String ssn) {
+    this.ssn = ssn;
   }
 }
