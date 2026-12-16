@@ -23,7 +23,7 @@
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jwcarman_bulla&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jwcarman_bulla)
 
-**📖 Documentation: [jwcarman.github.io/bulla](https://jwcarman.github.io/bulla/)**
+**📖 Documentation: [jwcarman.org/bulla](https://jwcarman.org/bulla/)**
 
 **Envelope encryption you can change.** Bulla is a crypto-agility library for Java:
 algorithms, keys, KEMs and key management services change by configuration, and changing
@@ -104,7 +104,7 @@ Declare each kind of value once: what it is (its purpose) and what it belongs to
 reference). Then seal and open it with one local key. `masterKey` is 32 random bytes in base64
 (`openssl rand -base64 32`), from a secret store or the environment (say
 `System.getenv("BULLA_LOCAL_KEY")`), never from a literal
-([where secrets live](https://jwcarman.github.io/bulla/secrets/)):
+([where secrets live](https://jwcarman.org/bulla/secrets/)):
 
 ```java
 // Declared once: a customer's SSN, bound to the customer it belongs to.
@@ -122,14 +122,14 @@ String ssn = bulla.opener(SSN).open(customerId, Envelope.fromText(column)).value
 The column holds only the envelope's text. Copied into another customer's row, or opened as a
 different kind, it refuses to open. Every failed check is one `RefusedException` with one
 message.
-See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for kinds, ML-KEM
+See [Getting Started](https://jwcarman.org/bulla/getting-started/) for kinds, ML-KEM
 keys, signers and policy.
 
 ## Quick start (Spring Boot)
 
 Add `bulla-spring-boot-starter`, and configure one key with its master key from the
 environment (or a secrets manager or mounted secret: see
-[where secrets live](https://jwcarman.github.io/bulla/secrets/)):
+[where secrets live](https://jwcarman.org/bulla/secrets/)):
 
 ```yaml
 bulla:
@@ -155,13 +155,13 @@ String opened = bulla.opener(DIAGNOSIS).open(patientId, env).value();
 
 Opening reports stale values (sealed under a key or cipher you are moving away from) without
 being asked, and `bulla.refresher(DIAGNOSIS).refresh(patientId, env)` brings one up to date in
-one call. See [Getting Started](https://jwcarman.github.io/bulla/getting-started/) for the
+one call. See [Getting Started](https://jwcarman.org/bulla/getting-started/) for the
 whole flow, and [Migrating from 0.2](docs/migrating-from-0.2.md) if you are upgrading.
 
 In a unit test, `TestBulla.create()` from `bulla-test` (test scope) gives an instance with no
 configuration and throwaway random keys; `TestBulla.signingAs(identity)` also signs, and
 `sealStale` makes stale values for testing a refresh sweep. See
-[Testing](https://jwcarman.github.io/bulla/testing/).
+[Testing](https://jwcarman.org/bulla/testing/).
 
 **Coding agents:** [`llms.txt`](llms.txt) indexes the docs, and the Claude Code skill in
 [`skills/bulla/SKILL.md`](skills/bulla/SKILL.md) gives an agent the setup, the four operations,
@@ -234,8 +234,8 @@ ship it.
   `bulla-core/src/test/resources/vectors/` opens, or is refused, exactly as recorded.
 - [Independent Python decoder](tools/bulla-py/README.md): a second implementation written
   from the specification alone, run against every vector in CI.
-- [Documentation site](https://jwcarman.github.io/bulla/), with the
-  [API docs](https://jwcarman.github.io/bulla/api/).
+- [Documentation site](https://jwcarman.org/bulla/), with the
+  [API docs](https://jwcarman.org/bulla/api/).
 
 ## Requirements
 

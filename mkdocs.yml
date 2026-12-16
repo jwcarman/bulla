@@ -16,7 +16,7 @@
 
 site_name: Bulla
 site_description: Envelope encryption you can change. A crypto-agility library for Java.
-site_url: https://jwcarman.github.io/bulla/
+site_url: https://jwcarman.org/bulla/
 repo_url: https://github.com/jwcarman/bulla
 repo_name: jwcarman/bulla
 edit_uri: edit/main/docs/

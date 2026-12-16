@@ -16,7 +16,7 @@
 
 # Builds the aggregated Javadoc for one release tag and stores it on the api-docs branch under
 # api/<version>/, with api/latest/ a copy of the newest release. The Docs workflow copies that
-# branch into the published site, so https://jwcarman.github.io/bulla/api/ carries every release.
+# branch into the published site, so https://jwcarman.org/bulla/api/ carries every release.
 name: API docs
 
 on:
