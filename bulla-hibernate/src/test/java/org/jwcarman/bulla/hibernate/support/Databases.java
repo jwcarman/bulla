@@ -134,6 +134,35 @@ public final class Databases implements AutoCloseable {
     });
   }
 
+  /** One string from a query, over plain JDBC. */
+  public String queryString(String sql, Object... params) {
+    try (var connection = DriverManager.getConnection(db.url(), db.username(), db.password());
+        var statement = connection.prepareStatement(sql)) {
+      for (int i = 0; i < params.length; i++) {
+        statement.setObject(i + 1, params[i]);
+      }
+      try (var rows = statement.executeQuery()) {
+        rows.next();
+        return rows.getString(1);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** Runs a statement over plain JDBC. */
+  public void execute(String sql, Object... params) {
+    try (var connection = DriverManager.getConnection(db.url(), db.username(), db.password());
+        var statement = connection.prepareStatement(sql)) {
+      for (int i = 0; i < params.length; i++) {
+        statement.setObject(i + 1, params[i]);
+      }
+      statement.executeUpdate();
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   /** The raw column value, read over plain JDBC. */
   public String column(String table, String column, Object id) {
     try (var connection = DriverManager.getConnection(db.url(), db.username(), db.password());
