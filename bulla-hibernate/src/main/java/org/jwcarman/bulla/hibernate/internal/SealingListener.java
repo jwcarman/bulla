@@ -47,7 +47,12 @@ final class SealingListener
   @Override
   public boolean onPreInsert(PreInsertEvent event) {
     if (registry.hasSealedFields(event.getPersister())) {
-      RowWrite.begin(new RowWrite(event.getSession(), registry, registry.rowKey(event.getId())));
+      RowWrite.begin(
+          new RowWrite(
+              event.getSession(),
+              registry,
+              registry.rowKey(
+                  event.getPersister(), event.getId(), event.getEntity(), event.getSession())));
     }
     return false;
   }
@@ -60,7 +65,12 @@ final class SealingListener
   @Override
   public boolean onPreUpdate(PreUpdateEvent event) {
     if (registry.hasSealedFields(event.getPersister())) {
-      RowWrite.begin(new RowWrite(event.getSession(), registry, registry.rowKey(event.getId())));
+      RowWrite.begin(
+          new RowWrite(
+              event.getSession(),
+              registry,
+              registry.rowKey(
+                  event.getPersister(), event.getId(), event.getEntity(), event.getSession())));
     }
     return false;
   }
@@ -82,7 +92,7 @@ final class SealingListener
       return;
     }
     var entity = event.getEntity();
-    var key = registry.rowKey(event.getId());
+    var key = registry.rowKey(persister, event.getId(), event.getEntity(), event.getSession());
     var entry = event.getSession().getPersistenceContextInternal().getEntry(entity);
     var snapshot = entry == null ? null : entry.getLoadedState();
     for (var field : registry.sealedFields(persister)) {

@@ -15,7 +15,6 @@
  */
 package org.jwcarman.bulla.hibernate.internal;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -23,14 +22,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.hibernate.boot.Metadata;
+import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.persister.entity.EntityPersister;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.hibernate.RowKey;
-import org.jwcarman.bulla.hibernate.Sealed;
-import org.jwcarman.bulla.hibernate.binding.TextForms;
+import org.jwcarman.bulla.hibernate.binding.EntityBinding;
+import org.jwcarman.bulla.hibernate.binding.SealedAttribute;
 
 /**
  * Everything one {@code BullaHibernate} knows: the kind of each purpose, and which fields of which
@@ -48,7 +48,7 @@ public final class SealingRegistry {
 
   private final Bulla bulla;
   private final Map<String, Kind<RowKey, String>> kinds = new ConcurrentHashMap<>();
-  private final Map<String, Map<String, String>> purposesByEntity = new HashMap<>();
+  private final Map<String, EntityPlan> plans = new HashMap<>();
   private final Map<String, List<SealedField>> fieldsByEntity = new ConcurrentHashMap<>();
 
   /**
@@ -61,30 +61,29 @@ public final class SealingRegistry {
   }
 
   void read(Metadata metadata) {
-    for (var entity : metadata.getEntityBindings()) {
-      var purposes = new HashMap<String, String>();
-      for (var type = entity.getMappedClass(); type != null; type = type.getSuperclass()) {
-        for (Field field : type.getDeclaredFields()) {
-          var sealed = field.getAnnotation(Sealed.class);
-          if (sealed != null) {
-            purposes.put(field.getName(), sealed.value());
-            kinds.computeIfAbsent(sealed.value(), purpose -> kind(sealed));
-          }
-        }
-      }
-      if (!purposes.isEmpty()) {
-        purposesByEntity.put(entity.getEntityName(), purposes);
+    for (var plan : MetamodelReader.read(metadata)) {
+      plans.put(plan.entityName(), plan);
+      for (var attribute : plan.binding().sealed()) {
+        kinds.computeIfAbsent(attribute.purpose(), purpose -> kind(plan.binding(), attribute));
       }
     }
   }
 
-  private static Kind<RowKey, String> kind(Sealed sealed) {
-    var kind = Kind.ofString(sealed.value(), RowKey.class).context("id", key -> key.entry("id"));
-    return sealed.writtenBy().length == 0 ? kind : kind.writtenBy(sealed.writtenBy());
+  private static Kind<RowKey, String> kind(EntityBinding binding, SealedAttribute attribute) {
+    var kind = Kind.ofString(attribute.purpose(), RowKey.class);
+    for (var part : binding.key()) {
+      kind = kind.context(part.name(), key -> key.entry(part.name()));
+    }
+    if (binding.tenant()) {
+      kind = kind.context("tenant", key -> key.entry("tenant"));
+    }
+    return attribute.writtenBy().isEmpty()
+        ? kind
+        : kind.writtenBy(attribute.writtenBy().toArray(String[]::new));
   }
 
   boolean hasSealedFields(EntityPersister persister) {
-    return purposesByEntity.containsKey(persister.getEntityName());
+    return plans.containsKey(persister.getEntityName());
   }
 
   List<SealedField> sealedFields(EntityPersister persister) {
@@ -93,16 +92,35 @@ public final class SealingRegistry {
         name -> {
           var names = Arrays.asList(persister.getPropertyNames());
           var fields = new ArrayList<SealedField>();
-          purposesByEntity
-              .getOrDefault(name, Map.of())
-              .forEach(
-                  (field, purpose) -> fields.add(new SealedField(names.indexOf(field), purpose)));
+          for (var attribute : plans.get(name).binding().sealed()) {
+            fields.add(new SealedField(names.indexOf(attribute.attribute()), attribute.purpose()));
+          }
           return List.copyOf(fields);
         });
   }
 
-  RowKey rowKey(Object id) {
-    return new RowKey(Map.of("id", TextForms.text(id)));
+  RowKey rowKey(
+      EntityPersister persister,
+      Object id,
+      Object entity,
+      SharedSessionContractImplementor session) {
+    var plan = plans.get(persister.getEntityName());
+    Object tenant = null;
+    if (plan.binding().tenant()) {
+      tenant =
+          plan.tenantAttribute() == null
+              ? null
+              : persister.getPropertyValue(entity, plan.tenantAttribute());
+      if (tenant == null) {
+        tenant = session.getTenantIdentifierValue();
+      }
+      if (tenant == null) {
+        throw new IllegalStateException(
+            plan.entityName()
+                + " has sealed fields bound to the tenant, and there is no current tenant");
+      }
+    }
+    return plan.rowKey(id, tenant);
   }
 
   String seal(String purpose, RowKey key, String plaintext) {
