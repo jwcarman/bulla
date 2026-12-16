@@ -17,13 +17,18 @@ package org.jwcarman.bulla.hibernate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.OptionalInt;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Staleness;
+import org.jwcarman.bulla.config.Ciphers;
+import org.jwcarman.bulla.config.KeyConfig;
 import org.jwcarman.bulla.hibernate.support.AuditedCustomer;
 import org.jwcarman.bulla.hibernate.support.Customer;
 import org.jwcarman.bulla.hibernate.support.Databases;
@@ -155,5 +160,38 @@ class RefreshSweepTest {
       assertThat(batch.replaced()).isEqualTo(1);
       assertThat(db.queryStrings("select ssn from AuditedCustomer_AUD")).hasSize(1);
     }
+  }
+
+  @Test
+  void a_value_the_refresher_cant_fix_is_counted_as_blocked() {
+    var current = KeyConfig.local("current", "current-kid", secret());
+    var foreign = KeyConfig.local("x", "x-kid", secret());
+    var bulla = Bulla.builder().deployment("test").key(current).build();
+    try (var db = Databases.open(bulla, Customer.class)) {
+      var id = saved(db, "placeholder");
+      var hibernate = db.bullaHibernate();
+      var elsewhere =
+          Bulla.builder()
+              .deployment("test")
+              .key(current)
+              .key(foreign)
+              .sealKeys("current", "x")
+              .sealCipher(Ciphers.CHACHA20_POLY1305)
+              .build();
+      var sealed =
+          elsewhere
+              .sealer(hibernate.kind(Customer.class, "ssn"))
+              .seal(hibernate.rowKey(Customer.class, id, null), "123-45-6789");
+      db.setColumn("Customer", "ssn", id, sealed.text());
+      var batch = db.<RefreshBatch>in(s -> hibernate.refresh(s, Customer.class, 0, 10));
+      assertThat(batch).isEqualTo(new RefreshBatch(0, 0, 1, 0, OptionalInt.empty()));
+      assertThat(db.column("Customer", "ssn", id)).isEqualTo(sealed.text());
+    }
+  }
+
+  private static String secret() {
+    var bytes = new byte[32];
+    new SecureRandom().nextBytes(bytes);
+    return Base64.getEncoder().encodeToString(bytes);
   }
 }

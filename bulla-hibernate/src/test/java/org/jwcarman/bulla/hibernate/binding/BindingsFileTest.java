@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -114,5 +115,60 @@ class BindingsFileTest {
         .hasMessageContaining("b.y  id:UUID")
         .hasMessageContaining("commit");
     assertThat(Files.readString(file)).isEqualTo(current);
+  }
+
+  @Test
+  void line_endings_and_blank_lines_in_the_file_are_ignored() throws IOException {
+    BindingsFile.assertUnchanged(LINE, recorded("\r\n" + LINE.strip() + "\r\n\r\n"));
+  }
+
+  @Test
+  void a_removed_purpose_and_a_new_one_with_another_key_are_not_a_rename() throws IOException {
+    var file = recorded("a.x  id:UUID\nb.y  id:UUID\n");
+    assertThatThrownBy(() -> BindingsFile.assertUnchanged("a.x  id:UUID\nc.z  id:long\n", file))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("'b.y' is no longer");
+  }
+
+  @Test
+  void a_simple_id_becoming_a_composite_is_not_a_rename() throws IOException {
+    var file = recorded("p  id:UUID\n");
+    assertThatThrownBy(() -> BindingsFile.assertUnchanged("p  id.orderId:UUID\n", file))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("migrate")
+        .hasMessageNotContaining("@BindAs");
+  }
+
+  @Test
+  void an_id_part_replaced_by_the_tenant_is_not_a_rename() throws IOException {
+    var file = recorded("p  id.a:UUID\n");
+    assertThatThrownBy(() -> BindingsFile.assertUnchanged("p  tenant\n", file))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("tenant binding")
+        .hasMessageNotContaining("@BindAs");
+  }
+
+  @Test
+  void an_unreadable_file_fails_with_the_io_error() throws IOException {
+    var folder = Files.createDirectory(dir.resolve("bulla-bindings.txt"));
+    assertThatThrownBy(() -> BindingsFile.assertUnchanged(LINE, folder))
+        .isInstanceOf(UncheckedIOException.class);
+  }
+
+  @Test
+  void an_unwritable_file_fails_with_the_io_error() throws IOException {
+    var blocker = Files.writeString(dir.resolve("not-a-folder"), "x");
+    var file = blocker.resolve("bulla-bindings.txt");
+    assertThatThrownBy(() -> BindingsFile.assertUnchanged(LINE, file))
+        .isInstanceOf(UncheckedIOException.class);
+  }
+
+  @Test
+  void an_id_part_renamed_with_a_new_type_is_not_a_rename() throws IOException {
+    var file = recorded("p  id.a:UUID\n");
+    assertThatThrownBy(() -> BindingsFile.assertUnchanged("p  id.b:long\n", file))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("migrate")
+        .hasMessageNotContaining("@BindAs");
   }
 }

@@ -28,6 +28,7 @@ import org.jwcarman.bulla.Staleness;
 import org.jwcarman.bulla.error.RefusedException;
 import org.jwcarman.bulla.hibernate.support.Customer;
 import org.jwcarman.bulla.hibernate.support.Databases;
+import org.jwcarman.bulla.hibernate.support.Plain;
 import org.jwcarman.bulla.hibernate.support.Throwables;
 import org.jwcarman.bulla.hibernate.support.VersionedCustomer;
 import org.jwcarman.bulla.test.TestBulla;
@@ -39,7 +40,7 @@ class WriteEdgesTest {
 
   private final TestBulla test = TestBulla.create();
   private final Databases db =
-      Databases.open(test.bulla(), Customer.class, VersionedCustomer.class);
+      Databases.open(test.bulla(), Customer.class, VersionedCustomer.class, Plain.class);
 
   @AfterEach
   void close() {
@@ -166,5 +167,13 @@ class WriteEdgesTest {
         .satisfies(thrown ->
             assertThat(Throwables.chain(thrown))
                 .anySatisfy(t -> assertThat(t.getMessage()).containsIgnoringCase("stateless")));
+  }
+
+  @Test
+  void an_entity_with_nothing_sealed_is_left_alone() {
+    var plain = new Plain("first");
+    db.run(s -> s.persist(plain));
+    db.run(s -> s.find(Plain.class, plain.id()).relabel("second"));
+    assertThat(db.<String>in(s -> s.find(Plain.class, plain.id()).label())).isEqualTo("second");
   }
 }

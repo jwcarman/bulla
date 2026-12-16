@@ -51,6 +51,6 @@ record RowWrite(SharedSessionContractImplementor session, SealingRegistry regist
    */
   static RowWrite current(SharedSessionContractImplementor session) {
     var write = CURRENT.get();
-    return write != null && session != null && write.session() == session ? write : null;
+    return write != null && write.session() == session ? write : null;
   }
 }

@@ -16,7 +16,6 @@
 package org.jwcarman.bulla.hibernate;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -54,12 +53,11 @@ class BindingsCheckTest {
   }
 
   @Test
-  void the_default_file_is_the_test_resources_one() {
+  void the_default_file_is_the_committed_test_resources_one() {
     try (var db = Databases.open(TestBulla.create().bulla(), Customer.class)) {
-      assertThat(BullaHibernate.DEFAULT_BINDINGS_FILE)
-          .isEqualTo(Path.of("src", "test", "resources", "bulla-bindings.txt"));
-      assertThatThrownBy(() -> db.bullaHibernate().assertBindingsUnchanged(dir.resolve("x.txt")))
-          .isInstanceOf(AssertionError.class);
+      db.bullaHibernate().assertBindingsUnchanged();
     }
+    assertThat(BullaHibernate.DEFAULT_BINDINGS_FILE)
+        .isEqualTo(Path.of("src", "test", "resources", "bulla-bindings.txt"));
   }
 }

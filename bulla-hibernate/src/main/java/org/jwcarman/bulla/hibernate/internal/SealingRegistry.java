@@ -66,9 +66,9 @@ public final class SealingRegistry {
     this.bulla = bulla;
   }
 
-  void read(Metadata metadata, boolean tenantPerConnection) {
+  void read(Metadata metadata, Map<String, Object> settings, boolean tenantPerConnection) {
     var read = MetamodelReader.read(metadata, tenantPerConnection);
-    for (var audit : MetamodelReader.readAudits(metadata, read)) {
+    for (var audit : MetamodelReader.readAudits(metadata, settings, read)) {
       audits.put(audit.entityName(), audit);
     }
     for (var plan : read) {

@@ -55,12 +55,11 @@ public final class BindingsFile {
               + " with the current sealed bindings; commit it. From now on this check fails if a"
               + " binding changes in a way that would make existing rows unreadable.");
     }
-    var recorded = read(file);
-    if (recorded.equals(layout)) {
+    var before = lines(read(file));
+    var after = lines(layout);
+    if (before.equals(after)) {
       return;
     }
-    var before = lines(recorded);
-    var after = lines(layout);
     var problems = new ArrayList<String>();
     for (var entry : before.entrySet()) {
       var purpose = entry.getKey();
@@ -140,7 +139,7 @@ public final class BindingsFile {
     var come = new ArrayList<>(after);
     come.removeAll(before);
     var renames = new ArrayList<String>();
-    if (gone.size() != come.size() || gone.isEmpty()) {
+    if (gone.size() != come.size()) {
       return renames;
     }
     for (var old : gone) {

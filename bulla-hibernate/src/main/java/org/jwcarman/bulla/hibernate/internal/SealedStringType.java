@@ -52,9 +52,7 @@ public final class SealedStringType implements AnnotationBasedUserType<Sealed, S
    * @param purpose the audited attribute's purpose
    */
   void adopt(String purpose) {
-    if (this.purpose == null) {
-      this.purpose = purpose;
-    }
+    this.purpose = purpose;
   }
 
   @Override

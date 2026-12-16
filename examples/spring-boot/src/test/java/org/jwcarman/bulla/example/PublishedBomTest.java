@@ -52,6 +52,7 @@ class PublishedBomTest {
           "bulla-gcp-kms",
           "bulla-azure-keyvault",
           "bulla-openbao",
+          "bulla-hibernate",
           "bulla-pkcs11",
           "bulla-bouncycastle",
           "bulla-test",

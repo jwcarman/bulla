@@ -22,10 +22,10 @@ import jakarta.persistence.Version;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import org.hibernate.annotations.NaturalId;
 import org.hibernate.annotations.TenantId;
@@ -57,6 +57,10 @@ public final class MetamodelReader {
   static final long MINIMUM_SIGNED_COLUMN_LENGTH = 8192;
 
   /** Hibernate's column length when none is given. */
+  private static final String AUDIT_PREFIX = "org.hibernate.envers.audit_table_prefix";
+
+  private static final String AUDIT_SUFFIX = "org.hibernate.envers.audit_table_suffix";
+
   private static final long DEFAULT_COLUMN_LENGTH = 255;
 
   /** Context entries a row key may have: Bulla's limit of 32, less the purpose. */
@@ -86,62 +90,43 @@ public final class MetamodelReader {
   }
 
   /**
-   * The Envers audit entities of entities with sealed fields: dynamic-map entities named after an
-   * entity with sealed fields, with a column of the sealed field type named after one of its sealed
-   * attributes. Their rows are bound like the audited entity's.
+   * The Envers audit entities of entities with sealed fields, named as Envers names them: the audit
+   * table prefix, the entity's name and the audit table suffix. Their rows are bound like the
+   * audited entity's, and their sealed columns get the audited field's purpose.
    *
    * @param metadata Hibernate's mapping
+   * @param settings Hibernate's settings, for Envers' prefix and suffix
    * @param plans the plans of the entities with sealed fields
    * @return the audit plans
    * @throws ConfigurationException if an audited entity has a composite id
    */
-  static List<AuditPlan> readAudits(Metadata metadata, List<EntityPlan> plans) {
+  static List<AuditPlan> readAudits(
+      Metadata metadata, Map<String, Object> settings, List<EntityPlan> plans) {
+    var prefix = String.valueOf(settings.getOrDefault(AUDIT_PREFIX, ""));
+    var suffix = String.valueOf(settings.getOrDefault(AUDIT_SUFFIX, "_AUD"));
     var audits = new ArrayList<AuditPlan>();
-    for (var entity : metadata.getEntityBindings()) {
-      if (entity.hasPojoRepresentation()) {
+    for (var plan : plans) {
+      var audit = metadata.getEntityBinding(prefix + plan.entityName() + suffix);
+      if (audit == null) {
         continue;
       }
-      var original =
-          plans.stream()
-              .filter(plan -> auditOf(entity, plan))
-              .max(Comparator.comparing(plan -> plan.entityName().length()));
-      if (original.isEmpty()) {
-        continue;
-      }
-      var plan = original.get();
-      if (plan.binding().key().size() != 1 || plan.idAttribute() == null) {
+      if (!plan.keyParts().keySet().equals(Set.of("id"))) {
         throw refused(
             plan.entityName(),
             "it is audited and has a composite id; auditing sealed fields of entities with"
                 + " composite ids isn't supported yet");
       }
-      for (var property : entity.getPropertyClosure()) {
-        if (property.getType() instanceof CustomType<?> custom
-            && custom.getUserType() instanceof SealedStringType type) {
+      for (var property : audit.getPropertyClosure()) {
+        if (hasSealedType(property)) {
+          var type = (SealedStringType) ((CustomType<?>) property.getType()).getUserType();
           plan.binding().sealed().stream()
               .filter(attribute -> attribute.attribute().equals(property.getName()))
-              .findFirst()
-              .ifPresent(attribute -> type.adopt(attribute.purpose()));
+              .forEach(attribute -> type.adopt(attribute.purpose()));
         }
       }
-      audits.add(new AuditPlan(entity.getEntityName(), plan));
+      audits.add(new AuditPlan(audit.getEntityName(), plan));
     }
     return audits;
-  }
-
-  private static boolean auditOf(PersistentClass audit, EntityPlan plan) {
-    if (!audit.getEntityName().startsWith(plan.entityName())) {
-      return false;
-    }
-    for (var property : audit.getPropertyClosure()) {
-      if (property.getType() instanceof CustomType<?> custom
-          && custom.getUserType() instanceof SealedStringType
-          && plan.binding().sealed().stream()
-              .anyMatch(attribute -> attribute.attribute().equals(property.getName()))) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static EntityPlan plan(PersistentClass entity, boolean tenantPerConnection) {
@@ -200,14 +185,14 @@ public final class MetamodelReader {
     var idProperty = entity.getIdentifierProperty();
     if (mapper == null && !(idProperty.getValue() instanceof Component)) {
       var idField = field(type, idProperty.getName());
-      var generated = idField == null ? null : idField.getAnnotation(GeneratedValue.class);
+      var generated = idField.getAnnotation(GeneratedValue.class);
       if (generated != null && generated.strategy() == GenerationType.IDENTITY) {
         throw refused(
             name,
             "its id is generated by the database on insert; a sealed value needs the id before"
                 + " the row is written (assign it in Java, or use a sequence or UUID generator)");
       }
-      var idType = idField == null ? idProperty.getType().getReturnedClass() : idField.getType();
+      var idType = idField.getType();
       requireTextForm(name, "its id", idType);
       key.add(new KeyPart("id", idType));
       keyParts.put("id", Function.identity());
@@ -227,20 +212,27 @@ public final class MetamodelReader {
     }
   }
 
+  /**
+   * Reads an id part. The field was made accessible when it was found.
+   *
+   * @param field the id part's field
+   * @param id the id
+   * @return the part's value
+   */
+  static Object read(Field field, Object id) {
+    try {
+      return field.get(id);
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException("can't read the id part " + field.getName(), e);
+    }
+  }
+
   private static String bindAs(Field partField, Field entityField) {
     var annotation = partField.getAnnotation(BindAs.class);
     if (annotation == null && entityField != null) {
       annotation = entityField.getAnnotation(BindAs.class);
     }
     return annotation == null ? null : annotation.value();
-  }
-
-  private static Object read(Field field, Object target) {
-    try {
-      return field.get(target);
-    } catch (IllegalAccessException e) {
-      throw new IllegalStateException("can't read the id part " + field.getName(), e);
-    }
   }
 
   private static void checkSealed(String entity, Field field, Property property) {
@@ -256,6 +248,12 @@ public final class MetamodelReader {
     }
     if (field.isAnnotationPresent(Convert.class)) {
       throw refused(where, "a @Sealed field can't also have its own @Convert");
+    }
+    if (!hasSealedType(property)) {
+      throw refused(
+          where,
+          "Hibernate doesn't read @Sealed here, so it would write the plaintext: the entity uses"
+              + " property access (its @Id is on a getter); put @Id on a field");
     }
     var signed = field.getAnnotation(Sealed.class).writtenBy().length > 0;
     var minimum = signed ? MINIMUM_SIGNED_COLUMN_LENGTH : MINIMUM_COLUMN_LENGTH;
@@ -312,6 +310,11 @@ public final class MetamodelReader {
               + type.getSimpleName()
               + "; sealed values can only be bound to a String, UUID, int, long or short");
     }
+  }
+
+  private static boolean hasSealedType(Property property) {
+    return property.getType() instanceof CustomType<?> custom
+        && custom.getUserType() instanceof SealedStringType;
   }
 
   private static Field field(Class<?> type, String name) {

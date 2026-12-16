@@ -26,6 +26,8 @@ import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.hibernate.support.AuditedCustomer;
 import org.jwcarman.bulla.hibernate.support.AuditedLine;
+import org.jwcarman.bulla.hibernate.support.AuditedNote;
+import org.jwcarman.bulla.hibernate.support.Customer;
 import org.jwcarman.bulla.hibernate.support.Databases;
 import org.jwcarman.bulla.hibernate.support.Throwables;
 import org.jwcarman.bulla.test.TestBulla;
@@ -71,5 +73,33 @@ class EnversTest {
                 .singleElement()
                 .satisfies(
                     e -> assertThat(e.getMessage()).contains("AuditedLine", "composite id")));
+  }
+
+  @Test
+  void an_audited_entity_without_a_tenant_is_bound_to_its_id() {
+    try (var db = Databases.open(TestBulla.create().bulla(), AuditedNote.class, Customer.class)) {
+      var note = new AuditedNote("call back");
+      db.run(s -> s.persist(note));
+      var value = db.queryString("select text from AuditedNote_AUD where id = ?", note.id());
+      var kind = db.bullaHibernate().kind(AuditedNote.class, "text");
+      var key = db.bullaHibernate().rowKey(AuditedNote.class, note.id(), null);
+      assertThat(db.bulla().opener(kind).open(key, Envelope.fromText(value)).value())
+          .isEqualTo("call back");
+    }
+  }
+
+  @Test
+  void a_custom_audit_suffix_is_followed() {
+    try (var db =
+        Databases.open(
+            TestBulla.create().bulla(),
+            Map.of("org.hibernate.envers.audit_table_suffix", "_HIST"),
+            AuditedNote.class)) {
+      var note = new AuditedNote("call back");
+      db.run(s -> s.persist(note));
+      assertThat(db.queryString("select text from AuditedNote_HIST where id = ?", note.id()))
+          .startsWith("bulla")
+          .doesNotContain("call back");
+    }
   }
 }

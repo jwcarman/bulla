@@ -28,7 +28,6 @@ import org.hibernate.event.spi.PreInsertEvent;
 import org.hibernate.event.spi.PreInsertEventListener;
 import org.hibernate.event.spi.PreUpdateEvent;
 import org.hibernate.event.spi.PreUpdateEventListener;
-import org.hibernate.persister.entity.EntityPersister;
 import org.jwcarman.bulla.error.BullaException;
 import org.jwcarman.bulla.hibernate.RowKey;
 import org.jwcarman.bulla.hibernate.SealedFieldException;
@@ -94,12 +93,10 @@ final class SealingListener
       return id;
     }
     var parts = new StringJoiner(", ", "(", ")");
+    // Every composite part's entry name starts with "id."; '/' sorts right after '.'.
     key.entries()
-        .forEach((name, value) -> {
-          if (name.startsWith("id.")) {
-            parts.add(name.substring(3) + "=" + value);
-          }
-        });
+        .subMap("id.", "id/")
+        .forEach((name, value) -> parts.add(name.substring("id.".length()) + "=" + value));
     return parts.toString();
   }
 
@@ -112,11 +109,6 @@ final class SealingListener
   }
 
   @Override
-  public boolean requiresPostCommitHandling(EntityPersister persister) {
-    return false;
-  }
-
-  @Override
   public void onPostLoad(PostLoadEvent event) {
     var persister = event.getPersister();
     if (!registry.hasSealedFields(persister)) {
@@ -124,8 +116,9 @@ final class SealingListener
     }
     var entity = event.getEntity();
     var key = registry.rowKey(persister, event.getId(), event.getEntity(), event.getSession());
-    var entry = event.getSession().getPersistenceContextInternal().getEntry(entity);
-    var snapshot = entry == null ? null : entry.getLoadedState();
+    // Null for a read-only entity, which keeps no snapshot.
+    var snapshot =
+        event.getSession().getPersistenceContextInternal().getEntry(entity).getLoadedState();
     for (var field : registry.sealedFields(persister)) {
       if (persister.getValue(entity, field.index()) instanceof String envelope) {
         String plaintext;

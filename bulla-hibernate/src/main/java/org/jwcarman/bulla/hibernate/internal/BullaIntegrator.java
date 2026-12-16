@@ -43,7 +43,10 @@ public final class BullaIntegrator implements Integrator {
       BootstrapContext bootstrapContext,
       SessionFactoryImplementor sessionFactory) {
     var services = sessionFactory.getServiceRegistry();
-    registry.read(metadata, services.getService(MultiTenantConnectionProvider.class) != null);
+    registry.read(
+        metadata,
+        sessionFactory.getProperties(),
+        services.getService(MultiTenantConnectionProvider.class) != null);
     var listener = new SealingListener(registry);
     var listeners = services.requireService(EventListenerRegistry.class);
     listeners.appendListeners(EventType.PRE_INSERT, listener);

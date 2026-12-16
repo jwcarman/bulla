@@ -37,8 +37,8 @@ class RefreshSweepSwapTest {
       db.run(s -> s.persist(other));
       var stale = db.column("Customer", "ssn", other.id());
       var swapped =
-          db.<Boolean>in(s -> RefreshSweep.swap(s, "Customer", "ssn", customer.id(), stale, stale));
-      assertThat(swapped).isFalse();
+          db.<Integer>in(s -> RefreshSweep.swap(s, "Customer", "ssn", customer.id(), stale, stale));
+      assertThat(swapped).isZero();
       assertThat(db.column("Customer", "ssn", customer.id())).isEqualTo(current);
     }
   }

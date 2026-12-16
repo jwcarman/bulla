@@ -60,6 +60,43 @@ class StartupRefusalTest {
     String secret;
   }
 
+  @Entity(name = "PropertyAccess")
+  static class PropertyAccess {
+    UUID id;
+
+    @Sealed("property-access.secret")
+    @Column(length = 1000)
+    String secret;
+
+    @Id
+    UUID getId() {
+      return id;
+    }
+
+    void setId(UUID id) {
+      this.id = id;
+    }
+
+    String getSecret() {
+      return secret;
+    }
+
+    void setSecret(String secret) {
+      this.secret = secret;
+    }
+  }
+
+  @Entity(name = "UuidGenerated")
+  static class UuidGenerated {
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    UUID id;
+
+    @Sealed("uuid-generated.secret")
+    @Column(length = 1000)
+    String secret;
+  }
+
   @Entity(name = "GeneratedId")
   static class GeneratedId {
     @Id
@@ -234,6 +271,18 @@ class StartupRefusalTest {
   @Test
   void a_valid_entity_starts() {
     try (var db = Databases.open(TestBulla.create().bulla(), Valid.class)) {
+      assertThat(db.factory().isOpen()).isTrue();
+    }
+  }
+
+  @Test
+  void a_sealed_field_of_an_entity_with_property_access() {
+    refused(PropertyAccess.class, "PropertyAccess.secret", "property access");
+  }
+
+  @Test
+  void an_id_generated_in_java_starts() {
+    try (var db = Databases.open(TestBulla.create().bulla(), UuidGenerated.class)) {
       assertThat(db.factory().isOpen()).isTrue();
     }
   }

@@ -19,7 +19,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.persistence.EntityManagerFactory;
 import java.sql.DriverManager;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import org.hibernate.integrator.spi.Integrator;
+import org.hibernate.jpa.boot.spi.IntegratorProvider;
+import org.hibernate.jpa.boot.spi.JpaSettings;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
@@ -63,6 +68,18 @@ class BullaHibernateAutoConfigurationTest {
     runner.run(context -> {
       assertThat(context).hasSingleBean(BullaHibernate.class);
       assertThat(context).hasSingleBean(HibernatePropertiesCustomizer.class);
+    });
+  }
+
+  @Test
+  void an_integrator_provider_the_application_set_is_kept() {
+    runner.run(context -> {
+      var theirs = new Integrator() {};
+      var properties = new HashMap<String, Object>();
+      properties.put(JpaSettings.INTEGRATOR_PROVIDER, (IntegratorProvider) () -> List.of(theirs));
+      context.getBean(HibernatePropertiesCustomizer.class).customize(properties);
+      var provider = (IntegratorProvider) properties.get(JpaSettings.INTEGRATOR_PROVIDER);
+      assertThat(provider.getIntegrators()).hasSize(2).first().isSameAs(theirs);
     });
   }
 

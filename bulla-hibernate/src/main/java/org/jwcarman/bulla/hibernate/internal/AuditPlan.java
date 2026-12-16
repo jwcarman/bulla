@@ -29,10 +29,9 @@ record AuditPlan(String entityName, EntityPlan original) {
 
   RowKey rowKey(Object id, Object row, Object sessionTenant) {
     var tenant =
-        original.tenantAttribute() == null || !(row instanceof Map<?, ?> values)
-            ? null
-            : values.get(original.tenantAttribute());
-    return original.rowKey(
-        ((Map<?, ?>) id).get(original.idAttribute()), tenant == null ? sessionTenant : tenant);
+        original.tenantAttribute() == null
+            ? sessionTenant
+            : ((Map<?, ?>) row).get(original.tenantAttribute());
+    return original.rowKey(((Map<?, ?>) id).get(original.idAttribute()), tenant);
   }
 }

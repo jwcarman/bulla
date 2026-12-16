@@ -71,11 +71,11 @@ final class RefreshSweep {
           case RefreshOutcome.Blocked<Envelope> b -> blocked++;
           case RefreshOutcome.Replaced<Envelope> r -> {
             var field = sealed.get(i).attribute();
-            if (swap(session, plan.entityName(), field, id, envelope, r.replacement().text())) {
-              replaced++;
-            } else {
-              skipped++;
-            }
+            var swapped =
+                swap(session, plan.entityName(), field, id, envelope, r.replacement().text());
+            // One row or none: a value someone changed since it was read is skipped.
+            replaced += swapped;
+            skipped += 1 - swapped;
           }
         }
       }
@@ -88,7 +88,7 @@ final class RefreshSweep {
    * Replaces one column's envelope if it still holds the one that was read. The values are bound as
    * they are: they are envelopes already.
    */
-  static boolean swap(
+  static int swap(
       Session session, String entity, String field, Object id, String old, String fresh) {
     RowWrite.begin(
         new RowWrite(session.unwrap(SharedSessionContractImplementor.class), null, null));
@@ -99,21 +99,20 @@ final class RefreshSweep {
     }
   }
 
-  private static boolean swapEnvelopes(
+  private static int swapEnvelopes(
       Session session, String entity, String field, Object id, String old, String fresh) {
     return session
-            .createMutationQuery(
-                "update "
-                    + entity
-                    + " e set e."
-                    + field
-                    + " = :fresh where id(e) = :id and e."
-                    + field
-                    + " = :old")
-            .setParameter("fresh", fresh)
-            .setParameter("id", id)
-            .setParameter("old", old)
-            .executeUpdate()
-        == 1;
+        .createMutationQuery(
+            "update "
+                + entity
+                + " e set e."
+                + field
+                + " = :fresh where id(e) = :id and e."
+                + field
+                + " = :old")
+        .setParameter("fresh", fresh)
+        .setParameter("id", id)
+        .setParameter("old", old)
+        .executeUpdate();
   }
 }
