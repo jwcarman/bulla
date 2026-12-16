@@ -1,6 +1,6 @@
 # bulla-hibernate: sealed entity fields
 
-Status: draft, revised after the builder review, 2026-12-15. Builds on the revision 8 API (`2026-12-15-envelope-api-design.md`).
+Status: approved for planning after two reviews, 2026-12-15. Builds on the revision 8 API (`2026-12-15-envelope-api-design.md`).
 A working spike is in `.superpowers/spike-jpa` (untracked, 22 tests): use it for inspiration, not
 as the code to ship.
 
