@@ -36,6 +36,23 @@
         <jpa-utils.version>0.2.0</jpa-utils.version>
     </properties>
 
+    <!-- Liquibase and its opencsv dependency disagree on these two; take Liquibase's, the newer,
+         so the build's dependency convergence check passes. -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-collections4</artifactId>
+                <version>4.6.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-text</artifactId>
+                <version>1.15.0</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <!-- Built against the reactor's own version. In your application, import bulla-bom in
          dependencyManagement instead and leave the Bulla versions out (see docs/spring-boot.md). -->
     <dependencies>
@@ -61,6 +78,15 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-liquibase</artifactId>
+        </dependency>
+        <!-- The entity's own annotations: @Entity, @Column, @TenantId. -->
+        <dependency>
+            <groupId>jakarta.persistence</groupId>
+            <artifactId>jakarta.persistence-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-core</artifactId>
         </dependency>
         <dependency>
             <groupId>org.jwcarman.jpa</groupId>
@@ -110,4 +136,49 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>ci</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>analyze-dependencies</id>
+                                <configuration>
+                                    <!-- An application, not a library: it declares starters, as the
+                                         applications it is a model for do, and uses the modules they
+                                         bring. Scoped here so the gate stays strict everywhere else. -->
+                                    <ignoredUsedUndeclaredDependencies combine.children="append">
+                                        <ignoredUsedUndeclaredDependency>org.springframework:*</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.springframework.boot:*</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.springframework.data:*</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.apache.tomcat.embed:*</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.jwcarman.bulla:bulla-core</ignoredUsedUndeclaredDependency>
+                                        <ignoredUsedUndeclaredDependency>org.assertj:assertj-core</ignoredUsedUndeclaredDependency>
+                                    </ignoredUsedUndeclaredDependencies>
+                                    <ignoredUnusedDeclaredDependencies combine.children="append">
+                                        <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-*</ignoredUnusedDeclaredDependency>
+                                        <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-restclient</ignoredUnusedDeclaredDependency>
+                                        <ignoredUnusedDeclaredDependency>org.jwcarman.bulla:bulla-spring-boot-starter</ignoredUnusedDeclaredDependency>
+                                    </ignoredUnusedDeclaredDependencies>
+                                    <ignoredNonTestScopedDependencies>
+                                        <ignoredNonTestScopedDependency>org.springframework:*</ignoredNonTestScopedDependency>
+                                        <ignoredNonTestScopedDependency>org.jwcarman.bulla:bulla-core</ignoredNonTestScopedDependency>
+                                    </ignoredNonTestScopedDependencies>
+                                    <!-- Loaded by name from spring.datasource.url. -->
+                                    <usedDependencies>
+                                        <usedDependency>org.postgresql:postgresql</usedDependency>
+                                    </usedDependencies>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
