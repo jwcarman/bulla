@@ -38,11 +38,33 @@ public final class SealedStringType implements AnnotationBasedUserType<Sealed, S
       "A sealed field can't be sent to the database as plaintext: it can't be searched, and writes"
           + " must go through the entity";
 
-  private String purpose;
+  private final String purpose;
 
+  /**
+   * Creates the type Envers copies for an audit column, which carries no {@link Sealed}. It has no
+   * purpose: audit rows are sealed field by field before they are written (see {@code
+   * SealingListener}), so this type only binds their envelopes as they are.
+   */
+  public SealedStringType() {
+    this.purpose = null;
+  }
+
+  /**
+   * Creates the type for one sealed field. Hibernate calls this constructor for each field, before
+   * it would ask a bean container (Spring's, say) for an instance, so every field has its own type
+   * and its own purpose: a container caches one instance per class, which every field would share.
+   *
+   * @param sealed the field's annotation
+   * @param context Hibernate's creation context
+   */
+  public SealedStringType(Sealed sealed, UserTypeCreationContext context) {
+    this.purpose = sealed.value();
+  }
+
+  /** Nothing to do: the constructor took the purpose, and it never changes. */
   @Override
   public void initialize(Sealed sealed, UserTypeCreationContext context) {
-    this.purpose = sealed.value();
+    // The purpose is set once, by the constructor.
   }
 
   @Override
