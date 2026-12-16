@@ -16,9 +16,11 @@
 package org.jwcarman.bulla.hibernate;
 
 import jakarta.persistence.EntityManager;
+import java.nio.file.Path;
 import org.hibernate.integrator.spi.Integrator;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.hibernate.binding.BindingsFile;
 import org.jwcarman.bulla.hibernate.internal.BullaIntegrator;
 import org.jwcarman.bulla.hibernate.internal.SealingRegistry;
 
@@ -33,6 +35,10 @@ import org.jwcarman.bulla.hibernate.internal.SealingRegistry;
  * }</pre>
  */
 public final class BullaHibernate {
+
+  /** Where {@link #assertBindingsUnchanged()} keeps the bindings file, from the project root. */
+  public static final Path DEFAULT_BINDINGS_FILE =
+      Path.of("src", "test", "resources", "bulla-bindings.txt");
 
   private final SealingRegistry registry;
 
@@ -106,6 +112,45 @@ public final class BullaHibernate {
    */
   public RefreshBatch refresh(EntityManager em, Class<?> entity, int offset, int limit) {
     return registry.refresh(em, entity, offset, limit);
+  }
+
+  /**
+   * What every sealed field is bound to, one line per purpose: {@code customer.ssn id:UUID tenant}.
+   * Available once the session factory is built.
+   *
+   * @return the layout
+   */
+  public String bindings() {
+    return registry.layout();
+  }
+
+  /**
+   * Fails if a sealed binding changed since it was recorded in {@code
+   * src/test/resources/bulla-bindings.txt}. Call it from one test. The first run writes the file
+   * (commit it); later runs fail when a renamed key part, purpose or key type would leave existing
+   * rows unreadable, and say how to fix it.
+   *
+   * <pre>{@code
+   * @Test
+   * void sealed_bindings_are_unchanged(@Autowired BullaHibernate sealed) {
+   *   sealed.assertBindingsUnchanged();
+   * }
+   * }</pre>
+   *
+   * @throws AssertionError if the file is missing or differs
+   */
+  public void assertBindingsUnchanged() {
+    assertBindingsUnchanged(DEFAULT_BINDINGS_FILE);
+  }
+
+  /**
+   * Fails if a sealed binding changed since it was recorded in a bindings file.
+   *
+   * @param file the bindings file
+   * @throws AssertionError if the file is missing or differs
+   */
+  public void assertBindingsUnchanged(Path file) {
+    BindingsFile.assertUnchanged(bindings(), file);
   }
 
   /**

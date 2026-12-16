@@ -32,6 +32,7 @@ import org.jwcarman.bulla.Opened;
 import org.jwcarman.bulla.hibernate.RefreshBatch;
 import org.jwcarman.bulla.hibernate.RowKey;
 import org.jwcarman.bulla.hibernate.binding.EntityBinding;
+import org.jwcarman.bulla.hibernate.binding.Layout;
 import org.jwcarman.bulla.hibernate.binding.SealedAttribute;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
 
@@ -177,6 +178,15 @@ public final class SealingRegistry {
         .orElseThrow(() ->
             new IllegalArgumentException(
                 entity.getSimpleName() + " has no @Sealed fields in this session factory"));
+  }
+
+  /**
+   * The layout of every sealed binding this registry knows.
+   *
+   * @return the layout
+   */
+  public String layout() {
+    return Layout.of(plans.values().stream().map(EntityPlan::binding).toList());
   }
 
   RefreshOutcome<Envelope> refresh(String purpose, RowKey key, Envelope envelope) {
