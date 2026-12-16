@@ -218,7 +218,7 @@ public final class MetamodelReader {
       var handle =
           MethodHandles.privateLookupIn(field.getDeclaringClass(), MethodHandles.lookup())
               .unreflectVarHandle(field);
-      return id -> handle.get(id);
+      return handle::get;
     } catch (IllegalAccessException e) {
       throw new ConfigurationException(
           "bulla-hibernate can't read the id part "
