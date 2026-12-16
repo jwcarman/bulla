@@ -23,12 +23,16 @@ import jakarta.persistence.Cacheable;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Converter;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Embeddable;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Version;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.annotations.NaturalId;
@@ -84,6 +88,29 @@ class StartupRefusalTest {
     void setSecret(String secret) {
       this.secret = secret;
     }
+  }
+
+  @Embeddable
+  static class Address {
+    String city;
+
+    @Sealed("address.street")
+    @Column(length = 1000)
+    String street;
+  }
+
+  @Entity(name = "EmbeddedSealed")
+  static class EmbeddedSealed {
+    @Id UUID id;
+
+    @Embedded Address home;
+  }
+
+  @Entity(name = "CollectedSealed")
+  static class CollectedSealed {
+    @Id UUID id;
+
+    @ElementCollection List<Address> addresses;
   }
 
   @Entity(name = "UuidGenerated")
@@ -285,6 +312,28 @@ class StartupRefusalTest {
     try (var db = Databases.open(TestBulla.create().bulla(), UuidGenerated.class)) {
       assertThat(db.factory().isOpen()).isTrue();
     }
+  }
+
+  @Test
+  void a_sealed_field_inside_an_embeddable() {
+    refused(EmbeddedSealed.class, "EmbeddedSealed.home.street", "embeddable");
+  }
+
+  @Test
+  void a_sealed_field_inside_an_element_collection() {
+    refused(CollectedSealed.class, "CollectedSealed.addresses.street", "embeddable");
+  }
+
+  @Test
+  void a_column_too_short_for_the_default_signer() {
+    var bulla = TestBulla.signingAs("orders.api").bulla();
+    assertThatThrownBy(() -> Databases.open(bulla, Valid.class).close())
+        .satisfies(thrown ->
+            assertThat(Throwables.chain(thrown))
+                .filteredOn(ConfigurationException.class::isInstance)
+                .singleElement()
+                .satisfies(
+                    e -> assertThat(e.getMessage()).contains("Valid.secret", "signed", "8192")));
   }
 
   @Test

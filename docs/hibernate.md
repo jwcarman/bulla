@@ -127,8 +127,9 @@ with its own row's tenant.
 
 The column holds the envelope's text form, which is much longer than the value: an 11-character
 SSN seals to about 400 characters, and to about 4,900 when signed with ML-DSA-65. At startup a
-sealed field is refused if its column is shorter than 512 characters, or 8,192 with
-`writtenBy`. The default `varchar(255)` is refused, so set a length:
+sealed field is refused if its column is shorter than 512 characters, or 8,192 when its values
+are signed: with `writtenBy`, or when the `Bulla` signs every new envelope (a `seal-signer`). The
+default `varchar(255)` is refused, so set a length:
 
 ```java
 @Sealed("patient.ssn")
@@ -162,7 +163,10 @@ while (next.isPresent()) {
 The sweep reads ids and envelopes without loading entities, and replaces a value only if its
 column still holds the envelope it read: a value someone changed meanwhile counts as `skipped`.
 `current`, `replaced` and `blocked` (a key service is down, or the value must be re-endorsed)
-count the rest. Run it once per tenant, with an entity manager scoped to that tenant.
+count the rest. A value that can't be opened (moved, tampered with, or sealed under a key this
+`Bulla` doesn't hold) is left alone and its row's id is listed in `refused()`, so one bad row can't
+stop a key from being retired; look into those rows before you drop the old key. Run the sweep once
+per tenant, with an entity manager scoped to that tenant and no unsaved changes.
 
 With `@DynamicUpdate`, Hibernate writes only the columns that changed, so writing other fields
 never reseals a sealed one; rely on the sweep instead.
@@ -211,7 +215,7 @@ databaseChangeLog:
 ## Envers
 
 Audit rows are bound like the entity's (same purpose, id and tenant), so history opens with the
-same kind. The sweep rewrites only entity tables, so audit rows stay sealed under the key that was
+same kind, and entities read back through Envers' `AuditReader` hold plaintext like any other. The sweep rewrites only entity tables, so audit rows stay sealed under the key that was
 current when they were written: keep old keys as decrypt-only for as long as you keep history.
 Audited entities with composite ids are refused for now.
 
@@ -238,13 +242,15 @@ The session factory fails to build, naming the entity and field, for:
 - an id or tenant of a type other than those above;
 - a sealed field that isn't a `String`, or is also `@Id`, `@NaturalId` or `@Version`, or has its
   own `@Convert`;
+- a sealed field inside an `@Embeddable` or an `@ElementCollection`;
 - a sealed field of an entity with property access (`@Id` on a getter), where Hibernate ignores
   the field's annotations and would write the plaintext: put `@Id` on a field;
 - `@OptimisticLocking(type = ALL)` or `DIRTY`, which would put the value in an `UPDATE`'s
   `WHERE` clause;
 - an entity in the second-level cache, which would cache plaintext;
 - a column too short for its envelopes;
-- a purpose used by two entities with different bindings;
+- a purpose used by two entities with different bindings, even in two session factories that
+  share one `BullaHibernate`;
 - more than 31 key parts.
 
 At run time, writing a sealed entity through a `StatelessSession` fails: stateless sessions never
@@ -254,9 +260,11 @@ naming the entity, field and row, never the value; its cause is Bulla's exceptio
 
 ## Known gaps
 
-- **Logging.** The entity and Hibernate's state hold plaintext, as with any converter. Hibernate's
-  flush-time entity logging prints it: keep `org.hibernate.internal.util.EntityPrinter` below
-  `DEBUG` in production. Other listeners see plaintext too.
+- **Logging.** The entity and Hibernate's state hold plaintext, as with any converter, and some
+  Hibernate loggers print it. In production keep `org.hibernate.orm.jdbc.bind` below `TRACE`
+  (it logs every bound value before the value is sealed; a warning is logged at startup if it's
+  on), and `org.hibernate.orm.event` and `org.hibernate.orm.core` below `DEBUG` (flush-time entity
+  listings). Other listeners see plaintext too.
 - **Jakarta Data** repositories use stateless sessions, so they can't write sealed entities.
 - **Lazily loaded basic attributes** under bytecode enhancement (`@Basic(fetch = LAZY)` on a
   sealed field) are not yet verified.

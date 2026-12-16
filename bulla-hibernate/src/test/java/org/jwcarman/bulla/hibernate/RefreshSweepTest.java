@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.List;
 import java.util.OptionalInt;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -74,7 +75,7 @@ class RefreshSweepTest {
       makeStale(db, stale, "222-22-2222");
       var before = db.column("Customer", "ssn", current);
       var batch = db.<RefreshBatch>in(s -> db.bullaHibernate().refresh(s, Customer.class, 0, 10));
-      assertThat(batch).isEqualTo(new RefreshBatch(1, 1, 0, 0, OptionalInt.empty()));
+      assertThat(batch).isEqualTo(new RefreshBatch(1, 1, 0, 0, List.of(), OptionalInt.empty()));
       assertThat(db.column("Customer", "ssn", current)).isEqualTo(before);
       assertThat(staleness(db, stale)).isInstanceOf(Staleness.Current.class);
       assertThat(db.<String>in(s -> s.find(Customer.class, stale).ssn())).isEqualTo("222-22-2222");
@@ -86,7 +87,7 @@ class RefreshSweepTest {
     try (var db = Databases.open(test.bulla(), Customer.class)) {
       saved(db, null);
       var batch = db.<RefreshBatch>in(s -> db.bullaHibernate().refresh(s, Customer.class, 0, 10));
-      assertThat(batch).isEqualTo(new RefreshBatch(0, 0, 0, 0, OptionalInt.empty()));
+      assertThat(batch).isEqualTo(new RefreshBatch(0, 0, 0, 0, List.of(), OptionalInt.empty()));
     }
   }
 
@@ -184,7 +185,7 @@ class RefreshSweepTest {
               .seal(hibernate.rowKey(Customer.class, id, null), "123-45-6789");
       db.setColumn("Customer", "ssn", id, sealed.text());
       var batch = db.<RefreshBatch>in(s -> hibernate.refresh(s, Customer.class, 0, 10));
-      assertThat(batch).isEqualTo(new RefreshBatch(0, 0, 1, 0, OptionalInt.empty()));
+      assertThat(batch).isEqualTo(new RefreshBatch(0, 0, 1, 0, List.of(), OptionalInt.empty()));
       assertThat(db.column("Customer", "ssn", id)).isEqualTo(sealed.text());
     }
   }
@@ -193,5 +194,20 @@ class RefreshSweepTest {
     var bytes = new byte[32];
     new SecureRandom().nextBytes(bytes);
     return Base64.getEncoder().encodeToString(bytes);
+  }
+
+  @Test
+  void a_value_that_cant_be_opened_is_listed_and_the_sweep_goes_on() {
+    try (var db = Databases.open(test.bulla(), Customer.class)) {
+      var a = saved(db, "111-11-1111");
+      var b = saved(db, "222-22-2222");
+      var stale = saved(db, "placeholder");
+      makeStale(db, stale, "333-33-3333");
+      db.setColumn("Customer", "ssn", b, db.column("Customer", "ssn", a));
+      var batch = db.<RefreshBatch>in(s -> db.bullaHibernate().refresh(s, Customer.class, 0, 10));
+      assertThat(batch.refused()).containsExactly(b);
+      assertThat(batch.replaced()).isEqualTo(1);
+      assertThat(staleness(db, stale)).isInstanceOf(Staleness.Current.class);
+    }
   }
 }

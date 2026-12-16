@@ -31,9 +31,11 @@ import org.hibernate.annotations.NaturalId;
 import org.hibernate.annotations.TenantId;
 import org.hibernate.boot.Metadata;
 import org.hibernate.engine.OptimisticLockStyle;
+import org.hibernate.mapping.Collection;
 import org.hibernate.mapping.Component;
 import org.hibernate.mapping.PersistentClass;
 import org.hibernate.mapping.Property;
+import org.hibernate.mapping.Value;
 import org.hibernate.type.CustomType;
 import org.jwcarman.bulla.error.ConfigurationException;
 import org.jwcarman.bulla.hibernate.BindAs;
@@ -74,13 +76,16 @@ public final class MetamodelReader {
    * @param metadata Hibernate's mapping
    * @param tenantPerConnection whether the factory hands out connections per tenant (schema or
    *     database per tenant), which binds every entity to the session's tenant
+   * @param signsByDefault whether the Bulla signs every new envelope, which makes every envelope
+   *     the larger, signed size
    * @return the plans
    * @throws ConfigurationException if a mapping can't be sealed safely
    */
-  static List<EntityPlan> read(Metadata metadata, boolean tenantPerConnection) {
+  static List<EntityPlan> read(
+      Metadata metadata, boolean tenantPerConnection, boolean signsByDefault) {
     var plans = new ArrayList<EntityPlan>();
     for (var entity : metadata.getEntityBindings()) {
-      var plan = plan(entity, tenantPerConnection);
+      var plan = plan(entity, tenantPerConnection, signsByDefault);
       if (plan != null) {
         plans.add(plan);
       }
@@ -92,7 +97,7 @@ public final class MetamodelReader {
   /**
    * The Envers audit entities of entities with sealed fields, named as Envers names them: the audit
    * table prefix, the entity's name and the audit table suffix. Their rows are bound like the
-   * audited entity's, and their sealed columns get the audited field's purpose.
+   * audited entity's.
    *
    * @param metadata Hibernate's mapping
    * @param settings Hibernate's settings, for Envers' prefix and suffix
@@ -116,25 +121,19 @@ public final class MetamodelReader {
             "it is audited and has a composite id; auditing sealed fields of entities with"
                 + " composite ids isn't supported yet");
       }
-      for (var property : audit.getPropertyClosure()) {
-        if (hasSealedType(property)) {
-          var type = (SealedStringType) ((CustomType<?>) property.getType()).getUserType();
-          plan.binding().sealed().stream()
-              .filter(attribute -> attribute.attribute().equals(property.getName()))
-              .forEach(attribute -> type.adopt(attribute.purpose()));
-        }
-      }
       audits.add(new AuditPlan(audit.getEntityName(), plan));
     }
     return audits;
   }
 
-  private static EntityPlan plan(PersistentClass entity, boolean tenantPerConnection) {
+  private static EntityPlan plan(
+      PersistentClass entity, boolean tenantPerConnection, boolean signsByDefault) {
     var type = entity.getMappedClass();
     var name = entity.getEntityName();
     var sealed = new ArrayList<SealedAttribute>();
     String tenantAttribute = null;
     for (var property : entity.getPropertyClosure()) {
+      refuseNested(name + "." + property.getName(), property.getValue());
       var field = field(type, property.getName());
       if (field == null) {
         continue;
@@ -145,7 +144,7 @@ public final class MetamodelReader {
       }
       var annotation = field.getAnnotation(Sealed.class);
       if (annotation != null) {
-        checkSealed(name, field, property);
+        checkSealed(name, field, property, signsByDefault);
         sealed.add(
             new SealedAttribute(
                 property.getName(), annotation.value(), Arrays.asList(annotation.writtenBy())));
@@ -235,7 +234,8 @@ public final class MetamodelReader {
     return annotation == null ? null : annotation.value();
   }
 
-  private static void checkSealed(String entity, Field field, Property property) {
+  private static void checkSealed(
+      String entity, Field field, Property property, boolean signsByDefault) {
     var where = entity + "." + field.getName();
     if (field.getType() != String.class) {
       throw refused(where, "a sealed field must be a String");
@@ -255,7 +255,7 @@ public final class MetamodelReader {
           "Hibernate doesn't read @Sealed here, so it would write the plaintext: the entity uses"
               + " property access (its @Id is on a getter); put @Id on a field");
     }
-    var signed = field.getAnnotation(Sealed.class).writtenBy().length > 0;
+    var signed = signsByDefault || field.getAnnotation(Sealed.class).writtenBy().length > 0;
     var minimum = signed ? MINIMUM_SIGNED_COLUMN_LENGTH : MINIMUM_COLUMN_LENGTH;
     for (var column : property.getColumns()) {
       var length = column.getLength() == null ? DEFAULT_COLUMN_LENGTH : column.getLength();
@@ -312,9 +312,30 @@ public final class MetamodelReader {
     }
   }
 
+  /**
+   * Refuses a sealed field inside an embeddable or an element collection: it has no row of its own
+   * to be bound to, and this reader only follows an entity's own fields.
+   */
+  private static void refuseNested(String path, Value value) {
+    var element = value instanceof Collection collection ? collection.getElement() : value;
+    if (!(element instanceof Component component)) {
+      return;
+    }
+    for (var part : component.getProperties()) {
+      var partPath = path + "." + part.getName();
+      if (hasSealedType(part)) {
+        throw refused(
+            partPath,
+            "a @Sealed field inside an embeddable or element collection isn't supported yet; seal"
+                + " a field of the entity itself");
+      }
+      refuseNested(partPath, part.getValue());
+    }
+  }
+
   private static boolean hasSealedType(Property property) {
-    return property.getType() instanceof CustomType<?> custom
-        && custom.getUserType() instanceof SealedStringType;
+    var userType = property.getType() instanceof CustomType<?> custom ? custom.getUserType() : null;
+    return userType instanceof SealedStringType;
   }
 
   private static Field field(Class<?> type, String name) {

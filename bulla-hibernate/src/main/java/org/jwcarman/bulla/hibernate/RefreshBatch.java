@@ -15,6 +15,8 @@
  */
 package org.jwcarman.bulla.hibernate;
 
+import java.util.List;
+import java.util.Objects;
 import java.util.OptionalInt;
 
 /**
@@ -25,6 +27,21 @@ import java.util.OptionalInt;
  * @param blocked stale values that couldn't be replaced yet (a key service is down, or the value
  *     must be re-endorsed); Bulla's stale listener hears why
  * @param skipped stale values changed by someone else since the batch read them, left alone
+ * @param refused the ids of rows with a value that couldn't be opened (moved from another row or
+ *     tenant, tampered with, or sealed under a key this Bulla doesn't hold), left alone; loading
+ *     one fails with a {@link SealedFieldException}
  * @param next the offset of the next batch, or empty when this was the last
  */
-public record RefreshBatch(int current, int replaced, int blocked, int skipped, OptionalInt next) {}
+public record RefreshBatch(
+    int current, int replaced, int blocked, int skipped, List<Object> refused, OptionalInt next) {
+
+  /**
+   * Creates a batch's result.
+   *
+   * @throws NullPointerException if {@code refused} or {@code next} is null
+   */
+  public RefreshBatch {
+    refused = List.copyOf(refused);
+    Objects.requireNonNull(next, "next");
+  }
+}

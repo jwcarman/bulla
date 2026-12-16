@@ -29,6 +29,7 @@ import org.hibernate.cfg.Configuration;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.event.service.spi.EventListenerRegistry;
 import org.hibernate.event.spi.EventType;
+import org.hibernate.integrator.spi.Integrator;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.hibernate.BullaHibernate;
 import org.jwcarman.mimeo.Mimeo;
@@ -68,9 +69,30 @@ public final class Databases implements AutoCloseable {
 
   public static Databases open(
       Bulla bulla, Function<Mimeo.Database, Map<String, Object>> settings, Class<?>... entities) {
-    var bullaHibernate = BullaHibernate.create(bulla);
-    var registry =
-        new BootstrapServiceRegistryBuilder().applyIntegrator(bullaHibernate.integrator()).build();
+    return open(BullaHibernate.create(bulla), bulla, settings, List.of(), entities);
+  }
+
+  /** Opens a factory on a BullaHibernate another factory may share. */
+  public static Databases openShared(
+      BullaHibernate bullaHibernate, Bulla bulla, Class<?>... entities) {
+    return open(bullaHibernate, bulla, db -> Map.of(), List.of(), entities);
+  }
+
+  /** Opens a factory with another integrator installed after bulla-hibernate's. */
+  public static Databases openWith(Bulla bulla, Integrator after, Class<?>... entities) {
+    return open(BullaHibernate.create(bulla), bulla, db -> Map.of(), List.of(after), entities);
+  }
+
+  private static Databases open(
+      BullaHibernate bullaHibernate,
+      Bulla bulla,
+      Function<Mimeo.Database, Map<String, Object>> settings,
+      List<Integrator> after,
+      Class<?>... entities) {
+    var builder =
+        new BootstrapServiceRegistryBuilder().applyIntegrator(bullaHibernate.integrator());
+    after.forEach(builder::applyIntegrator);
+    var registry = builder.build();
     var configuration = new Configuration(registry);
     for (var entity : entities) {
       configuration.addAnnotatedClass(entity);

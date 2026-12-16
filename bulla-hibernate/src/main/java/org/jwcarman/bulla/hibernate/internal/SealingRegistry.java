@@ -29,6 +29,7 @@ import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Envelope;
 import org.jwcarman.bulla.Kind;
 import org.jwcarman.bulla.Opened;
+import org.jwcarman.bulla.config.ConfigurationSummary;
 import org.jwcarman.bulla.hibernate.RefreshBatch;
 import org.jwcarman.bulla.hibernate.RowKey;
 import org.jwcarman.bulla.hibernate.binding.EntityBinding;
@@ -67,7 +68,11 @@ public final class SealingRegistry {
   }
 
   void read(Metadata metadata, Map<String, Object> settings, boolean tenantPerConnection) {
-    var read = MetamodelReader.read(metadata, tenantPerConnection);
+    var read = MetamodelReader.read(metadata, tenantPerConnection, signsByDefault());
+    // One purpose, one binding, across every factory that shares this registry.
+    var merged = new HashMap<>(plans);
+    read.forEach(plan -> merged.put(plan.entityName(), plan));
+    Layout.of(merged.values().stream().map(EntityPlan::binding).toList());
     for (var audit : MetamodelReader.readAudits(metadata, settings, read)) {
       audits.put(audit.entityName(), audit);
     }
@@ -77,6 +82,16 @@ public final class SealingRegistry {
         kinds.computeIfAbsent(attribute.purpose(), purpose -> kind(plan.binding(), attribute));
       }
     }
+  }
+
+  /**
+   * Whether this Bulla signs every new envelope, so every one is the larger, signed size: only the
+   * signing key of the identity new envelopes are signed as has the {@code seal} role.
+   */
+  private boolean signsByDefault() {
+    return bulla.summary().signers().stream()
+        .map(ConfigurationSummary.Signer::role)
+        .anyMatch("seal"::equals);
   }
 
   private static Kind<RowKey, String> kind(EntityBinding binding, SealedAttribute attribute) {
@@ -98,7 +113,11 @@ public final class SealingRegistry {
   }
 
   boolean hasSealedFields(EntityPersister persister) {
-    return plans.containsKey(persister.getEntityName());
+    return writesSealedFields(persister);
+  }
+
+  boolean isAudit(EntityPersister persister) {
+    return audits.containsKey(persister.getEntityName());
   }
 
   List<SealedField> sealedFields(EntityPersister persister) {
@@ -107,7 +126,8 @@ public final class SealingRegistry {
         name -> {
           var names = Arrays.asList(persister.getPropertyNames());
           var fields = new ArrayList<SealedField>();
-          for (var attribute : plans.get(name).binding().sealed()) {
+          var plan = plans.containsKey(name) ? plans.get(name) : audits.get(name).original();
+          for (var attribute : plan.binding().sealed()) {
             fields.add(
                 new SealedField(
                     names.indexOf(attribute.attribute()),

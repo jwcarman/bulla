@@ -16,10 +16,13 @@
 package org.jwcarman.bulla.hibernate.internal;
 
 import jakarta.persistence.EntityManager;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.OptionalInt;
 import org.hibernate.Session;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.error.BullaException;
 import org.jwcarman.bulla.hibernate.RefreshBatch;
 import org.jwcarman.bulla.refresh.RefreshOutcome;
 
@@ -55,6 +58,7 @@ final class RefreshSweep {
     int replaced = 0;
     int blocked = 0;
     int skipped = 0;
+    var refused = new LinkedHashSet<Object>();
     var first = plan.tenantAttribute() != null ? 2 : 1;
     for (var row : rows) {
       var id = row[0];
@@ -65,7 +69,15 @@ final class RefreshSweep {
           continue;
         }
         var purpose = sealed.get(i).purpose();
-        var outcome = registry.refresh(purpose, key, Envelope.fromText(envelope));
+        RefreshOutcome<Envelope> outcome;
+        try {
+          outcome = registry.refresh(purpose, key, Envelope.fromText(envelope));
+        } catch (BullaException e) {
+          // Moved, tampered with, or sealed under a key this Bulla doesn't hold: list the row and
+          // go on, so one bad row can't stop a key from being retired.
+          refused.add(id);
+          continue;
+        }
         switch (outcome) {
           case RefreshOutcome.Current<Envelope> c -> current++;
           case RefreshOutcome.Blocked<Envelope> b -> blocked++;
@@ -81,7 +93,7 @@ final class RefreshSweep {
       }
     }
     var next = rows.size() == limit ? OptionalInt.of(offset + limit) : OptionalInt.empty();
-    return new RefreshBatch(current, replaced, blocked, skipped, next);
+    return new RefreshBatch(current, replaced, blocked, skipped, List.copyOf(refused), next);
   }
 
   /**
@@ -91,7 +103,7 @@ final class RefreshSweep {
   static int swap(
       Session session, String entity, String field, Object id, String old, String fresh) {
     RowWrite.begin(
-        new RowWrite(session.unwrap(SharedSessionContractImplementor.class), null, null));
+        new RowWrite(session.unwrap(SharedSessionContractImplementor.class), null, null, false));
     try {
       return swapEnvelopes(session, entity, field, id, old, fresh);
     } finally {

@@ -28,6 +28,7 @@ import org.hibernate.event.spi.PreInsertEvent;
 import org.hibernate.event.spi.PreInsertEventListener;
 import org.hibernate.event.spi.PreUpdateEvent;
 import org.hibernate.event.spi.PreUpdateEventListener;
+import org.hibernate.persister.entity.EntityPersister;
 import org.jwcarman.bulla.error.BullaException;
 import org.jwcarman.bulla.hibernate.RowKey;
 import org.jwcarman.bulla.hibernate.SealedFieldException;
@@ -51,15 +52,10 @@ final class SealingListener
 
   @Override
   public boolean onPreInsert(PreInsertEvent event) {
-    if (registry.writesSealedFields(event.getPersister())) {
-      refuseStateless(event.getSession());
-      RowWrite.begin(
-          new RowWrite(
-              event.getSession(),
-              registry,
-              registry.rowKey(
-                  event.getPersister(), event.getId(), event.getEntity(), event.getSession())));
+    if (registry.isAudit(event.getPersister())) {
+      sealAudit(event);
     }
+    begin(event.getPersister(), event.getId(), event.getEntity(), event.getSession());
     return false;
   }
 
@@ -70,21 +66,49 @@ final class SealingListener
 
   @Override
   public boolean onPreUpdate(PreUpdateEvent event) {
-    if (registry.writesSealedFields(event.getPersister())) {
-      refuseStateless(event.getSession());
-      RowWrite.begin(
-          new RowWrite(
-              event.getSession(),
-              registry,
-              registry.rowKey(
-                  event.getPersister(), event.getId(), event.getEntity(), event.getSession())));
-    }
+    begin(event.getPersister(), event.getId(), event.getEntity(), event.getSession());
     return false;
   }
 
   @Override
   public void onPostUpdate(PostUpdateEvent event) {
     RowWrite.end();
+  }
+
+  /**
+   * Records the row about to be written. An entity's sealed fields are sealed as they're bound,
+   * with the row's key; an audit row's were sealed already, so its envelopes are bound as they are.
+   */
+  private void begin(
+      EntityPersister persister,
+      Object id,
+      Object entity,
+      SharedSessionContractImplementor session) {
+    if (!registry.writesSealedFields(persister)) {
+      return;
+    }
+    refuseStateless(session);
+    RowKey key =
+        registry.isAudit(persister) ? null : registry.rowKey(persister, id, entity, session);
+    RowWrite.begin(new RowWrite(session, registry, key, true));
+  }
+
+  /**
+   * Seals an Envers audit row's sealed columns, each with its own field's purpose. Envers gives its
+   * audit columns one shared copy of the sealed type, which can't tell them apart, so they're
+   * sealed here, by name, rather than as they're bound.
+   */
+  private void sealAudit(PreInsertEvent event) {
+    var persister = event.getPersister();
+    var key = registry.rowKey(persister, event.getId(), event.getEntity(), event.getSession());
+    var state = event.getState();
+    for (var field : registry.sealedFields(persister)) {
+      if (state[field.index()] instanceof String plaintext) {
+        var envelope = registry.seal(field.purpose(), key, plaintext);
+        state[field.index()] = envelope;
+        persister.setValue(event.getEntity(), field.index(), envelope);
+      }
+    }
   }
 
   private static String idText(RowKey key) {

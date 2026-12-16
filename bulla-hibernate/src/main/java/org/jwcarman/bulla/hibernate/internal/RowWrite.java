@@ -24,14 +24,23 @@ import org.jwcarman.bulla.hibernate.RowKey;
  * type seals with this row's key. A value bound with no row being written is a query parameter or a
  * bulk update, and is refused.
  *
- * <p>The refresh sweep writes envelopes it already holds: it records a write with no key, and the
- * type then binds envelopes as they are.
+ * <p>A row recorded by a hook counts only while its session is flushing: if another listener vetoes
+ * the write, or the write fails, the post hook never runs, and a query run later in that session
+ * must still be refused. Such a stale row is dropped when it's next looked up.
+ *
+ * <p>Envers' audit rows and the refresh sweep write envelopes they already hold: they record a
+ * write with no key, and the type then binds envelopes as they are.
  *
  * @param session the session writing the row
  * @param registry the registry whose kinds seal it
  * @param key the row's key, or null when the values bound are envelopes already
+ * @param duringFlush whether the write counts only while the session is flushing
  */
-record RowWrite(SharedSessionContractImplementor session, SealingRegistry registry, RowKey key) {
+record RowWrite(
+    SharedSessionContractImplementor session,
+    SealingRegistry registry,
+    RowKey key,
+    boolean duringFlush) {
 
   private static final ThreadLocal<RowWrite> CURRENT = new ThreadLocal<>();
 
@@ -46,11 +55,18 @@ record RowWrite(SharedSessionContractImplementor session, SealingRegistry regist
   /**
    * The row being written in a session on this thread.
    *
-   * @param session the session binding a value, or null when Hibernate gives none
+   * @param session the session binding a value
    * @return the row, or null when that session isn't writing a row on this thread
    */
   static RowWrite current(SharedSessionContractImplementor session) {
     var write = CURRENT.get();
-    return write != null && write.session() == session ? write : null;
+    if (write == null || write.session() != session) {
+      return null;
+    }
+    if (write.duringFlush() && !session.getPersistenceContextInternal().isFlushing()) {
+      CURRENT.remove();
+      return null;
+    }
+    return write;
   }
 }
