@@ -15,6 +15,8 @@
  */
 package org.jwcarman.bulla.hibernate.support;
 
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -35,9 +37,11 @@ public final class Databases implements AutoCloseable {
   private final SessionFactory factory;
   private final BullaHibernate bullaHibernate;
   private final Snooper snooper = new Snooper();
+  private final Mimeo.Database db;
 
-  private Databases(SessionFactory factory, BullaHibernate bullaHibernate) {
+  private Databases(SessionFactory factory, BullaHibernate bullaHibernate, Mimeo.Database db) {
     this.factory = factory;
+    this.db = db;
     this.bullaHibernate = bullaHibernate;
     var registry =
         factory
@@ -54,6 +58,11 @@ public final class Databases implements AutoCloseable {
   }
 
   public static Databases open(Bulla bulla, Map<String, Object> settings, Class<?>... entities) {
+    return open(bulla, db -> settings, entities);
+  }
+
+  public static Databases open(
+      Bulla bulla, Function<Mimeo.Database, Map<String, Object>> settings, Class<?>... entities) {
     var bullaHibernate = BullaHibernate.create(bulla);
     var registry =
         new BootstrapServiceRegistryBuilder().applyIntegrator(bullaHibernate.integrator()).build();
@@ -67,8 +76,8 @@ public final class Databases implements AutoCloseable {
     configuration.setProperty("jakarta.persistence.jdbc.password", db.password());
     configuration.setProperty("hibernate.hbm2ddl.auto", "create-drop");
     configuration.setProperty("hibernate.generate_statistics", "true");
-    settings.forEach((key, value) -> configuration.getProperties().put(key, value));
-    return new Databases(configuration.buildSessionFactory(), bullaHibernate);
+    settings.apply(db).forEach((key, value) -> configuration.getProperties().put(key, value));
+    return new Databases(configuration.buildSessionFactory(), bullaHibernate, db);
   }
 
   public SessionFactory factory() {
@@ -100,6 +109,24 @@ public final class Databases implements AutoCloseable {
     }
   }
 
+  public <T> T inTenant(Object tenant, Function<Session, T> work) {
+    try (var session = factory.withOptions().tenantIdentifier(tenant).openSession()) {
+      var tx = session.beginTransaction();
+      var result = work.apply(session);
+      tx.commit();
+      return result;
+    }
+  }
+
+  public void runInTenant(Object tenant, Consumer<Session> work) {
+    inTenant(
+        tenant,
+        session -> {
+          work.accept(session);
+          return null;
+        });
+  }
+
   public void run(Consumer<Session> work) {
     in(session -> {
       work.accept(session);
@@ -107,21 +134,33 @@ public final class Databases implements AutoCloseable {
     });
   }
 
-  /** The raw column value, read with native SQL. */
+  /** The raw column value, read over plain JDBC. */
   public String column(String table, String column, Object id) {
-    return in(s ->
-        s.createNativeQuery("select " + column + " from " + table + " where id = :id", String.class)
-            .setParameter("id", id)
-            .getSingleResult());
+    try (var connection = DriverManager.getConnection(db.url(), db.username(), db.password());
+        var statement =
+            connection.prepareStatement("select " + column + " from " + table + " where id = ?")) {
+      statement.setObject(1, id);
+      try (var rows = statement.executeQuery()) {
+        rows.next();
+        return rows.getString(1);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
-  /** Overwrites the raw column value with native SQL. */
+  /** Overwrites the raw column value over plain JDBC. */
   public void setColumn(String table, String column, Object id, String value) {
-    run(s ->
-        s.createNativeMutationQuery("update " + table + " set " + column + " = :v where id = :id")
-            .setParameter("v", value)
-            .setParameter("id", id)
-            .executeUpdate());
+    try (var connection = DriverManager.getConnection(db.url(), db.username(), db.password());
+        var statement =
+            connection.prepareStatement(
+                "update " + table + " set " + column + " = ? where id = ?")) {
+      statement.setString(1, value);
+      statement.setObject(2, id);
+      statement.executeUpdate();
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   @Override

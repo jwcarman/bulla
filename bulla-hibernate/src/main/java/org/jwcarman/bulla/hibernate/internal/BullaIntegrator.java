@@ -17,6 +17,7 @@ package org.jwcarman.bulla.hibernate.internal;
 
 import org.hibernate.boot.Metadata;
 import org.hibernate.boot.spi.BootstrapContext;
+import org.hibernate.engine.jdbc.connections.spi.MultiTenantConnectionProvider;
 import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.event.service.spi.EventListenerRegistry;
 import org.hibernate.event.spi.EventType;
@@ -41,9 +42,10 @@ public final class BullaIntegrator implements Integrator {
       Metadata metadata,
       BootstrapContext bootstrapContext,
       SessionFactoryImplementor sessionFactory) {
-    registry.read(metadata);
+    var services = sessionFactory.getServiceRegistry();
+    registry.read(metadata, services.getService(MultiTenantConnectionProvider.class) != null);
     var listener = new SealingListener(registry);
-    var listeners = sessionFactory.getServiceRegistry().requireService(EventListenerRegistry.class);
+    var listeners = services.requireService(EventListenerRegistry.class);
     listeners.appendListeners(EventType.PRE_INSERT, listener);
     listeners.appendListeners(EventType.PRE_UPDATE, listener);
     listeners.appendListeners(EventType.POST_INSERT, listener);

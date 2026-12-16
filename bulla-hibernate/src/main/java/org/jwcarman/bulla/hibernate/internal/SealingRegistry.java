@@ -60,8 +60,8 @@ public final class SealingRegistry {
     this.bulla = bulla;
   }
 
-  void read(Metadata metadata) {
-    for (var plan : MetamodelReader.read(metadata)) {
+  void read(Metadata metadata, boolean tenantPerConnection) {
+    for (var plan : MetamodelReader.read(metadata, tenantPerConnection)) {
       plans.put(plan.entityName(), plan);
       for (var attribute : plan.binding().sealed()) {
         kinds.computeIfAbsent(attribute.purpose(), purpose -> kind(plan.binding(), attribute));
@@ -113,11 +113,6 @@ public final class SealingRegistry {
               : persister.getPropertyValue(entity, plan.tenantAttribute());
       if (tenant == null) {
         tenant = session.getTenantIdentifierValue();
-      }
-      if (tenant == null) {
-        throw new IllegalStateException(
-            plan.entityName()
-                + " has sealed fields bound to the tenant, and there is no current tenant");
       }
     }
     return plan.rowKey(id, tenant);

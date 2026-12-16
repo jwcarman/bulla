@@ -66,13 +66,15 @@ public final class MetamodelReader {
    * The plans of every entity with sealed fields.
    *
    * @param metadata Hibernate's mapping
+   * @param tenantPerConnection whether the factory hands out connections per tenant (schema or
+   *     database per tenant), which binds every entity to the session's tenant
    * @return the plans
    * @throws ConfigurationException if a mapping can't be sealed safely
    */
-  static List<EntityPlan> read(Metadata metadata) {
+  static List<EntityPlan> read(Metadata metadata, boolean tenantPerConnection) {
     var plans = new ArrayList<EntityPlan>();
     for (var entity : metadata.getEntityBindings()) {
-      var plan = plan(entity);
+      var plan = plan(entity, tenantPerConnection);
       if (plan != null) {
         plans.add(plan);
       }
@@ -81,17 +83,7 @@ public final class MetamodelReader {
     return plans;
   }
 
-  /**
-   * The binding of every entity with sealed fields, without checking them.
-   *
-   * @param metadata Hibernate's mapping
-   * @return the bindings
-   */
-  public static List<EntityBinding> bindings(Metadata metadata) {
-    return read(metadata).stream().map(EntityPlan::binding).toList();
-  }
-
-  private static EntityPlan plan(PersistentClass entity) {
+  private static EntityPlan plan(PersistentClass entity, boolean tenantPerConnection) {
     var type = entity.getMappedClass();
     var name = entity.getEntityName();
     var sealed = new ArrayList<SealedAttribute>();
@@ -127,7 +119,7 @@ public final class MetamodelReader {
     var keyParts = new LinkedHashMap<String, Function<Object, Object>>();
     var key = new ArrayList<KeyPart>();
     readKey(entity, key, keyParts);
-    var tenant = tenantAttribute != null;
+    var tenant = tenantAttribute != null || tenantPerConnection;
     checkWidth(name, key.size() + (tenant ? 1 : 0));
     return new EntityPlan(
         name, new EntityBinding(name, key, tenant, sealed), keyParts, tenantAttribute);
