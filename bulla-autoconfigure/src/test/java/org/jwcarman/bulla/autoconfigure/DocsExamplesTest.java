@@ -67,6 +67,8 @@ import org.springframework.boot.Banner;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration;
 import org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration;
 import org.springframework.boot.micrometer.metrics.autoconfigure.export.simple.SimpleMetricsExportAutoConfiguration;
@@ -98,14 +100,17 @@ class DocsExamplesTest {
   /**
    * An application with nothing but auto-configuration, found through the imports file. Micrometer
    * is on this module's test classpath for the stale-read counter's tests; the examples run without
-   * it, as the drop-in application does, so stale reads are logged.
+   * it, as the drop-in application does, so stale reads are logged. JDBC and Hibernate are on it
+   * for the sealed-entity tests; the examples have no database.
    */
   @Configuration(proxyBeanMethods = false)
   @EnableAutoConfiguration(
       exclude = {
         MetricsAutoConfiguration.class,
         SimpleMetricsExportAutoConfiguration.class,
-        CompositeMeterRegistryAutoConfiguration.class
+        CompositeMeterRegistryAutoConfiguration.class,
+        DataSourceAutoConfiguration.class,
+        HibernateJpaAutoConfiguration.class
       })
   static class App {}
 

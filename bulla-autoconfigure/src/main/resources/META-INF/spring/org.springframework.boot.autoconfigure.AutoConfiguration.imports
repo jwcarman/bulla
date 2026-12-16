@@ -4,3 +4,4 @@ org.jwcarman.bulla.autoconfigure.GcpKmsAutoConfiguration
 org.jwcarman.bulla.autoconfigure.AzureKeyVaultAutoConfiguration
 org.jwcarman.bulla.autoconfigure.OpenBaoAutoConfiguration
 org.jwcarman.bulla.autoconfigure.BullaEndpointAutoConfiguration
+org.jwcarman.bulla.autoconfigure.BullaHibernateAutoConfiguration
