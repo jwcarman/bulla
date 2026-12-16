@@ -3,8 +3,15 @@ org.jwcarman.bulla.autoconfigure
 org.jwcarman.bulla.aws
 org.jwcarman.bulla.azure
 org.jwcarman.bulla.bouncycastle
+org.jwcarman.bulla.config
+org.jwcarman.bulla.error
 org.jwcarman.bulla.gcp
+org.jwcarman.bulla.hibernate
+org.jwcarman.bulla.hibernate.binding
+org.jwcarman.bulla.hibernate.internal
 org.jwcarman.bulla.openbao
 org.jwcarman.bulla.openbao.client
 org.jwcarman.bulla.pkcs11
+org.jwcarman.bulla.refresh
 org.jwcarman.bulla.spi
+org.jwcarman.bulla.test
