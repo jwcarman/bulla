@@ -34,18 +34,18 @@ What to look at:
 
 ## Run it
 
-You need Docker for the tests, and a Postgres database to run the service.
+You need Docker, for the tests and for the service's database.
 
 ```bash
 ../../mvnw verify
 ```
 
 ```bash
-BULLA_MAIN_SECRET=$(openssl rand -base64 32) \
-SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/patients \
-SPRING_DATASOURCE_USERNAME=patients SPRING_DATASOURCE_PASSWORD=patients \
-../../mvnw spring-boot:run
+BULLA_MAIN_SECRET=$(openssl rand -base64 32) ../../mvnw spring-boot:run
 ```
+
+`spring-boot:run` starts Postgres from [`compose.yaml`](compose.yaml), points the service at it,
+and stops it when the service stops. The tests ignore it and use their own throwaway databases.
 
 ```bash
 curl -H 'X-Clinic: north' -H 'Content-Type: application/json' \

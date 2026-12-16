@@ -1,0 +1,30 @@
+#
+# Copyright © 2026 James Carman
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# The Postgres database the service runs against. `../../mvnw spring-boot:run` starts it (through
+# spring-boot-docker-compose), points the service at it, and stops it when the service stops; the
+# tests ignore it and use their own throwaway databases. To start it on its own:
+#   docker compose -f examples/hibernate/compose.yaml up -d
+# DEV ONLY: the password is the fixed value below.
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: patients
+      POSTGRES_USER: patients
+      POSTGRES_PASSWORD: patients   # DEV ONLY
+    ports:
+      - "127.0.0.1::5432"
