@@ -238,6 +238,8 @@ The session factory fails to build, naming the entity and field, for:
 - an id or tenant of a type other than those above;
 - a sealed field that isn't a `String`, or is also `@Id`, `@NaturalId` or `@Version`, or has its
   own `@Convert`;
+- a sealed field of an entity with property access (`@Id` on a getter), where Hibernate ignores
+  the field's annotations and would write the plaintext: put `@Id` on a field;
 - `@OptimisticLocking(type = ALL)` or `DIRTY`, which would put the value in an `UPDATE`'s
   `WHERE` clause;
 - an entity in the second-level cache, which would cache plaintext;
