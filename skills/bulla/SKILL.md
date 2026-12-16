@@ -7,7 +7,7 @@ description: Use when Java code must encrypt or decrypt fields, database columns
 
 Bulla encrypts values into self-describing envelopes. Keys, ciphers and key services change by
 configuration; stored values are brought up to date by `refresh`, never by re-sealing by hand.
-Full docs: https://jwcarman.github.io/bulla/ (index for agents: `llms.txt`).
+Full docs: https://jwcarman.org/bulla/ (index for agents: `llms.txt`).
 
 ## Setup
 
@@ -203,7 +203,7 @@ so it must fit in memory.
 
 The sweep above runs on the writer. A reader that holds the only private key (an ML-KEM reader)
 sweeps with `bulla.readerRefresher(kind)`, whose sealing keys and cipher must be the writer's; see
-https://jwcarman.github.io/bulla/guides/writer-and-readers/ ("Who refreshes").
+https://jwcarman.org/bulla/guides/writer-and-readers/ ("Who refreshes").
 
 ## Hibernate entity fields
 
@@ -223,7 +223,7 @@ private String ssn;
 - Never query by a sealed field; it is refused (`where ssn = :p`, `findBySsn`).
 - Sweep stale rows with `sealed.refresh(em, Entity.class, offset, limit)` per transaction until
   `next()` is empty. `sealed.kind(...)` and `sealed.rowKey(...)` open a column read elsewhere.
-- Docs: https://jwcarman.github.io/bulla/hibernate/
+- Docs: https://jwcarman.org/bulla/hibernate/
 
 ## Errors
 
