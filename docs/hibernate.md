@@ -146,27 +146,41 @@ sweep reseals them:
 
 ```java
 @Transactional
-public RefreshBatch refresh(int offset) {
-  return sealed.refresh(em, Patient.class, offset, 500);
+public RefreshBatch refresh() {
+  return sealed.refresh(em, Patient.class, 500);
+}
+
+@Transactional
+public RefreshBatch refresh(Object after) {
+  return sealed.refresh(em, Patient.class, after, 500);
 }
 ```
 
-Run batches, each in its own transaction, until `next()` is empty:
+Run batches, each in its own transaction, passing each batch's `after()` to the next until it is
+empty:
 
 ```java
-OptionalInt next = OptionalInt.of(0);
-while (next.isPresent()) {
-  next = service.refresh(next.getAsInt()).next();
+var batch = service.refresh();
+while (batch.after().isPresent()) {
+  batch = service.refresh(batch.after().get());
 }
 ```
 
-The sweep reads ids and envelopes without loading entities, and replaces a value only if its
-column still holds the envelope it read: a value someone changed meanwhile counts as `skipped`.
-`current`, `replaced` and `blocked` (a key service is down, or the value must be re-endorsed)
-count the rest. A value that can't be opened (moved, tampered with, or sealed under a key this
-`Bulla` doesn't hold) is left alone and its row's id is listed in `refused()`, so one bad row can't
-stop a key from being retired; look into those rows before you drop the old key. Run the sweep once
-per tenant, with an entity manager scoped to that tenant and no unsaved changes.
+Batches go in id order, and each starts after the last id the one before it read, so rows added or
+deleted while the sweep runs can't make it miss a row. The sweep reads ids and envelopes without
+loading entities, and replaces a value only if its column still holds the envelope it read: a value
+someone changed meanwhile counts as `skipped` (its new value was sealed under the current key).
+`current` and `replaced` count the rest, except two kinds of value the sweep leaves on the old key:
+
+- `blocked`: the value couldn't be resealed yet (a key service is down, or the value must be
+  re-endorsed). Bulla's stale listener hears why; fix that, then sweep again.
+- `refused()`: the ids of rows with a value that can't be opened (moved, tampered with, or sealed
+  under a key this `Bulla` doesn't hold), left alone so one bad row can't stop the sweep. Look into
+  those rows.
+
+Run the sweep once per tenant, with an entity manager scoped to that tenant and no unsaved
+changes. Drop the old key only after a sweep of every tenant reports no `blocked` values and no
+`refused()` rows: anything still sealed under it won't open once it's gone.
 
 With `@DynamicUpdate`, Hibernate writes only the columns that changed, so writing other fields
 never reseals a sealed one; rely on the sweep instead.

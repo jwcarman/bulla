@@ -20,7 +20,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalInt;
+import java.util.Optional;
 import java.util.Set;
 import org.hibernate.Session;
 import org.hibernate.engine.spi.SharedSessionContractImplementor;
@@ -41,7 +41,7 @@ final class RefreshSweep {
   private RefreshSweep() {}
 
   static RefreshBatch refresh(
-      SealingRegistry registry, EntityManager em, Class<?> entity, int offset, int limit) {
+      SealingRegistry registry, EntityManager em, Class<?> entity, Object after, int limit) {
     var plan = registry.plan(entity);
     var session = em.unwrap(Session.class);
     var sealed = plan.binding().sealed();
@@ -50,13 +50,16 @@ final class RefreshSweep {
       select.append(", e.").append(plan.tenantAttribute());
     }
     sealed.forEach(attribute -> select.append(", e.").append(attribute.attribute()));
-    select.append(" from ").append(plan.entityName()).append(" e order by id(e)");
-    var rows =
-        session
-            .createSelectionQuery(select.toString(), Object[].class)
-            .setFirstResult(offset)
-            .setMaxResults(limit)
-            .getResultList();
+    select.append(" from ").append(plan.entityName()).append(" e");
+    if (after != null) {
+      select.append(" where id(e) > :after");
+    }
+    select.append(" order by id(e)");
+    var query = session.createSelectionQuery(select.toString(), Object[].class);
+    if (after != null) {
+      query.setParameter("after", after);
+    }
+    var rows = query.setMaxResults(limit).getResultList();
     var sessionTenant =
         session.unwrap(SharedSessionContractImplementor.class).getTenantIdentifierValue();
     var tally = new Tally();
@@ -70,8 +73,8 @@ final class RefreshSweep {
         }
       }
     }
-    var next = rows.size() == limit ? OptionalInt.of(offset + limit) : OptionalInt.empty();
-    return tally.batch(next);
+    var last = rows.size() == limit ? Optional.of(rows.getLast()[0]) : Optional.empty();
+    return tally.batch(last);
   }
 
   /** What happened to one sealed value. */
@@ -132,14 +135,14 @@ final class RefreshSweep {
       }
     }
 
-    RefreshBatch batch(OptionalInt next) {
+    RefreshBatch batch(Optional<Object> after) {
       return new RefreshBatch(
           count(Result.CURRENT),
           count(Result.REPLACED),
           count(Result.BLOCKED),
           count(Result.SKIPPED),
           List.copyOf(refused),
-          next);
+          after);
     }
 
     private int count(Result result) {

@@ -17,7 +17,7 @@ package org.jwcarman.bulla.hibernate;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.OptionalInt;
+import java.util.Optional;
 
 /**
  * What one batch of a refresh sweep did, counted per sealed value.
@@ -30,18 +30,24 @@ import java.util.OptionalInt;
  * @param refused the ids of rows with a value that couldn't be opened (moved from another row or
  *     tenant, tampered with, or sealed under a key this Bulla doesn't hold), left alone; loading
  *     one fails with a {@link SealedFieldException}
- * @param next the offset of the next batch, or empty when this was the last
+ * @param after the id of the last row this batch read, to pass to the next batch; empty when this
+ *     was the last batch
  */
 public record RefreshBatch(
-    int current, int replaced, int blocked, int skipped, List<Object> refused, OptionalInt next) {
+    int current,
+    int replaced,
+    int blocked,
+    int skipped,
+    List<Object> refused,
+    Optional<Object> after) {
 
   /**
    * Creates a batch's result.
    *
-   * @throws NullPointerException if {@code refused} or {@code next} is null
+   * @throws NullPointerException if {@code refused} or {@code after} is null
    */
   public RefreshBatch {
     refused = List.copyOf(refused);
-    Objects.requireNonNull(next, "next");
+    Objects.requireNonNull(after, "after");
   }
 }

@@ -169,7 +169,7 @@ Spring Boot patient service for several clinics. Each patient's SSN is a `@Seale
 JPA entity ([Hibernate](hibernate.md)): the column holds only an envelope, bound to the
 patient's id and clinic, so one clinic's value won't open as another's. The clinic comes from an
 `X-Clinic` header, as Hibernate's `@TenantId`. After a key rotation (the `rotated` profile),
-`POST /patients/refresh` reseals one batch of stale SSNs. `Patient` is `@Audited`:
+`POST /patients/refresh` reseals one batch of stale SSNs; pass the batch's `after` as `?after=` for the next. `Patient` is `@Audited`:
 `GET /patients/{id}/history` reads Envers' history with each SSN opened, while `patient_aud`
 holds only envelopes. `spring-boot:run` starts its Postgres with Docker Compose, on port 15432 for
 your IDE. Its tests run on Postgres, including the bindings-file test every application with

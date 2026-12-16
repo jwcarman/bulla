@@ -86,13 +86,14 @@ public class PatientController {
   }
 
   /**
-   * Refreshes one batch of the clinic's sealed SSNs.
+   * Refreshes one batch of the clinic's sealed SSNs: the first, or the one after the previous
+   * batch's {@code after}.
    *
-   * @param offset the first patient, in id order
+   * @param after the previous batch's {@code after}, or none for the first batch
    * @return what the batch did, and where the next one starts
    */
   @PostMapping("/refresh")
-  public RefreshBatch refresh(@RequestParam(defaultValue = "0") int offset) {
-    return service.refresh(offset);
+  public RefreshBatch refresh(@RequestParam(required = false) UUID after) {
+    return after == null ? service.refresh() : service.refresh(after);
   }
 }

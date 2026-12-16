@@ -218,12 +218,12 @@ public final class SealingRegistry {
    *
    * @param em a tenant-scoped entity manager, in a transaction
    * @param entity the entity class
-   * @param offset the first row, in id order
+   * @param after the last id the previous batch read, or null for the first batch
    * @param limit the most rows
    * @return what the batch did
    */
-  public RefreshBatch refresh(EntityManager em, Class<?> entity, int offset, int limit) {
-    return RefreshSweep.refresh(this, em, entity, offset, limit);
+  public RefreshBatch refresh(EntityManager em, Class<?> entity, Object after, int limit) {
+    return RefreshSweep.refresh(this, em, entity, after, limit);
   }
 
   String seal(String purpose, RowKey key, String plaintext) {

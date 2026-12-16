@@ -9,6 +9,40 @@ version they introduce.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-16
+
+### Breaking changes
+
+- `bulla-hibernate`: the refresh sweep pages by id instead of by offset.
+  `BullaHibernate.refresh(em, entity, offset, limit)` is replaced by `refresh(em, entity, limit)`
+  for the first batch and `refresh(em, entity, after, limit)` for each next one, and
+  `RefreshBatch.next()` (an offset) by `after()`, the id of the last row the batch read:
+
+  ```java
+  var batch = transactions.execute(tx -> sealed.refresh(em, Customer.class, 500));
+  while (batch.after().isPresent()) {
+    var after = batch.after().get();
+    batch = transactions.execute(tx -> sealed.refresh(em, Customer.class, after, 500));
+  }
+  ```
+
+  This breaks a patch release on purpose: the offset form can't be used safely (see Fixed).
+
+### Fixed
+
+- `bulla-hibernate`: a row deleted while the refresh sweep ran could make it miss another row. Each
+  batch started at an offset into the rows in id order, so deleting a row an earlier batch had read
+  moved every later row up one place, and the row at the boundary was never read: it stayed sealed
+  under the old key, with no batch counting it. A sweep that finished could leave values that stop
+  opening once the old key is dropped. Each batch now starts after the last id the batch before it
+  read, so rows added or deleted meanwhile can't shift it. A sweep run with 0.3.0 or 0.3.2 while
+  rows were being deleted may have missed rows: sweep again with 0.3.3 before dropping an old key.
+
+### Documentation
+
+- The Hibernate guide says to sweep every tenant, and to drop an old key only after a sweep reports
+  no `blocked` values and no `refused()` rows.
+
 ## [0.3.2] - 2026-12-15
 
 0.3.1 was never published: its release failed before reaching Maven Central, and its tag stays
@@ -693,7 +727,8 @@ releases until 1.0. The design and the code have not been independently audited.
   security providers is a `BullaConfigurationException` naming it, never the generic
   tampering error.
 
-[Unreleased]: https://github.com/jwcarman/bulla/compare/0.3.2...HEAD
+[Unreleased]: https://github.com/jwcarman/bulla/compare/0.3.3...HEAD
+[0.3.3]: https://github.com/jwcarman/bulla/releases/tag/0.3.3
 [0.3.2]: https://github.com/jwcarman/bulla/releases/tag/0.3.2
 [0.3.0]: https://github.com/jwcarman/bulla/releases/tag/0.3.0
 [0.2.0]: https://github.com/jwcarman/bulla/releases/tag/0.2.0

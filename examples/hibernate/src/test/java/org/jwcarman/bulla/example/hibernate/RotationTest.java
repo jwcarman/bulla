@@ -76,11 +76,38 @@ class RotationTest {
     var batch = north.post().uri("/patients/refresh").retrieve().body(RefreshBatch.class);
 
     assertThat(batch.replaced()).isEqualTo(1);
+    assertThat(batch.after()).isEmpty();
     var column =
         jdbc.queryForObject("select ssn from patient where id = ?", String.class, admitted.id());
     assertThat(bulla.opener(kind).open(key, Envelope.fromText(column)).staleness())
         .isInstanceOf(Staleness.Current.class);
     assertThat(north.get().uri("/patients/{id}", admitted.id()).retrieve().body(PatientView.class))
         .isEqualTo(new PatientView(admitted.id(), "Ann", "123-45-6789"));
+  }
+
+  @Test
+  void the_next_batch_starts_after_the_id_given() {
+    var south =
+        RestClient.builder()
+            .baseUrl("http://localhost:" + port)
+            .defaultHeader("X-Clinic", "south")
+            .build();
+    var admitted =
+        south
+            .post()
+            .uri("/patients")
+            .body(Map.of("name", "Bo", "ssn", "987-65-4321"))
+            .retrieve()
+            .body(PatientView.class);
+
+    var batch =
+        south
+            .post()
+            .uri("/patients/refresh?after={after}", admitted.id())
+            .retrieve()
+            .body(RefreshBatch.class);
+
+    assertThat(batch.current()).isZero();
+    assertThat(batch.after()).isEmpty();
   }
 }

@@ -17,6 +17,7 @@ package org.jwcarman.bulla.hibernate;
 
 import jakarta.persistence.EntityManager;
 import java.nio.file.Path;
+import java.util.Objects;
 import org.hibernate.integrator.spi.Integrator;
 import org.jwcarman.bulla.Bulla;
 import org.jwcarman.bulla.Kind;
@@ -90,28 +91,45 @@ public final class BullaHibernate {
   }
 
   /**
-   * Refreshes one batch of an entity's sealed values: a stale value is replaced with a current one,
-   * sealed under the current key; current values are left alone. Run it in a transaction you own,
-   * with an entity manager scoped to the tenant to sweep, batch after batch until {@code next} is
-   * empty. A value someone changed meanwhile is skipped, never overwritten.
+   * Refreshes the first batch of an entity's sealed values: a stale value is replaced with a
+   * current one, sealed under the current key; current values are left alone. Run each batch in a
+   * transaction you own, with an entity manager scoped to the tenant to sweep, and pass each
+   * batch's {@code after} to the next until it is empty. Batches go in id order and each starts
+   * after the last id the one before it read, so rows added or deleted meanwhile can't make the
+   * sweep miss a row. A value someone changed meanwhile is skipped, never overwritten.
    *
    * <pre>{@code
-   * OptionalInt next = OptionalInt.of(0);
-   * while (next.isPresent()) {
-   *   int offset = next.getAsInt();
-   *   next = transactions.execute(tx -> sealed.refresh(em, Customer.class, offset, 500)).next();
+   * var batch = transactions.execute(tx -> sealed.refresh(em, Customer.class, 500));
+   * while (batch.after().isPresent()) {
+   *   var after = batch.after().get();
+   *   batch = transactions.execute(tx -> sealed.refresh(em, Customer.class, after, 500));
    * }
    * }</pre>
    *
    * @param em an entity manager scoped to the tenant to sweep, in a transaction
    * @param entity the entity class
-   * @param offset the first row, in id order
    * @param limit the most rows in this batch
    * @return what the batch did, and where the next one starts
    * @throws IllegalArgumentException if the entity has no sealed fields
    */
-  public RefreshBatch refresh(EntityManager em, Class<?> entity, int offset, int limit) {
-    return registry.refresh(em, entity, offset, limit);
+  public RefreshBatch refresh(EntityManager em, Class<?> entity, int limit) {
+    return registry.refresh(em, entity, null, limit);
+  }
+
+  /**
+   * Refreshes the next batch of an entity's sealed values: the rows whose ids come after {@code
+   * after}, in id order. See {@link #refresh(EntityManager, Class, int)}.
+   *
+   * @param em an entity manager scoped to the tenant to sweep, in a transaction
+   * @param entity the entity class
+   * @param after the previous batch's {@link RefreshBatch#after() after}
+   * @param limit the most rows in this batch
+   * @return what the batch did, and where the next one starts
+   * @throws IllegalArgumentException if the entity has no sealed fields
+   * @throws NullPointerException if {@code after} is null
+   */
+  public RefreshBatch refresh(EntityManager em, Class<?> entity, Object after, int limit) {
+    return registry.refresh(em, entity, Objects.requireNonNull(after, "after"), limit);
   }
 
   /**

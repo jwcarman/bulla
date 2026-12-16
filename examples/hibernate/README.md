@@ -27,8 +27,8 @@ What to look at:
   clinic comes from the `X-Clinic` header. Hibernate filters every query by it, and each SSN is
   bound to it, so one clinic's envelope won't open as another's.
 - [`PatientService.refresh`](src/main/java/org/jwcarman/bulla/example/hibernate/PatientService.java):
-  after a key rotation (`application-rotated.yml`), one batch of the refresh sweep reseals stale
-  SSNs under the current key.
+  after a key rotation (`application-rotated.yml`), the refresh sweep reseals stale SSNs under the
+  current key, one batch at a time; each batch starts after the last id the one before it read.
 - [`PatientService.history`](src/main/java/org/jwcarman/bulla/example/hibernate/PatientService.java):
   `Patient` is `@Audited`, so Envers keeps every version in `patient_aud`. bulla-hibernate seals
   its `ssn` column with the same binding as the patient's and opens it when Envers reads it back,

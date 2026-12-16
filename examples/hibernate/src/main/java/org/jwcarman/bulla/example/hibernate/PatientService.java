@@ -107,14 +107,25 @@ public class PatientService {
   }
 
   /**
-   * Refreshes one batch of the current clinic's sealed SSNs. A real service would run every batch
-   * of every clinic from a scheduled job; this one leaves the sweep to whoever calls the endpoint.
+   * Refreshes the first batch of the current clinic's sealed SSNs. A real service would run every
+   * batch of every clinic from a scheduled job; this one leaves the sweep to whoever calls the
+   * endpoint.
    *
-   * @param offset the first patient, in id order
-   * @return what the batch did
+   * @return what the batch did, and where the next one starts
    */
   @Transactional
-  public RefreshBatch refresh(int offset) {
-    return sealed.refresh(em, Patient.class, offset, BATCH);
+  public RefreshBatch refresh() {
+    return sealed.refresh(em, Patient.class, BATCH);
+  }
+
+  /**
+   * Refreshes the next batch of the current clinic's sealed SSNs.
+   *
+   * @param after the previous batch's {@code after}
+   * @return what the batch did, and where the next one starts
+   */
+  @Transactional
+  public RefreshBatch refresh(Object after) {
+    return sealed.refresh(em, Patient.class, after, BATCH);
   }
 }
