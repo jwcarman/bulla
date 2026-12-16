@@ -106,8 +106,9 @@ JDK; backends load through `ServiceLoader` and you configure a builder.
 
 ## What about JPA?
 
-Planned as an add-on module built on kinds (an annotated entity field becomes a kind), along
-with a bulk refresh job. Google Cloud
+[`bulla-hibernate`](hibernate.md) seals `@Sealed` `String` fields of Hibernate entities: the
+column holds only an envelope, bound to the row's id and tenant, and a refresh sweep reseals
+stale values after a key rotation. Other JPA providers, such as EclipseLink, aren't supported. Google Cloud
 KMS and Azure Key Vault are supported: see [Key Backends](backends/index.md).
 
 ## Will Bulla support more algorithms, such as X-Wing?

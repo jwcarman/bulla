@@ -94,7 +94,7 @@ documents, which is how papal decrees came to be called *bulls*.
 | [`bulla-pkcs11`](backends/pkcs11.md) | Keys held in an HSM through PKCS#11. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
 | [`bulla-bouncycastle`](bouncycastle.md) | The SLH-DSA signature schemes (FIPS 205), the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`) and the HQC key wrappers, on Bouncy Castle's lightweight API. |
+| [`bulla-hibernate`](hibernate.md) | Sealed Hibernate entity fields: a `@Sealed` `String` field's column holds only an envelope, bound to the row's id and tenant. |
 | `bulla-bom` | Version alignment. |
 
-JPA support and more algorithms in
-`bulla-bouncycastle` are planned as add-on modules.
+More algorithms in `bulla-bouncycastle` are planned.

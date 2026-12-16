@@ -238,9 +238,10 @@ docker compose up --build -d --wait
 | [`bulla-pkcs11`](docs/backends/pkcs11.md) | Keys held in an HSM through PKCS#11: the HSM derives each slot's key-wrapping key (NIST SP 800-108, HMAC-SHA256 or HMAC-SHA384). Uses the JDK's own SunPKCS11, never registered globally; no dependencies beyond `bulla-core`. |
 | [`bulla-autoconfigure`, `bulla-spring-boot-starter`](docs/spring-boot.md) | Spring Boot support: `bulla.*` properties bound into one `Bulla` bean; backends switch on by being on the classpath. |
 | [`bulla-bouncycastle`](docs/bouncycastle.md) | Algorithms the JDK lacks, on Bouncy Castle's lightweight API (no JCE provider is registered): the 12 SLH-DSA signature schemes (FIPS 205), the X-Wing hybrid key wrapper (`X-WING-DRAFT-11-SHA256`, ML-KEM-768 + X25519) and the HQC key wrappers (`HQC-128-20261012-SHA256` ...). Depends only on `bcprov-jdk18on`. |
+| [`bulla-hibernate`](docs/hibernate.md) | Sealed Hibernate entity fields: a `@Sealed` `String` field's column holds only an envelope, bound to the row's id and tenant, sealed on write and opened on load; a refresh sweep and a bindings-file test. Depends on `hibernate-core` 7. |
 | `bulla-bom` | Version alignment. |
 
-JPA support and more algorithms in
+More algorithms in
 `bulla-bouncycastle` (other post-quantum KEMs; FN-DSA signatures) are
 planned. Extra data ciphers (AES-GCM-SIV, XChaCha20-Poly1305, AEGIS) are deferred until
 someone needs one: every envelope has a fresh data key and counter nonces, so a nonce never

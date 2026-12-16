@@ -1,6 +1,6 @@
 ---
 name: bulla
-description: Use when Java code must encrypt or decrypt fields, database columns, blobs or files with envelope encryption using the Bulla library (org.jwcarman.bulla) - sealing, opening, refreshing or endorsing values, configuring it (bulla.* properties, Bulla.builder()), testing it with bulla-test (TestBulla), streaming large values through it, or writing a refresh sweep for key rotation.
+description: Use when Java code must encrypt or decrypt fields, database columns, blobs or files with envelope encryption using the Bulla library (org.jwcarman.bulla) - sealing, opening, refreshing or endorsing values, configuring it (bulla.* properties, Bulla.builder()), testing it with bulla-test (TestBulla), streaming large values through it, writing a refresh sweep for key rotation, or sealing Hibernate entity fields with bulla-hibernate (@Sealed).
 ---
 
 # Bulla
@@ -204,6 +204,26 @@ so it must fit in memory.
 The sweep above runs on the writer. A reader that holds the only private key (an ML-KEM reader)
 sweeps with `bulla.readerRefresher(kind)`, whose sealing keys and cipher must be the writer's; see
 https://jwcarman.github.io/bulla/guides/writer-and-readers/ ("Who refreshes").
+
+## Hibernate entity fields
+
+With `bulla-hibernate`, a `@Sealed` field of a Hibernate entity is sealed on write and opened on
+load; never seal or open it by hand. Spring Boot installs it; plain Hibernate takes
+`BullaHibernate.create(bulla).integrator()`.
+
+```java
+@Sealed("patient.ssn")          // purpose; bound to the row's id and tenant
+@Column(length = 1000)          // envelopes are long: under 512 is refused (8192 with writtenBy)
+private String ssn;
+```
+
+- Ids must be assigned before insert (UUID in the constructor, or a sequence), not `IDENTITY`.
+- Write the bindings test first: `sealed.assertBindingsUnchanged()` against a committed
+  `src/test/resources/bulla-bindings.txt`. Renaming an id field breaks every row: use `@BindAs`.
+- Never query by a sealed field; it is refused (`where ssn = :p`, `findBySsn`).
+- Sweep stale rows with `sealed.refresh(em, Entity.class, offset, limit)` per transaction until
+  `next()` is empty. `sealed.kind(...)` and `sealed.rowKey(...)` open a column read elsewhere.
+- Docs: https://jwcarman.github.io/bulla/hibernate/
 
 ## Errors
 

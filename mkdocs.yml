@@ -102,10 +102,11 @@ plugins:
         Start here:
           - index.md: what Bulla is and where the name comes from
           - getting-started.md: installation, a first key, a first kind with its sealer, opener and refresher, a first test with bulla-test, and the plain-Java builder
+          - hibernate.md: bulla-hibernate, @Sealed String fields of Hibernate entities sealed on write and opened on load, bound to the row's id and tenant; Spring Boot and plain setup, the bindings file test (assertBindingsUnchanged), composite ids and @BindAs, column sizes, the refresh sweep (BullaHibernate.refresh, RefreshBatch), kind and rowKey for direct access, adopting existing plaintext data, Envers, refused queries, startup refusals, SealedFieldException and known gaps
           - testing.md: bulla-test, the test kit, with TestBulla.create() for no configuration, TestBulla.signingAs(identity) for writtenBy kinds and endorse, sealStale for refresh sweeps, RecordingStaleListener
           - migrating-from-0.2.md: every 0.2 call and setting and where it goes in 0.3, and the behaviour changes
           - spring-boot.md: tested Spring Boot examples (local, AWS, OpenBao, signing, policy), kinds as beans, the bulla.stale.reads and bulla.refresh.leftovers Micrometer counters, beans, audit logging, the read-only bulla actuator endpoint
-          - examples.md: a runnable Spring Boot application with a sealed column, key rotation, OpenBao Transit and OpenBao KV via Spring Cloud Vault; a post-quantum write-only intake (ML-KEM-768, ML-DSA-65) with an open-only reader that opens only what the intake signed; an interactive crypto-agility CLI with a scripted walkthrough and a CycloneDX CBOM; a Docker-only move of a service's keys from OpenBao Transit to an HSM by configuration
+          - examples.md: a runnable Spring Boot application with a sealed column, key rotation, OpenBao Transit and OpenBao KV via Spring Cloud Vault; a post-quantum write-only intake (ML-KEM-768, ML-DSA-65) with an open-only reader that opens only what the intake signed; an interactive crypto-agility CLI with a scripted walkthrough and a CycloneDX CBOM; a Docker-only move of a service's keys from OpenBao Transit to an HSM by configuration; a multi-clinic Spring Boot service whose sealed SSN column is a Hibernate @Sealed field, with its refresh sweep
         Guides:
           - guides/own-data.md: an application's own data, kinds, context entries, writer rules, codecs, large values, the API rules (records, sealed results, exceptions) and errors
           - guides/writer-and-readers.md: one writer and other readers, writtenBy, identities, open-only readers, who refreshes, readerRefresher
@@ -142,6 +143,7 @@ nav:
   - Spring Boot: spring-boot.md
   - Examples: examples.md
   - Testing: testing.md
+  - Hibernate: hibernate.md
   - Guides:
       - Your Own Data: guides/own-data.md
       - One Writer, Other Readers: guides/writer-and-readers.md

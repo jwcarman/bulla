@@ -161,3 +161,13 @@ generated where they live, and the OpenBao root token and the token's PINs are f
 values. The README has every command with its output, and the same three stages with AWS KMS
 and Google Cloud KMS keys. Its tests run the migration end to end against a real OpenBao and
 SoftHSM; its image is built by hand. Like the other examples, it is never published.
+
+## Hibernate: sealed entity fields
+
+[`examples/hibernate`](https://github.com/jwcarman/bulla/tree/main/examples/hibernate) is a
+Spring Boot patient service for several clinics. Each patient's SSN is a `@Sealed` field of a
+JPA entity ([Hibernate](hibernate.md)): the column holds only an envelope, bound to the
+patient's id and clinic, so one clinic's value won't open as another's. The clinic comes from an
+`X-Clinic` header, as Hibernate's `@TenantId`. After a key rotation (the `rotated` profile),
+`POST /patients/refresh` reseals one batch of stale SSNs. Its tests run on Postgres, including
+the bindings-file test every application with sealed fields should have.
