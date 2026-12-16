@@ -123,78 +123,42 @@ changes nothing (proven in the spike).
 
 ### The custom type
 
+The conventional design, as an `AttributeConverter` or Jasypt's `UserType` would do it: **Hibernate's
+snapshot holds plaintext, and the value is sealed only when it is bound to JDBC.** Hibernate's own
+dirty check then compares plaintext with plaintext; the module keeps no lookup, cache or dirty-check
+code of its own. (Revised 2026-12-15: an earlier version kept envelopes in the snapshot and needed a
+JVM-global lookup to detect changes; dropped as unconventional and fragile.)
+
 `@Sealed` is meta-annotated with Hibernate's `@Type`, so every sealed field gets the module's type
-(a `UserType<String>` in the spike) and the developer writes nothing else. The type:
+and the developer writes nothing else. The type reads its field's `@Sealed` (Hibernate's
+`AnnotationBasedUserType`), so it knows the purpose. A converter can't see the row's id or tenant;
+the listeners supply them:
 
-- **Holds envelopes, not plaintext.** The column, Hibernate's snapshot and every event state hold the
-  envelope; only the entity field holds plaintext. So later listeners (Envers, audit listeners) and
-  the second-level cache only ever see envelopes (proven in the spike with a listener registered
-  after the module's, over inserts and updates, old and new state).
-- **Does change detection.** Hibernate asks the type whether the snapshot's value equals the entity's.
-  The type answers from a lookup of what each envelope opened to (or was sealed from): equal when
-  the envelope's plaintext equals the field. An untouched value is unchanged, stale or not ("fix on
-  write": reads never write).
-  - **The lookup is keyed by the identity of the envelope string object, never its text,** and holds
-    it weakly. The spike's `WeakHashMap` keyed by text was wrong: it keeps the first string it was
-    given for a key, so once that string is collected, a later session's equal string misses and a
-    plain read re-seals and bumps the version (reproduced by the second review: two sessions in a row,
-    overlapping sessions, `refresh`, `clear` then `find`). Hibernate keeps the same string object
-    across the entity's snapshot for loads, cache hits, inserts and updates
-    (`EntityInitializerImpl` `setValues`/`addEntry`, `CacheLoadHelper`, `AbstractEntityInsertAction`,
-    `EntityEntryImpl.postUpdate`), so identity is enough.
-  - **Identity first.** `equals(x, y)` returns true when `x == y`, before any lookup, and the type's
-    `deepCopy` returns the same instance (it is immutable). Hibernate compares a deleted entity's
-    state with itself (`DefaultFlushEntityEventListener.performDirtyCheck` on `getDeletedState()`) and
-    copies state with `deepCopy` in `createDeletedState` and `setReadOnly`; without the shortcut those
-    comparisons miss, and a delete is preceded by a needless UPDATE carrying plaintext old state.
-  - **A miss answers "changed".** A rare miss is still possible (a serialized session, a lazily loaded
-    attribute, an entity made writable again). It costs one needless re-seal and a version bump, never
-    a lost edit or a leak. Accepted for version 1. If identity keys prove unreliable, the fallback is
-    per-session state attached to Hibernate's entity entries (no misses, a larger build).
-  - **Concurrency:** the lookup is JVM-global, so it is a concurrent weak identity map. The JDK has
-    none; the builder writes one (weak references with identity hashing, purged from a reference
-    queue).
-  - **Second-level cache:** with a by-reference cache, the cache entry holds the envelope string, so
-    the lookup (and the plaintext it maps to) lives as long as the cache entry. Document it.
-- **Refuses plaintext.** Anything bound through a sealed field that isn't an envelope is refused, with
-  a message that never contains the value. That stops queries on sealed fields (below), and is a
-  safety net if the listeners are missing or misconfigured: plaintext can't be written.
-
-**Testing the type honestly.** Embedded H2 hands back the very string object that was bound, so every
-session shares one and the lookup bug above stays hidden. The module's tests run against a networked
-Postgres using the user's own `org.jwcarman.mimeo:mimeo` (test scope): one Postgres for the whole run,
-a template copy per test in milliseconds (`Mimeo.newDatabase()` for plain Hibernate tests,
-`@MimeoDatabase` for Spring tests; Spring apps migrate with Liquibase). Any H2 tests force string
-copies; tests that depend on the
-lookup force a garbage collection. The first task of the plan proves the identity-keyed lookup under
-those conditions before anything else is built.
+- **Binding:** before Hibernate inserts or updates a row, the module's pre-insert/pre-update hook
+  records the row's key (id and tenant) on the session for that write, and the post-insert/post-update
+  hook clears it. The type seals the plaintext with that key as Hibernate binds it. Hibernate binds a
+  row's values inside the insert or update call, between those two hooks, on the same thread (batched
+  writes included: `addBatch` happens there).
+- **Refuses plaintext anywhere else:** a non-null value bound with no row being written (a query
+  parameter, a bulk update) is refused, with a message that never contains the value. That stops
+  queries on sealed fields.
+- **Reading:** the column's envelope is opened in post-load (below).
 
 ### Writing
 
-- **Insert:** seal each non-null sealed field; null stays null. The new envelope is recorded in the
-  type's lookup.
-- **Update:** any sealed value in the old state that isn't an envelope (possible after a read-only
-  entity is made writable, below) is replaced with null before later listeners see it. Then for each
-  sealed field, if the envelope in the old state opened to the field's current
-  plaintext and wasn't stale, write that envelope, byte for byte. Otherwise seal anew. So an unchanged
-  value is never re-sealed, and a stale one is fixed on the row's next write.
-- There is no post-insert or post-update work: Hibernate's snapshot keeps the envelopes it wrote.
-- **Delete:** a pre-delete hook replaces any sealed value in the deleted state that isn't an envelope
-  with null, so later listeners (Envers' store-data-at-delete included) never see plaintext; envelopes
-  are kept. Nulling there is safe: the deleted state is a private array shared only by the delete
-  events, and the DELETE binds only id, version and tenant (version-less locking is refused). Needed because a
-  read-only entity has no snapshot, and Hibernate then takes the deleted state from the entity, which
-  holds plaintext (reproduced).
+- **Insert and update:** each non-null sealed value is sealed as it's bound; null stays null. Every
+  update that writes the column re-seals it (Hibernate writes every column unless `@DynamicUpdate`),
+  so a stale value is fixed on the row's next write. Reads never write.
+- **Delete:** binds only the id, version and tenant; nothing to seal.
+- In-memory event state (what later listeners such as Envers or audit listeners are handed) holds
+  plaintext, as it does with any converter. What reaches the database is always an envelope.
 
 ### Reading
 
-- Post-load opens each non-null sealed column and sets the field to the plaintext. It doesn't depend
-  on Hibernate's snapshot, which read-only loads (Spring's `@Transactional(readOnly = true)`,
-  `@Immutable`, read-only queries) don't keep. Loading and committing an unchanged entity writes
-  nothing, read-only or not (proven in the spike).
-- A stale value is reported through Bulla's existing stale reporting, and recorded in the type's lookup
-  for fix on write.
-  Reads never write.
+- Post-load opens each non-null sealed column and sets the plaintext in the entity and in Hibernate's
+  snapshot (when there is one: read-only loads keep none). Loading and committing an unchanged entity
+  writes nothing, read-only or not.
+- A stale value is reported through Bulla's existing stale reporting. Reads never write.
 - A value that won't open (moved, tampered, wrong tenant) fails the load with Bulla's
   `RefusedException`, wrapped in a message naming the entity, id and field, never the value.
 
@@ -241,11 +205,13 @@ The docs give this recipe, with a Liquibase/Flyway example.
 
 ### Envers and other listeners
 
-Supported. Audit tables receive envelopes, because the snapshot and event state only ever hold
-envelopes (and deletes are scrubbed, above). Audit rows keep envelopes under the key current when they
-were written, and the refresh sweep only rewrites entity tables, so history stays openable only while
-the old keys are kept as decrypt-only; the docs say so. Sweeping `_AUD` tables is later work. Reading history through Envers returns envelopes, not plaintext; opening them is up to the
-application, with the kind from the API above. A friendlier history API is later work.
+Audit rows are written through the same type, so the audit tables hold envelopes, bound like the
+entity's row (same purpose, id and tenant), so history opens with the same kind. In memory, Envers and
+other listeners see plaintext, as with any converter. Audit rows keep envelopes under the key current
+when they were written, and the refresh sweep only rewrites entity tables, so history stays openable
+only while old keys are kept as decrypt-only; the docs say so. Sweeping `_AUD` tables is later work.
+If binding audit rows proves unworkable, audited entities with sealed fields are refused at startup
+for version 1 instead.
 
 ### Queries
 
@@ -276,8 +242,7 @@ Each with a message naming the entity and field and what to change:
 - an entity with version-less optimistic locking (`@OptimisticLocking` `ALL` or `DIRTY`), which would
   put plaintext in the UPDATE's `WHERE` clause;
 - a purpose used by two entities with different bindings;
-- an entity audited by Hibernate core's own auditing (not Envers), whose delete path reads the loaded
-  state directly (`DeleteCoordinatorAudit`) and would bypass the delete scrub;
+- an entity in the second-level cache, which would cache plaintext after a write;
 - a column known to be too short (see Columns).
 
 A `StatelessSession` write of a sealed entity fails loudly: stateless sessions fire the insert and
@@ -287,11 +252,6 @@ update hooks but never post-load, so values couldn't be opened.
 
 Plaintext lives in the entity, so Hibernate's flush-time entity logging (`EntityPrinter`, at debug)
 prints it. The module can't prevent that; the docs name the logger to keep off in production.
-
-Making a read-only entity writable again (`session.setReadOnly(entity, false)`) rebuilds Hibernate's
-snapshot from the entity, so it holds plaintext. With the identity shortcut an untouched entity isn't
-updated; a changed one is, and the pre-update hook nulls plaintext in the old state, but the snapshot
-itself holds plaintext in memory until the session ends. Documented.
 
 ### Columns
 
@@ -368,19 +328,19 @@ the listeners against a `SessionFactory` given a `Bulla`.
   `HibernatePropertiesCustomizer`, or both).
 - The minimum column length check, and the test helper's home (`bulla-hibernate` itself or a test-support
   artifact).
-- The custom type's final shape (`UserType` or a lower-level Hibernate type) and how its lookup is
-  hardened.
 
 ## Verified by the second review
 
-- Post-load fires on second-level cache hits and on `refresh()`; cache entries hold envelopes.
+- Post-load fires on `refresh()`.
 - A query returning an already-managed entity doesn't re-fire post-load, so nothing is opened twice.
 - `merge()` works for unchanged detached (no update), changed detached and transient entities.
-- Persist, change the field, then flush: no plaintext reaches later listeners.
 
 ## Open risks for the builder to verify
 
-- **`@DynamicUpdate`:** unchanged columns are left out of the UPDATE, and the type reports an untouched
-  stale value as unchanged, so fix on write doesn't reach it there. The refresh sweep covers it;
-  document this, or decide to report stale values as changed for those entities only.
+- **Binding happens between the hooks:** verify on Postgres that every sealed value is bound after the
+  row's pre-insert/pre-update hook and before its post hook, with JDBC batching on, for merge, and for
+  a failed write (the recorded row must not outlive it).
+
+- **`@DynamicUpdate`:** unchanged columns are left out of the UPDATE, so fix on write doesn't reach an
+  untouched stale value there. The refresh sweep covers it; document this.
 - **Lazy-loaded basic attributes** (bytecode enhancement): verify post-load sees the column.
