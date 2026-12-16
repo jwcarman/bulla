@@ -1,4 +1,4 @@
-# bulla-jpa: sealed entity fields
+# bulla-hibernate: sealed entity fields
 
 Status: draft, revised after the builder review, 2026-12-15. Builds on the revision 8 API (`2026-12-15-envelope-api-design.md`).
 A working spike is in `.superpowers/spike-jpa` (untracked, 22 tests): use it for inspiration, not
@@ -6,7 +6,7 @@ as the code to ship.
 
 ## Intent
 
-An application on JPA marks an entity field as sealed. Bulla seals the field's value when the row is
+An application on Hibernate marks an entity field as sealed. Bulla seals the field's value when the row is
 written and opens it when the row is loaded. Application code reads and writes a plain `String`; the
 database only ever holds the envelope. Each value is bound to its row (the entity's id) and, in a
 multi-tenant application, to its tenant: a value copied to another row or tenant does not open.
@@ -35,7 +35,15 @@ class Customer extends BaseEntity {          // jpa-utils: UUID id assigned befo
 ## Non-goals
 
 - Plain JPA portability. This module is Hibernate-specific (Hibernate 7, the version Spring Boot 4.2
-  manages): only Hibernate exposes the hooks and the session tenant this needs.
+  manages): only Hibernate exposes the hooks, custom types and session tenant this needs. Hence the
+  name `bulla-hibernate`, not `bulla-jpa`, so nobody on another provider adds it expecting it to work.
+  Spring Boot, Quarkus and WildFly use Hibernate; EclipseLink (Payara, GlassFish, Open Liberty) is not
+  covered. The provider-neutral parts (the annotations, the binding rules and text forms, the bindings
+  file and its check) are kept apart from the Hibernate hooks inside the module, so a later
+  `bulla-eclipselink` could reuse them, and data sealed under one provider would open under the other.
+- Stateless sessions, including Hibernate's Jakarta Data repositories: reads return the envelope in
+  the field because no post-load runs, and the module can't detect them to refuse. Documented as
+  unsupported in version 1; stateless writes fail loudly (below).
 - Querying, sorting, indexing or joining on a sealed column. Sealing is randomized; the docs say so up
   front.
 - Database-generated ids (`IDENTITY`, and any id with no value before insert).
@@ -107,6 +115,9 @@ changes nothing (proven in the spike).
   never from Hibernate's snapshot, which read-only loads don't keep), or the session's tenant when the
   entity has no attribute.
 - A multi-tenant session factory with no current tenant, while sealing or opening, is an error.
+- **Text form:** the same rules as id parts (`String`, `UUID`, `int`/`long`/`short` and wrappers).
+  Hibernate's session tenant is an `Object` and a `@TenantId` attribute can be any basic type; any
+  other tenant type is refused at startup. This is part of the frozen contract.
 
 ### The custom type
 
@@ -120,13 +131,30 @@ changes nothing (proven in the spike).
 - **Does change detection.** Hibernate asks the type whether the snapshot's value equals the entity's.
   The type answers from a lookup of what each envelope opened to (or was sealed from): equal when
   the envelope's plaintext equals the field. An untouched value is unchanged, stale or not ("fix on
-  write": reads never write). The lookup is keyed by the envelope string Hibernate holds and kept only
-  while that string is alive (a weak map in the spike), so there is no per-session state to clean up.
-  The builder hardens this: it relies on Hibernate keeping the same string instance in the snapshot,
-  which it does for an immutable type.
+  write": reads never write).
+  - **The lookup is keyed by the identity of the envelope string object, never its text,** and holds
+    it weakly. The spike's `WeakHashMap` keyed by text was wrong: it keeps the first string it was
+    given for a key, so once that string is collected, a later session's equal string misses and a
+    plain read re-seals and bumps the version (reproduced by the second review: two sessions in a row,
+    overlapping sessions, `refresh`, `clear` then `find`). Hibernate keeps the same string object
+    across the entity's snapshot for loads, cache hits, inserts and updates
+    (`EntityInitializerImpl` `setValues`/`addEntry`, `CacheLoadHelper`, `AbstractEntityInsertAction`,
+    `EntityEntryImpl.postUpdate`), so identity is enough.
+  - **A miss answers "changed".** A rare miss is still possible (a serialized session, a lazily loaded
+    attribute, an entity made writable again). It costs one needless re-seal and a version bump, never
+    a lost edit or a leak. Accepted for version 1. If identity keys prove unreliable, the fallback is
+    per-session state attached to Hibernate's entity entries (no misses, a larger build).
+  - **Second-level cache:** with a by-reference cache, the cache entry holds the envelope string, so
+    the lookup (and the plaintext it maps to) lives as long as the cache entry. Document it.
 - **Refuses plaintext.** Anything bound through a sealed field that isn't an envelope is refused, with
   a message that never contains the value. That stops queries on sealed fields (below), and is a
   safety net if the listeners are missing or misconfigured: plaintext can't be written.
+
+**Testing the type honestly.** Embedded H2 hands back the very string object that was bound, so every
+session shares one and the lookup bug above stays hidden. The module's tests run against a networked
+database (Postgres via Testcontainers), and the H2 tests force string copies; tests that depend on the
+lookup force a garbage collection. The first task of the plan proves the identity-keyed lookup under
+those conditions before anything else is built.
 
 ### Writing
 
@@ -136,6 +164,10 @@ changes nothing (proven in the spike).
   plaintext and wasn't stale, write that envelope, byte for byte. Otherwise seal anew. So an unchanged
   value is never re-sealed, and a stale one is fixed on the row's next write.
 - There is no post-insert or post-update work: Hibernate's snapshot keeps the envelopes it wrote.
+- **Delete:** a pre-delete hook replaces sealed values in the deleted state with null, so later
+  listeners (Envers' store-data-at-delete included) record no value for them. Needed because a
+  read-only entity has no snapshot, and Hibernate then takes the deleted state from the entity, which
+  holds plaintext (reproduced).
 
 ### Reading
 
@@ -154,7 +186,10 @@ changes nothing (proven in the spike).
 "Fix on write" never reaches rows that are never written, so retiring an old key needs a sweep, and
 bulk jobs and projections (`select c.ssn`) need to open values themselves. The module's public API:
 
-- **A refresh sweep per entity** (e.g. `refresh(Customer.class)`, in batches, per tenant). It reads
+- **A refresh sweep per entity.** The caller passes a tenant-scoped `EntityManager` (or `Session`) and
+  the entity class; the module processes one batch per call and returns counts (current, replaced,
+  blocked, skipped) plus where to continue. The caller owns transactions and the loop over tenants,
+  since the module can't list tenants in schema- or database-per-tenant setups. Each batch reads
   each row's id, tenant and envelopes with an HQL projection, so the id and tenant come back as the
   same Java values the entity would hold, and builds the reference with the same internal code the
   listeners use. It calls Bulla's `Refresher`: `Current` writes nothing; `Replaced` writes the new
@@ -190,7 +225,9 @@ The docs give this recipe, with a Liquibase/Flyway example.
 ### Envers and other listeners
 
 Supported. Audit tables receive envelopes, because the snapshot and event state only ever hold
-envelopes. Reading history through Envers returns envelopes, not plaintext; opening them is up to the
+envelopes (and deletes are scrubbed, above). Audit rows keep envelopes under the key current when they
+were written, and the refresh sweep only rewrites entity tables, so history stays openable only while
+the old keys are kept as decrypt-only; the docs say so. Sweeping `_AUD` tables is later work. Reading history through Envers returns envelopes, not plaintext; opening them is up to the
 application, with the kind from the API above. A friendlier history API is later work.
 
 ### Queries
@@ -200,8 +237,10 @@ refuses to bind anything that isn't an envelope. The spike proves HQL `where c.s
 through Criteria, `in (:list)` and `update Customer set ssn = :v` all fail loudly (Spring Data's
 derived queries such as `findBySsn(ssn)` bind parameters the same way). Envelope parameters are
 allowed, which the refresh sweep relies on. Not caught, so documented: a plaintext literal written
-into query text (`where c.ssn = '123-45-6789'`, which Hibernate renders straight into the SQL), and
-native SQL.
+into query text (`where c.ssn = '123-45-6789'`, which Hibernate renders straight into the SQL);
+parameters compared with a function of the field (`lower(ssn) = :p`, `substring(...)`,
+`concat(...)`, `cast(...)`), where Hibernate doesn't apply the sealed type to the parameter
+(reproduced); and native SQL. (`like :p`, `:p = ssn` and `coalesce(ssn, 'x') = :p` are refused.)
 
 Searching by a sealed value is planned as later work, not version 1: an opt-in blind index per field
 (`@Sealed(value = "customer.ssn", searchable = true)`), meaning a second column holding an HMAC of the
@@ -229,6 +268,10 @@ update hooks but never post-load, so values couldn't be opened.
 
 Plaintext lives in the entity, so Hibernate's flush-time entity logging (`EntityPrinter`, at debug)
 prints it. The module can't prevent that; the docs name the logger to keep off in production.
+
+Also documented as a known leak: making a read-only entity writable again
+(`session.setReadOnly(entity, false)`) rebuilds Hibernate's snapshot from the entity, so it holds
+plaintext and later listeners see it in the old state of the next update.
 
 ### Columns
 
@@ -264,7 +307,7 @@ The application commits this layout as `src/test/resources/bulla-bindings.txt` a
 
 ```java
 @Test void sealed_bindings_are_unchanged() {
-  BullaJpa.assertBindingsUnchanged(entityManagerFactory);
+  BullaHibernate.assertBindingsUnchanged(entityManagerFactory);
 }
 ```
 
@@ -286,13 +329,13 @@ scope for version 1.
 
 ### Spring Boot
 
-`bulla-autoconfigure` registers the listeners with Hibernate when `bulla-jpa` and Hibernate are on the
+`bulla-autoconfigure` registers the listeners with Hibernate when `bulla-hibernate` and Hibernate are on the
 classpath, using the application's `Bulla` bean. Without Spring, the module offers a way to register
 the listeners against a `SessionFactory` given a `Bulla`.
 
 ## Constraints
 
-- `bulla-core` stays dependency-free; everything here lives in `bulla-jpa`.
+- `bulla-core` stays dependency-free; everything here lives in `bulla-hibernate`.
 - Java 25, no suppressed warnings, no star imports, 100% coverage, Sonar and CodeQL clean.
 - The API is intuitive and agent-friendly: few annotations, startup errors that say what to change.
 - Docs, `llms.txt` and the library skill cover the module; an example app uses it.
@@ -303,17 +346,21 @@ the listeners against a `SessionFactory` given a `Bulla`.
   Bulla's own `Sealer` types in a confusing way).
 - How listeners are registered (an `Integrator` via `ServiceLoader`, a Spring
   `HibernatePropertiesCustomizer`, or both).
-- The minimum column length check, and the test helper's home (`bulla-jpa` itself or a test-support
+- The minimum column length check, and the test helper's home (`bulla-hibernate` itself or a test-support
   artifact).
 - The custom type's final shape (`UserType` or a lower-level Hibernate type) and how its lookup is
   hardened.
 
+## Verified by the second review
+
+- Post-load fires on second-level cache hits and on `refresh()`; cache entries hold envelopes.
+- A query returning an already-managed entity doesn't re-fire post-load, so nothing is opened twice.
+- `merge()` works for unchanged detached (no update), changed detached and transient entities.
+- Persist, change the field, then flush: no plaintext reaches later listeners.
+
 ## Open risks for the builder to verify
 
-- **Second-level cache:** the review found cache entries are built from hydrated or event state, so
-  they hold envelopes. Verify that post-load fires on a cache hit, so the field is opened.
 - **`@DynamicUpdate`:** unchanged columns are left out of the UPDATE, and the type reports an untouched
   stale value as unchanged, so fix on write doesn't reach it there. The refresh sweep covers it;
   document this, or decide to report stale values as changed for those entities only.
-- **`merge()` of detached entities:** verify the merged copy is sealed and opened correctly.
 - **Lazy-loaded basic attributes** (bytecode enhancement): verify post-load sees the column.
