@@ -64,7 +64,7 @@
         <jacocoArgLine></jacocoArgLine>
 
         <!-- Dependency versions -->
-        <spring-boot.version>4.2.0</spring-boot.version>
+        <spring-boot.version>4.2.1</spring-boot.version>
         <bcprov.version>1.87</bcprov.version>
 
         <!-- Test-scope CBOM validation and JSON parsing; used by bulla-core and the CLI example. -->
