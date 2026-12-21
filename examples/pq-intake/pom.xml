@@ -34,7 +34,7 @@
     <properties>
         <module.name>org.jwcarman.bulla.example.pqintake</module.name>
         <!-- The release train for Spring Boot 4.2.x, as in examples/spring-boot. -->
-        <spring-cloud.version>2026.0.0</spring-cloud.version>
+        <spring-cloud.version>2026.0.1</spring-cloud.version>
     </properties>
 
     <dependencyManagement>

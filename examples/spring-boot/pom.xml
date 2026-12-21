@@ -35,7 +35,7 @@
         <module.name>org.jwcarman.bulla.example</module.name>
         <!-- The release train for Spring Boot 4.2.x (start.spring.io: 2026.0.x is
              Spring Boot >=4.2.0-M1 and <4.3.0-M1). Examples that read from Vault or OpenBao (this one and pq-intake) use Spring Cloud. -->
-        <spring-cloud.version>2026.0.0</spring-cloud.version>
+        <spring-cloud.version>2026.0.1</spring-cloud.version>
     </properties>
 
     <dependencyManagement>
