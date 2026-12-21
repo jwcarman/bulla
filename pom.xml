@@ -68,7 +68,7 @@
         <bcprov.version>1.87</bcprov.version>
 
         <!-- Test-scope CBOM validation and JSON parsing; used by bulla-core and the CLI example. -->
-        <mimeo.version>0.1.0</mimeo.version>
+        <mimeo.version>0.2.0</mimeo.version>
         <cyclonedx-core-java.version>13.5.0</cyclonedx-core-java.version>
 
         <!-- Build plugin versions -->
