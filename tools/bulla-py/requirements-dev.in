@@ -3,4 +3,4 @@
 #   uv pip compile tools/bulla-py/requirements-dev.in --generate-hashes --universal --python-version 3.13 -o tools/bulla-py/requirements-dev.txt
 -r requirements.in
 mypy==2.4.1
-ruff==0.17.7
+ruff==0.17.8
