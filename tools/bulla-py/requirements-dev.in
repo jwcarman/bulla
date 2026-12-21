@@ -2,5 +2,5 @@
 # after changing this file or requirements.in:
 #   uv pip compile tools/bulla-py/requirements-dev.in --generate-hashes --universal --python-version 3.13 -o tools/bulla-py/requirements-dev.txt
 -r requirements.in
-mypy==2.4.1
+mypy==2.5.0
 ruff==0.17.7
