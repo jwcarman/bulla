@@ -33,7 +33,7 @@
 
     <properties>
         <module.name>org.jwcarman.bulla.aws</module.name>
-        <aws-sdk.version>2.60.4</aws-sdk.version>
+        <aws-sdk.version>2.61.3</aws-sdk.version>
     </properties>
 
     <dependencyManagement>
