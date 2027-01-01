@@ -46,6 +46,10 @@ class ReadmeExampleTest {
   private static final String KIND = "README quick start kind";
   private static final String BODY = "README quick start";
 
+  /** The types the README's snippet imports, in the order it lists them. */
+  private static final List<Class<?>> IMPORTS =
+      List.of(UUID.class, Bulla.class, Envelope.class, Kind.class, KeyConfig.class);
+
   // README quick start kind: begin
   // Declared once: a customer's SSN, bound to the customer it belongs to.
   static final Kind<UUID, String> SSN =
@@ -57,7 +61,7 @@ class ReadmeExampleTest {
   private static String quickStart(String masterKey, UUID customerId) {
     // README quick start: begin
     // "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
-    // envelope, so it never changes.
+    // envelope: to rotate, add a key with a new kid.
     Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
     String column = bulla.sealer(SSN).seal(customerId, "123-45-6789").text(); // store this
@@ -67,10 +71,18 @@ class ReadmeExampleTest {
     return column;
   }
 
-  /** The snippet as the README shows it: the kind, a blank line, then the method's lines. */
+  /** The snippet as the README shows it: the imports, the kind, then the method's lines. */
   private static String snippet() throws IOException {
     List<String> lines = Files.readAllLines(SOURCE, UTF_8);
-    return region(lines, KIND, "  ") + "\n" + region(lines, BODY, "    ");
+    return imports() + "\n" + region(lines, KIND, "  ") + "\n" + region(lines, BODY, "    ");
+  }
+
+  private static String imports() {
+    StringBuilder out = new StringBuilder();
+    for (Class<?> type : IMPORTS) {
+      out.append("import ").append(type.getName()).append(";\n");
+    }
+    return out.toString();
   }
 
   /** The lines between a marker pair, without their indentation or trailing blank lines. */
