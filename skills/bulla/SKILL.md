@@ -155,6 +155,10 @@ RefreshOutcome<Header> withBody = scanRefresher.refreshBody(id, header, bodyIn, 
 `envelope.header()`, `envelope.body()` and `Envelope.of(header, body)` split and join them.
 `Header.fromStream(in)` reads only the header, without keys; everything on a `Header` is an
 unauthenticated claim until opened, never a basis for a security decision.
+`bulla.hasKeyFor(header)` (since 0.4.0) says whether a configured key matches, without calling a
+key service: a hint for telling "the key is gone" from "damaged". `header.dataSection()` (since
+0.4.0) is what to sign, with the record's identity and `body.bytes()`, when an application signs a
+body stored apart; it survives rewraps.
 
 Streamed methods throw `IOException`, never close your streams, and some can fail at the end,
 after output was written. Write to a temporary place and move it into place only when the call

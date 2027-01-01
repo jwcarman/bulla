@@ -61,6 +61,18 @@ final class HeaderFixtures {
     return HeaderCodec.encode(new Header(1, data, slots, signature, filled(32, 7)));
   }
 
+  /** An encoded header, never sealed by anything, with one slot for each of {@code slots}. */
+  static byte[] naming(Slot... slots) {
+    var data = new DataSection(1, "AES-256-GCM-SHA256", 65_536, filled(7, 1), filled(32, 2));
+    return HeaderCodec.encode(
+        new Header(1, data, List.of(slots), new SignatureSection.Absent(), filled(32, 7)));
+  }
+
+  /** A slot that names a key and holds nothing that could open. */
+  static Slot slot(String alg, String kid) {
+    return new Slot(alg, kid, Optional.empty(), List.of(), filled(48, 3));
+  }
+
   /** An encoded header whose every string holds control, format or separator characters. */
   static byte[] hostile() {
     var data = new DataSection(1, "ENC\u001B[2J", 4096, filled(7, 1), filled(32, 2));

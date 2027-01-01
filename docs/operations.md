@@ -257,7 +257,21 @@ h.signer();                                    // Optional[Signer[sid=api-svc-20
 boolean stillOnOldKey = h.slots().stream().anyMatch(s -> s.kid().equals("local-2025"));
 ```
 
-Typical uses: find the envelopes that still have a slot for a key you want to retire, the
+To ask whether this instance has a key for an envelope at all, use `hasKeyFor`. It tells a record
+whose key is gone from one that is damaged, which `open` reports alike, and makes no key service
+call:
+
+```java
+if (!bulla.hasKeyFor(envelope.header())) {
+  return "no key configured here opens this record";
+}
+```
+
+A forbidden or writer-only key doesn't count. It is a hint: anyone who can edit the header can
+rename its key, and a matching key doesn't mean the envelope opens. If you destroy keys on
+purpose, keep your own list of them rather than treating every `false` as destroyed.
+
+Typical uses of a header: find the envelopes that still have a slot for a key you want to retire, the
 ones that use a cipher you want to move away from, or the ones signed by a signer you are
 rotating, then refresh them.
 

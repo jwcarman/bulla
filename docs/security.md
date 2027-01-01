@@ -17,14 +17,17 @@ re-signing that launders forgeries; patient ids leaking into KMS audit logs.
 
 **A fresh key-wrapping key for every wrap.** Seal, rewrap and re-encrypt each get a new KWK
 from the backend. The wrap key is also derived from values unique to the envelope, so even a
-backend that wrongly repeats a KWK never repeats a (key, nonce) pair.
+backend that wrongly repeats a KWK never repeats a (key, nonce) pair across envelopes. It can
+repeat one when the same envelope is rewrapped to the same key; both wraps then encrypt the same
+data key, and a slot forged from them is refused by the header MAC.
 
 **Context is bound once, by core,** in a header MAC keyed from the data key. It is never
 stored, and never sent to a backend, not even as a hash, so nobody can test guesses of it
 without the data key.
 
-**Key commitment.** The body is bound to exactly one data key; the commitment is checked in
-constant time before any frame is decrypted.
+**Key commitment.** A header names exactly one data key; the commitment is checked in
+constant time before any frame is decrypted. A body stored apart from its header does not say
+which header it belongs to: see [One body, two headers](#accepted-limits).
 
 **A writer signature covers the body.** A signed envelope's signature covers its header data,
 its context, its deployment and a hash of every encrypted frame as stored. A reader knows the
@@ -123,6 +126,12 @@ the KMS. That record was already exposed to them. Without a signing key they can
 open as signed: under `signatures: required` it does not open, and under `signatures:
 optional` it opens as unsigned. Binding the context at the KMS instead was rejected: it would
 leak a guessable hash of the context into KMS audit logs.
+
+**One body, two headers.** Whoever seals a value can build one body that opens as different
+plaintexts under two headers with different data keys, because the data ciphers don't commit to
+their key. Nobody can do this to an envelope that holds its own header, and an outsider can't do it
+to a value someone else sealed. If you store bodies apart, don't treat a body, or a hash or
+signature of it alone, as identifying a plaintext: cover the header's data section as well.
 
 **Rollback.** An attacker with write access can replace a record's envelope with an older
 genuine envelope for the same context. Applications that need freshness put a version in the

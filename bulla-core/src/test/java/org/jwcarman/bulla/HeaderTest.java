@@ -30,6 +30,7 @@ import static org.jwcarman.bulla.HeaderFixtures.filled;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -218,6 +219,65 @@ class HeaderTest {
       view(envelope);
 
       assertThat(envelope).isEqualTo(copy);
+    }
+  }
+
+  @Nested
+  class The_data_section {
+
+    private static final String SHA_384_CIPHER = Ciphers.AES_256_GCM_SHA384;
+
+    @Test
+    void is_the_start_of_the_header_as_the_format_lays_it_out() {
+      byte[] expected =
+          ByteBuffer.allocate(1 + 1 + 15 + 4 + 7 + 1 + 32)
+              .put((byte) 1)
+              .put((byte) 15)
+              .put("FUTURE-CIPHER-9".getBytes(StandardCharsets.US_ASCII))
+              .putInt(1_048_576)
+              .put(filled(7, 1))
+              .put((byte) 32)
+              .put(filled(32, 2))
+              .array();
+
+      assertThat(FOREIGN.dataSection()).isEqualTo(expected);
+      assertThat(HeaderFixtures.foreign()).startsWith(expected);
+    }
+
+    @Test
+    void is_a_copy() {
+      byte[] first = FOREIGN.dataSection();
+      byte[] original = first.clone();
+      first[0] ^= 1;
+
+      assertThat(FOREIGN.dataSection()).isEqualTo(original);
+    }
+
+    @Test
+    void stays_the_same_when_the_header_is_rewrapped() {
+      Header before = sealed().header();
+      var rotated = builder().key(B).key(A).sealKeys("b").build();
+
+      Header after = Ops.replaced(rotated.refresher(Kind.raw()).refreshHeader(CTX, before));
+
+      assertThat(after).isNotEqualTo(before);
+      assertThat(after.dataSection()).isEqualTo(before.dataSection());
+    }
+
+    @Test
+    void changes_when_the_value_is_encrypted_again() {
+      Envelope before = sealed();
+      var stronger = builder().key(A).sealCipher(SHA_384_CIPHER).build();
+
+      Envelope after = Ops.replaced(stronger.refresher(Kind.raw()).refresh(CTX, before));
+
+      assertThat(after.header().dataSection()).isNotEqualTo(before.header().dataSection());
+      assertThat(after.body()).isNotEqualTo(before.body());
+    }
+
+    @Test
+    void differs_between_values() {
+      assertThat(sealed().header().dataSection()).isNotEqualTo(sealed().header().dataSection());
     }
   }
 

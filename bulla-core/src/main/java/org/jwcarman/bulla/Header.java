@@ -70,6 +70,7 @@ import org.jwcarman.bulla.internal.header.TextForm;
 public final class Header {
 
   private final byte[] headerBytes;
+  private final byte[] dataSection;
   private final int headerVersion;
   private final int dataVersion;
   private final String cipher;
@@ -81,6 +82,7 @@ public final class Header {
   private Header(Parsed parsed, boolean followedByBody) {
     var header = parsed.header();
     this.headerBytes = parsed.headerBytes();
+    this.dataSection = header.data().encode();
     this.headerVersion = header.headerVersion();
     this.dataVersion = header.data().dataVersion();
     this.cipher = header.data().enc();
@@ -273,6 +275,38 @@ public final class Header {
    */
   public int frameSize() {
     return frameSize;
+  }
+
+  /**
+   * Returns the data section: the bytes that say how the body is encrypted, exactly as the header
+   * holds them. They are the data version, the cipher, the frame size, the nonce prefix and the key
+   * commitment, as the format specification lays them out.
+   *
+   * <p>Use it when your application signs or MACs a body it stores apart from its header. Cover
+   * these bytes, the body's bytes and your own identity for the record (such as its table and id),
+   * each with its length in front:
+   *
+   * <pre>{@code
+   * byte[] recordId = "invoices/42".getBytes(StandardCharsets.UTF_8);
+   * for (byte[] part : List.of(recordId, header.dataSection(), body.bytes())) {
+   *   mac.update(ByteBuffer.allocate(4).putInt(part.length).array());
+   *   mac.update(part);
+   * }
+   * }</pre>
+   *
+   * <p>It stays the same when the value is rewrapped or its header is refreshed, so such a
+   * signature stays valid while keys rotate. It changes only when the value is encrypted again,
+   * which changes the body too.
+   *
+   * <p>Cover both parts: whoever seals a value can make one body open as different plaintexts under
+   * different headers, so a signature over the body alone doesn't fix the plaintext, and one over
+   * the data section alone says nothing about the body. Like the rest of the header, it is a claim
+   * until the envelope is opened. It holds nothing secret.
+   *
+   * @return a new array
+   */
+  public byte[] dataSection() {
+    return dataSection.clone();
   }
 
   /**

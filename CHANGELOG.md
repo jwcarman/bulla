@@ -9,6 +9,21 @@ version they introduce.
 
 ## [Unreleased]
 
+### Added
+
+- `Bulla.hasKeyFor(Header)`: whether a key configured here matches one of a header's slots, without
+  decrypting or calling a key service. It tells a record whose key is gone from a damaged one. It
+  is a hint, since the header is unauthenticated until the envelope is opened.
+- `Header.dataSection()`: the header's bytes that say how the body is encrypted, for an application
+  that signs a body it stores apart from its header. They stay the same across rewraps.
+
+### Documentation
+
+- Corrected two claims. A body stored apart from its header is not bound to one data key: whoever
+  seals it can make it open as different plaintexts under different headers. And a backend that
+  repeats a KWK can repeat a (key, nonce) pair when one envelope is rewrapped to the same key. The
+  byte format is unchanged.
+
 ## [0.3.3] - 2026-12-16
 
 ### Breaking changes

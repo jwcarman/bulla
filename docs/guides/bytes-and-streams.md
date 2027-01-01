@@ -154,7 +154,28 @@ try (InputStream bodyIn = objects.read(documentId)) {
 The body written is what `Body.bytes()` gives, so `Envelope.of(header, Body.fromBytes(bytes))`
 is the same envelope a whole-envelope `seal` would have written, and opens in memory too.
 `envelope.header()` and `envelope.body()` split one the other way. A body must belong to its
-header: a body from another envelope fails the key commitment and is refused.
+header: one sealed for another envelope fails to decrypt and is refused.
+
+### Signing a stored body yourself
+
+To sign or MAC a body in your own application, cover three parts: your identity for the record,
+the header's `dataSection()` and the body's bytes. Put each part's length in front of it:
+
+```java
+byte[] recordId = ("scans/" + documentId).getBytes(StandardCharsets.UTF_8);
+for (byte[] part : List.of(recordId, header.dataSection(), body.bytes())) {
+  mac.update(ByteBuffer.allocate(4).putInt(part.length).array());
+  mac.update(part);
+}
+```
+
+`dataSection()` is the part of the header that says how the body is encrypted, including the key
+commitment. A rewrap or `refreshHeader` never changes it, so the signature stays valid while keys
+rotate. Encrypting the value again changes it and the body, so sign again then.
+
+Don't cover the body alone: whoever seals a value can make one body open as different plaintexts
+under different headers (see [Accepted limits](../security.md#accepted-limits)). If a Bulla writer
+signature is enough, use that instead: see [Signatures](../concepts/signatures.md).
 
 ### Looking at the header first
 

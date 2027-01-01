@@ -29,8 +29,9 @@ The value is split into fixed-size frames (64 KiB by default) and each frame is 
 with an AEAD under a key derived from the data key. The frame scheme is STREAM (Hoang,
 Reyhanitabar, Rogaway, Vizár), the construction Tink's streaming AEAD uses: frame numbers
 and a last-frame flag are part of each nonce, so reordering, dropping, duplicating or
-truncating frames is detected. A *key commitment* binds the body to exactly one data key,
-which defeats "invisible salamander" attacks on non-committing AEADs.
+truncating frames is detected. A *key commitment* in the header names exactly one data key,
+which defeats "invisible salamander" attacks on an envelope. A body stored apart from its header
+has [one limit](../security.md#accepted-limits) here.
 
 A signed envelope's [writer signature](signatures.md) is sealed at the end of the body, right
 after the final frame, encrypted under the data key. It covers every frame, so the writer signs

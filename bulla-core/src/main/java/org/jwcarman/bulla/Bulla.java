@@ -97,6 +97,50 @@ public final class Bulla {
   }
 
   /**
+   * Returns whether any slot of a header names a key this instance is configured to open with: same
+   * algorithm, and the key's {@code kid} or one of its equivalents. A forbidden or writer-only key
+   * doesn't count. Nothing is decrypted and no key service is called.
+   *
+   * <p>Use it to tell a record whose key is gone from one that is damaged, which {@code open}
+   * reports alike:
+   *
+   * <pre>{@code
+   * if (!bulla.hasKeyFor(envelope.header())) {
+   *   return "no key configured here opens this record";
+   * }
+   * }</pre>
+   *
+   * <p><b>It is a hint, in both directions.</b> The header is only authenticated when the envelope
+   * is opened, so anyone who can edit stored envelopes can rename a slot's key and make this false
+   * for a good record, or true for a damaged one. Never delete or skip a record for good because of
+   * it. To recognize records whose key was destroyed on purpose, keep your own list of those keys.
+   * True doesn't mean that {@code open} will succeed: the context, the signature or the body may be
+   * wrong, or the key may be disabled in its key service.
+   *
+   * @param header the header, from {@link Envelope#header()} or read from storage
+   * @return true if a configured key matches one of its slots
+   * @throws NullPointerException if {@code header} is null
+   */
+  public boolean hasKeyFor(Header header) {
+    Objects.requireNonNull(header, "header");
+    return header.slots().stream()
+        .flatMap(slot -> policy.matchSlot(slot.alg(), slot.kid()).stream())
+        .anyMatch(this::opensHere);
+  }
+
+  /** Whether a key isn't writer-only; a wrapper that fails to say counts, as open would try it. */
+  private boolean opensHere(KeyConfig key) {
+    try {
+      return algorithms
+          .wrapper(key.alg())
+          .filter(wrapper -> wrapper.canOpen(policy.keyRef(key)))
+          .isPresent();
+    } catch (RuntimeException _) {
+      return true;
+    }
+  }
+
+  /**
    * Describes the cryptography this instance is configured with as a CycloneDX 1.6 cryptography
    * bill of materials (CBOM), in JSON (media type {@code application/vnd.cyclonedx+json}).
    *

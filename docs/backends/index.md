@@ -67,8 +67,9 @@ commitment, get a new KWK from the target, wrap again.
 
 Each wrap gets a **fresh** KWK. As defence in depth against a backend that repeats one (a
 bug, a cache, a test hook in production), the wrap key is derived from the KWK *and* the
-slot's identity, which includes values unique to the envelope, so a repeated KWK still never
-repeats a (key, nonce) pair.
+slot's identity, which includes values unique to the envelope, so a repeated KWK never repeats a
+(key, nonce) pair across envelopes. Rewrapping one envelope to the same key with a repeated KWK
+can: see the [security model](../security.md#guarantees).
 
 ## The binding hash
 
