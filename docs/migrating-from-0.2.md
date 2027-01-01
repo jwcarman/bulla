@@ -52,20 +52,19 @@ context (see [Changing a kind's context](guides/changing-context.md)).
 
 ## A 0.2 sweep, in 0.3
 
-A 0.2 sweep opened each value, read `Staleness.fix()` and called `rewrap`, `reencrypt` or
-`resign`. In 0.3 one call chooses and applies every fix, and says what it couldn't do:
+A 0.2 sweep opened each value, read `Staleness.fix()`, and switched on it to call `rewrap`,
+`reencrypt` or `resign`. Replace the whole switch with one `refresh`, which chooses and applies
+every fix, and says what it couldn't do:
 
 ```java
-// 0.2
-Opened opened = bulla.open(bytes, ctx);
-switch (opened.staleness().fix()) {
-  case REWRAP -> store(bulla.rewrap(bytes, ctx));
-  case REENCRYPT -> store(bulla.reencrypt(bytes, ctx));
-  case RESIGN -> store(bulla.resign(bytes, ctx));
-  case NONE -> { }
-}
+import org.jwcarman.bulla.Context;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.error.RejectedWriterException;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
 
-// 0.3: create the refresher once, before the sweep, not per value
+// Create the refresher once, before the sweep, not per value
 Refresher<Context> refresher = bulla.refresher(Kind.raw());
 
 Envelope envelope = Envelope.fromBytes(bytes);
