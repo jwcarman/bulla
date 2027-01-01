@@ -22,6 +22,10 @@ Its version comes from `bulla-bom`, like every other Bulla module.
 ## No configuration
 
 ```java
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.test.TestBulla;
+
 TestBulla test = TestBulla.create();
 Bulla bulla = test.bulla();
 

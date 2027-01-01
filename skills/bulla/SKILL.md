@@ -19,7 +19,7 @@ bulla:
   keys:
     main:
       alg: LOCAL-HKDF-SHA256
-      kid: main-2026                 # stored in every envelope; never change it
+      kid: main-2026                 # stored in every envelope; to rotate, add a new key
       secret: ${BULLA_LOCAL_KEY}     # 32 random bytes, base64
 ```
 

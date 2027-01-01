@@ -5,13 +5,13 @@ bulla:
   keys:
     main:
       alg: ML-KEM-768-SHA256
-      kid: main-kem-2026                # stored in every envelope; never change it
+      kid: main-kem-2026                # stored in every envelope; to rotate, add a new key
       public-key: ${BULLA_KEM_PUBLIC_KEY}       # raw FIPS 203 encapsulation key, base64
       private-key: ${BULLA_KEM_PRIVATE_KEY}     # the JDK's PKCS#8 encoding, base64
   signers:
     app:
       keys:
-        - sid: app-2026                 # stored in signed envelopes; never change it
+        - sid: app-2026                 # stored in signed envelopes; to rotate, add a new key
           alg: ML-DSA-65
           public-key: ${BULLA_SIGNER_PUBLIC_KEY}    # raw FIPS 204 public key, base64
           private-key: ${BULLA_SIGNER_PRIVATE_KEY}  # the 32-byte seed, base64

@@ -81,6 +81,9 @@ becomes bytes, the context that binds it to its record, and who writes it. It ho
 does nothing by itself. Declare it once, as a constant:
 
 ```java
+import java.util.UUID;
+import org.jwcarman.bulla.Kind;
+
 record PatientRef(UUID tenantId, UUID patientId) {}
 
 static final Kind<PatientRef, String> DIAGNOSIS =
@@ -108,6 +111,12 @@ Inject `Bulla` and create a sealer, an opener and a refresher for the kind. They
 and thread-safe, so create them once, typically as beans:
 
 ```java
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Sealer;
+import org.springframework.stereotype.Service;
+
 @Service
 class DiagnosisStore {
 
@@ -141,6 +150,9 @@ default, or counted in Micrometer with the starter), and a refresher brings a va
 in one call:
 
 ```java
+import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
+
 Refresher<PatientRef> refresher = bulla.refresher(DIAGNOSIS);
 
 if (refresher.refresh(ref, envelope) instanceof RefreshOutcome.Replaced(var fresh, var _)) {
@@ -164,6 +176,9 @@ Values of any size work: the same verbs take streams for a byte kind (`Kind.ofBy
 Add `bulla-test` at test scope, and `TestBulla.create()` gives a `Bulla` with no configuration:
 
 ```java
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.test.TestBulla; // org.jwcarman.bulla:bulla-test, test scope
+
 TestBulla test = TestBulla.create();
 Envelope envelope = test.bulla().sealer(DIAGNOSIS).seal(ref, "flu");
 assertThat(test.bulla().opener(DIAGNOSIS).open(ref, envelope).value()).isEqualTo("flu");
@@ -224,6 +239,12 @@ backend module), describe each key with a `KeyConfig`, and build a `Bulla` with
 `Bulla.builder()`. Backend modules on the classpath are found with `ServiceLoader`.
 
 ```java
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Sealer;
+import org.jwcarman.bulla.config.KeyConfig;
+
 Bulla bulla =
     Bulla.builder()
         .key(KeyConfig.local("main", "main-2026", System.getenv("BULLA_LOCAL_KEY")))
@@ -243,6 +264,14 @@ envelope, so it never changes. An unset variable fails at once, with a
 The same service on one ML-KEM key, with the signer it needs:
 
 ```java
+import java.util.Base64;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.config.Identity;
+import org.jwcarman.bulla.config.IdentityKey;
+import org.jwcarman.bulla.config.KeyAlgs;
+import org.jwcarman.bulla.config.KeyConfig;
+import org.jwcarman.bulla.config.SignatureSchemes;
+
 Base64.Decoder base64 = Base64.getDecoder();
 Bulla bulla =
     Bulla.builder()
