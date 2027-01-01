@@ -8,5 +8,5 @@ bulla:
   keys:
     main:
       alg: LOCAL-HKDF-SHA256
-      kid: main-2026                    # stored in every envelope; never change it
+      kid: main-2026                    # stored in every envelope; to rotate, add a new key
       # no secret here: it binds from the mounted file

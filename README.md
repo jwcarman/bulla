@@ -107,12 +107,18 @@ reference). Then seal and open it with one local key. `masterKey` is 32 random b
 ([where secrets live](https://jwcarman.org/bulla/secrets/)):
 
 ```java
+import java.util.UUID;
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.config.KeyConfig;
+
 // Declared once: a customer's SSN, bound to the customer it belongs to.
 static final Kind<UUID, String> SSN =
     Kind.ofString("acme.customer-ssn", UUID.class).contextUuid("customer", id -> id);
 
 // "main" names the entry (yours to rename); "main-2026" is the kid, stored in every
-// envelope, so it never changes.
+// envelope: to rotate, add a key with a new kid.
 Bulla bulla = Bulla.builder().key(KeyConfig.local("main", "main-2026", masterKey)).build();
 
 String column = bulla.sealer(SSN).seal(customerId, "123-45-6789").text(); // store this
@@ -136,7 +142,7 @@ bulla:
   keys:
     main:
       alg: LOCAL-HKDF-SHA256
-      kid: main-2026                    # stored in every envelope; never change it
+      kid: main-2026                    # stored in every envelope; to rotate, add a new key
       secret: ${BULLA_LOCAL_KEY}        # 32 random bytes, base64, from the environment
 ```
 

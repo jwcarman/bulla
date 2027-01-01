@@ -111,6 +111,11 @@ for both. Two situations are not arms, because a healthy system doesn't hit them
 ### A sweep
 
 ```java
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.error.RefusedException;
+import org.jwcarman.bulla.error.RejectedWriterException;
+import org.jwcarman.bulla.refresh.RefreshOutcome;
+
 for (Row row : rows.page(after, 500)) {
   try {
     if (refresher.refresh(row.ref(), Envelope.fromText(row.token()))

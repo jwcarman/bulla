@@ -3,20 +3,26 @@
   "url": "https://context7.com/jwcarman/bulla",
   "public_key": "pk_teuqTJ1f9Z3tSlPtgF1K9",
   "projectTitle": "Bulla (envelope encryption you can change, for Java)",
-  "description": "Bulla (org.jwcarman.bulla) is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs (ML-KEM) and key management services (AWS KMS, OpenBao Transit) change by configuration, and key changes are rewraps that never re-encrypt data. Self-describing envelopes, multiple key slots, context binding, ML-DSA writer signatures and Spring Boot auto-configuration.",
+  "description": "Bulla (org.jwcarman.bulla) is a crypto-agility envelope-encryption library for Java 25: algorithms, keys, KEMs (ML-KEM) and key services (AWS KMS, Google Cloud KMS, Azure Key Vault, OpenBao, PKCS#11 HSMs) change by configuration, and key changes never re-encrypt data. Typed kinds with sealers, openers and refreshers, context binding, ML-DSA writer signatures, Hibernate @Sealed fields and Spring Boot auto-configuration.",
   "folders": [
     "docs"
   ],
   "excludeFolders": [
     "docs/stylesheets",
-    "docs/assets"
+    "docs/assets",
+    "docs/superpowers"
   ],
   "rules": [
-    "Bulla is pre-1.0: the envelope byte format is frozen for headerVersion 1 / dataVersion 1, but the Java API may still change before 1.0; check https://github.com/jwcarman/bulla/blob/main/CHANGELOG.md for what a version contains.",
-    "Import org.jwcarman.bulla:bulla-bom for versions. Without Spring, build one thread-safe Bulla with Bulla.builder().key(new KeyConfig(...)).build().",
-    "In Spring Boot add bulla-spring-boot-starter, plus bulla-aws-kms or bulla-openbao only when using that key management service; configure keys under bulla.keys and inject Bulla.",
-    "Every key needs an explicit, permanent kid; never change a kid once data is sealed with it. AWS KMS kids are key ARNs, never aliases.",
-    "Pass the same Context (e.g. Context.of(\"table\", \"patients\", \"id\", id)) to seal and open; use Context.none() only when envelopes may be interchangeable between records.",
-    "Change keys with rewrap (data untouched); only a data-cipher change needs reencrypt. Retire keys through state: decrypt-only before forbidding them."
+    "Needs Java 25. Import org.jwcarman.bulla:bulla-bom, then add bulla-core, or bulla-spring-boot-starter for Spring Boot 4; bulla-hibernate for @Sealed entity fields; bulla-test (test scope) for TestBulla; one module per key service, such as bulla-aws-kms.",
+    "Declare each kind of value once as a constant Kind<R, V>, e.g. Kind.ofString(\"acme.ssn\", UUID.class).contextUuid(\"customer\", id -> id). Then bulla.sealer(kind).seal(ref, value) and bulla.opener(kind).open(ref, envelope).value().",
+    "Bulla has no seal, open, rewrap or reencrypt methods of its own: those were 0.2. Since 0.3, use a Sealer, an Opener, and bulla.refresher(kind).refresh(ref, envelope), which makes every needed fix; store a Replaced result with compare-and-set.",
+    "Packages: org.jwcarman.bulla has Bulla, Kind, Context, Sealer, Opener, Refresher, Envelope, Opened; .config has KeyConfig, Identity, IdentityKey, KeyAlgs, ValueCodec; .refresh has RefreshOutcome; .error has the exceptions; .test has TestBulla.",
+    "A kid is stored in every envelope, so never edit one in use. To rotate: add a key with a new kid, list it in bulla.seal.keys, set the old key to state: decrypt-only, refresh stored values, then drop the old key. AWS KMS kids are key ARNs, not aliases."
+  ],
+  "excludeFiles": [
+    "BACKLOG.md",
+    "CHANGELOG.md",
+    "LICENSE.md",
+    "CODE_OF_CONDUCT.md"
   ]
 }

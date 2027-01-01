@@ -39,7 +39,7 @@ from the `Bulla` bean.
 
 Local keys and ML-KEM are in `bulla-core`, which the starter brings. The BOM lists
 `bulla-core`, `bulla-aws-kms`, `bulla-gcp-kms`, `bulla-azure-keyvault`, `bulla-openbao`,
-`bulla-pkcs11`, `bulla-bouncycastle`, `bulla-test` (test scope; see [Testing](testing.md)),
+`bulla-pkcs11`, `bulla-bouncycastle`, `bulla-hibernate`, `bulla-test` (test scope; see [Testing](testing.md)),
 `bulla-autoconfigure` and `bulla-spring-boot-starter`, and nothing else: importing it never changes your Spring Boot, Jackson or cloud SDK versions.
 
 Every YAML example on this page is a file that Bulla's own tests start a Spring Boot
@@ -59,6 +59,16 @@ beans. They are immutable and thread-safe, and each is checked against the confi
 when it is created, so a mistake stops startup:
 
 ```java
+import org.jwcarman.bulla.Bulla;
+import org.jwcarman.bulla.Envelope;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.Opener;
+import org.jwcarman.bulla.Refresher;
+import org.jwcarman.bulla.Sealer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Service;
+
 @Configuration
 class PatientKinds {
 

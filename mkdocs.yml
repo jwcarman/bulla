@@ -125,6 +125,8 @@ plugins:
           - cnsa.md: the CNSA 2.0 profile (AES-256-GCM-SHA384, ML-KEM-1024-SHA384, ML-DSA-87), the SHA-384 key-service ids and migration
           - secrets.md: where secrets and private keys live (Spring Cloud Vault/OpenBao KV, Spring Cloud AWS, configtree, env vars), never in config
           - backends/index.md: key backends, their ids, slot fields and held private keys, how an id is named, and the KeyWrapper SPI
+          - backends/local.md: local 32-byte master keys (LOCAL-HKDF-SHA256, LOCAL-HKDF-SHA384), settings, how a slot is derived, retiring one
+          - backends/ml-kem.md: ML-KEM key pairs held by the application, generating them with the JDK, writer-only services, and why they require signatures
           - backends/aws-kms.md: AWS KMS keys, multi-Region equivalents, ML-KEM and ML-DSA keys held in AWS KMS, IAM permissions and errors
           - backends/gcp-kms.md: Google Cloud KMS keys, ML-KEM, X-Wing, external-mu ML-DSA and SLH-DSA-SHA2-128s keys held in Cloud KMS, IAM roles and errors
           - backends/azure-keyvault.md: Azure Key Vault AES-256 keys (Premium vault or Managed HSM), AES-GCM with the binding hash as AAD, RBAC role, rotation and errors

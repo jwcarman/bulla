@@ -111,6 +111,44 @@ column holds only an envelope, bound to the row's id and tenant, and a refresh s
 stale values after a key rotation. Other JPA providers, such as EclipseLink, aren't supported. Google Cloud
 KMS and Azure Key Vault are supported: see [Key Backends](backends/index.md).
 
+## Can I search by a sealed value?
+
+No. Every seal uses a fresh data key, so the same value seals to a different envelope each time,
+and no query can match it; `bulla-hibernate` [refuses such queries](hibernate.md#queries). Bulla has
+no searchable or deterministic mode. Look rows up by something you don't seal, such as their id.
+
+## Can `@Sealed` go on a field that isn't a `String`?
+
+No: any other type is refused at startup. Keep a `String` field and convert in the entity's getter
+and setter, or seal the value yourself with a [kind](guides/own-data.md) and its own codec:
+
+```java
+import java.time.LocalDate;
+import java.util.UUID;
+import org.jwcarman.bulla.Kind;
+import org.jwcarman.bulla.config.ValueCodec;
+
+static final ValueCodec<LocalDate> DATE =
+    ValueCodec.of(
+        date -> ValueCodec.utf8().encode(date.toString()),
+        bytes -> LocalDate.parse(ValueCodec.utf8().decode(bytes)));
+
+static final Kind<UUID, LocalDate> BIRTH_DATE =
+    Kind.of("acme.patient-birth-date", UUID.class, DATE)
+        .contextUuid("patient", id -> id)
+        .unsigned();
+```
+
+## Can I store passwords with Bulla?
+
+Don't. Bulla encrypts, so whoever holds the key can read every value back. A password only needs
+checking, so hash it with a password hash such as Argon2id or bcrypt (Spring Security's
+`PasswordEncoder`, for example).
+
+## Does it run on Java 17 or 21?
+
+No. Bulla needs Java 25 or later, and there is no build for earlier versions.
+
 ## Will Bulla support more algorithms, such as X-Wing?
 
 Yes, through the `bulla-bouncycastle` add-on module, so the core stays dependency-free. It
